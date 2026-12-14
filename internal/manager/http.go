@@ -29,15 +29,23 @@ var Version = "dev"
 const revision = 2
 
 type statusResponse struct {
-	Version  string   `json:"version"`
-	Revision int      `json:"revision"`
-	Cameras  []Camera `json:"cameras"`
+	Version  string `json:"version"`
+	Revision int    `json:"revision"`
+	// FrigateLink tells whether NETVUE_FRIGATE_URL is set.
+	FrigateLink bool     `json:"frigate_link"`
+	Cameras     []Camera `json:"cameras"`
 }
 
 type addCameraRequest struct {
 	Host       string `json:"host"`
 	StreamName string `json:"stream_name"`
 	Quality    string `json:"quality"`
+	// Name and Frigate ("", "link" or "adopt"), when absent, leave an existing
+	// camera's unchanged.
+	Name    *string `json:"name"`
+	Frigate *string `json:"frigate"`
+	// frigateWritten, restored from the saved cameras.
+	frigateWritten string
 }
 
 func (manager *Manager) Handler() http.Handler {
@@ -87,7 +95,8 @@ func (manager *Manager) handleDiscovery(w http.ResponseWriter, r *http.Request) 
 }
 
 func (manager *Manager) handleStatus(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, statusResponse{Version: Version, Revision: revision, Cameras: manager.Cameras()})
+	writeJSON(w, http.StatusOK, statusResponse{Version: Version, Revision: revision,
+		FrigateLink: manager.frigate != nil, Cameras: manager.Cameras()})
 }
 
 // decodeJSONRequest decodes a body of exactly one JSON object into request;
@@ -178,7 +187,7 @@ func (manager *Manager) handleAddCamera(w http.ResponseWriter, r *http.Request) 
 	if fromWeb(r.Context()) {
 		managedBy = managedByWeb
 	}
-	camera, added, err := manager.addAndSaveCamera(request.Host, request.StreamName, request.Quality, managedBy)
+	camera, added, err := manager.addAndSaveCamera(request, managedBy)
 	if err != nil {
 		writeManagerError(w, err)
 		return
