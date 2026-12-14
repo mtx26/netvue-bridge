@@ -154,7 +154,10 @@ mise à jour suivante (30 s au plus).
 ## Interface web
 
 `http://<adresse de --listen>/` ouvre une interface en français ou en anglais
-(selon le navigateur), avec ou sans Home Assistant. Elle permet de :
+(selon le navigateur, puis le bouton de langue, retenu par le navigateur),
+avec ou sans Home Assistant. Chaque caméra y a sa carte, avec une pastille
+(en ligne, instable, hors ligne) ; sa dernière erreur n'est affichée que
+tant qu'elle ne va pas bien. L'interface permet de :
 
 - rechercher les caméras du réseau, en ajouter, modifier leur adresse, leur
   nom affiché ou leur qualité, les relancer et les supprimer (après
