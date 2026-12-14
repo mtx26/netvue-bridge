@@ -8,7 +8,7 @@
   :root {
     color-scheme: light dark;
     --bg: #f6f7f9; --card: #fff; --line: #d8dde3; --text: #1c2128; --muted: #65707c;
-    --accent: #1f6feb; --ok: #1a7f37; --warn: #b26a00; --bad: #cf222e; --field: #fff;
+    --accent: #1f6feb; --ok: #1a7f37; --warn: #9a5b00; --bad: #cf222e; --field: #fff;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #0f1216; --card: #171b21; --line: #2b323b; --text: #e6e9ed; --muted: #8b949e;
@@ -307,7 +307,6 @@ function resetAdd() {
   delete $("add-name").dataset.edited;
   editing = null;
   $("add-name").readOnly = false;
-  $("add-host").readOnly = false;
   $("add-error").textContent = $("discover-status").textContent = "";
   $("add").hidden = true;
   $("open-add").hidden = false;
@@ -490,6 +489,8 @@ function card(camera) {
 }
 
 function render() {
+  // Moving the playing video out of the document would end its full screen.
+  if (document.fullscreenElement || $("live-video").webkitDisplayingFullscreen) return;
   // Keeps the playing video: it leaves the old card before the cards are replaced.
   if (live && !cameras.some(camera => camera.host === live.host)) closeLive();
   if (live) $("app").append($("live"));
