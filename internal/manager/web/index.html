@@ -51,6 +51,13 @@
   .url code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .85em; }
   footer { margin-top: 2rem; display: flex; flex-wrap: wrap; gap: 1rem; justify-content: center; }
   footer a { color: var(--muted); }
+  .langs { display: flex; gap: .15rem; align-items: center; color: var(--muted); }
+  .langs button { border: 0; padding: .2rem .3rem; color: var(--muted); font-size: .9em; }
+  .langs button[aria-pressed="true"] { color: var(--text); font-weight: 600; text-decoration: underline; text-underline-offset: .3em; }
+  .pw { position: relative; }
+  .pw input { padding-right: 2.6rem; }
+  .eye { position: absolute; right: .2rem; top: 50%; transform: translateY(-50%); border: 0; padding: .35rem; line-height: 0; color: var(--muted); }
+  .eye[aria-pressed="false"] .slash { display: none; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -59,7 +66,7 @@
 <header>
   <h1>Netvue Bridge <span class="muted" id="version"></span></h1>
   <div class="row">
-    <button id="lang" class="small" type="button"></button>
+    <span class="langs"><button type="button" data-lang="fr" lang="fr">FR</button>|<button type="button" data-lang="en" lang="en">EN</button></span>
     <span class="row" id="toolbar" hidden>
       <button id="show-password" class="small" data-t="password"></button>
       <button id="logout" class="small" data-t="logout"></button>
@@ -167,7 +174,7 @@ const texts = {
     conflict: "Caméra ou nom de flux déjà présent.", wrongPassword: "Mot de passe incorrect.", wrongToken: "Jeton d'API incorrect.",
     live: "Direct", close: "Fermer le direct", edit: "Modifier", editTitle: "Modifier la caméra", liveLost: "Flux interrompu, nouvelle tentative…",
     displayName: "Nom (facultatif, repris dans Home Assistant)",
-    addToHA: "Ajouter à Home Assistant", docs: "Documentation", otherLang: "English",
+    addToHA: "Ajouter à Home Assistant", docs: "Documentation", showPassword: "Afficher le mot de passe",
   },
   en: {
     setupTitle: "Create the administrator account", setupHelp: "A single account protects the interface. Choose a password of at least 8 characters.",
@@ -188,7 +195,7 @@ const texts = {
     conflict: "Camera or stream name already present.", wrongPassword: "Wrong password.", wrongToken: "Wrong API token.",
     live: "Live", close: "Close live view", edit: "Edit", editTitle: "Edit the camera", liveLost: "Stream lost, retrying…",
     displayName: "Name (optional, used in Home Assistant)",
-    addToHA: "Add to Home Assistant", docs: "Documentation", otherLang: "Français",
+    addToHA: "Add to Home Assistant", docs: "Documentation", showPassword: "Show the password",
   },
 };
 const $ = id => document.getElementById(id);
@@ -198,7 +205,8 @@ function setLanguage(choice) {
   t = texts[lang];
   document.documentElement.lang = lang;
   for (const element of document.querySelectorAll("[data-t]")) element.textContent = t[element.dataset.t];
-  $("lang").textContent = t.otherLang;
+  for (const button of document.querySelectorAll("[data-lang]")) button.setAttribute("aria-pressed", button.dataset.lang === lang);
+  for (const eye of document.querySelectorAll(".eye")) eye.setAttribute("aria-label", t.showPassword);
   $("add-title").textContent = editing ? t.editTitle : t.addTitle;
   $("add-submit").textContent = editing ? t.save : t.add;
 }
@@ -207,9 +215,31 @@ let rtspPassword = "";
 let editing = null; // the camera being edited
 let cameras = [];
 const urlsOpen = new Set(); // hosts whose stream addresses are unfolded, kept across refreshes
+// An eye button after each password field shows what was typed.
+for (const input of document.querySelectorAll('input[type="password"]')) {
+  const box = document.createElement("div");
+  box.className = "pw";
+  input.replaceWith(box);
+  const eye = document.createElement("button");
+  eye.type = "button";
+  eye.className = "eye";
+  eye.setAttribute("aria-pressed", "false");
+  eye.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">'
+    + '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><line class="slash" x1="3" y1="3" x2="21" y2="21"/></svg>';
+  eye.onclick = () => {
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    eye.setAttribute("aria-pressed", show);
+  };
+  box.append(input, eye);
+}
+// Typed passwords are hidden again once a form is sent.
+document.addEventListener("submit", () => {
+  for (const eye of document.querySelectorAll('.eye[aria-pressed="true"]')) eye.click();
+}, true);
 setLanguage(localStorage.getItem("lang") || (navigator.language.toLowerCase().startsWith("fr") ? "fr" : "en"));
-$("lang").onclick = () => {
-  setLanguage(lang === "fr" ? "en" : "fr");
+for (const button of document.querySelectorAll("[data-lang]")) button.onclick = () => {
+  setLanguage(button.dataset.lang);
   localStorage.setItem("lang", lang);
   render();
 };
