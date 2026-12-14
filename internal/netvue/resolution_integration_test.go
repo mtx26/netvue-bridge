@@ -16,7 +16,7 @@ import (
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
-	"github.com/mtx26/netvue-ha/internal/netvue/netvuetest"
+	"github.com/mtx26/netvue-bridge/internal/netvue/netvuetest"
 )
 
 func TestContinuousReaderResolutionChange(t *testing.T) {

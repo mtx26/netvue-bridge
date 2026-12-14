@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mtx26/netvue-ha/internal/netvue"
+	"github.com/mtx26/netvue-bridge/internal/netvue"
 )
 
 func TestRunCommandSanitizesSessionErrors(t *testing.T) {

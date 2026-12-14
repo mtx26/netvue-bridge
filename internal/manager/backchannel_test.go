@@ -14,8 +14,8 @@ import (
 	"github.com/bluenviron/gortsplib/v5/pkg/base"
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
-	"github.com/mtx26/netvue-ha/internal/netvue"
-	"github.com/mtx26/netvue-ha/internal/netvue/netvuetest"
+	"github.com/mtx26/netvue-bridge/internal/netvue"
+	"github.com/mtx26/netvue-bridge/internal/netvue/netvuetest"
 	"github.com/pion/rtp"
 )
 

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mtx26/netvue-ha/internal/netvue/netvuetest"
+	"github.com/mtx26/netvue-bridge/internal/netvue/netvuetest"
 )
 
 // Each publisher and decoder has exactly one owner; cleanup also waits for it.

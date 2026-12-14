@@ -8,7 +8,7 @@ COPY . .
 ARG VERSION=dev
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -trimpath -buildvcs=false \
-    -ldflags="-s -w -X github.com/mtx26/netvue-ha/internal/manager.Version=${VERSION}" \
+    -ldflags="-s -w -X github.com/mtx26/netvue-bridge/internal/manager.Version=${VERSION}" \
     -o /out/netvue-bridge ./cmd/netvue-bridge
 
 # Minimal static LGPL FFmpeg: only the raw PCM -> AAC-LC/ADTS encode of the
@@ -38,7 +38,7 @@ RUN rm -f /etc/apt/sources.list.d/debian.sources \
     && install -d -o 10001 -g 10001 /data
 COPY --from=ffmpeg /ffmpeg/ffmpeg /usr/local/bin/ffmpeg
 COPY --from=build /out/netvue-bridge /netvue-bridge
-LABEL org.opencontainers.image.source="https://github.com/mtx26/netvue-ha"
+LABEL org.opencontainers.image.source="https://github.com/mtx26/netvue-bridge"
 USER 10001:10001
 # A new volume on /data takes this owner: the saved cameras (NETVUE_CAMERAS_FILE).
 VOLUME /data

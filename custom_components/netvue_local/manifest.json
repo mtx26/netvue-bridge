@@ -15,10 +15,10 @@
     "ffmpeg",
     "stream"
   ],
-  "documentation": "https://github.com/mtx26/netvue-ha/blob/main/docs/README.md",
+  "documentation": "https://github.com/mtx26/netvue-bridge/blob/main/docs/README.md",
   "integration_type": "hub",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/mtx26/netvue-ha/issues",
+  "issue_tracker": "https://github.com/mtx26/netvue-bridge/issues",
   "single_config_entry": true,
   "version": "0.21.0"
 }

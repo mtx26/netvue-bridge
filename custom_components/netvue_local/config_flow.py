@@ -32,7 +32,7 @@ from .frigate import TRACKED_OBJECTS
 from .rtsp import stream_name_for_host, stream_name_for_serial, validate_host
 from .turn import async_get_turn_credentials
 
-TURN_GUIDE_URL = "https://github.com/mtx26/netvue-ha/wiki/acces-distant"
+TURN_GUIDE_URL = "https://github.com/mtx26/netvue-bridge/wiki/acces-distant"
 _TURN_SCHEMA = vol.Schema({
     vol.Optional(CONF_TURN_KEY_ID): str,
     vol.Optional(CONF_TURN_API_TOKEN): TextSelector(

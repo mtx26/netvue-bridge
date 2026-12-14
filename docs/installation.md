@@ -12,7 +12,7 @@ caméras. Compter une quinzaine de minutes.
   `default_config:`).
 - Ports locaux libres sur ce nœud : `8554` (RTSP du pont) et `8765` (API du
   pont), plus ceux de Frigate (voir [Frigate](./frigate.md)).
-- Dépôt GitHub `mtx26/netvue-ha` public (HACS) et image
+- Dépôt GitHub `mtx26/netvue-bridge` public (HACS) et image
   `ghcr.io/mtx26/netvue-bridge-go` publique (Portainer la télécharge sans
   identifiants).
 
@@ -48,7 +48,7 @@ Home Assistant, qui les envoie au pont.
 ## 3. Installer Netvue Local avec HACS
 
 1. **HACS → Intégrations → ⋮ → Dépôts personnalisés** : ajouter
-   `https://github.com/mtx26/netvue-ha`, catégorie **Intégration**.
+   `https://github.com/mtx26/netvue-bridge`, catégorie **Intégration**.
 2. Installer **Netvue Local**, puis redémarrer Home Assistant.
 
 ## 4. Configurer l'intégration
@@ -90,6 +90,27 @@ HA, intégration Frigate puis, au choix, alertes sur les téléphones.
 - **Netvue Local** : mettre à jour dans HACS puis redémarrer Home Assistant.
 - Mettre à jour la stack et l'intégration ensemble quand les notes de version
   le demandent.
+
+### Dépôt renommé `netvue-ha` → `netvue-bridge`
+
+Le dépôt GitHub `mtx26/netvue-ha` s'appelle maintenant `mtx26/netvue-bridge` ;
+l'ancienne adresse redirige vers la nouvelle. L'intégration garde son domaine
+`netvue_local`, son dossier `custom_components/netvue_local` et l'image
+`ghcr.io/mtx26/netvue-bridge-go` : appareils, entités et automatisations ne
+changent pas.
+
+HACS repère un dépôt par son identifiant GitHub et reprend le nouveau nom à la
+vérification suivante (code de HACS 2.x, pas encore observé sur une
+installation). Si HACS ne propose plus de mise à jour :
+
+1. **HACS → ⋮ → Dépôts personnalisés** : ajouter
+   `https://github.com/mtx26/netvue-bridge`, catégorie **Intégration**. HACS
+   rattache l'adresse à l'entrée existante (même identifiant).
+2. Télécharger la mise à jour, puis redémarrer Home Assistant.
+
+Ne pas **désinstaller** Netvue Local dans HACS pour changer d'adresse : cela
+supprime les fichiers de l'intégration et l'entrée Netvue Bridge échoue
+jusqu'à la réinstallation (ses caméras et entités restent enregistrées).
 
 ### Passage à la version 0.6.0 de l'intégration
 

@@ -21,7 +21,7 @@ TURN pour l'accès distant.
 
 1. Dans Portainer, déployer [deployment/go-stack.yaml](deployment/go-stack.yaml)
    avec `NETVUE_NODE` (nœud de HA) et `NETVUE_SOURCE` (IPv4 LAN du nœud).
-2. Dans HACS, ajouter le dépôt `https://github.com/mtx26/netvue-ha`
+2. Dans HACS, ajouter le dépôt `https://github.com/mtx26/netvue-bridge`
    (catégorie Intégration), installer **Netvue Local**, redémarrer HA.
 3. **Paramètres → Appareils et services → Ajouter une intégration → Netvue
    Local** (clé TURN facultative).

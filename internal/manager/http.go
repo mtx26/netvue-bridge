@@ -11,16 +11,16 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/mtx26/netvue-ha/internal/netvue"
+	"github.com/mtx26/netvue-bridge/internal/netvue"
 )
 
 // Version identifies the build; the image sets it with
-// -ldflags "-X github.com/mtx26/netvue-ha/internal/manager.Version=<commit>".
+// -ldflags "-X github.com/mtx26/netvue-bridge/internal/manager.Version=<commit>".
 var Version = "dev"
 
 // revision rises with every change to the bridge's code (checked by CI): Home
 // Assistant flags a bridge older than the revision it was written with.
-const revision = 1
+const revision = 2
 
 type statusResponse struct {
 	Version  string   `json:"version"`

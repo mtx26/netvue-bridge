@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mtx26/netvue-ha/internal/netvue/netvuetest"
+	"github.com/mtx26/netvue-bridge/internal/netvue/netvuetest"
 )
 
 // Loopback group of this package's simulated cameras.
@@ -84,7 +84,7 @@ func bridgeBinary(t *testing.T) string {
 		if race {
 			args = append(args, "-race")
 		}
-		args = append(args, "-o", buildPath, "github.com/mtx26/netvue-ha/cmd/netvue-bridge")
+		args = append(args, "-o", buildPath, "github.com/mtx26/netvue-bridge/cmd/netvue-bridge")
 		command := exec.Command("go", args...)
 		if output, err := command.CombinedOutput(); err != nil {
 			buildErr = fmt.Errorf("go build: %v: %s", err, output)
