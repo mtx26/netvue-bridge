@@ -406,8 +406,23 @@ Implémentation (Q6 levée pour le développement isolé) :
   indisponibilité puis reprise, changement d'adresse, retrait sans
   suppression, nom changé dans Frigate) ; côté HA, seul écrivain, adoption
   d'une caméra ajoutée par HA, caméra décochée.
-- Non fait : essai contre un vrai Frigate jetable, flux go2rtc créé par le
-  pont, bascule de l'installation réelle (#24).
+- Essai contre un vrai Frigate 0.18.4 jetable (image épinglée par la stack,
+  réseau Docker interne, Frigate partageant l'espace réseau du pont, un
+  simulateur) : sans URL aucune requête ; `link` crée la caméra (une
+  lecture, une écriture, une relecture) et Frigate lit le flux (5 i/s) ;
+  renommage par `friendly_name` seul, sans redémarrage de Frigate ; rejeu
+  après redémarrage sans écriture ; conflits `key_exists` et
+  `renamed_in_frigate` sans écriture ; `adopt` d'une caméra sous une autre
+  clé ; Frigate arrêté puis relancé : `unavailable`, liaison 60 s plus tard,
+  sans boucle ; lien retiré et caméras supprimées : configuration identique.
+  Défaut trouvé et corrigé : Frigate 0.18 laisse `detect.enabled` à faux,
+  les caméras ajoutées (pont et HA) ne détectaient rien. Non couverts :
+  `stream_in_use` et qualité `sd` en réel.
+- Revue : une relecture impossible faisait planifier la caméra suivante sur
+  une configuration vide (écrasement d'une caméra de Frigate), et une course
+  de données sur la clé : corrigées avec tests.
+- Non fait : flux go2rtc créé par le pont, bascule de l'installation réelle
+  (#24).
 
 ## #28 — Canaux stable et développement
 
