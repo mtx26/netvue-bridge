@@ -152,8 +152,9 @@ mise à jour suivante (30 s au plus).
 ## Interface web
 
 `http://<adresse de --listen>/` ouvre une interface en français ou en anglais
-(selon le navigateur, puis le bouton de langue, retenu par le navigateur),
-avec ou sans Home Assistant. Chaque caméra y a sa carte, avec une pastille
+(selon le navigateur, puis le choix FR | EN de l'en-tête, retenu par le navigateur),
+avec ou sans Home Assistant. Un œil dans chaque champ de mot de passe affiche la
+saisie. Chaque caméra y a sa carte, avec une pastille
 (en ligne, instable, hors ligne) ; sa dernière erreur n'est affichée que
 tant qu'elle ne va pas bien. L'interface permet de :
 
