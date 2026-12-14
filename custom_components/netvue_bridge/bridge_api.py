@@ -23,7 +23,7 @@ from .rtsp import rtsp_password, stream_url_from_name, validate_host
 API_URL = "http://127.0.0.1:8765"
 # Revision of the bridge's code (status "revision") this integration was written
 # with: the bridge raises it with every change, and CI keeps both equal.
-BRIDGE_REVISION = 4
+BRIDGE_REVISION = 5
 REQUEST_TIMEOUT = 5
 DISCOVERY_TIMEOUT = 30
 
