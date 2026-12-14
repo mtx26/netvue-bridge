@@ -31,6 +31,11 @@ Preuves :
 | VLC (live555) | Lecture | RTSP/TCP | — | Non testé |
 | OBS Studio | Source média | RTSP/TCP | — | Non testé |
 | NAS (Synology, QNAP…) | Enregistrement | RTSP/TCP avec identifiants | — | Non testé |
+| Chromium (Playwright 1.49) | Interface web : compte, caméras, direct | `http://<pont>:8765/` | Parcours complet ; réponse MP4 fragmenté reçue, image non décodée (Chromium libre sans H.264) | Synthétique, réseau Docker interne (#23) |
+| Chrome, Edge, Firefox | Direct de l'interface web | MP4 fragmenté continu | Attendu | Non testé |
+| Safari, iOS | Direct de l'interface web | MP4 fragmenté continu, sans `Range` | Probablement refusé | Non testé |
+| Home Assistant OS (Supervisor) | Application du pont | Construction locale, réseau de l'hôte | Pont sous son propre utilisateur, caméra gardée au redémarrage | Supervisor simulé (`scripts/ha-app-check.sh`, #17) ; vrai HA OS non testé |
+| Blueprint SgtBatten 0.14.0.2y | Alertes Frigate classiques | MQTT `frigate/reviews` | Filtres confirmés, écarts listés | Synthétique, HA 2026.11.2 réel hors Internet ([alertes](./alerts-comparison.md#rejeu)) |
 | Clients qui exigent ONVIF | Profils ONVIF | Sortie `onvif` d'un go2rtc qui lit le pont | Possible, sans micro ni découverte automatique (voir plus bas) | Doc tierce |
 
 ## Reproduire un essai
