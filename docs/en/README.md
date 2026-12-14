@@ -79,6 +79,11 @@ Home Assistant on another machine:
 2. In Home Assistant, enter the bridge URL and the token under
    **Reconfigure → Connection to the bridge**.
 
+Netvue Bridge then stops offering the cameras to Frigate: a Frigate next to
+Home Assistant would read `127.0.0.1`, where the bridge is not. Add them to
+the Frigate on the bridge's machine, or to another Frigate with the RTSP
+credentials below.
+
 The token travels in clear over HTTP and RTSP is not encrypted, so stay on
 the LAN or use a VPN. Never expose these ports to the Internet.
 
@@ -184,7 +189,9 @@ cause.
     together with the GitHub release that HACS offers;
   - `edge` and `sha-<commit>` follow `main`.
   - Bridge and integration of the same `X.Y.Z` go together; a newer bridge
-    works too.
+    works too, except with Netvue Local 0.21.0, which silently removes the
+    cameras added in the bridge's web interface: migrate the integration
+    before updating the bridge (or moving to `edge`).
 - **Bridge**: to stay on a version or go back, set
   `ghcr.io/mtx26/netvue-bridge-go:X.Y.Z`. Before the stable channel, use
   `sha-<commit>` of a commit pushed to `main` whose CI passed (check GHCR).
@@ -194,10 +201,12 @@ cause.
 - **From Netvue Local (0.21.0 and earlier)**: back up Home Assistant, update
   in HACS, restart, then **Add integration → Netvue Bridge**. The wizard
   migrates the Netvue Local entry for good: cameras, devices, entity ids,
-  names, alert options, bridge connection and TURN are kept, and so are
-  automations and dashboards. An interrupted migration resumes at the next
+  names, alert options and TURN are kept, and so are automations and
+  dashboards. A copy of the old entry, TURN key included, stays in
+  `.storage/netvue_bridge.migration`: delete it after changing that key. An interrupted migration resumes at the next
   start. Then delete the old `custom_components/netvue_local` folder.
-  Before the migration, never use the "integration not found" repair's
+  Do not uninstall the old version in HACS before the migration. Before the
+  migration, never use the "integration not found" repair's
   button that removes old configurations: it deletes the entry, its devices
   and entities. Entries from before 0.6 need Netvue Local 0.21.0 first.
 - Details: [installation.md](../installation.md#versions-et-vérification).
