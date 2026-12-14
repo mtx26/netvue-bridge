@@ -256,7 +256,7 @@ Ne considère pas qu'un bug a disparu simplement parce qu'il n'apparaît plus pe
 
 Caméra Netvue connue :
 
-192.168.101.2
+`<IPv4 de la caméra de développement>`, fournie par l'utilisateur ; la contacter exige l'autorisation explicite décrite dans `AGENTS.md`.
 
 Elle se trouve sur le réseau local du serveur Debian.
 

@@ -112,6 +112,14 @@ cameras:
       width: 640
       height: 360
       fps: 5
+    objects:
+      track: [person, car, dog, cat]
+    motion:
+      mask: # clock and logo of the image
+        timestamp:
+          coordinates: 0.02,0.02,0.37,0.02,0.37,0.13,0.02,0.13
+        logo:
+          coordinates: 0.8,0.02,0.98,0.02,0.98,0.13,0.8,0.13
 ```
 
 Standalone go2rtc (from go2rtc's documentation, not tried with the bridge):
@@ -126,8 +134,8 @@ sub-stream `_sd` (360p, no sound) for detection. On a weak Wi-Fi link, add
 the camera in SD only: one 360p stream then serves both.
 
 **Audio**: the camera's sound comes with the HD stream. The microphone goes
-through Home Assistant's player (Labs → Two-way audio, HTTPS). The camera is
-half-duplex, and only Vigil cameras are confirmed.
+through Home Assistant's player (Labs → Two-way audio, HTTPS). According to the
+app (APK), the camera is half-duplex; only Vigil cameras are confirmed.
 
 ## 4. Frigate and optional generative AI
 
@@ -174,7 +182,7 @@ cause.
     works too.
 - **Bridge**: to stay on a version or go back, set
   `ghcr.io/mtx26/netvue-bridge-go:X.Y.Z`. Before the stable channel, use
-  `sha-<commit of the tag>`.
+  `sha-<commit>` of a commit pushed to `main` whose CI passed (check GHCR).
 - **Netvue Local**: in HACS, **Redownload** and pick the version, then
   restart Home Assistant.
 - Details: [installation.md](../installation.md#versions-et-vérification).
@@ -187,7 +195,7 @@ reuse it, commercially too, if you keep the copyright and licence notice.
 
 Third-party components keep their own licences:
 
-- Go libraries: gortsplib, mediacommon, pion and astits under MIT; Google
+- Go libraries: gortsplib, mediacommon, pion, astits and go-astikit under MIT; Google
   uuid, gorilla/websocket and golang.org/x under BSD.
 - The bridge image ships FFmpeg, built without GPL parts, under the LGPL 2.1
   or later, on a Debian `bookworm-slim` base with its own package licences.

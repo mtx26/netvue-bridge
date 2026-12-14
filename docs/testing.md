@@ -190,8 +190,12 @@ build, fuzz 10 000 exécutions par cible, actionlint, `govulncheck`), `ha`
 (ruff + pytest, sous HA 2026.11 et 2026.12), `build` + `integration`
 (binaires compilés une fois ; RTSP/FFmpeg, backchannel/audio, E2E ; aucun `SKIP`
 toléré), `docker` (image construite, démarrée, `/api/v1/status`, rendu de la
-stack Portainer sans déploiement). `publish` n'a lieu que sur `main` après
-succès de tous les jobs ; jamais sur PR, aucun déploiement automatique.
+stack Portainer sans déploiement, sur amd64 et arm64). `publish` n'a lieu
+qu'après succès de tous les jobs : sur `main` (images `edge`, `sha-<commit>`)
+et sur un tag `vX.Y.Z` (image `X.Y.Z`, `latest`, puis job `release` qui crée
+la release suivie par HACS ; voir
+[canaux](installation.md#versions-et-vérification)). Jamais sur PR, aucun
+déploiement automatique.
 
 Sur une PR, les jobs `build`, `integration` et `docker` sont ignorés uniquement
 si tous les fichiers modifiés sont sous `docs/`, `findings/` ou `README.md`.

@@ -27,3 +27,5 @@ services:
 
 volumes:
   netvue-bridge-data:
+    # Same volume name whatever the Compose project or Portainer stack.
+    name: netvue-bridge-data

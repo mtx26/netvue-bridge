@@ -56,9 +56,10 @@ logiciel :
    - **première image** : le flux s'ouvre ;
    - **lecture stable** : plusieurs minutes sans coupure.
 
-Seuls le RTSP direct et le backchannel sont couverts. Le pont ne sert ni MP4,
-ni HLS, ni JPEG : ces sorties viennent du go2rtc de HA ou de Frigate, et
-leurs défauts relèvent de ces logiciels.
+Seuls le RTSP direct et le backchannel sont couverts. Le pont ne sert ni HLS
+ni JPEG, et son MP4 fragmenté ne sert qu'à son interface web : ces sorties
+viennent du go2rtc de HA ou de Frigate, et leurs défauts relèvent de ces
+logiciels.
 
 ## ONVIF ([#20](https://github.com/mtx26/netvue-bridge/issues/20))
 

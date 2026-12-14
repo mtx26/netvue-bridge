@@ -66,10 +66,10 @@ web dont le nom pointerait vers la boucle locale (DNS rebinding) ne peut pas
 l'utiliser. Avec ce fichier (un secret Docker,
 au moins 16 caractères), chaque requête doit porter
 `Authorization: Bearer <jeton>` (401 sinon, boucle locale comprise) et
-`--listen` peut viser une autre interface : `0.0.0.0:8765` pour un Home
+`--listen` peut viser toutes les interfaces : `0.0.0.0:8765` pour un Home
 Assistant sur une autre machine. Le contrôle de santé de l'image lit le même
-fichier et interroge `127.0.0.1:8765` : une IP précise dans `--listen` le rend
-`unhealthy`, seules `0.0.0.0` et la boucle locale conviennent. Le jeton
+fichier et interroge `127.0.0.1:8765` : `--listen` et `--rtsp-listen`
+n'acceptent donc que `127.0.0.1` ou toutes les interfaces (`0.0.0.0`, `::`). Le jeton
 circule en clair en HTTP : entre deux machines, passer par un proxy inverse
 TLS (URL `https://` dans HA) ou un VPN.
 
@@ -82,11 +82,14 @@ boucle locale du pont, comme Frigate dans la même pile, n'en ont pas besoin.
 Le RTSP n'est pas chiffré : réservé au LAN ou à un VPN. Ne jamais relayer le
 port 8554 depuis la machine du pont (proxy, redirection) : le relais serait un
 lecteur local, dispensé d'identifiants. Le journal de débogage de FFmpeg dans
-HA peut afficher l'URL avec ce mot de passe de lecture.
+HA peut afficher l'URL avec ce mot de passe. Il ne permet pas d'administrer
+le pont, mais il donne la lecture **et** le backchannel : son détenteur peut
+parler par le haut-parleur de la caméra (HA distant avec micro en a besoin).
+Ne le confier qu'à des lecteurs de confiance.
 
 | Méthode et chemin | Rôle |
 |---|---|
-| `GET /api/v1/status` | `{"version": "…", "revision": 1, "cameras": [...]}` : version du pont, révision de son code et état de toutes les caméras |
+| `GET /api/v1/status` | `{"version": "…", "revision": 2, "cameras": [...]}` : version du pont, révision de son code et état de toutes les caméras |
 | `GET /api/v1/cameras/{host}` | État d'une caméra (404 si absente) |
 | `POST /api/v1/cameras` | Ajoute `{host, stream_name, quality}` et démarre ; `quality` vaut `hd` (par défaut) ou `sd` ; idempotent (202 si ajoutée, 200 si déjà présente, 409 si présente avec un autre nom ou une autre qualité) |
 | `POST /api/v1/cameras/{host}/start` | Relance une session arrêtée ou en échec |
@@ -144,7 +147,8 @@ permet de :
 - voir l'état et le diagnostic de chaque caméra ;
 - ouvrir le direct HD ou SD ;
 - copier les URL RTSP. Hors boucle locale, ces URL portent l'utilisateur
-  `netvue` et son mot de passe dérivé du jeton.
+  `netvue` et son mot de passe dérivé du jeton, qui permet aussi de parler
+  par la caméra (backchannel).
 
 Elle demande `NETVUE_CAMERAS_FILE` (posé par la stack). Sans ce fichier, `/`
 répond 404.
@@ -198,8 +202,8 @@ MP4 fragmenté pour l'élément `<video>`, sans réencodage.
   iOS ne sont pas vérifiés : ce flux sans fin, sans requêtes partielles,
   risque de leur échapper.
 
-`version` est fixée à la compilation (le commit pour l'image publiée, `dev`
-sinon) et journalisée au démarrage. `revision` (entier, `revision` dans
+`version` est fixée à la compilation (`X.Y.Z` pour une release, le commit
+pour `edge`, `dev` sinon) et journalisée au démarrage. `revision` (entier, `revision` dans
 `internal/manager/http.go`) augmente de un à chaque version du code du pont
 (fichiers Go hors tests sous `cmd/` et `internal/`), d'elle-même avec le hook
 `pre-commit` (voir [Tests](testing.md#démarrer)) ; Netvue Local demande la
@@ -216,7 +220,8 @@ tentatives.
 
 ## Serveur RTSP
 
-`127.0.0.1:8554`, TCP, comme une caméra IP :
+`127.0.0.1:8554` (ou toutes les interfaces avec `--rtsp-listen`, voir plus
+haut), TCP, comme une caméra IP :
 
 - `/<stream_name>` : H.264 1080p (360p en qualité `sd`), son, et backchannel
   ONVIF Opus offert aux lecteurs qui le demandent (seulement si la caméra a

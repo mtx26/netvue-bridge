@@ -174,7 +174,8 @@ conservés.
   - le blueprint pour les alertes classiques ;
   - dans Netvue Local : verdict JSON, retrait d'une fausse alerte, attente
     bornée de l'IA, livraison prioritaire et alertes de perte de flux.
-- Aucune bascule : le rejeu MQTT synthétique du blueprint reste à faire.
+- Aucune bascule. Rejeu MQTT synthétique du blueprint fait (section Rejeu de
+  la comparaison).
 
 ## #29 — Guides français et anglais (début)
 

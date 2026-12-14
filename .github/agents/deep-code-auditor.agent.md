@@ -55,7 +55,7 @@ Architecture actuelle :
 
 Caméra réelle disponible :
 
-192.168.101.2
+`<IPv4 de la caméra de développement>`, fournie par l'utilisateur ; la contacter exige l'autorisation explicite décrite dans `AGENTS.md`.
 
 La caméra est accessible depuis le réseau local du serveur Debian.
 
@@ -439,11 +439,11 @@ Ne récupère pas de secrets pour les publier dans le rapport.
 
 # TESTS SUR CAMÉRA RÉELLE
 
-Caméra explicitement autorisée :
+Caméra de développement :
 
-192.168.101.2
+`<IPv4 de la caméra de développement>`, fournie par l'utilisateur.
 
-Tu peux effectuer ponctuellement des tests actifs sur cette caméra depuis le serveur Debian lorsque cela apporte une preuve technique utile.
+Un test actif sur cette caméra exige l'autorisation explicite décrite dans `AGENTS.md`.
 
 Opérations autorisées :
 

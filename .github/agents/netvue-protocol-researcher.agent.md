@@ -220,7 +220,7 @@ Utiliser des tests basés sur des données réellement observées lorsque celles
 
 La caméra de développement est :
 
-192.168.101.2
+`<IPv4 de la caméra de développement>`, fournie par l'utilisateur ; la contacter exige l'autorisation explicite décrite dans `AGENTS.md`.
 
 Elle est accessible depuis le serveur Debian via l'accès SSH déjà configuré.
 

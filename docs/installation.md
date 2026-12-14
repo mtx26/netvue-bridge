@@ -57,7 +57,7 @@ NETVUE_SOURCE=192.168.10.10 docker compose -f deployment/compose.yaml up -d
 Dans Portainer, le même fichier se déploie comme stack d'un environnement
 Docker autonome (**Stacks → Add stack**). Réseau host (découverte des caméras
 par diffusion LAN) ; API et RTSP restent sur `127.0.0.1` ; les caméras sont
-gardées dans le volume `netvue-bridge-data` et reviennent quand le conteneur
+gardées dans le volume nommé `netvue-bridge-data` et reviennent quand le conteneur
 est recréé. Le pont est relancé s'il s'arrête ; un pont bloqué apparaît
 `unhealthy` dans `docker ps` et Portainer (seul Swarm le remplace).
 
@@ -182,6 +182,14 @@ cameras:
       width: 640
       height: 360
       fps: 5
+    objects:
+      track: [person, car, dog, cat]
+    motion:
+      mask: # clock and logo of the image
+        timestamp:
+          coordinates: 0.02,0.02,0.37,0.02,0.37,0.13,0.02,0.13
+        logo:
+          coordinates: 0.8,0.02,0.98,0.02,0.98,0.13,0.8,0.13
 ```
 
 go2rtc autonome (documentation de go2rtc, non essayé avec le pont) :
@@ -311,7 +319,8 @@ de développement, donner `…:edge` à `NETVUE_BRIDGE_IMAGE`.
 
 - Pont :
   - `NETVUE_BRIDGE_IMAGE=ghcr.io/mtx26/netvue-bridge-go:X.Y.Z` ;
-  - pour une version antérieure au canal stable : `…:sha-<commit du tag>` ;
+  - pour une version antérieure au canal stable : `…:sha-<commit>` d'un
+    commit poussé sur `main` dont la CI a réussi (vérifier sur GHCR) ;
   - puis mettre à jour la stack.
 - Intégration : dans HACS, **Retélécharger** et choisir la version, puis
   redémarrer HA.
