@@ -72,7 +72,7 @@ Accès et droits, sans colonne média :
 
 | Logiciel | HD | SD | Audio | Micro | Enregistrement | Relecture | Reprise | Simultané | Limites |
 |---|---|---|---|---|---|---|---|---|---|
-| go2rtc 1.10.0 autonome | isolé [R] | isolé [R] | isolé [R] | partiel [E] | — | — | isolé [R] | isolé [E] | Micro poussé par son API : passe ; réoffert à un client RTSP (`?backchannel=1`) : échec, une fois en boucle de reconnexion [E] ; son WebRTC et MJPEG à transcoder |
+| go2rtc 1.10.0 autonome | isolé [R] | isolé [R] | isolé [R] | partiel [E] | — | — | isolé [R] | isolé [E] | Micro poussé par son API : passe ; réoffert à un client RTSP (`?backchannel=1`) : au troisième client sur un flux resté lu, go2rtc configure deux fois le backchannel, le pont refuse (400) et go2rtc se reconnecte sans délai jusqu'à son redémarrage. Depuis 0.25.1, le pont retient 1 s chaque 400 : 1 reconnexion par seconde au lieu de 400 à 860 (`TestRTSPServerDelaysABadRequest`). Défaut de go2rtc, signalé en amont ([go2rtc#2860](https://github.com/AlexxIT/go2rtc/issues/2860), [#62](https://github.com/mtx26/netvue-bridge/issues/62)) ; son WebRTC et MJPEG à transcoder |
 | MediaMTX 1.22.1 | isolé [R] | isolé [R] | isolé [R] | incompatible [R] | isolé [R] | isolé [R] | partiel [R] | isolé [R] | Pas de backchannel ; `alwaysAvailable` refusé sur la HD (AAC à 8 kHz) ; seul relais testé qui sert l'UDP |
 
 ## Home Assistant

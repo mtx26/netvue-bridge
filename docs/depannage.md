@@ -156,6 +156,12 @@ sessions). Le pont réessaie toutes les minutes ; la cause est dans l'attribut
   le premier n'a pas fait une pause de 1 s.
 - La caméra coupe son propre micro pendant qu'on parle (demi-duplex) : c'est
   normal.
+- Avec go2rtc 1.10.0 (HA 2026.12.2), au troisième micro sur un flux resté
+  ouvert (reproduit avec des clients RTSP à backchannel, pas avec le micro du
+  navigateur), go2rtc peut se reconnecter au pont chaque seconde
+  (`can't add track error="wrong response on SETUP"`, puis `start from CONN
+  state` ou `EOF`) et le direct reste coupé : redémarrer go2rtc ou HA. Défaut
+  de go2rtc, corrigé après 1.10.0 ([compatibilité](./compatibility.md)).
 
 ### Le micro ou la vidéo marche sur le LAN mais pas à distance
 

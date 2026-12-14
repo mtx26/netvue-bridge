@@ -1,7 +1,10 @@
 package netvue
 
 import (
+	"bufio"
 	"errors"
+	"net"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -357,5 +360,121 @@ func TestRTSPServerAsksReadersOffTheLoopbackForCredentials(t *testing.T) {
 	// The microphone's backchannel works with the credentials.
 	if _, err := readTestRTSP(t, "rtsp://netvue:reader-secret@"+host+"/camera", true); err != nil {
 		t.Fatalf("reader with credentials: %v", err)
+	}
+}
+
+// rawRTSPClient sends requests one by one, like go2rtc, to replay a sequence
+// that the gortsplib client refuses to send.
+type rawRTSPClient struct {
+	conn    net.Conn
+	reader  *bufio.Reader
+	cseq    int
+	session string
+}
+
+func dialRawRTSP(t *testing.T, address string) *rawRTSPClient {
+	t.Helper()
+	conn, err := net.Dial("tcp", strings.TrimPrefix(address, "rtsp://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return &rawRTSPClient{conn: conn, reader: bufio.NewReader(conn)}
+}
+
+func (client *rawRTSPClient) do(t *testing.T, method base.Method, rawURL, transport string) (*base.Response, error) {
+	t.Helper()
+	u, err := base.ParseURL(rawURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.cseq++
+	header := base.Header{
+		"CSeq":    base.HeaderValue{strconv.Itoa(client.cseq)},
+		"Require": base.HeaderValue{"www.onvif.org/ver20/backchannel"},
+	}
+	if transport != "" {
+		header["Transport"] = base.HeaderValue{transport}
+	}
+	if client.session != "" {
+		header["Session"] = base.HeaderValue{client.session}
+	}
+	request, err := base.Request{Method: method, URL: u, Header: header}.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = client.conn.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := client.conn.Write(request); err != nil {
+		return nil, err
+	}
+	var response base.Response
+	if err := response.Unmarshal(client.reader); err != nil {
+		return nil, err
+	}
+	if session, ok := response.Header["Session"]; ok {
+		client.session, _, _ = strings.Cut(session[0], ";")
+	}
+	return &response, nil
+}
+
+// D1: go2rtc 1.10 sets up the backchannel twice in one session once three
+// backchannel clients of its own came and went. gortsplib answers 400 and
+// closes the connection, and go2rtc reconnects without delay, 400 to 860
+// times a second on a test bench, until it restarts. The 400 waits before it
+// is sent; the other requests and clients do not.
+func TestRTSPServerDelaysABadRequest(t *testing.T) {
+	saved := rtspBadRequestDelay
+	rtspBadRequestDelay = 300 * time.Millisecond
+	t.Cleanup(func() { rtspBadRequestDelay = saved })
+	server, address := startTestRTSPServer(t)
+	main := publishTestStream(t, RTSPOutput{Server: server, Path: "/camera", Backchannel: func(any, *rtp.Packet) {}})
+	au := &mpeg4audio.ADTSPacket{Type: mpeg4audio.ObjectTypeAACLC, SampleRate: 8000, ChannelConfig: 1, AU: []byte{1, 2, 3}}
+	audio, err := (mpeg4audio.ADTSPackets{au}).Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := main.PushAudio(audioFrame{timestamp: 100, payload: audio}, &audioParameters{sampleRate: 8000, channels: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := main.Push(testIDR, 200); err != nil {
+		t.Fatal(err)
+	}
+
+	// The sequence of go2rtc 1.10, from a trace of its loop.
+	client := dialRawRTSP(t, address)
+	for _, step := range []struct {
+		method    base.Method
+		path      string
+		transport string
+		want      base.StatusCode
+	}{
+		{base.Describe, "/camera", "", base.StatusOK},
+		{base.Setup, "/camera/trackID=0", "RTP/AVP/TCP;unicast;interleaved=0-1", base.StatusOK},
+		{base.Setup, "/camera/trackID=1", "RTP/AVP/TCP;unicast;interleaved=2-3", base.StatusOK},
+		{base.Setup, "/camera/trackID=2", "RTP/AVP/TCP;unicast;interleaved=4-5", base.StatusOK},
+		{base.Setup, "/camera/trackID=2", "RTP/AVP/TCP;unicast;interleaved=4-5", base.StatusBadRequest},
+	} {
+		start := time.Now()
+		response, err := client.do(t, step.method, address+step.path, step.transport)
+		if err != nil || response.StatusCode != step.want {
+			t.Fatalf("%s %s = %v, %v; want %d", step.method, step.path, response, err, step.want)
+		}
+		elapsed := time.Since(start)
+		if step.want == base.StatusBadRequest && elapsed < rtspBadRequestDelay {
+			t.Fatalf("400 answered in %v, want %v", elapsed, rtspBadRequestDelay)
+		}
+		if step.want == base.StatusOK && elapsed >= rtspBadRequestDelay {
+			t.Fatalf("%s %s waited %v", step.method, step.path, elapsed)
+		}
+	}
+	if _, err := client.do(t, base.Play, address+"/camera/", ""); err == nil {
+		t.Fatal("the connection stays open after the refused SETUP")
+	}
+	start := time.Now()
+	if response, err := dialRawRTSP(t, address).do(t, base.Describe, address+"/camera", ""); err != nil || response.StatusCode != base.StatusOK {
+		t.Fatalf("DESCRIBE after the refusal = %v, %v", response, err)
+	}
+	if elapsed := time.Since(start); elapsed >= rtspBadRequestDelay {
+		t.Fatalf("the next connection waited %v", elapsed)
 	}
 }
