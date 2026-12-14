@@ -84,7 +84,7 @@ est distribuée en artefact du même lancement que l'image, pas via HACS.
   SSH de diagnostic avait échoué à cause de sa syntaxe ; les lectures simples
   suivantes ont réussi. Le fichier du budget historique existe encore mais
   n'est pas lisible par le compte SSH ; son contenu n'a pas été lu. HA monte
-  `/home/mtx26/homeassistant` dans `/config` et l'intégration personnalisée
+  `$HOME/homeassistant` dans `/config` et l'intégration personnalisée
   existe déjà sur ce chemin. Aucun service n'a été arrêté ou modifié.
 - Un lancement simultané de trois validations Docker a rencontré des délais
   de démarrage MediaMTX et des expirations de tests HA. Les tests HA relancés

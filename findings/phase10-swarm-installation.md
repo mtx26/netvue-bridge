@@ -4,17 +4,17 @@
 
 **PROUVÉ :** une stack Swarm synthétique puis un pilote réel ont fonctionné sur Debian. L'unique connexion autorisée à la caméra 2 a produit du H.264 lu sur Debian et dans Home Assistant. Le budget est consommé et bloqué ; aucune seconde tentative n'a été effectuée.
 
-**État final :** `netvue-pilot_bridge` est à **0/0**, `netvue-pilot_mediamtx` à **1/1**, sur le nœud `debian-server`. MediaMTX écoute uniquement sur `127.0.0.1:8554`, sans port publié par Swarm. Le flux caméra n'est donc plus disponible. Aucun lecteur temporaire Home Assistant ni conteneur synthétique `nv10-*` ne reste.
+**État final :** `netvue-pilot_bridge` est à **0/0**, `netvue-pilot_mediamtx` à **1/1**, sur le nœud `node-1`. MediaMTX écoute uniquement sur `127.0.0.1:8554`, sans port publié par Swarm. Le flux caméra n'est donc plus disponible. Aucun lecteur temporaire Home Assistant ni conteneur synthétique `nv10-*` ne reste.
 
 **NON VÉRIFIÉ :** affichage Generic Camera dans l'interface, disponibilité effective de Stream dans la configuration Home Assistant, visibilité dans l'interface Portainer, fonctionnement prolongé et reconnexions réelles. **Installation permanente non activée** : le pont est arrêté et son budget ne peut pas être réutilisé. Toute nouvelle connexion exige une autorisation distincte.
 
 ## Audit et image
 
-- **PROUVÉ :** Docker Engine **29.7.2**, architecture `amd64`, Swarm actif ; un nœud `debian-server`, Ready/Active/Leader. Home Assistant était actif en réseau host avant et après le test. Le port 8554 était libre avant installation. Mémoire disponible observée : environ 7 462 Mio ; disque disponible : 665 Gio.
+- **PROUVÉ :** Docker Engine **29.7.2**, architecture `amd64`, Swarm actif ; un nœud `node-1`, Ready/Active/Leader. Home Assistant était actif en réseau host avant et après le test. Le port 8554 était libre avant installation. Mémoire disponible observée : environ 7 462 Mio ; disque disponible : 665 Gio.
 - Les services existants étaient dans le même état de réplication avant et après le test ; notamment un service d'initialisation était déjà à 0/1 avant l'intervention. Aucun service existant n'a été modifié.
 - Image locale `netvue-bridge:phase9-179f7438`, ID `sha256:0132828e026ed0ab71f9ec9c3305a5c2f73fba0cbe959e59da906a2cc4f9eebc`, Python 3.13.5 / PyAV 16.1.0, UID/GID 10001. Les empreintes de toutes les sources Python, de `requirements.txt`, du Dockerfile, de la stack, de MediaMTX et du scénario synthétique concordaient avec la copie Debian de phase 9 ; aucune reconstruction nécessaire.
 - MediaMTX officiel `1.21.4`, digest Linux amd64 `sha256:456791fae0607e00d4f7105fd4048e1b9bb9c5cb43e0fe0cb55e3beeea023f15`. Aucune image n'a été publiée sur un registre.
-- Un nouveau répertoire dédié `/home/mtx26/netvue-pilot-phase10-179f7438` contient la configuration copiée et le budget neuf ; aucun ancien état ni donnée vidéo réelle n'a été repris. Le répertoire parent est privé ; le répertoire d'état est accessible à l'UID 10001 via son bind mount.
+- Un nouveau répertoire dédié `$HOME/netvue-pilot-phase10-179f7438` contient la configuration copiée et le budget neuf ; aucun ancien état ni donnée vidéo réelle n'a été repris. Le répertoire parent est privé ; le répertoire d'état est accessible à l'UID 10001 via son bind mount.
 
 ## Validation synthétique Swarm
 
@@ -29,7 +29,7 @@ Un premier budget fictif et un watchdog de 2 s ont produit `watchdog: duration l
 
 ## Pilote réel et budget
 
-Le pilote a été déployé avec l'image locale et `--resolve-image never`, une seule réplique de MediaMTX et le pont initialement à zéro. Les deux services sont contraints à `node.hostname == debian-server`. **PROUVÉ :** réseau host, UID 10001, racine en lecture seule, `cap_drop ALL`, limites configurées et appliquées dans le test Swarm ; la politique du pont est `restart_policy: none`. MediaMTX écoute sur `127.0.0.1:8554` en RTSP/TCP ; les protocoles inutiles et l'enregistrement sont désactivés dans [mediamtx.yml](../deployment/mediamtx.yml). L'inspection Swarm retourne `Endpoint.Ports=null`.
+Le pilote a été déployé avec l'image locale et `--resolve-image never`, une seule réplique de MediaMTX et le pont initialement à zéro. Les deux services sont contraints à `node.hostname == node-1`. **PROUVÉ :** réseau host, UID 10001, racine en lecture seule, `cap_drop ALL`, limites configurées et appliquées dans le test Swarm ; la politique du pont est `restart_policy: none`. MediaMTX écoute sur `127.0.0.1:8554` en RTSP/TCP ; les protocoles inutiles et l'enregistrement sont désactivés dans [mediamtx.yml](../deployment/mediamtx.yml). L'inspection Swarm retourne `Endpoint.Ports=null`.
 
 Le budget persistant a été initialisé avant tout contact, avec **une tentative maximum**. Le pont avait un watchdog de **62 s** ; son parent commence l'arrêt environ 5 s avant l'échéance. Le chronomètre de l'orchestrateur, du lancement de la tâche jusqu'à l'arrêt du pont et des lecteurs, a mesuré **58,528 s**, sous les 90 s autorisées.
 

@@ -201,7 +201,7 @@ class AlertsTests(HassTestCase):
 
     async def test_a_review_is_notified_once_and_the_delay_runs_from_the_last_detection_of_an_object(self):
         await self.create_entry(name="Garage")
-        await self.create_entry(name="Jardin", host="192.168.129.1")
+        await self.create_entry(name="Jardin", host="192.168.101.1")
         mine = self.add_phone("iPhone mtx")
         await self.choose_phones([mine], alert_delay=5)
         start = datetime(2026, 12, 9, 10, 0, tzinfo=alerts.dt_util.UTC)
@@ -268,7 +268,7 @@ class AlertsTests(HassTestCase):
 
     async def test_a_delivery_rings_despite_the_delay_but_not_from_a_camera_not_chosen(self):
         await self.create_entry(name="Garage")
-        jardin = await self.create_entry(name="Jardin", host="192.168.129.1")
+        jardin = await self.create_entry(name="Jardin", host="192.168.101.1")
         mine = self.add_phone("iPhone mtx")
         await self.choose_phones([mine], alert_delay=10, alert_cameras=[jardin.id])
         await self.receive(review(camera="jardin", review_id="first", detections=["a"]))
@@ -653,7 +653,7 @@ class AlertsTests(HassTestCase):
 
     async def test_an_offline_camera_not_chosen_for_alerts_is_not_notified(self):
         await self.create_entry(name="Garage")
-        await self.create_entry(name="Jardin", host="192.168.129.1")
+        await self.create_entry(name="Jardin", host="192.168.101.1")
         mine = self.add_phone("iPhone mtx")
         jardin = next(camera_id for camera_id, camera in self.bridge_entry.subentries.items()
                       if camera.title == "Jardin")
@@ -670,7 +670,7 @@ class AlertsTests(HassTestCase):
 
     async def test_a_poll_before_the_reload_of_a_removed_camera_does_not_fail(self):
         await self.create_entry(name="Garage")
-        jardin = await self.create_entry(name="Jardin", host="192.168.129.1")
+        jardin = await self.create_entry(name="Jardin", host="192.168.101.1")
         mine = self.add_phone("iPhone mtx")
         await self.choose_phones([mine])
         coordinator = self.bridge_entry.runtime_data

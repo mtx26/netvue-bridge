@@ -347,7 +347,7 @@ Go/MediaMTX ont été confirmés par le run CI 44139631957.
 | Suite HA complète localement | Impossible : Home Assistant n'est pas installé. La suite complète a toutefois réussi dans l'image HA épinglée de la CI. |
 | Docker, MediaMTX/FFmpeg local | Indisponibles ; ces tests ont été exécutés dans GitHub Actions. |
 | Mesures CPU/RAM/capacité | Non réalisées : aucun benchmark représentatif multi-flux n'existe dans le dépôt. |
-| Serveur Debian et caméra 192.168.129.2 | Non contactés. Aucune session réelle démarrée. |
+| Serveur Debian et caméra 192.168.101.2 | Non contactés. Aucune session réelle démarrée. |
 
 Les rapports historiques documentent notamment une validation ponctuelle de la
 caméra 2 et une chaîne E2E synthétique dans un environnement Docker. Ces

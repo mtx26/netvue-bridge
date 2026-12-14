@@ -165,7 +165,7 @@ cameras:
   entree:
     zones:
       terrain:
-        coordinates: 0.16,0.49,0.355,0.475,0.355,0.517,0.778,0.651,0.634,0.738,0.634,1,0.17,1
+        coordinates: 0.2,0.5,0.8,0.6,0.8,1,0.2,1
     review:
       alerts:
         required_zones: [terrain]

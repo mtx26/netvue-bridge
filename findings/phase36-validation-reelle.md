@@ -7,7 +7,7 @@ modifier ni redéployer les stacks de production. L'autorisation permettait
 jusqu'à dix connexions caméra de 60 s au plus.
 
 Avant le test, le pont de production et MediaMTX étaient actifs depuis environ
-deux heures. L'API du pont déclarait déjà la caméra `192.168.129.2` en état
+deux heures. L'API du pont déclarait déjà la caméra `192.168.101.2` en état
 `supervising`, et `ss` montrait une connexion TCP établie vers son endpoint
 Netvue. Pour éviter une session concurrente, aucune nouvelle connexion à la
 caméra n'a été ouverte et la session existante n'a pas été interrompue.

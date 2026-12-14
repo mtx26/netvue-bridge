@@ -387,7 +387,7 @@ Le projet dispose d'un serveur Debian accessible par SSH avec les accès déjà 
 
 Caméra Netvue connue :
 
-192.168.129.2
+192.168.101.2
 
 Les diagnostics passifs du serveur sont autorisés dans le cadre du développement.
 

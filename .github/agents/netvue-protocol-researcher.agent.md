@@ -220,7 +220,7 @@ Utiliser des tests basés sur des données réellement observées lorsque celles
 
 La caméra de développement est :
 
-192.168.129.2
+192.168.101.2
 
 Elle est accessible depuis le serveur Debian via l'accès SSH déjà configuré.
 

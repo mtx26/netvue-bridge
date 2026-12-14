@@ -11,7 +11,7 @@ utilisé ; `two_way_audio` reste désactivé par défaut.
 ## Essais
 
 - `ssh home` a fonctionné. Avant les essais, aucune connexion établie vers
-  `192.168.129.2` ni aucun conteneur Netvue concurrent n'était présent.
+  `192.168.101.2` ni aucun conteneur Netvue concurrent n'était présent.
 - Quatre sessions séquentielles, totalisant 84 s : réception seule 12 s
   (capture RTSP démarrée trop tôt, sans mesure exploitable), référence 25 s,
   talk 25 s, référence après talk 22 s. Au moins 15 s séparaient les sessions.

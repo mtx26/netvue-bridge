@@ -55,7 +55,7 @@ Architecture actuelle :
 
 Caméra réelle disponible :
 
-192.168.129.2
+192.168.101.2
 
 La caméra est accessible depuis le réseau local du serveur Debian.
 
@@ -441,7 +441,7 @@ Ne récupère pas de secrets pour les publier dans le rapport.
 
 Caméra explicitement autorisée :
 
-192.168.129.2
+192.168.101.2
 
 Tu peux effectuer ponctuellement des tests actifs sur cette caméra depuis le serveur Debian lorsque cela apporte une preuve technique utile.
 

@@ -18,7 +18,7 @@
 
 Fichiers introduits : [continuous.py](../netvue_bridge/continuous.py), [stack-continuous.yaml](../deployment/stack-continuous.yaml), [test_continuous.py](../tests/test_continuous.py), [docker_continuous_synthetic.py](../tests/docker_continuous_synthetic.py) et [stack-continuous-synthetic.yaml](../tests/stack-continuous-synthetic.yaml). [stream.py](../netvue_bridge/stream.py) ajoute des callbacks facultatifs ; [README.md](../deployment/README.md) documente le nouveau mode. Le mode borné et les anciens fichiers de budget n'ont pas été modifiés.
 
-Image locale testée et utilisée : `sha256:518813f6ccbac6f3be3818fc8abed1184fdbbd9f22c514da09c411391c9d322e`, étiquetée `netvue-bridge:phase12c-179f7438`, architecture amd64, Python 3.13.5 et PyAV 16.1.0. Elle n'a pas été publiée. L'utilisation de son identifiant immuable a été testée dans un service Swarm fictif. La configuration précédente du pont est conservée sur Debian dans `/home/mtx26/netvue-phase12-179f7438/pilot-before-phase12.json`. Les fichiers et journaux synthétiques du dossier de développement sont distincts du budget réel.
+Image locale testée et utilisée : `sha256:518813f6ccbac6f3be3818fc8abed1184fdbbd9f22c514da09c411391c9d322e`, étiquetée `netvue-bridge:phase12c-179f7438`, architecture amd64, Python 3.13.5 et PyAV 16.1.0. Elle n'a pas été publiée. L'utilisation de son identifiant immuable a été testée dans un service Swarm fictif. La configuration précédente du pont est conservée sur Debian dans `$HOME/netvue-phase12-179f7438/pilot-before-phase12.json`. Les fichiers et journaux synthétiques du dossier de développement sont distincts du budget réel.
 
 ## Tests hors caméra
 
@@ -48,7 +48,7 @@ Trois échantillons : pont environ **40,05 Mio / 0,96–1,26 % CPU** ; MediaMTX 
 
 Depuis Windows, pour visualiser le flux pendant que le service fonctionne : `ssh -N -L 8554:127.0.0.1:8554 home`, puis ouvrir `rtsp://127.0.0.1:8554/netvue2` dans VLC avec RTSP/TCP. Prérequis : SSH fonctionnel, port Windows 8554 libre et pont actif. Le tunnel permet l'accès au flux depuis le PC et doit être fermé lorsqu'il n'est plus nécessaire. Il ne crée pas de nouvelle session caméra.
 
-Avec accès SSH et Docker, `docker stack services netvue-pilot`, `docker service ps netvue-pilot_bridge`, `docker service logs --tail 100 netvue-pilot_bridge` et `docker stats --no-stream <conteneur>` diagnostiquent les services sans tenter de connexion caméra. Ils peuvent révéler des informations d'infrastructure ; expurger les journaux avant partage. Le budget réel est dans `/home/mtx26/netvue-phase12-179f7438/real-state` ; le lire uniquement, sans le copier sur un chemin actif ni le modifier.
+Avec accès SSH et Docker, `docker stack services netvue-pilot`, `docker service ps netvue-pilot_bridge`, `docker service logs --tail 100 netvue-pilot_bridge` et `docker stats --no-stream <conteneur>` diagnostiquent les services sans tenter de connexion caméra. Ils peuvent révéler des informations d'infrastructure ; expurger les journaux avant partage. Le budget réel est dans `$HOME/netvue-phase12-179f7438/real-state` ; le lire uniquement, sans le copier sur un chemin actif ni le modifier.
 
 Pour arrêter le pont après décision de l'utilisateur : `docker service scale --detach=true netvue-pilot_bridge=0`. Cette commande interrompt la vidéo et laisse une tentative active `in_progress` ; conserver les journaux avant réduction, car les tâches et leurs journaux peuvent disparaître. Elle ne modifie pas MediaMTX.
 
