@@ -1,0 +1,5 @@
+# Home Assistant OS app repository (#17): the app is in
+# deployment/home-assistant-app/netvue_bridge.
+name: Netvue Bridge
+url: https://github.com/mtx26/netvue-bridge
+maintainer: mtx26

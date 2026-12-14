@@ -1,0 +1,4 @@
+configuration:
+  source:
+    name: Adresse source
+    description: IPv4 de cet hôte Home Assistant OS sur le réseau des caméras.

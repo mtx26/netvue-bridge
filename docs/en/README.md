@@ -48,6 +48,12 @@ curl -X POST http://127.0.0.1:8765/api/v1/cameras \
 The sub-stream is at `…/front_sd` (360p, no sound). API reference:
 [bridge.md](../bridge.md#api-http-serve).
 
+On Home Assistant OS, install the bridge as an app instead: add the
+repository `https://github.com/mtx26/netvue-bridge` under **Settings → Apps →
+App store → ⋮ → Repositories**, install **Netvue Bridge**, set its `source`
+option to the host's LAN IPv4 and start it
+([details](../installation.md#variante--home-assistant-os-application)).
+
 ## 2. Portainer stack (bridge + Frigate)
 
 Deploy [deployment/go-stack.yaml](../../deployment/go-stack.yaml) with

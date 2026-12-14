@@ -66,6 +66,52 @@ du pont, `http://127.0.0.1:8765/` sur sa machine (un tunnel SSH
 `ssh -L 8765:127.0.0.1:8765 <serveur>` y mène depuis un autre poste). La
 première visite crée le compte administrateur.
 
+### Variante : Home Assistant OS (application)
+
+Sur Home Assistant OS, le pont s'installe comme application, sans serveur
+Docker séparé :
+
+1. **Paramètres → Applications → Boutique**, menu **⋮ → Dépôts** :
+   ajouter `https://github.com/mtx26/netvue-bridge`.
+2. Installer **Netvue Bridge**. Dans **Configuration**, régler `source` sur
+   l'IPv4 de la machine HA sur le LAN des caméras, puis démarrer.
+3. Installer Netvue Local (HACS) : l'URL par défaut du pont,
+   `http://127.0.0.1:8765`, convient, sans jeton.
+
+Prérequis : les ports 8554 (RTSP) et 8765 (API) de l'hôte doivent être
+libres, par exemple sans application go2rtc qui les occupe. Le go2rtc
+intégré à HA utilise 18554 et ne gêne pas.
+
+Fonctionnement :
+
+- Le Supervisor construit l'application sur l'appareil avec l'image publiée
+  `X.Y.Z` de sa version. Les fichiers de l'application viennent de `main`.
+  La première version disponible est `0.22.0`.
+- Le Supervisor lit `main` toutes les trois heures : la nouvelle version y
+  apparaît dès que le manifeste est monté. Pousser le tag juste après. Tant
+  que l'image `X.Y.Z` n'est pas publiée, l'installation échoue et la mise à
+  jour aussi, mais l'ancienne version continue de tourner.
+- Le réseau est celui de l'hôte, à cause de la diffusion UDP de la
+  découverte. API et RTSP n'écoutent que `127.0.0.1`, que HA lit aussi
+  depuis le réseau de l'hôte.
+- Les caméras sont gardées dans le dossier de l'application. Elles survivent
+  aux redémarrages et aux mises à jour, et une sauvegarde HA les inclut.
+- Le pont tourne avec son propre utilisateur. Le script de démarrage n'est
+  root que le temps de lui donner le dossier `/data`, que le Supervisor crée
+  en root.
+
+Si un pont tourne déjà sur une autre machine, ne pas installer
+l'application : Netvue Local ne se connecte qu'à un pont, à régler dans
+**Connexion au pont** (variante suivante).
+
+L'application Frigate n'est pas sur le réseau de l'hôte et ne peut pas lire
+`127.0.0.1` : cette combinaison n'est pas encore prise en charge.
+
+Sans jeton, l'API n'est ouverte qu'au réseau de l'hôte : HA lui-même, les
+services de HA OS et les applications en réseau hôte, y compris celles d'un
+dépôt tiers. L'[interface web](./bridge.md#interface-web) du pont n'est pas
+proposée sur HA OS : sans ingress, elle n'est joignable que depuis l'hôte.
+
 ### Variante : Home Assistant sur une autre machine
 
 Le pont doit alors écouter hors de la boucle locale, avec un jeton :
@@ -206,7 +252,9 @@ son exécution CI échoue.
 
 Pour **livrer** une version :
 
-1. Monter la version du manifeste sur `main`.
+1. Monter la version du manifeste sur `main`, et celle de l'application HA OS
+   (`deployment/home-assistant-app/netvue_bridge/config.yaml`, vérifiée par
+   un test).
 2. Pousser le tag `vX.Y.Z`.
 
 La CI publie alors l'image et la release.

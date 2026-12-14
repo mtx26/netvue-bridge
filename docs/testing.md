@@ -139,6 +139,12 @@ Lecteur sur une autre machine (API et RTSP authentifiés, flux HD et SD) :
 pont et des lecteurs FFmpeg dans des conteneurs distincts, sur un réseau
 Docker interne, puis supprime tout.
 
+Application HA OS (#17) : `scripts/ha-app-check.sh <image du pont>` construit
+l'application comme le Supervisor, avec un `/data` en root contenant
+`options.json` et une caméra simulée sur un réseau interne. Il vérifie que le
+pont tourne sous son propre utilisateur et que la caméra est retrouvée après
+un redémarrage.
+
 ## Endurance
 
 Workflow [endurance.yml](../.github/workflows/endurance.yml) (nuit ou

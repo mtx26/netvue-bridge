@@ -89,3 +89,16 @@ class PublishWorkflowTest(unittest.TestCase):
         self.assertEqual(release["needs"], "publish")
         self.assertIn("startsWith(github.ref, 'refs/tags/v')", release["if"])
         self.assertEqual(release["permissions"], {"contents": "write"})
+
+
+class HomeAssistantAppTest(unittest.TestCase):
+    def test_the_app_builds_the_image_of_its_own_version(self):
+        # The Supervisor passes the app's version as BUILD_VERSION, the tag of
+        # the stable image (#17, #28): both rise with the integration.
+        app = ROOT / "deployment/home-assistant-app/netvue_bridge"
+        config = yaml.safe_load((app / "config.yaml").read_text())
+        manifest = json.loads((ROOT / "custom_components/netvue_local/manifest.json").read_text())
+        self.assertEqual(config["version"], manifest["version"])
+        self.assertIn("FROM ghcr.io/mtx26/netvue-bridge-go:${BUILD_VERSION}", (app / "Dockerfile").read_text())
+        self.assertTrue(config["host_network"])
+        self.assertEqual(config["environment"], {"NETVUE_CAMERAS_FILE": "/data/cameras.json"})

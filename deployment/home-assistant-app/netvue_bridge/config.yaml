@@ -1,0 +1,22 @@
+# Netvue Bridge as a Home Assistant OS app (docs/installation.md). The
+# Supervisor builds the Dockerfile here from the published image: `version`
+# is that image's tag, raised with the integration's manifest version.
+name: Netvue Bridge
+version: "0.22.0"
+slug: netvue_bridge
+description: Local bridge from Netvue cameras to RTSP, for Netvue Local and Frigate
+url: https://github.com/mtx26/netvue-bridge
+arch:
+  - amd64
+  - aarch64
+startup: services
+boot: auto
+# Camera discovery is a UDP broadcast; Home Assistant, also on the host
+# network, reaches the API and RTSP on 127.0.0.1.
+host_network: true
+options:
+  source: ""
+schema:
+  source: match(^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$)
+environment:
+  NETVUE_CAMERAS_FILE: /data/cameras.json

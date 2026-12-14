@@ -62,5 +62,5 @@ production : pile Portainer `netvue` (pont, Frigate) et Home Assistant
   `127.0.0.1:8765/api/v1/status`, API interne de Frigate `127.0.0.1:5005`,
   `docker service logs`. HA installe Netvue Local par son Marketplace, qui
   suit les versions publiées sur GitHub : livrer une version, c'est monter
-  le manifeste sur `main` puis pousser le tag `vX.Y.Z` (la CI publie
+  le manifeste (et l'application HA OS) sur `main` puis pousser le tag `vX.Y.Z` (la CI publie
   l'image stable et la release), pas copier les fichiers.

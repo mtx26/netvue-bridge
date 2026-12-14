@@ -278,6 +278,56 @@ corrige le plan initial.
   - la perte du sous-flux dans l'interface n'est testée que par lecture du
     code (le simulateur ne coupe pas le sous-flux seul).
 
+## #17 — Application Home Assistant OS
+
+- Sources : la documentation des contributeurs HA (`contributors.home-assistant.io/apps`)
+  et le code du Supervisor (`supervisor/apps/`, `supervisor/docker/app.py`),
+  lus par un sous-agent. Points établis :
+  - `environment` est transmis au conteneur ;
+  - `host_network` donne `network_mode: host`, et Core est lui aussi en
+    réseau hôte ;
+  - aucun `user=` n'est imposé : le `USER` de l'image est gardé ;
+  - le dossier de données est créé par `mkdir`, sans `chown` vu (lecture
+    partielle) ;
+  - en construction locale, `BUILD_VERSION` est passé ; sans `build.yaml`,
+    le Dockerfile porte son propre `FROM` ; le Supervisor ajoute ses labels.
+- Choix :
+  - construction locale (`FROM ghcr.io/mtx26/netvue-bridge-go:${BUILD_VERSION}`,
+    `USER root`, `run.sh`) plutôt qu'une seconde image publiée ;
+  - `run.sh` lit `source` dans `/data/options.json` (format vérifié par le
+    schéma), donne `/data` à l'uid 10001, puis lance le pont par `setpriv`
+    sans droits root ;
+  - réseau de l'hôte (diffusion UDP), API et RTSP sur la boucle locale, que
+    HA lit sans jeton ;
+  - pas de découverte Supervisor : l'URL par défaut de Netvue Local suffit.
+- Tests :
+  - test `HomeAssistantAppTest` : version de l'application égale au
+    manifeste, `FROM` de la version, réseau de l'hôte, environnement ;
+  - Supervisor simulé entre conteneurs (construction locale depuis l'image
+    du pont, `/data` en root avec `options.json`, `--init`, réseau interne) :
+    - sans source, arrêt avec un message ;
+    - le pont tourne en uid 10001 (seul `docker-init` reste root) ;
+    - caméra ajoutée, connectée, `cameras.json` en 10001 ;
+    - caméra retrouvée après redémarrage.
+- Revue indépendante, avec le validateur du Supervisor exécuté sur
+  `config.yaml` et `repository.yaml` : aucun bloquant. Corrections faites :
+  - la fenêtre entre la montée du manifeste et la publication de l'image
+    est documentée (pousser le tag aussitôt) ;
+  - les ports 8554 et 8765 doivent être libres sur l'hôte ;
+  - le `HEALTHCHECK` a un `--start-interval` de 2 s ;
+  - libellés de l'option ;
+  - contrôle de source vide retiré (le schéma la refuse) ;
+  - accès sans jeton documenté ;
+  - simulation versionnée : `scripts/ha-app-check.sh`.
+- Limites :
+  - aucun essai sur un vrai HA OS (installation, mise à jour, restauration,
+    sauvegarde) ;
+  - seul amd64 est essayé ;
+  - l'application Frigate (hors réseau de l'hôte) ne lit pas la boucle
+    locale ;
+  - la propriété de `/data` sur HA OS reste à confirmer (le script couvre
+    les deux cas).
+
 ## #15 — Liaison Frigate depuis le pont : étude de l'API
 
 Essai sur un Frigate 0.18.4-e078001 jetable (image `stable`, `--network none`,

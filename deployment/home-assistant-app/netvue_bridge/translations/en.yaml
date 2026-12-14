@@ -1,0 +1,4 @@
+configuration:
+  source:
+    name: Source address
+    description: LAN IPv4 of this Home Assistant OS host, on the cameras' network.
