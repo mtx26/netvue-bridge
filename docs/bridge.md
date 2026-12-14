@@ -142,7 +142,9 @@ lui.
 `instance_id` du statut) : un fichier illisible empêche le pont de démarrer,
 car un pont reparti sans ses caméras les ferait retirer de Home Assistant.
 Sans cette variable, le pont oublie ses caméras à chaque redémarrage et
-prend une nouvelle identité. Le champ `managed_by` des versions 0.23 et
+prend une nouvelle identité. Restaurer une sauvegarde de `/data` garde
+l'identité : Home Assistant suit le pont restauré et retire les caméras
+ajoutées depuis la sauvegarde. Le champ `managed_by` des versions 0.23 et
 antérieures est ignoré à la lecture. Tout client de l'API (page web, Home
 Assistant, script) ajoute, modifie ou supprime n'importe quelle caméra ; la
 dernière écriture l'emporte. Avec [Home Assistant](./home-assistant.md#gérer-les-caméras),

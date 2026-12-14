@@ -2,7 +2,6 @@ package manager
 
 import (
 	"bufio"
-	"context"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
@@ -51,13 +50,6 @@ type webAuth struct {
 	// One password check at a time (others get 429): with PBKDF2's cost, a
 	// few guesses a second.
 	checking sync.Mutex
-}
-
-type webContextKey struct{}
-
-// fromWeb tells whether a request comes from a web interface session.
-func fromWeb(ctx context.Context) bool {
-	return ctx.Value(webContextKey{}) != nil
 }
 
 func newWebAuth(file, apiToken string) (*webAuth, error) {
@@ -133,7 +125,7 @@ func loopbackHost(next http.Handler) http.Handler {
 func (auth *webAuth) guardAPI(api http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if auth.validSession(r) {
-			api.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), webContextKey{}, true)))
+			api.ServeHTTP(w, r)
 			return
 		}
 		// Home Assistant never asks for the live view: without a token it

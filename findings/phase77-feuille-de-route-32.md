@@ -530,8 +530,10 @@ donnée privée n'est copiée.
 - Décisions du propriétaire (14/12) : une seule liste, celle du pont ; HA
   la suit dans les deux sens ; un seul nom par caméra ; migration sans
   action ; un pont vidé ou autre reçoit les caméras de HA sans suppression ;
-  supprimer l'intégration laisse les caméras ; nom de flux fixe ; pont mis à
-  jour avant HA.
+  supprimer l'intégration laisse les caméras ; nom de flux fixe ; un pont trop
+  ancien est seulement lu. Ordre de mise à jour retenu après la revue :
+  l'intégration d'abord (le pont d'abord, HA 0.23 retirerait les caméras de la
+  page web, qui n'ont plus `managed_by`).
 - Pont : `managed_by` et le 409 de l'interface retirés ; `PATCH
   /api/v1/cameras/{host}` modifie sur place (adresse, qualité, nom, lien
   Frigate), sans retrait-ajout, donc sans `key_exists` ; `instance_id` dans
@@ -556,6 +558,15 @@ donnée privée n'est copiée.
   et renommage des deux côtés, refus du pont, migration 0.23 simulée, pont
   vidé, pont ancien, suivi d'adresse et échange). Écrits avant le code :
   rouges sur `origin/main`, verts ensuite.
+- Revue indépendante : corrigés, chacun avec son test rouge puis vert,
+  un échange d'adresses interrompu (les caméras retirées du pont ne sont plus
+  retirées de HA : l'entrée cesse de suivre le pont et les lui renvoie), deux
+  `PATCH` simultanés (le second annulait la qualité du premier), un `PATCH`
+  abandonné par l'appelant (caméra laissée arrêtée), la suppression d'une
+  caméra par une adresse périmée, et un refus du pont journalisé toutes les
+  30 s. Restent : un nom vidé dans le pont n'est pas recopié dans HA ; un
+  renommage par la page de l'appareil pendant une lecture du pont peut
+  revenir à l'ancien nom (fenêtre de quelques ms).
 - Reste : mise à jour réelle (trois caméras, noms poussés, `entity_id` et
   flux inchangés), page web en navigateur, `scripts/restore-check.sh`.
 
@@ -574,8 +585,8 @@ donnée privée n'est copiée.
   go2rtc).
 - Migration : `without_turn`, sur le modèle de `without_alerts`, retire les
   clés `turn_*` au chargement et à la reprise de Netvue Local (testé).
-- Limite : HA 0.23 ne charge plus avec un pont 0.24 (son envoi TURN reçoit
-  404, entrée « non prête ») ; mettre à jour HA juste après le pont.
+- HA 0.23 ne charge plus avec un pont 0.24 (son envoi TURN reçoit 404,
+  entrée « non prête ») : une raison de plus de mettre à jour HA d'abord.
 - Reste : essai en 4G avant et après l'intégration Cloudflare TURN.
 
 ## Limites

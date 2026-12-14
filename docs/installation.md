@@ -240,10 +240,12 @@ blueprint BP2 de [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints)
   digest du résumé du workflow de publication).
 - **Netvue Bridge** : mettre à jour dans HACS puis redémarrer Home Assistant.
 - Mettre à jour la stack et l'intégration ensemble quand les notes de version
-  le demandent, le pont d'abord. C'est le cas de la 0.24.0 : l'intégration
-  0.23 ne charge plus avec ce pont (« Pont Netvue indisponible »), et
+  le demandent, l'intégration d'abord. C'est le cas de la 0.24.0 :
   l'intégration 0.24.0 ne fait que lire un pont plus ancien (réparation
-  **Pont Netvue à mettre à jour**). Les flux RTSP et Frigate ne s'arrêtent pas.
+  **Pont Netvue à mettre à jour**), puis suit sa liste une fois le pont mis à
+  jour. Dans l'autre ordre, l'intégration 0.23 retirerait du pont 0.24 les
+  caméras ajoutées dans sa page web, et ne se rechargerait plus. Les flux RTSP
+  et Frigate ne s'arrêtent pas.
 
 ### Sauvegarder et restaurer le pont
 

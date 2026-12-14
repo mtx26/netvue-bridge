@@ -492,7 +492,14 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 	if session == nil {
 		return Camera{}, ErrCameraNotFound
 	}
+	if err := session.lockOperation(ctx); err != nil {
+		return Camera{}, err
+	}
+	defer session.unlockOperation()
+	// Read once the operations before this one are done: none of them is undone.
+	manager.mu.RLock()
 	newHost, quality := host, session.Quality
+	manager.mu.RUnlock()
 	if request.Host != nil {
 		newHost = *request.Host
 	}
@@ -502,10 +509,6 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 	if newHost, quality, err = manager.validCameraSettings(newHost, quality, request.Name, request.Frigate); err != nil {
 		return Camera{}, err
 	}
-	if err := session.lockOperation(ctx); err != nil {
-		return Camera{}, err
-	}
-	defer session.unlockOperation()
 
 	manager.mu.Lock()
 	if manager.closed || manager.ctx.Err() != nil {
@@ -534,11 +537,8 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 	}
 	done := session.done
 	manager.mu.Unlock()
-	select {
-	case <-done:
-	case <-ctx.Done():
-		return Camera{}, ctx.Err()
-	}
+	// Not given up with ctx: the session is ending, and must start again.
+	<-done
 
 	manager.mu.Lock()
 	if manager.closed || manager.ctx.Err() != nil {
@@ -564,10 +564,10 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 	manager.startLocked(session)
 	camera := session.snapshot(time.Now())
 	manager.mu.Unlock()
+	manager.saveCameras() // the name and Frigate link, applied even on a conflict
 	if err != nil {
 		return Camera{}, err
 	}
-	manager.saveCameras()
 	return camera, nil
 }
 

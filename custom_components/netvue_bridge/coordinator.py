@@ -126,6 +126,8 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         self.gone: set[str] = set()
         # The bridge's cameras by stream name, as last read.
         self.bridge_cameras: dict[str, dict] = {}
+        # Streams the bridge refused to take back (see _async_send_cameras).
+        self._unsent: set[str] = set()
 
     @property
     def bridge_connected(self) -> bool:
@@ -191,8 +193,12 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                                                        changes)
             except BridgeError as exc:
                 sent = False
-                _LOGGER.warning("Unable to give camera %s to the bridge: %s", subentry.title, exc)
+                # Sent again at each update: logged once.
+                level = logging.DEBUG if stream_name in self._unsent else logging.WARNING
+                self._unsent.add(stream_name)
+                _LOGGER.log(level, "Unable to give camera %s to the bridge: %s", subentry.title, exc)
             else:
+                self._unsent.discard(stream_name)
                 status.cameras[camera["host"]] = camera
         if sent:
             self.hass.config_entries.async_update_entry(
@@ -350,6 +356,15 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         except BridgeError as exc:
             _LOGGER.error("Unable to swap the addresses of cameras %s: %s",
                           ", ".join(cameras[subentry_id].title for subentry_id in moves), exc)
+            # Not followed until the bridge has them all back (see _async_send_cameras):
+            # a camera it lost meanwhile is added again at its new address, not removed.
+            for subentry_id, host in moves.items():
+                subentry = cameras[subentry_id]
+                self.hass.config_entries.async_update_subentry(
+                    self.config_entry, subentry, data={**subentry.data, CONF_HOST: host})
+            self.hass.config_entries.async_update_entry(self.config_entry, data={
+                key: value for key, value in self.config_entry.data.items()
+                if key != CONF_BRIDGE_ID})
 
     async def _async_move(self, subentry_id: str, host: str, add: bool) -> None:
         subentry = self.config_entry.subentries[subentry_id]

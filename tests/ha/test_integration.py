@@ -24,8 +24,8 @@ from homeassistant.setup import async_setup_component
 from homeassistant.components.web_rtc import async_register_ice_servers
 from webrtc_models import RTCIceServer
 
-from custom_components.netvue_bridge import sensor
-from custom_components.netvue_bridge.bridge_api import BRIDGE_REVISION
+from custom_components.netvue_bridge import coordinator as coordinator_module, sensor
+from custom_components.netvue_bridge.bridge_api import BRIDGE_REVISION, BridgeError
 from custom_components.netvue_bridge.const import DOMAIN
 from custom_components.netvue_bridge.diagnostics import async_get_config_entry_diagnostics
 from harness import HOST, STREAM_NAME, Camera, FakeBridge, HassTestCase
@@ -358,6 +358,23 @@ class BridgeListTests(HassTestCase):
         """The bridge requests that changed a camera."""
         return [request for request in self.bridge.requests
                 if request[0] != "GET" and "/cameras" in request[1]]
+
+    async def test_removing_a_camera_never_removes_another_at_its_address(self):
+        """Removed in Home Assistant, a camera leaves the bridge by its stream: another
+        camera now at its address stays."""
+        cam = await self.create_entry(name="Garage")
+        # Another bridge, which has another camera at that address.
+        self.bridge.cameras.clear()
+        self.bridge.add(HOST, "other")
+        self.bridge.instance_id = "bridge-2"
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING"):
+            await self.refresh()
+        # The refusal is logged once, not at every update.
+        with self.assertNoLogs("custom_components.netvue_bridge", "WARNING"):
+            await self.refresh()
+        self.hass.config_entries.async_remove_subentry(cam.entry, cam.id)
+        await self.hass.async_block_till_done()
+        self.assertEqual(self.bridge.cameras[HOST]["stream_name"], "other")
 
     async def test_a_camera_added_in_the_bridge_appears_in_home_assistant(self):
         await self.create_entry(name="Garage")
@@ -1081,6 +1098,43 @@ class AddressChangeTests(HassTestCase):
         # Each stream is freed before the other address takes it.
         self.assertEqual({host: camera["stream_name"] for host, camera in self.bridge.cameras.items()},
                          {OTHER_HOST: STREAM_NAME, HOST: "netvue_192_168_10_3"})
+
+    async def test_a_swap_failing_midway_loses_no_camera(self):
+        garage = await self.create_entry(name="Garage")
+        jardin = await self.create_entry(host=OTHER_HOST, name="Jardin")
+        self.seen(HOST, "SN-GARAGE")
+        self.seen(OTHER_HOST, "SN-JARDIN")
+        await self.refresh()
+        self.seen(HOST, "SN-JARDIN")
+        self.seen(OTHER_HOST, "SN-GARAGE")
+        self.bridge.discovered = [
+            {"host": HOST, "metadata": {"serial_number": "SN-JARDIN"}},
+            {"host": OTHER_HOST, "metadata": {"serial_number": "SN-GARAGE"}},
+        ]
+        # Both freed, then the bridge fails to take the second back.
+        add = coordinator_module.async_add_camera
+        calls = []
+
+        async def add_once(*args, **kwargs):
+            calls.append(args)
+            if len(calls) > 1:
+                raise BridgeError("timeout")
+            return await add(*args, **kwargs)
+
+        with (patch.object(coordinator_module, "async_add_camera", side_effect=add_once),
+              self.assertLogs("custom_components.netvue_bridge", "ERROR")):
+            await self.refresh()
+        self.assertEqual(len(self.bridge.cameras), 1)
+        # The next updates give it back to the bridge, at its new address.
+        await self.refresh()
+        await self.refresh()
+        entry = garage.entry
+        self.assertEqual(sorted(subentry.title for subentry in entry.subentries.values()),
+                         ["Garage", "Jardin"])
+        self.assertEqual({host: camera["stream_name"] for host, camera in self.bridge.cameras.items()},
+                         {OTHER_HOST: STREAM_NAME, HOST: "netvue_192_168_10_3"})
+        self.assertEqual(entry.subentries[jardin.id].data["host"], HOST)
+        self.assertEqual(entry.data["bridge_id"], "bridge-1")
 
 
 class _FakeGo2rtc(camera.CameraWebRTCProvider):

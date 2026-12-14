@@ -1508,6 +1508,44 @@ func TestUpdateCameraChangesItInPlace(t *testing.T) {
 	}
 }
 
+// A change is applied whole, once the old session has ended: the caller
+// leaving meanwhile does not leave the camera stopped, and a second change
+// waiting for the first keeps what it did not ask to change.
+func TestUpdateCameraFinishesAndKeepsAnEarlierChange(t *testing.T) {
+	started, stopping := make(chan string, 8), make(chan string, 8)
+	manager := newTestManager(t, func(ctx context.Context, _, host, _ string) error {
+		started <- host
+		<-ctx.Done()
+		stopping <- host
+		time.Sleep(200 * time.Millisecond)
+		return nil
+	})
+	api := manager.Handler()
+	request(t, api, http.MethodPost, "/api/v1/cameras", `{"host":"192.168.10.20","stream_name":"garage"}`, http.StatusAccepted)
+	waitForSignal(t, wait(started, "192.168.10.20"), "first session")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	moved := "192.168.10.30"
+	_, _ = manager.UpdateCamera(ctx, "192.168.10.20", updateCameraRequest{Host: &moved})
+	waitForSignal(t, wait(started, moved), "session at the new address")
+	if camera, found := manager.Camera(moved); !found || camera.State != stateSupervising {
+		t.Fatalf("camera after a caller left = %+v, %v", camera, found)
+	}
+
+	quality := make(chan struct{})
+	go func() {
+		defer close(quality)
+		request(t, api, http.MethodPatch, "/api/v1/cameras/"+moved, `{"quality":"sd"}`, http.StatusOK)
+	}()
+	waitForSignal(t, wait(stopping, moved), "first change under way")
+	request(t, api, http.MethodPatch, "/api/v1/cameras/"+moved, `{"name":"Garage"}`, http.StatusOK)
+	<-quality
+	if camera, _ := manager.Camera(moved); camera.Quality != qualitySD || camera.Name != "Garage" {
+		t.Fatalf("camera after two changes = %+v", camera)
+	}
+}
+
 // wait returns a channel closed once host is read from started.
 func wait(started <-chan string, host string) <-chan struct{} {
 	done := make(chan struct{})

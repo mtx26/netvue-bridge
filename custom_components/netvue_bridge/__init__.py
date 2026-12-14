@@ -78,8 +78,11 @@ async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
         if camera.stream_name in coordinator.gone:
             continue
         coordinator.gone.add(camera.stream_name)
+        # Where the bridge has its stream: another camera may now be at its address.
+        if (host := coordinator.bridge_cameras.get(camera.stream_name, {}).get("host")) is None:
+            continue
         try:
-            await async_delete_camera(hass, camera.host)
+            await async_delete_camera(hass, host)
         except BridgeError as exc:
             _LOGGER.warning("Unable to remove camera %s from the bridge: %s", camera.title, exc)
     # Adding, changing or removing a camera, or changing the connection, reloads the entry.
