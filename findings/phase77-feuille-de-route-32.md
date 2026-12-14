@@ -10,8 +10,9 @@ chantier.
 - Module Go, imports, symbole `-X …/internal/manager.Version`, label OCI,
   manifeste HA, lien du guide TURN et guides pointent vers
   `mtx26/netvue-bridge`. Image `ghcr.io/mtx26/netvue-bridge-go` inchangée.
-  Le domaine reste `netvue_local` sur cette branche : la cible définitive
-  `netvue_bridge` (dossier, manifeste, `DOMAIN`) dépend de la migration #24. `findings/` et `archive/`
+  Domaine définitif `netvue_bridge` (dossier `custom_components/netvue_bridge`,
+  manifeste, `DOMAIN`, nom « Netvue Bridge » dans HA et HACS), avec la
+  migration #24. `findings/` et `archive/`
   gardent les anciens noms comme historique ; l'image locale de test
   `netvue-ha-test` garde son nom.
 - L'ancienne adresse GitHub redirige (301) ; la page de wiki du guide TURN
@@ -19,7 +20,11 @@ chantier.
 - HACS 2.x suit un dépôt par son identifiant GitHub et reprend son nouveau nom
   (`HacsRepositories.register`, `common_update_data` : lecture du code, pas
   d'essai). Récupération documentée dans
-  [installation.md](../docs/installation.md#dépôt-renommé-netvue-ha--netvue-bridge).
+  [installation.md](../docs/installation.md#passage-de-netvue-local-à-netvue-bridge-0220).
+- 14/12 : dépôt transféré vers `mtx26-home-assistant/netvue-bridge` (même
+  identifiant GitHub, l'ancienne adresse redirige). Image GHCR : question
+  ouverte (publication depuis un dépôt d'organisation vers un paquet de compte
+  personnel).
 - Tests : contrôles Go, HA et stack locaux réussis. Reste : installation HACS
   neuve et mise à jour depuis l'ancienne adresse après publication.
 
@@ -39,7 +44,7 @@ MAC, chemins, identifiants, zones, prompts ; rapport détaillé hors dépôt).
 
 Frontière retenue :
 
-| Public (`netvue-bridge`) | Privé (`netvue-home`, sans secret) | Hors Git |
+| Public (`netvue-bridge` ; blueprints dans `mtx26-home-assistant/ha-blueprints`) | Privé (`mtx26-home-assistant/infrastructure`, sans secret) | Hors Git |
 |---|---|---|
 | Pont, Netvue Local, tests, guides, `deployment/go-stack.yaml` et `.env.example` génériques, preuves anonymisées | Valeurs réelles de la stack (nœud, IPv4 source, digest épinglé), configuration Frigate (caméras, zones, masques, prompts, modèle), automatisations et tableaux de bord HA, procédure d'exploitation du serveur | Jetons TURN, clés IA, mots de passe : secrets Docker ou stockage HA |
 
@@ -50,12 +55,31 @@ du code.
 
 Nouveau découpage de #32 (14/12) : migration à sens unique `netvue_local` →
 `netvue_bridge` (#21), avec sauvegarde et reprise, sans domaine parallèle.
-Non implémentée, rien n'a basculé. La première version de cette section
-prévoyait des retours arrière et un domaine fixe : remplacé.
-
 Inventaire, destinations et reprise : [migration.md](../docs/migration.md).
-Nouveau test : mise à niveau multicaméra rejouée (TURN, options d'alertes,
-sans Frigate ni MQTT ; rechargement, redémarrage du pont, migration relancée).
+
+Décisions :
+
+- HA ne charge pas une intégration sans entrée : la migration est lancée par
+  « Ajouter Netvue Bridge », qui reprend l'entrée `netvue_local` (données,
+  options, sous-entrées avec leurs identifiants). L'achèvement (entités puis
+  appareils, puis suppression de l'ancienne entrée) est rejoué au début de
+  chaque mise en place jusqu'à réussite.
+- Les entités passent avant les appareils : HA 2026.11 supprime les entités
+  restées sur l'ancienne entrée d'un appareil déplacé (constaté en test).
+- Sauvegarde dans `.storage/netvue_bridge.migration` (0600) avant tout
+  changement. HACS laisse le dossier `netvue_local` : son `async_remove_entry`
+  supprimerait les sessions du pont, d'où le retrait des sous-entrées avant
+  celui de l'entrée.
+- Fusion des entrées d'avant 0.6 retirée : Netvue Local 0.21.0 les convertit.
+
+Tests (`tests/ha/test_migration.py`) sur les registres d'une installation
+0.21.0 produits par le vrai code `v0.21.0`
+(`tests/ha/fixtures/make_netvue_local_0_21_0.py`) : identifiants, noms donnés
+par l'utilisateur, entités désactivées, options, TURN et flux conservés ;
+second passage sans effet ; automatisations sur entité et appareil ;
+interruption au milieu puis reprise ; ancien dossier HACS présent (sessions du
+pont gardées) ; entrée Netvue Bridge préexistante (rien déplacé). E2E HA↔Go
+local réussi après renommage. Non essayé : vrai HA mis à jour par HACS.
 
 ## #16 — Image `amd64` et `arm64`
 

@@ -22,7 +22,7 @@ from homeassistant.helpers.selector import (
     TimeSelector,
 )
 
-from . import bridge_api
+from . import bridge_api, migration
 from .alerts import (
     CONF_ALERT_AI_WAIT, CONF_ALERT_AWAY, CONF_ALERT_CAMERAS, CONF_ALERT_DELAY, CONF_ALERT_END,
     ALERT_URL_CLIP, CONF_ALERT_PHONES, CONF_ALERT_START, CONF_ALERT_URL, available_phones,
@@ -124,8 +124,8 @@ async def _async_check_input(
 
 
 class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
-    # Version 1: one entry per camera, before 0.6; minor version 1: camera stream
-    # names not stored, before 0.18 (see migration.py).
+    # The versions of Netvue Local entries, which migrate as they are (see
+    # migration.py): 2.2 since 0.18, with the camera stream names stored.
     VERSION = 2
     MINOR_VERSION = 2
 
@@ -142,6 +142,8 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
         return AlertsOptionsFlow()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if migration.old_entry(self.hass) is not None:
+            return await self.async_step_migrate()
         errors = {}
         if user_input is not None:
             data, error = await _async_check_input(self.hass, user_input, {
@@ -158,6 +160,21 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
             }),
             description_placeholders={"turn_guide": TURN_GUIDE_URL},
         )
+
+    async def async_step_migrate(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Take over the Netvue Local entry, its cameras, devices and entities."""
+        if (old := migration.old_entry(self.hass)) is None:
+            return self.async_abort(reason="migration_done")
+        # Version 1: one entry per camera, merged by Netvue Local from 0.6.
+        if old.version != 2:
+            return self.async_abort(reason="migration_too_old")
+        if user_input is None:
+            return self.async_show_form(
+                step_id="migrate", description_placeholders={"cameras": str(len(old.subentries))})
+        return self.async_create_entry(
+            title=BRIDGE_TITLE, **await migration.async_prepare(self.hass, old))
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None

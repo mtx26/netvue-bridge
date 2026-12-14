@@ -9,7 +9,7 @@ Cette page part d'un symptôme et donne la cause probable et la solution. Les
 | Journal | Où |
 |---|---|
 | Pont | Portainer → **Services → `netvue-bridge` → Logs**, ou `docker service logs <stack>_netvue-bridge` sur le nœud |
-| Home Assistant | **Paramètres → Système → Journaux** ; filtrer sur `netvue_local` |
+| Home Assistant | **Paramètres → Système → Journaux** ; filtrer sur `netvue_bridge` |
 | Frigate | Portainer → **Services → `frigate` → Logs** |
 
 Pour plus de détails côté HA, activer temporairement le niveau debug :
@@ -17,7 +17,7 @@ Pour plus de détails côté HA, activer temporairement le niveau debug :
 ```yaml
 logger:
   logs:
-    custom_components.netvue_local: debug
+    custom_components.netvue_bridge: debug
 ```
 
 Le pont distingue dans ses erreurs protocole, trame média, traitement H.264,
@@ -168,7 +168,7 @@ renvoie à l'interrogation suivante (30 s au plus).
 Voir les règles d'ajout automatique dans [Frigate](./frigate.md#ajout-automatique-des-caméras) :
 nom déjà pris ou URL Frigate authentifiée (port 8971), signalés par la
 réparation **_Caméra_ non ajoutée à Frigate**, caméra retirée volontairement
-de Frigate, ou intégration Frigate absente. Recharger Netvue Local après
+de Frigate, ou intégration Frigate absente. Recharger Netvue Bridge après
 avoir installé l'intégration Frigate.
 
 ### L'alerte affiche seulement « person » au lieu de la phrase de l'IA

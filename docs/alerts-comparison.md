@@ -1,7 +1,7 @@
-# Alertes : Netvue Local et blueprint SgtBatten
+# Alertes : Netvue Bridge et blueprint SgtBatten
 
 Étude du ticket [#25](https://github.com/mtx26/netvue-bridge/issues/25). Elle
-compare les alertes de Netvue Local (`custom_components/netvue_local/alerts.py`,
+compare les alertes de Netvue Bridge (`custom_components/netvue_bridge/alerts.py`,
 options de l'entrée **Netvue Bridge**) au blueprint
 [Frigate Notifications de SgtBatten](https://github.com/SgtBatten/HA_blueprints/tree/main/Frigate_Camera_Notifications),
 fichier `Stable.yaml`, version **0.14.0.2y** (Frigate 0.14+, intégration
@@ -9,7 +9,7 @@ Frigate 5.7+).
 
 Depuis le nouveau découpage de #32, la cible est **Frigate Smart
 Notifications** (BP2, #25), seul ou avec le marquage des faux positifs (BP1,
-#34), tous deux dans le dépôt `ha-blueprints`. SgtBatten reste une référence
+#34), tous deux dans le dépôt [`mtx26-home-assistant/ha-blueprints`](https://github.com/mtx26-home-assistant/ha-blueprints). SgtBatten reste une référence
 de comparaison : ses écarts et le rejeu ci-dessous servent à définir et à
 valider BP2.
 
@@ -23,7 +23,7 @@ Niveaux de preuve :
 
 ## Tableau des écarts
 
-| Fonction | Netvue Local | Blueprint 0.14.0.2y | Décision |
+| Fonction | Netvue Bridge | Blueprint 0.14.0.2y | Décision |
 |---|---|---|---|
 | Destinataires | Téléphones Companion choisis (testé) | `notify_device`, `notify_group`, Telegram (YAML) | Blueprint suffisant |
 | Caméras | Caméras Netvue choisies (testé) | `camera`, toute caméra Frigate (YAML) | Blueprint suffisant, et pas seulement pour Netvue |
@@ -41,15 +41,15 @@ Niveaux de preuve :
 | Retrait d'une fausse alerte | `clear_notification` si l'IA ne voit aucune des personnes ; une personne vue ou indéterminée garde l'alerte (testé) | Absent (à vérifier) | Écart |
 | Livraison prioritaire | Sonne une fois malgré horaires, présence et délai, sur les caméras et téléphones choisis (testé) | Absent ; `critical` contourne le silencieux, pas les filtres (YAML) | Écart |
 | Sous-label « fausse alerte » dans Frigate | Posé puis retiré selon l'IA (testé) | Absent | Écart, utile sans téléphones |
-| Doublons, plusieurs caméras | Une notification par revue (étiquette), réponses tardives rangées par objet (testé) | Mode parallèle : deux caméras simultanées notifiées (rejoué) ; un `new` répété **sonne de nouveau** (même étiquette) ; un `update` sans `new` ou un résumé GenAI arrivé avant `new` : pas de nouvelle sonnerie (rejoué) | Netvue Local plus robuste aux doublons |
-| Perte et retour du flux | Notifiés sans Frigate (testé) | Absents (YAML : aucune entrée) | **Garder dans Netvue Local** |
+| Doublons, plusieurs caméras | Une notification par revue (étiquette), réponses tardives rangées par objet (testé) | Mode parallèle : deux caméras simultanées notifiées (rejoué) ; un `new` répété **sonne de nouveau** (même étiquette) ; un `update` sans `new` ou un résumé GenAI arrivé avant `new` : pas de nouvelle sonnerie (rejoué) | Netvue Bridge plus robuste aux doublons |
+| Perte et retour du flux | Notifiés sans Frigate (testé) | Absents (YAML : aucune entrée) | **Garder dans Netvue Bridge** |
 
 ## Décision
 
 1. **Alertes classiques, sans IA** : SgtBatten couvre le besoin et va plus
    loin (zones, pièces jointes, boutons, Telegram, TV). Ses mécanismes
    éprouvés sont à réutiliser dans BP2 (#25), pas à installer à sa place. Les
-   alertes de Netvue Local restent actives tant que la bascule n'est pas
+   alertes de Netvue Bridge restent actives tant que la bascule n'est pas
    validée (#24) ; `alerts.py` n'est pas retiré en bloc.
 2. **Alertes décidées par l'IA** : ni le blueprint ni une automatisation
    simple ne gèrent ces fonctions :
@@ -58,12 +58,12 @@ Niveaux de preuve :
    - l'attente bornée de l'IA ;
    - la livraison prioritaire.
 
-   Elles restent dans Netvue Local jusqu'à leur remplacement validé : marque
+   Elles restent dans Netvue Bridge jusqu'à leur remplacement validé : marque
    écrite et confirmée par BP1 (#34), notification, priorité et retrait par
    BP2 (#25). Elles ne dépendent d'aucun fournisseur :
    l'intégration lit le JSON publié par Frigate, quel que soit le modèle (#26).
    Le même verdict, compact ou indenté, mène à la même décision (testé).
-3. **Perte et retour du flux** : ces alertes restent dans Netvue Local, qui
+3. **Perte et retour du flux** : ces alertes restent dans Netvue Bridge, qui
    seul connaît l'état du pont.
 4. Une proposition au blueprint (par exemple lire un champ JSON de la
    description) ne vaut que pour une lacune reproduite par rejeu.

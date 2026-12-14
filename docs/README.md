@@ -8,7 +8,7 @@ localement, sans cloud, dans Home Assistant et Frigate.
 
 | Page | Pour… |
 |---|---|
-| [Installation](./installation.md) | Déployer la stack Portainer, installer Netvue Local par HACS, ajouter les caméras, mettre à jour |
+| [Installation](./installation.md) | Déployer la stack Portainer, installer Netvue Bridge par HACS, ajouter les caméras, mettre à jour |
 | [Utilisation dans Home Assistant](./home-assistant.md) | Gérer les caméras, comprendre les entités et le diagnostic, regarder et parler, créer une alerte |
 | [Accès distant (TURN)](./acces-distant.md) | Utiliser le micro et la vidéo hors du domicile avec Cloudflare TURN |
 | [Frigate](./frigate.md) | Détection d'objets, enregistrement et relecture |

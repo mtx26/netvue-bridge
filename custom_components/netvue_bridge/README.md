@@ -1,4 +1,4 @@
-# Netvue Local pour Home Assistant
+# Netvue Bridge pour Home Assistant
 
 Intégration Home Assistant du pont Netvue : elle ajoute les caméras au pont
 Go, expose leurs entités et fournit le relais TURN. Le direct et le micro

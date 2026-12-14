@@ -52,6 +52,10 @@
             }
           }
         }
+      },
+      "migrate": {
+        "title": "Migrate Netvue Local",
+        "description": "Netvue Local is installed with {cameras} camera(s). Netvue Bridge replaces it for good: the entry, cameras, devices, entity ids, names, alerts settings, bridge connection and TURN key move over; automations and dashboards keep working. A copy of the old entry is kept in `.storage/netvue_bridge.migration`; make a Home Assistant backup first. There is no way back to Netvue Local. If the migration stops on the way, Netvue Bridge resumes it at its next start."
       }
     },
     "error": {
@@ -63,8 +67,10 @@
       "turn_unavailable": "Cloudflare returned no TURN credentials: check that the token belongs to this key and that the bridge can reach rtc.live.cloudflare.com."
     },
     "abort": {
-      "single_instance_allowed": "Netvue Local is already configured. Add cameras from its page.",
-      "reconfigure_successful": "Reconfiguration was successful"
+      "single_instance_allowed": "Netvue Bridge is already configured. Add cameras from its page.",
+      "reconfigure_successful": "Reconfiguration was successful",
+      "migration_done": "Netvue Local is already migrated.",
+      "migration_too_old": "This Netvue Local entry predates 0.6: update Netvue Local to 0.21.0 first, then add Netvue Bridge."
     }
   },
   "config_subentries": {
@@ -180,20 +186,23 @@
     },
     "restart_failed": {
       "message": "Unable to restart the camera's bridge session: {error}"
+    },
+    "migration_incomplete": {
+      "message": "Migration from Netvue Local interrupted, resumed at the next try: {error}"
     }
   },
   "issues": {
-    "turn_not_migrated": {
-      "title": "TURN key not migrated",
-      "description": "The bridge used a Cloudflare TURN key that Home Assistant could not take over, so remote viewing through TURN is off. Enter the key ID and API token in **Settings > Devices & services > Netvue Local > Netvue Bridge > Reconfigure**."
-    },
     "bridge_outdated": {
       "title": "Netvue bridge outdated",
-      "description": "The Netvue bridge is older than this version of Netvue Local, which may need features it lacks. In Portainer, update the stack with **Re-pull image** enabled (the Netvue Local documentation: Installation > Updating)."
+      "description": "The Netvue bridge is older than this version of its Home Assistant integration, which may need features it lacks. In Portainer, update the stack with **Re-pull image** enabled (the Netvue Bridge documentation: Installation > Updating)."
     },
     "frigate_refused": {
       "title": "{camera} not added to Frigate",
-      "description": "Frigate refused to add the camera {camera}: {error}.\n\n- HTTP 401 or 403: the Frigate integration uses Frigate's authenticated port. Set its URL to Frigate's internal port (http://127.0.0.1:5005 with the Netvue stack), then reload Netvue Local.\n- Name already taken: rename the camera in Home Assistant, or add it with Frigate's camera wizard.\n\nNetvue Local tries again at each reload; this repair goes away once the camera is in Frigate."
+      "description": "Frigate refused to add the camera {camera}: {error}.\n\n- HTTP 401 or 403: the Frigate integration uses Frigate's authenticated port. Set its URL to Frigate's internal port (http://127.0.0.1:5005 with the Netvue stack), then reload Netvue Bridge.\n- Name already taken: rename the camera in Home Assistant, or add it with Frigate's camera wizard.\n\nNetvue Bridge tries again at each reload; this repair goes away once the camera is in Frigate."
+    },
+    "old_entry_left": {
+      "title": "Netvue Local entry left",
+      "description": "A Netvue Local entry remains beside Netvue Bridge, which was not created by its migration: nothing was moved. To migrate it, delete the Netvue Bridge entry, then add Netvue Bridge again; or delete the Netvue Local entry if it is no longer used."
     }
   },
   "options": {
@@ -226,7 +235,7 @@
       }
     },
     "error": {
-      "mqtt_required": "Alerts need the MQTT integration, connected to the broker Frigate publishes on. Chosen phones get alerts once it is set up and Netvue Local is reloaded.",
+      "mqtt_required": "Alerts need the MQTT integration, connected to the broker Frigate publishes on. Chosen phones get alerts once it is set up and Netvue Bridge is reloaded.",
       "alert_hours_incomplete": "Give both the start and the end time, or neither."
     }
   },

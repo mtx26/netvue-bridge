@@ -21,7 +21,7 @@ Pont Go `netvue-bridge serve`  ── une session + un superviseur par flux
 | Composant | Dossier | Rôle |
 |---|---|---|
 | Pont Go | `cmd/netvue-bridge/`, `internal/` | Seul à parler le protocole Netvue ; sert chaque caméra comme une caméra IP RTSP |
-| Intégration HA | `custom_components/netvue_local/` | Configuration, entités, pilotage de l'API du pont |
+| Intégration HA | `custom_components/netvue_bridge/` | Configuration, entités, pilotage de l'API du pont |
 | Stack | `deployment/go-stack.yaml` | Lance le pont et Frigate sur le réseau host du nœud |
 | Frigate | image officielle | Détection, enregistrement, relecture |
 

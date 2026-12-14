@@ -89,7 +89,10 @@ n'écoutent que sur la boucle locale du conteneur.
 
 `tests/ha/harness.py` démarre un vrai `HomeAssistant` par test (dossier
 temporaire, aucun listener, aucun accès à une HA de production) avec un faux
-gestionnaire HTTP local. C'est l'unique système de fixtures.
+gestionnaire HTTP local. C'est l'unique système de fixtures, avec les
+registres d'une installation Netvue Local 0.21.0
+(`tests/ha/fixtures/netvue_local_0_21_0.json`) que la migration reprend ; le
+script voisin les régénère avec le code du tag `v0.21.0`.
 `pytest-homeassistant-custom-component` n'est pas utilisé : sa dernière version
 exige `homeassistant==2026.2.3` et échoue à l'import avec 2026.11.2. À
 réévaluer à chaque montée de version HA.

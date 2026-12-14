@@ -14,7 +14,7 @@ cd "$(git rev-parse --show-toplevel)"
 fix=0
 [[ ${1:-} == --fix ]] && { fix=1; shift; }
 go_file=internal/manager/http.go go_line='const revision = '
-ha_file=custom_components/netvue_local/bridge_api.py ha_line='BRIDGE_REVISION = '
+ha_file=custom_components/netvue_bridge/bridge_api.py ha_line='BRIDGE_REVISION = '
 # \r: Windows checkouts with core.autocrlf.
 revision_in() { sed -nE "s/^$1([0-9]+)\r?$/\1/p"; }
 set_revision() { # <file> <line prefix> <number>: working tree and index

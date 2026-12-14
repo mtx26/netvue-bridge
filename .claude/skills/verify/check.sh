@@ -121,7 +121,7 @@ if has ha || has deploy; then
   if py=$(ha_python); then
     if has ha; then
       if command -v ruff >/dev/null; then ruff=(ruff); else ruff=("$py" -m ruff); fi
-      step ruff "${ruff[@]}" check --select E4,E7,E9,F --target-version py313 custom_components/netvue_local tests scripts
+      step ruff "${ruff[@]}" check --select E4,E7,E9,F --target-version py313 custom_components/netvue_bridge tests scripts
       # Optional pytest-xdist; more workers make the timing-sensitive HA tests flaky on Windows.
       xdist=()
       "$py" -c 'import xdist' >/dev/null 2>&1 && xdist=(-n 4)

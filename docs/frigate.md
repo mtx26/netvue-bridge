@@ -2,14 +2,14 @@
 
 Cette page décrit le rôle de [Frigate](https://docs.frigate.video/) dans la
 stack : détection d'objets, enregistrement par événements et relecture.
-Netvue Local ne fait rien de cela lui-même.
+Netvue Bridge ne fait rien de cela lui-même.
 
 ## Rôle
 
 La stack lance Frigate sur le même nœud, en réseau host. Il lit les flux du
 pont — le sous-flux 360p `_sd` pour la détection, le flux 1080p pour
 l'enregistrement — sans créer de session caméra supplémentaire. Zones, objets
-suivis, relecture, clips et exports se règlent dans Frigate ; Netvue Local
+suivis, relecture, clips et exports se règlent dans Frigate ; Netvue Bridge
 peut envoyer les alertes sur les téléphones (voir
 [Alertes sur les téléphones](#alertes-sur-les-téléphones)).
 
@@ -48,7 +48,7 @@ interroger le port 5005, sans quoi Swarm l'arrêterait toutes les cinq minutes.
 ## MQTT
 
 Frigate publie ses événements sur MQTT ; l'intégration Frigate et les alertes
-de Netvue Local les reçoivent par l'intégration MQTT de HA. La stack ne
+de Netvue Bridge les reçoivent par l'intégration MQTT de HA. La stack ne
 fournit **pas** de broker et sa configuration de départ désactive MQTT. Avec
 un broker déjà en place, passer à l'étape 2.
 
@@ -98,12 +98,12 @@ un broker déjà en place, passer à l'étape 2.
    intégration > MQTT**, broker `127.0.0.1`, port `1883`, sans identifiants
    (ou ceux du broker).
 4. **Alertes** : une fois l'intégration Frigate installée, choisir les
-   téléphones dans les options de Netvue Local (voir
+   téléphones dans les options de Netvue Bridge (voir
    [Alertes sur les téléphones](#alertes-sur-les-téléphones)).
 
 ## Ajout automatique des caméras
 
-Quand l'intégration Frigate est installée avec son URL interne, Netvue Local
+Quand l'intégration Frigate est installée avec son URL interne, Netvue Bridge
 propose **une seule fois** chaque caméra à Frigate, comme le ferait
 l'assistant « Add Camera » de Frigate :
 
@@ -139,14 +139,14 @@ Règles :
 - une caméra refusée (nom pris, port authentifié…) a une réparation HA
   **_Caméra_ non ajoutée à Frigate**, retirée une fois la caméra dans Frigate ;
   refusée, ou Frigate injoignable, elle est réessayée à chaque chargement de
-  Netvue Local ;
+  Netvue Bridge ;
 - le son du direct et le micro de Frigate n'arrivent qu'à son prochain
   redémarrage ;
 - si le sous-flux est désactivé sur le pont (`NETVUE_SUB_STREAM=0`), corriger
   l'entrée de détection dans Frigate.
 
 Pour des caméras déjà présentes dans HA avant l'installation de Frigate,
-recharger Netvue Local.
+recharger Netvue Bridge.
 
 Les caméras ajoutées ainsi ont deux masques de mouvement, sur l'horloge (en
 haut à gauche) et le logo Netvue (en haut à droite) : ils changent l'image
@@ -182,7 +182,7 @@ Une zone ne limite pas la détection : Frigate suit les objets dans toute
 l'image. Avec les seules alertes limitées, un passant dans la rue devient une
 détection, avec une capture et un appel à l'IA pour sa description.
 Avec les quatre réglages, il n'apparaît plus que dans **Explorer** ; Netvue
-Local ne notifie de toute façon que les alertes (sauf objets choisis). Une zone peut ne compter que certains
+Bridge ne notifie de toute façon que les alertes (sauf objets choisis). Une zone peut ne compter que certains
 objets (`objects: [car]`) : par exemple une zone au portail pour les
 voitures, que les voitures garées n'atteignent pas, et une zone sur la cour
 pour les personnes. Frigate refuse une zone du même nom qu'une caméra.
@@ -201,9 +201,9 @@ sur un Ryzen 3 5400U. Le modèle par défaut est gardé.
 
 ## Alertes sur les téléphones
 
-Netvue Local peut envoyer chaque alerte Frigate d'une caméra Netvue aux
+Netvue Bridge peut envoyer chaque alerte Frigate d'une caméra Netvue aux
 téléphones qui ont l'application Home Assistant : **Paramètres > Appareils et
-services > Netvue Local > Configurer** (« Alertes sur les téléphones »), puis
+services > Netvue Bridge > Configurer** (« Alertes sur les téléphones »), puis
 cocher les **Téléphones**. Sans téléphone coché, rien n'est envoyé ; le choix
 s'applique sans redémarrage.
 
@@ -279,7 +279,7 @@ voir plus bas pour un autre type) et `delivery` décident :
   une **revue** que si elle est déjà close, ce qui est rarement le cas à la
   description de fin de suivi, et ne l'en retire pas ensuite. La mémoire des
   objets décrits repart de zéro au redémarrage de HA et au rechargement de
-  Netvue Local (options, caméra ajoutée) : une étiquette posée avant n'est
+  Netvue Bridge (options, caméra ajoutée) : une étiquette posée avant n'est
   plus retirée seule. Frigate injoignable ou objet inconnu : un
   avertissement dans le journal HA, sans étiquette ni nouvel essai.
 
@@ -290,12 +290,12 @@ prompt sans la réponse JSON) est affichée telle quelle, sans livraison ni
 retrait.
 
 Le verdict sur un objet est le champ qui porte le nom de son type dans
-Frigate : `person` pour une personne, `car` pour une voiture. Netvue Local
+Frigate : `person` pour une personne, `car` pour une voiture. Netvue Bridge
 (0.21.0 ou plus) lit ce type dans les messages `frigate/events`, car la
 description ne le donne pas ; les champs de la réponse se règlent dans Frigate
 (voir [Descriptions par IA](#descriptions-par-ia-facultatif)). Un objet
 sans ce champ dans la réponse n'a pas de verdict : sa phrase est affichée, il
-n'est ni retiré ni étiqueté. Son type n'est inconnu que si HA ou Netvue Local
+n'est ni retiré ni étiqueté. Son type n'est inconnu que si HA ou Netvue Bridge
 redémarre entre le dernier message de Frigate sur l'objet et sa description
 (quelques secondes) ; il n'a alors pas de verdict non plus, même une fausse
 personne. Une alerte de personnes n'est décidée que par ses personnes, quoi
@@ -303,7 +303,7 @@ que l'IA dise de ses autres objets, et même si l'un d'eux n'est jamais décrit.
 
 Une caméra dont le flux reste coupé **5 minutes** est aussi notifiée
 (« Caméra hors ligne »), à toute heure, puis son retour, sans son ; une seule
-fois par coupure, même si Netvue Local est rechargé entre-temps (cette mémoire
+fois par coupure, même si Netvue Bridge est rechargé entre-temps (cette mémoire
 repart de zéro au redémarrage de HA). Les **Caméras** cochées s'appliquent ;
 les heures, la présence et le délai non.
 
@@ -323,7 +323,7 @@ flowchart TD
     G1 --> A8[/"MQTT frigate/tracked_object_update"/]
   end
 
-  subgraph RV["Netvue Local : revue reçue"]
+  subgraph RV["Netvue Bridge : revue reçue"]
     A7 --> R1{"① Un téléphone coché ?"}
     R1 -- non --> S1(["Rien"])
     R1 -- oui --> R2{"② Heure dans la plage De / À ?<br/>vide = toute la journée"}
@@ -355,7 +355,7 @@ flowchart TD
     R12 --> R13["Mémorise objets → revue<br/>100 dernières revues"]
   end
 
-  subgraph DS["Netvue Local : description reçue"]
+  subgraph DS["Netvue Bridge : description reçue"]
     A8 --> D1{"Type description, caméra Netvue,<br/>texte non vide ou verdict faux ?<br/>(verdict : champ du type de l'objet,<br/>lu dans frigate/events)"}
     D1 -- non --> S2(["Rien"])
     D1 -- oui --> DL["Sous-étiquette de l'objet dans Frigate :<br/>fausse alerte si verdict faux et objet jamais vu,<br/>retirée si l'IA le voit ensuite"]
@@ -383,7 +383,7 @@ flowchart TD
 ```
 
 Un objet n'est vu que si Frigate le suit (`objects.track`). Les caméras que
-Netvue Local ajoute à Frigate suivent `person`, `car`, `dog` et `cat` ; pour
+Netvue Bridge ajoute à Frigate suivent `person`, `car`, `dog` et `cat` ; pour
 une caméra ajoutée avant, ou un autre objet, l'ajouter dans l'éditeur de
 configuration de Frigate ; pour n'être alerté que des personnes, choisir
 `person` dans **Objets**, ou ne suivre que `person` dans Frigate. Le modèle
@@ -392,15 +392,15 @@ pas les colis ni les livreurs : il faut un modèle
 [Frigate+](https://frigate.video/plus/) (`package`, `amazon`, `ups`,
 `fedex`, `dhl`…), puis saisir le nom de l'objet dans **Objets**.
 
-Une caméra est reconnue par son nom dans Frigate : celui que Netvue Local lui
+Une caméra est reconnue par son nom dans Frigate : celui que Netvue Bridge lui
 a donné, ou celui sous lequel il l'a trouvée en lisant le flux du pont (pour
 une source go2rtc, le nom du flux go2rtc) ; renommer ensuite la caméra dans
 HA ne coupe pas ses alertes, qui prennent son nouveau nom. À chaque démarrage
 de Frigate (message MQTT `frigate/available`, aussi reçu à chaque chargement de
-Netvue Local), Netvue Local retrouve chaque caméra par le flux du pont qu'elle
+Netvue Bridge), Netvue Bridge retrouve chaque caméra par le flux du pont qu'elle
 lit : une caméra renommée dans Frigate, ce qui le redémarre, garde ses
 alertes. Il donne aussi à chacune, dans Frigate, le nom qu'elle a dans HA :
-un nom affiché changé dans Frigate seul est remplacé par celui de HA. Frigate s'annonce avant que son API réponde : Netvue Local réessaie
+un nom affiché changé dans Frigate seul est remplacé par celui de HA. Frigate s'annonce avant que son API réponde : Netvue Bridge réessaie
 pendant une minute. Une caméra dont ce nom n'est pas connu (proposée
 par une version antérieure, Frigate absent, nom déjà pris) est reconnue par le
 nom tiré de celui de HA (`Entrée` → `entree`).
@@ -410,7 +410,7 @@ Prérequis et limites :
 - l'intégration MQTT de HA, sur le broker où Frigate publie, avec le préfixe
   de sujets par défaut `frigate` (voir [MQTT](#mqtt)). Sans elle, le
   formulaire **Configurer** l'indique, et le journal HA avertit au chargement
-  si des téléphones sont cochés ; recharger Netvue Local après avoir
+  si des téléphones sont cochés ; recharger Netvue Bridge après avoir
   installé MQTT ;
 - la carte Advanced Camera Card ouvre la dernière revue de la caméra, pas
   forcément celle de la notification si une autre a suivi.
@@ -418,7 +418,7 @@ Prérequis et limites :
 ### Descriptions par IA (facultatif)
 
 Frigate peut faire décrire chaque objet suivi par une IA générative ; Netvue
-Local met alors cette description dans la notification : elle sonne avec, si
+Bridge met alors cette description dans la notification : elle sonne avec, si
 l'alerte attendait l'IA (**Attente de la description de l'IA**), sinon elle
 remplace le texte déjà reçu (« person ») sans faire sonner une deuxième fois.
 La description arrive après quelques secondes de mouvement, une fois par
@@ -427,7 +427,7 @@ objet.
 Le fournisseur, le modèle, les objets décrits, le prompt et le format de la
 réponse se règlent **dans Frigate** ([configuration GenAI de
 Frigate](https://docs.frigate.video/configuration/genai/genai_config/)).
-Netvue Local (0.22.0 ou plus) ne les modifie pas : il lit seulement les
+Netvue Bridge ne les modifie pas : il lit seulement les
 descriptions que Frigate publie sur MQTT (`frigate/tracked_object_update`,
 type `description`). Frigate n'a pas de bascule automatique d'un fournisseur à
 l'autre : si l'IA locale est en panne, rien ne part vers un service distant
@@ -520,9 +520,9 @@ compris les résumés de revue : ne pas lui donner aussi le rôle `chat`, ni
 activer `review.genai` sur une caméra, sinon ces réponses en texte
 casseraient.
 
-#### Réponse JSON lue par Netvue Local
+#### Réponse JSON lue par Netvue Bridge
 
-Netvue Local décide avec les booléens de la réponse, jamais d'après la phrase :
+Netvue Bridge décide avec les booléens de la réponse, jamais d'après la phrase :
 
 | Champ | Sens | Absent |
 |---|---|---|
@@ -572,7 +572,7 @@ change plus les objets décrits par l'IA.
 
 Dans **Explorer**, Frigate montre la réponse JSON, et la recherche par texte
 l'indexe telle quelle. Son éditeur de description ne change que Frigate : la
-version 0.18.4 ne publie pas le texte modifié sur MQTT, et Netvue Local ne le
+version 0.18.4 ne publie pas le texte modifié sur MQTT, et Netvue Bridge ne le
 voit pas.
 
 Le flux HD n'améliore pas nettement les descriptions : Frigate découpe la
@@ -620,7 +620,7 @@ occupe environ 1,5 Go de mémoire.
 Chaque objet décrit coûte une requête, de l'ordre d'un dixième de centime
 avec `gemini-3.5-flash-lite`. Sans `objects.genai.objects`, Frigate décrit
 tous les objets suivis (personne, voiture, chien et chat sur une caméra ajoutée
-par Netvue Local) : une requête par voiture qui se gare ou chat qui passe.
+par Netvue Bridge) : une requête par voiture qui se gare ou chat qui passe.
 Quand Google est surchargé (erreur 503), Frigate
 réessaie jusqu'à trois fois ; si la description manque malgré tout, l'alerte
 part à la fin de l'attente, sans elle. Les descriptions apparaissent aussi dans Frigate

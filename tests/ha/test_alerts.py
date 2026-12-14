@@ -11,8 +11,8 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.core import ServiceCall
 
-from custom_components.netvue_local import alerts
-from custom_components.netvue_local.alerts import (
+from custom_components.netvue_bridge import alerts
+from custom_components.netvue_bridge.alerts import (
     alert_notification, in_alert_hours, read_description)
 from harness import HassTestCase
 
@@ -695,7 +695,7 @@ class AlertsTests(HassTestCase):
             await self.receive(describe("a", "Une personne sonne.", camera=camera),
                                "frigate/tracked_object_update")
         self.assertEqual(logged, [{"name": "Garage", "message": "Une personne sonne.",
-                                   "domain": "netvue_local", "entity_id": "camera.garage_netvue"}])
+                                   "domain": "netvue_bridge", "entity_id": "camera.garage_netvue"}])
         self.assertEqual(self.sent, [])
 
     async def test_alerts_outside_the_hours_are_not_sent(self):

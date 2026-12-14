@@ -9,6 +9,8 @@ or production Home Assistant is involved.
 """
 
 import asyncio
+import json
+import os
 import re
 import socket
 import tempfile
@@ -22,8 +24,8 @@ from homeassistant import bootstrap, config_entries, core, loader
 from homeassistant.auth import auth_manager_from_config
 from homeassistant.helpers import entity_registry as er
 
-from custom_components.netvue_local import bridge_api, sensor
-from custom_components.netvue_local.const import DOMAIN, SUBENTRY_CAMERA
+from custom_components.netvue_bridge import bridge_api, sensor
+from custom_components.netvue_bridge.const import DOMAIN, SUBENTRY_CAMERA
 
 HOST = "192.168.10.2"
 STREAM_NAME = "netvue_192_168_10_2"
@@ -211,7 +213,7 @@ class FakeBridge:
 
 
 class FakeFrigate:
-    """The Frigate API calls of Netvue Local (Frigate 0.18)."""
+    """The Frigate API calls of Netvue Bridge (Frigate 0.18)."""
 
     def __init__(self) -> None:
         self.config = {"cameras": {}, "go2rtc": {}}
@@ -262,15 +264,23 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
 
     # The tests read the session sensor, disabled by default (#30).
     enable_session_sensor = True
+    # Contents of .storage files ({key: stored JSON}) Home Assistant starts
+    # with, config entries included.
+    storage: dict | None = None
 
     async def asyncSetUp(self) -> None:
         self.bridge = FakeBridge()
         await self.bridge.start()
         self.rtsp_available = True
         self._tmp = tempfile.TemporaryDirectory(prefix="netvue-ha-test-")
+        if self.storage:
+            os.makedirs(os.path.join(self._tmp.name, ".storage"))
+            for key, content in self.storage.items():
+                with open(os.path.join(self._tmp.name, ".storage", key), "w") as file:
+                    json.dump(content, file)
         patches = [
             patch.object(bridge_api, "API_URL", self.bridge.url),
-            patch("custom_components.netvue_local.coordinator.async_probe_stream",
+            patch("custom_components.netvue_bridge.coordinator.async_probe_stream",
                   side_effect=self._probe),
             # http must never bind port 8123 (it would clash with a real HA on this host).
             patch("homeassistant.components.http.HomeAssistantHTTP.async_bind",
@@ -295,6 +305,8 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
         hass.config.components.add("homeassistant")
         hass.config_entries = config_entries.ConfigEntries(hass, {"homeassistant": {}})
         await bootstrap.async_load_base_functionality(hass)
+        if self.storage:
+            await hass.config_entries.async_initialize()
         hass.auth = await auth_manager_from_config(hass, [], [])
         hass.set_state(core.CoreState.running)
         self.addAsyncCleanup(self._cleanup)
@@ -344,18 +356,6 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
         subentry_id = next(subentry_id for subentry_id, subentry in entry.subentries.items()
                            if subentry.data["host"] == host)
         return Camera(entry, subentry_id)
-
-    def add_v1_entry(self, data: dict, title: str = "Old", options: dict | None = None,
-                     disabled_by=None):
-        """Store a per-camera entry of a version before 0.6, without setting it up."""
-        entry = config_entries.ConfigEntry(
-            data=data, domain=DOMAIN, title=title, version=1, minor_version=1,
-            source="user", options=options or {}, unique_id=None, discovery_keys={},
-            subentries_data=(), disabled_by=disabled_by,
-        )
-        # As Home Assistant's own MockConfigEntry.add_to_hass does.
-        self.hass.config_entries._entries[entry.entry_id] = entry
-        return entry
 
     def entity_id(self, camera: Camera, domain: str, suffix: str | None = None) -> str:
         """Resolve an entity by unique id (entity names are translated)."""

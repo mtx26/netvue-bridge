@@ -24,7 +24,7 @@ class ImageTagsTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.repo = Path(directory.name)
         git(self.repo, "init", "-q")
-        manifest = self.repo / "custom_components/netvue_local/manifest.json"
+        manifest = self.repo / "custom_components/netvue_bridge/manifest.json"
         manifest.parent.mkdir(parents=True)
         manifest.write_text(json.dumps({"version": "0.22.0"}))
         git(self.repo, "add", ".")
@@ -97,7 +97,7 @@ class HomeAssistantAppTest(unittest.TestCase):
         # the stable image (#17, #28): both rise with the integration.
         app = ROOT / "deployment/home-assistant-app/netvue_bridge"
         config = yaml.safe_load((app / "config.yaml").read_text())
-        manifest = json.loads((ROOT / "custom_components/netvue_local/manifest.json").read_text())
+        manifest = json.loads((ROOT / "custom_components/netvue_bridge/manifest.json").read_text())
         self.assertEqual(config["version"], manifest["version"])
         self.assertIn("FROM ghcr.io/mtx26/netvue-bridge-go:${BUILD_VERSION}", (app / "Dockerfile").read_text())
         self.assertTrue(config["host_network"])

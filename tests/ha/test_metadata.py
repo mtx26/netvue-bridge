@@ -7,10 +7,10 @@ from homeassistant.components import camera
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
-from custom_components.netvue_local.bridge_api import (
+from custom_components.netvue_bridge.bridge_api import (
     BridgeError, CameraHealth, SessionStatus, async_discover_cameras, parse_camera,
 )
-from custom_components.netvue_local.const import DOMAIN
+from custom_components.netvue_bridge.const import DOMAIN
 from harness import HOST, STREAM_NAME, HassTestCase
 
 OTHER_HOST = "192.168.10.3"
@@ -105,7 +105,7 @@ class MetadataTests(HassTestCase):
             for firmware in ("1.0", "2.0"):
                 self.bridge.cameras[HOST].update(
                     metadata={**METADATA, "firmware_version": firmware})
-                with self.assertNoLogs("custom_components.netvue_local"):
+                with self.assertNoLogs("custom_components.netvue_bridge"):
                     await self.refresh(entry)
                 self.assertEqual(self.device(entry).sw_version, firmware)
                 self.assertIs(entity.stream, stream)
@@ -158,7 +158,7 @@ class MetadataTests(HassTestCase):
                                ({"host": HOST, "connection_port": 4321, "metadata": METADATA},
                                 METADATA["serial_number"])):
             self.bridge.discovered = [record]
-            with self.assertNoLogs("custom_components.netvue_local"):
+            with self.assertNoLogs("custom_components.netvue_bridge"):
                 self.assertEqual(await async_discover_cameras(self.hass), {HOST: serial})
         self.assertEqual(self.bridge.cameras, {})
         self.assertEqual(self.bridge.requests, [("POST", "/api/v1/discovery")] * 2)
@@ -171,7 +171,7 @@ class MetadataTests(HassTestCase):
             "wifi_ssid": "changed-private-ssid",
             "capabilities": {"audio": False, "sd_card": True},
         }
-        with self.assertNoLogs("custom_components.netvue_local"):
+        with self.assertNoLogs("custom_components.netvue_bridge"):
             await self.refresh(entry)
         attributes = self.state(entry, "sensor", "diagnostic").attributes
         self.assertEqual(attributes["wifi_ssid"], "changed-private-ssid")

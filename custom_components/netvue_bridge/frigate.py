@@ -304,7 +304,7 @@ def _requester(hass: HomeAssistant, frigate: ConfigEntry) -> Callable[..., Await
 
     async def request(method: str, path: str, **kwargs) -> dict:
         # Frigate's nginx keeps its GET answers 5 s: the configuration read must be
-        # the one Netvue Local just wrote.
+        # the one Netvue Bridge just wrote.
         async with session.request(method, f"{url}/api/{path}",
                                    headers={"X-Cache-Bypass": "1"}, **kwargs) as response:
             if response.status != 200:

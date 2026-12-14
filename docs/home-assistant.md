@@ -1,6 +1,6 @@
 # Utilisation dans Home Assistant
 
-Cette page décrit l'intégration **Netvue Local** au quotidien : gérer les
+Cette page décrit l'intégration **Netvue Bridge** au quotidien : gérer les
 caméras, lire les entités, regarder et parler, créer une alerte et télécharger
 les diagnostics. L'installation est décrite dans [Installation](./installation.md).
 
@@ -44,7 +44,7 @@ avec le nom de la caméra. Aucune URL, aucun
 port ni identifiant n'est à saisir. Une même adresse, ou un même numéro de
 série, ne peut être configuré qu'une fois ; un nom déjà pris reçoit `…_2`.
 
-**Changement d'adresse suivi.** Netvue Local retient le numéro de série que le
+**Changement d'adresse suivi.** Netvue Bridge retient le numéro de série que le
 pont lit sur chaque caméra. Une caméra qui ne répond plus à son adresse (session
 « indisponible »), ou à l'adresse de laquelle répond une autre caméra, est
 recherchée sur le réseau local par le pont, au plus une fois toutes les
@@ -194,7 +194,7 @@ n'est pas démontré et les messages vocaux préenregistrés ne sont pas prévus
 
 ## Exemple : alerte « caméra indisponible »
 
-Netvue Local notifie déjà les téléphones choisis pour les alertes Frigate quand le flux
+Netvue Bridge notifie déjà les téléphones choisis pour les alertes Frigate quand le flux
 reste coupé 5 minutes (voir [Frigate](./frigate.md#ordre-des-vérifications)).
 Pour un autre délai ou un autre service, le capteur **Caméra indisponible**
 sert directement de déclencheur. Un délai évite les fausses alertes pendant
@@ -228,8 +228,9 @@ action ; chaque réparation disparaît d'elle-même une fois le problème régl�
   Mettre à jour la stack (voir [Installation](./installation.md#mettre-à-jour)).
 - **_Caméra_ non ajoutée à Frigate** : Frigate a refusé la caméra, voir
   [Ajout automatique des caméras](./frigate.md#ajout-automatique-des-caméras).
-- **Clé TURN non reprise** : après la migration depuis une version antérieure
-  à 0.6, saisir la clé TURN (⋮ → **Reconfigurer** sur l'entrée Netvue Bridge).
+- **Entrée Netvue Local restante** : une entrée Netvue Bridge a été créée à
+  côté de Netvue Local sans le migrer ; voir
+  [Installation](./installation.md#passage-de-netvue-local-à-netvue-bridge-0220).
 
 Un pont injoignable n'en crée pas : un redémarrage normal du pont dure de 5 à
 40 s, et le capteur **Diagnostic caméra** (**Pont Netvue
@@ -248,7 +249,7 @@ pont sont gardés tels quels : les relire avant de partager le fichier.
 
 Ni détection d'objets, ni enregistrement, ni relecture : c'est le rôle de
 [Frigate](./frigate.md), à qui chaque caméra est proposée automatiquement.
-Netvue Local envoie seulement les alertes de Frigate sur les téléphones
+Netvue Bridge envoie seulement les alertes de Frigate sur les téléphones
 choisis (voir [Alertes sur les téléphones](./frigate.md#alertes-sur-les-téléphones)).
 
 ## Voir aussi

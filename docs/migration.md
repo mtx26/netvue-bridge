@@ -4,10 +4,34 @@
 > voir l'[accueil du wiki](./README.md). Procédures utilisateur :
 > [Installation › Mettre à jour](./installation.md#mettre-à-jour).
 
-Cible : migration **à sens unique** de `netvue_local` (Netvue Local) vers
+Migration **à sens unique** de `netvue_local` (Netvue Local) vers
 `netvue_bridge` (Netvue Bridge, #21), avec sauvegarde préalable et reprise
-après interruption, sans domaine parallèle ni chemin inverse. Elle n'est pas
-encore implémentée : rien n'a basculé.
+après interruption, sans domaine parallèle ni chemin inverse : implémentée en
+0.22.0 (`custom_components/netvue_bridge/migration.py`), testée hors ligne
+sur les registres d'une installation 0.21.0 produits par le vrai code 0.21.0
+(`tests/ha/test_migration.py`). Procédure utilisateur :
+[Installation](./installation.md#passage-de-netvue-local-à-netvue-bridge-0220).
+
+Déroulement :
+
+1. L'utilisateur ajoute Netvue Bridge ; l'assistant trouve l'entrée
+   `netvue_local` (HA ne charge pas une intégration sans entrée : rien ne
+   démarre seul).
+2. Sauvegarde de l'entrée, de ses appareils et entités
+   (`.storage/netvue_bridge.migration`, 0600), puis déchargement de l'ancienne
+   entrée : les sessions du pont continuent.
+3. Nouvelle entrée avec les mêmes données, options et sous-entrées (mêmes
+   identifiants de sous-entrée, donc mêmes `unique_id` de caméra).
+4. À chaque mise en place de la nouvelle entrée, avant ses entités : les
+   entités passent sur `netvue_bridge` (même `entity_id`, nom, état
+   désactivé), puis les appareils (même identifiant d'appareil, nom donné par
+   l'utilisateur), puis l'ancienne entrée est vidée de ses caméras et
+   supprimée. Les entités passent avant les appareils : HA supprime les
+   entités restées sur l'ancienne entrée d'un appareil déplacé.
+5. Une erreur laisse chaque élément rattaché à l'une des deux entrées ; la
+   mise en place suivante reprend. Une entrée Netvue Bridge qui ne contient pas
+   toutes les caméras de l'ancienne n'en reçoit rien (réparation
+   `old_entry_left`).
 
 Les chantiers #23 (pont qui gère ses caméras), #15 (liaison Frigate par le
 pont), #26 (IA réglée dans Frigate), #34 (marquage des faux positifs, BP1) et
@@ -47,11 +71,11 @@ reste la seule source.
 | Alertes : téléphones, caméras, objets, heures, absence, délai, attente IA, page | `options` de l'entrée (`alert_*`) | MQTT de Frigate, services `notify` | BP2 Frigate Smart Notifications (#25), seul ou avec BP1 (#34), dans le dépôt `ha-blueprints` ; SgtBatten sert de [comparaison](./alerts-comparison.md) | Options et `alerts.py` gardés jusqu'à validation |
 | « Fausse alerte » en sous-étiquette | Écrite dans l'événement Frigate par les alertes | Frigate, galerie (#33) | BP1 (#34), seul à écrire la marque et à confirmer par MQTT ; anciennes marques gardées pour la galerie | Couper l'ancien marquage avant d'activer BP1 |
 | Alertes de perte et retour du flux | Netvue Local, sans Frigate | Services `notify` | Conservées, hors BP2 (#25, #30) | — |
-| Variables du pont (`NETVUE_SUB_STREAM`, `NETVUE_SOURCE`…) | Stack Portainer | — | #16 : exemples publics, valeurs réelles dans le dépôt privé (#22) | Version précédente de la stack |
+| Variables du pont (`NETVUE_SUB_STREAM`, `NETVUE_SOURCE`…) | Stack Portainer | — | #16 : exemples publics, valeurs réelles dans le dépôt privé `mtx26-home-assistant/infrastructure` (#22) | Version précédente de la stack |
 
-Migrations déjà en place, retirées quand plus aucune installation ne les
-utilise : entrées par caméra d'avant 0.6 (version 1 → 2, `migration.py`) et
-noms de flux d'avant 0.18 (version 2.1 → 2.2).
+Les entrées d'avant 0.6 (une par caméra, version 1) ne sont plus fusionnées
+par Netvue Bridge : Netvue Local 0.21.0 les convertit d'abord. Les noms de
+flux d'avant 0.18 (version 2.1) sont fixés pendant la migration.
 
 ## Avant chaque bascule
 

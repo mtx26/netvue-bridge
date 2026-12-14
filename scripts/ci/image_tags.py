@@ -15,7 +15,7 @@ import re
 import subprocess
 import sys
 
-MANIFEST = Path("custom_components/netvue_local/manifest.json")
+MANIFEST = Path("custom_components/netvue_bridge/manifest.json")
 
 
 def image_tags(ref: str, sha: str, root: Path = Path(".")) -> tuple[str, list[str]]:

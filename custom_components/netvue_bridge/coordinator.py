@@ -121,7 +121,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         self.bridge_device_id = dr.async_get(self.hass).async_get_or_create(
             config_entry_id=self.config_entry.entry_id,
             identifiers={self.bridge_identifier},
-            name=BRIDGE_TITLE, manufacturer="Netvue Local",
+            name=BRIDGE_TITLE, manufacturer="Netvue Bridge",
         ).id
 
     def _update_device_metadata(self, subentry_id: str, metadata: CameraMetadata) -> None:

@@ -11,7 +11,7 @@ Netvue cameras ──(LAN, Netvue protocol)──► netvue-bridge (Go)
                                             │ API  :8765 (driven by Home Assistant)
                       ┌─────────────────────┴──────────────────────┐
                       ▼                                            ▼
-    Home Assistant (Netvue Local integration,            Frigate (detection,
+    Home Assistant (Netvue Bridge integration,            Frigate (detection,
     native player through its go2rtc, microphone)        recording, playback)
 ```
 
@@ -64,8 +64,8 @@ and updates are in [installation.md](../installation.md).
 
 1. **HACS → Integrations → ⋮ → Custom repositories**: add
    `https://github.com/mtx26/netvue-bridge`, category **Integration**.
-   Install **Netvue Local**, then restart Home Assistant.
-2. **Settings → Devices & services → Add integration → Netvue Local**. The
+   Install **Netvue Bridge**, then restart Home Assistant.
+2. **Settings → Devices & services → Add integration → Netvue Bridge**. The
    TURN key is optional: it is needed only for the microphone and video away
    from home.
 3. **Add a camera**: pick one found on the LAN, or type its IPv4.
@@ -94,7 +94,7 @@ This password lets a reader play the streams, never administer the bridge.
 
 Generic examples for a stream named `front` (on the bridge's host, use
 `127.0.0.1` without credentials; elsewhere,
-`netvue:<password>@<bridge IPv4>`). Frigate, as Netvue Local offers the
+`netvue:<password>@<bridge IPv4>`). Frigate, as Netvue Bridge offers the
 camera (validated on real cameras):
 
 ```yaml
@@ -140,9 +140,9 @@ app (APK), the camera is half-duplex; only Vigil cameras are confirmed.
 ## 4. Frigate and optional generative AI
 
 Frigate reads the `_sd` stream for detection and the main stream for
-recording. Netvue Local can offer each camera to Frigate once. Generative AI
+recording. Netvue Bridge can offer each camera to Frigate once. Generative AI
 is set in Frigate alone: provider, model, prompt and JSON schema. Netvue
-Local 0.22.0 and later never write them. There are three paths:
+Bridge never writes them. There are three paths:
 
 | Path | What leaves your network | What works |
 |---|---|---|
@@ -183,8 +183,18 @@ cause.
 - **Bridge**: to stay on a version or go back, set
   `ghcr.io/mtx26/netvue-bridge-go:X.Y.Z`. Before the stable channel, use
   `sha-<commit>` of a commit pushed to `main` whose CI passed (check GHCR).
-- **Netvue Local**: in HACS, **Redownload** and pick the version, then
-  restart Home Assistant.
+- **Netvue Bridge**: in HACS, **Redownload** and pick the version, then
+  restart Home Assistant. Going back below 0.22.0 is not possible once
+  migrated.
+- **From Netvue Local (0.21.0 and earlier)**: back up Home Assistant, update
+  in HACS, restart, then **Add integration → Netvue Bridge**. The wizard
+  migrates the Netvue Local entry for good: cameras, devices, entity ids,
+  names, alert options, bridge connection and TURN are kept, and so are
+  automations and dashboards. An interrupted migration resumes at the next
+  start. Then delete the old `custom_components/netvue_local` folder.
+  Before the migration, never use the "integration not found" repair's
+  button that removes old configurations: it deletes the entry, its devices
+  and entities. Entries from before 0.6 need Netvue Local 0.21.0 first.
 - Details: [installation.md](../installation.md#versions-et-vérification).
 - See [migration.md](../migration.md) for where each setting lives.
 

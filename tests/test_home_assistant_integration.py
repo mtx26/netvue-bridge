@@ -10,19 +10,19 @@ from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
-from custom_components.netvue_local.bridge_api import (
+from custom_components.netvue_bridge.bridge_api import (
     BridgeAddress, BridgeError, CameraHealth, SessionStatus, async_discover_cameras, stream_url,
 )
-from custom_components.netvue_local.binary_sensor import NetvueCameraUnavailableSensor
-from custom_components.netvue_local import button as button_platform
-from custom_components.netvue_local.button import NetvueRestartButton
-from custom_components.netvue_local.camera import NetvueCamera
-from custom_components.netvue_local.coordinator import CameraData, CameraSettings
-from custom_components.netvue_local.rtsp import (
+from custom_components.netvue_bridge.binary_sensor import NetvueCameraUnavailableSensor
+from custom_components.netvue_bridge import button as button_platform
+from custom_components.netvue_bridge.button import NetvueRestartButton
+from custom_components.netvue_bridge.camera import NetvueCamera
+from custom_components.netvue_bridge.coordinator import CameraData, CameraSettings
+from custom_components.netvue_bridge.rtsp import (
     async_probe_stream, rtsp_password, stream_name_for_host, stream_url_from_name, validate_host,
     validate_stream_url,
 )
-from custom_components.netvue_local.sensor import (
+from custom_components.netvue_bridge.sensor import (
     NetvueBitrateSensor, NetvueDiagnosticSensor, NetvueFrameRateSensor, NetvueResolutionSensor,
     NetvueSessionSensor, _DIAGNOSTIC_OPTIONS, _diagnostic_state,
 )
@@ -72,7 +72,7 @@ class ConfigurationTests(unittest.TestCase):
                 stream_url_from_name(name)
 
     def test_translations_have_matching_keys(self):
-        base = Path(__file__).parents[1] / "custom_components" / "netvue_local"
+        base = Path(__file__).parents[1] / "custom_components" / "netvue_bridge"
         def keys(value):
             return {key: keys(item) for key, item in value.items()} if isinstance(value, dict) else None
         reference = keys(json.loads((base / "strings.json").read_text(encoding="utf-8")))
@@ -104,7 +104,7 @@ class RTSPTests(unittest.IsolatedAsyncioTestCase):
         absent = b"RTSP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n"
         successful_connection = self.fake_connection(available)
         missing_connection = self.fake_connection(absent)
-        with patch("custom_components.netvue_local.rtsp.asyncio.open_connection",
+        with patch("custom_components.netvue_bridge.rtsp.asyncio.open_connection",
                    new=unittest.mock.AsyncMock(side_effect=[
                        successful_connection, missing_connection,
                    ])) as connect:
@@ -121,7 +121,7 @@ class RTSPTests(unittest.IsolatedAsyncioTestCase):
         connection = self.fake_connection(
             b"RTSP/1.0 200 OK\r\nContent-Type: application/sdp\r\nContent-Length: "
             + str(len(body)).encode() + b"\r\n\r\n" + body)
-        with patch("custom_components.netvue_local.rtsp.asyncio.open_connection",
+        with patch("custom_components.netvue_bridge.rtsp.asyncio.open_connection",
                    new=unittest.mock.AsyncMock(return_value=connection)) as connect:
             self.assertTrue(await async_probe_stream("rtsp://netvue:secret@192.168.10.9:8554/n"))
         self.assertEqual(connect.await_args.args, ("192.168.10.9", 8554))
@@ -158,7 +158,7 @@ class RTSPTests(unittest.IsolatedAsyncioTestCase):
         for case, response in responses.items():
             with self.subTest(case=case):
                 connection = self.fake_connection(response)
-                with patch("custom_components.netvue_local.rtsp.asyncio.open_connection",
+                with patch("custom_components.netvue_bridge.rtsp.asyncio.open_connection",
                            new=unittest.mock.AsyncMock(return_value=connection)):
                     self.assertFalse(await async_probe_stream(
                         "rtsp://127.0.0.1:8554/netvue2"
@@ -170,7 +170,7 @@ class RTSPTests(unittest.IsolatedAsyncioTestCase):
             b"Content-Length: 100\r\n\r\nv=0\r\na=rtpmap:96 H264/90000\r\n"
         )
         connection = self.fake_connection(response)
-        with patch("custom_components.netvue_local.rtsp.asyncio.open_connection",
+        with patch("custom_components.netvue_bridge.rtsp.asyncio.open_connection",
                    new=unittest.mock.AsyncMock(return_value=connection)):
             self.assertFalse(await async_probe_stream("rtsp://127.0.0.1:8554/netvue2"))
 
@@ -182,7 +182,7 @@ class RTSPTests(unittest.IsolatedAsyncioTestCase):
             + body
         )
         connection = self.fake_connection(response)
-        with patch("custom_components.netvue_local.rtsp.asyncio.open_connection",
+        with patch("custom_components.netvue_bridge.rtsp.asyncio.open_connection",
                    new=unittest.mock.AsyncMock(return_value=connection)):
             self.assertFalse(await async_probe_stream("rtsp://127.0.0.1:8554/netvue2"))
 
@@ -193,9 +193,9 @@ class RTSPTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.Event().wait()
 
         with (
-            patch("custom_components.netvue_local.rtsp.asyncio.open_connection",
+            patch("custom_components.netvue_bridge.rtsp.asyncio.open_connection",
                   new=unittest.mock.AsyncMock(side_effect=never_connect)),
-            patch("custom_components.netvue_local.rtsp.asyncio.timeout",
+            patch("custom_components.netvue_bridge.rtsp.asyncio.timeout",
                   return_value=original_timeout(0)),
         ):
             self.assertFalse(await async_probe_stream("rtsp://127.0.0.1:8554/netvue2"))
@@ -203,7 +203,7 @@ class RTSPTests(unittest.IsolatedAsyncioTestCase):
     async def test_connection_is_closed_when_probe_returns_early(self):
         response = b"RTSP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n"
         connection = self.fake_connection(response)
-        with patch("custom_components.netvue_local.rtsp.asyncio.open_connection",
+        with patch("custom_components.netvue_bridge.rtsp.asyncio.open_connection",
                    new=unittest.mock.AsyncMock(return_value=connection)):
             self.assertFalse(await async_probe_stream("rtsp://127.0.0.1:8554/netvue2"))
         connection[1].close.assert_called_once()
@@ -240,7 +240,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
         context.__aexit__ = unittest.mock.AsyncMock(return_value=False)
         response.content_type = "application/json"
         session = SimpleNamespace(request=unittest.mock.Mock(return_value=context))
-        with patch("custom_components.netvue_local.bridge_api.async_get_clientsession",
+        with patch("custom_components.netvue_bridge.bridge_api.async_get_clientsession",
                    return_value=session):
             self.assertEqual(await async_discover_cameras(hass),
                              {"192.168.10.2": "SN-1", "10.0.0.2": None})
@@ -282,7 +282,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 buf = BytesIO()
                 source.save(buf, format="JPEG", quality=100)
                 original = buf.getvalue()
-                with patch("custom_components.netvue_local.camera.async_get_stream_image",
+                with patch("custom_components.netvue_bridge.camera.async_get_stream_image",
                            new=unittest.mock.AsyncMock(return_value=original)) as get_image:
                     badge = await camera.async_camera_image(width=80, height=80)
                     self.assertEqual(await camera.async_camera_image(width=640, height=360),
@@ -339,11 +339,11 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_camera_image_unavailable_is_not_replaced(self):
         camera = NetvueCamera(_coordinator(), "cam")
-        with patch("custom_components.netvue_local.camera.async_get_stream_image",
+        with patch("custom_components.netvue_bridge.camera.async_get_stream_image",
                    new=unittest.mock.AsyncMock(return_value=None)):
             self.assertIsNone(await camera.async_camera_image(width=80, height=80))
         camera.hass = SimpleNamespace(async_add_executor_job=asyncio.to_thread)
-        with patch("custom_components.netvue_local.camera.async_get_stream_image",
+        with patch("custom_components.netvue_bridge.camera.async_get_stream_image",
                    new=unittest.mock.AsyncMock(return_value=b"not an image")):
             with self.assertRaises(OSError):
                 await camera.async_camera_image(width=80, height=80)
@@ -373,9 +373,9 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 coordinator.data = {"cam": CameraData(SessionStatus(
                     "supervising", None, sub_stream=state, quality=quality), True)}
                 with (
-                    patch("custom_components.netvue_local.camera.async_get_ffmpeg_image",
+                    patch("custom_components.netvue_bridge.camera.async_get_ffmpeg_image",
                           new=unittest.mock.AsyncMock(return_value=source)) as get_sub,
-                    patch("custom_components.netvue_local.camera.async_get_stream_image",
+                    patch("custom_components.netvue_bridge.camera.async_get_stream_image",
                           new=unittest.mock.AsyncMock(return_value=source)) as get_main,
                 ):
                     self.assertIsNotNone(await camera.async_camera_image(width, height))

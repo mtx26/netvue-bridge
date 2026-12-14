@@ -173,7 +173,7 @@ async def main():
         root = Path(directory)
         custom_components = root / "custom_components"
         custom_components.mkdir()
-        shutil.copytree(component, custom_components / "netvue_local")
+        shutil.copytree(component, custom_components / "netvue_bridge")
         bridge_process = None
         hass = None
 
@@ -206,7 +206,7 @@ async def main():
                 raise RuntimeError("Isolated Home Assistant bootstrap failed")
             await hass.async_start()
             flow = hass.config_entries.flow
-            result = await flow.async_init("netvue_local", context={"source": "user"})
+            result = await flow.async_init("netvue_bridge", context={"source": "user"})
             result = await flow.async_configure(result["flow_id"], {})
             if result["type"] != "create_entry":
                 raise RuntimeError(f"Synthetic bridge entry was not created: {result}")

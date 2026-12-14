@@ -52,6 +52,10 @@
             }
           }
         }
+      },
+      "migrate": {
+        "title": "Migrer Netvue Local",
+        "description": "Netvue Local est installé avec {cameras} caméra(s). Netvue Bridge le remplace définitivement : l'entrée, les caméras, les appareils, les identifiants d'entités, les noms, les réglages des alertes, la connexion au pont et la clé TURN sont repris ; automatisations et tableaux de bord continuent de fonctionner. Une copie de l'ancienne entrée est gardée dans `.storage/netvue_bridge.migration` ; faites d'abord une sauvegarde de Home Assistant. Aucun retour vers Netvue Local n'est possible. Si la migration s'arrête en route, Netvue Bridge la reprend à son prochain démarrage."
       }
     },
     "error": {
@@ -63,8 +67,10 @@
       "turn_unavailable": "Cloudflare n'a fourni aucun identifiant TURN : vérifiez que le jeton appartient à cette clé et que le pont joint rtc.live.cloudflare.com."
     },
     "abort": {
-      "single_instance_allowed": "Netvue Local est déjà configuré. Ajoutez les caméras depuis sa page.",
-      "reconfigure_successful": "La reconfiguration a réussi"
+      "single_instance_allowed": "Netvue Bridge est déjà configuré. Ajoutez les caméras depuis sa page.",
+      "reconfigure_successful": "La reconfiguration a réussi",
+      "migration_done": "Netvue Local est déjà migré.",
+      "migration_too_old": "Cette entrée Netvue Local est antérieure à 0.6 : mettez d'abord Netvue Local à jour en 0.21.0, puis ajoutez Netvue Bridge."
     }
   },
   "config_subentries": {
@@ -180,20 +186,23 @@
     },
     "restart_failed": {
       "message": "Impossible de relancer la session du pont pour la caméra : {error}"
+    },
+    "migration_incomplete": {
+      "message": "Migration depuis Netvue Local interrompue, reprise au prochain essai : {error}"
     }
   },
   "issues": {
-    "turn_not_migrated": {
-      "title": "Clé TURN non reprise",
-      "description": "Le pont utilisait une clé TURN Cloudflare que Home Assistant n'a pas pu reprendre : la vue à distance par TURN est coupée. Saisissez l'identifiant de clé et le jeton d'API dans **Paramètres > Appareils et services > Netvue Local > Netvue Bridge > Reconfigurer**."
-    },
     "bridge_outdated": {
       "title": "Pont Netvue à mettre à jour",
-      "description": "Le pont Netvue est plus ancien que cette version de Netvue Local, qui peut avoir besoin de fonctions qu'il n'a pas. Dans Portainer, mettez à jour la stack en activant **Re-pull image** (documentation de Netvue Local : Installation > Mettre à jour)."
+      "description": "Le pont Netvue est plus ancien que cette version de son intégration Home Assistant, qui peut avoir besoin de fonctions qu'il n'a pas. Dans Portainer, mettez à jour la stack en activant **Re-pull image** (documentation de Netvue Bridge : Installation > Mettre à jour)."
     },
     "frigate_refused": {
       "title": "{camera} non ajoutée à Frigate",
-      "description": "Frigate a refusé d'ajouter la caméra {camera} : {error}.\n\n- HTTP 401 ou 403 : l'intégration Frigate utilise le port authentifié de Frigate. Donnez-lui l'URL du port interne de Frigate (http://127.0.0.1:5005 avec la stack Netvue), puis rechargez Netvue Local.\n- Nom déjà pris : renommez la caméra dans Home Assistant, ou ajoutez-la avec l'assistant de caméra de Frigate.\n\nNetvue Local réessaie à chaque rechargement ; cette réparation disparaît une fois la caméra dans Frigate."
+      "description": "Frigate a refusé d'ajouter la caméra {camera} : {error}.\n\n- HTTP 401 ou 403 : l'intégration Frigate utilise le port authentifié de Frigate. Donnez-lui l'URL du port interne de Frigate (http://127.0.0.1:5005 avec la stack Netvue), puis rechargez Netvue Bridge.\n- Nom déjà pris : renommez la caméra dans Home Assistant, ou ajoutez-la avec l'assistant de caméra de Frigate.\n\nNetvue Bridge réessaie à chaque rechargement ; cette réparation disparaît une fois la caméra dans Frigate."
+    },
+    "old_entry_left": {
+      "title": "Entrée Netvue Local restante",
+      "description": "Une entrée Netvue Local reste à côté de Netvue Bridge, qui n'a pas été créée par sa migration : rien n'a été déplacé. Pour la migrer, supprimez l'entrée Netvue Bridge puis ajoutez de nouveau Netvue Bridge ; ou supprimez l'entrée Netvue Local si elle ne sert plus."
     }
   },
   "options": {
@@ -226,7 +235,7 @@
       }
     },
     "error": {
-      "mqtt_required": "Les alertes demandent l'intégration MQTT, reliée au broker où Frigate publie. Les téléphones choisis reçoivent les alertes une fois celle-ci configurée et Netvue Local rechargé.",
+      "mqtt_required": "Les alertes demandent l'intégration MQTT, reliée au broker où Frigate publie. Les téléphones choisis reçoivent les alertes une fois celle-ci configurée et Netvue Bridge rechargé.",
       "alert_hours_incomplete": "Donner l'heure de début et l'heure de fin, ou aucune des deux."
     }
   },

@@ -7,9 +7,9 @@ from homeassistant import config_entries
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.helpers import device_registry as dr, issue_registry as ir
 
-from custom_components.netvue_local import frigate
-from custom_components.netvue_local.alerts import alert_notification
-from custom_components.netvue_local.frigate import (
+from custom_components.netvue_bridge import frigate
+from custom_components.netvue_bridge.alerts import alert_notification
+from custom_components.netvue_bridge.frigate import (
     async_add_to_frigate, async_set_sub_label, async_sync_frigate)
 from harness import STREAM_NAME, HassTestCase
 from test_alerts import review
@@ -46,7 +46,7 @@ class FrigateTests(HassTestCase):
 
     def refused(self, cam):
         """Placeholders of the camera's repair "Frigate refused it", None without one."""
-        issue = ir.async_get(self.hass).async_get_issue("netvue_local", f"frigate_refused_{cam.id}")
+        issue = ir.async_get(self.hass).async_get_issue("netvue_bridge", f"frigate_refused_{cam.id}")
         if issue is None:
             return None
         self.assertEqual((issue.translation_key, issue.config_entry_id),
@@ -91,7 +91,7 @@ class FrigateTests(HassTestCase):
 
         # Offered once: a camera removed from Frigate afterwards does not come back.
         self.frigate.requests.clear()
-        entry = self.hass.config_entries.async_entries("netvue_local")[0]
+        entry = self.hass.config_entries.async_entries("netvue_bridge")[0]
         await self.hass.config_entries.async_reload(entry.entry_id)
         await self.hass.async_block_till_done()
         self.assertEqual(self.frigate.requests, [])
@@ -124,7 +124,7 @@ class FrigateTests(HassTestCase):
         # A Frigate that never answers keeps the names, and says so.
         self.frigate.failures = frigate.STARTUP_ATTEMPTS
         with (patch.object(frigate, "STARTUP_RETRY_DELAY", 0),
-              self.assertLogs("custom_components.netvue_local", "WARNING") as logs):
+              self.assertLogs("custom_components.netvue_bridge", "WARNING") as logs):
             await async_sync_frigate(self.hass, cam.entry)
         self.assertIn("not checked", logs.output[0])
         self.assertEqual(self.frigate.failures, 0)
@@ -154,7 +154,7 @@ class FrigateTests(HassTestCase):
         await self.hass.async_block_till_done()
         await async_sync_frigate(self.hass, cam.entry)
         self.assertEqual(self.changes(), [renamed("Porte")])
-        # Frigate's nginx caches its GET answers 5 s: Netvue Local reads what it wrote.
+        # Frigate's nginx caches its GET answers 5 s: Netvue Bridge reads what it wrote.
         self.assertEqual(set(self.frigate.cache_bypass), {"1"})
         # Refused by Frigate: said, the name tried again at the next sync.
         self.frigate.refusals = 1
@@ -165,7 +165,7 @@ class FrigateTests(HassTestCase):
         # Renamed on its device page: at once.
         self.frigate.requests.clear()
         devices = dr.async_get(self.hass)
-        device = devices.async_get_device_by_identifier(("netvue_local", cam.id), cam.entry.entry_id)
+        device = devices.async_get_device_by_identifier(("netvue_bridge", cam.id), cam.entry.entry_id)
         devices.async_update_device(device.id, name_by_user="Portail")
         await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(self.changes(), [renamed("Portail")])
@@ -224,7 +224,7 @@ class FrigateTests(HassTestCase):
                        {"cameras": {}, "go2rtc": {"streams": {"garage": ["rtsp://192.168.1.9/x"]}}}):
             with self.subTest(config=config):
                 self.frigate.config = config
-                with self.assertLogs("custom_components.netvue_local", "WARNING") as logs:
+                with self.assertLogs("custom_components.netvue_bridge", "WARNING") as logs:
                     cam = await self.create_entry(name="Garage")
                 self.assertIn("already named garage", logs.output[0])
                 self.assertEqual(self.changes(), [])
@@ -268,7 +268,7 @@ class FrigateTests(HassTestCase):
     async def test_refusing_frigate_does_not_block_the_camera(self):
         await self.add_frigate_entry()
         self.frigate.status = 401
-        with self.assertLogs("custom_components.netvue_local", "WARNING") as logs:
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING") as logs:
             cam = await self.create_entry()
         self.assertIn("HTTP 401", logs.output[0])
         self.assertIs(cam.entry.state, config_entries.ConfigEntryState.LOADED)
@@ -280,7 +280,7 @@ class FrigateTests(HassTestCase):
             self.hass, "issues", "frigate_refused.description")).values()))
 
         async def reload():
-            with self.assertLogs("custom_components.netvue_local", "WARNING"):
+            with self.assertLogs("custom_components.netvue_bridge", "WARNING"):
                 await self.hass.config_entries.async_reload(cam.entry.entry_id)
                 await self.hass.async_block_till_done()
 
@@ -300,7 +300,7 @@ class FrigateTests(HassTestCase):
 
     async def test_frigate_ai_is_left_to_frigate(self):
         """Since 0.22.0 the AI is set up in Frigate alone (docs/frigate.md): Netvue
-        Local writes neither its prompt, nor its objects, nor its JSON schema."""
+        Bridge writes neither its prompt, nor its objects, nor its JSON schema."""
         await self.add_frigate_entry()
         cam = await self.create_entry(name="Entrée")
         self.frigate.config = {

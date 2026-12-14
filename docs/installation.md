@@ -1,7 +1,7 @@
 # Installation
 
 Cette page installe la chaîne complète : la stack Portainer (pont Go et
-Frigate), l'intégration Home Assistant **Netvue Local** par HACS, puis les
+Frigate), l'intégration Home Assistant **Netvue Bridge** par HACS, puis les
 caméras. Compter une quinzaine de minutes.
 
 ## 1. Prérequis
@@ -75,7 +75,7 @@ Docker séparé :
    ajouter `https://github.com/mtx26/netvue-bridge`.
 2. Installer **Netvue Bridge**. Dans **Configuration**, régler `source` sur
    l'IPv4 de la machine HA sur le LAN des caméras, puis démarrer.
-3. Installer Netvue Local (HACS) : l'URL par défaut du pont,
+3. Installer Netvue Bridge (HACS) : l'URL par défaut du pont,
    `http://127.0.0.1:8765`, convient, sans jeton.
 
 Prérequis : les ports 8554 (RTSP) et 8765 (API) de l'hôte doivent être
@@ -101,7 +101,7 @@ Fonctionnement :
   en root.
 
 Si un pont tourne déjà sur une autre machine, ne pas installer
-l'application : Netvue Local ne se connecte qu'à un pont, à régler dans
+l'application : Netvue Bridge ne se connecte qu'à un pont, à régler dans
 **Connexion au pont** (variante suivante).
 
 L'application Frigate n'est pas sur le réseau de l'hôte et ne peut pas lire
@@ -133,7 +133,7 @@ chiffré : LAN ou VPN seulement, jamais exposé sur Internet. Un 401 du pont
 (jeton changé) apparaît comme pont injoignable : ressaisir le jeton par
 **Reconfigurer**.
 
-Netvue Local ne propose alors plus les caméras à Frigate : un Frigate placé à
+Netvue Bridge ne propose alors plus les caméras à Frigate : un Frigate placé à
 côté de HA lirait `127.0.0.1`, où le pont n'est pas. Ajouter les caméras au
 Frigate de la machine du pont (exemple plus bas), ou à un autre Frigate avec
 les identifiants RTSP. Une caméra déjà proposée avant le changement garde
@@ -164,7 +164,7 @@ Exemples génériques, pour une caméra dont le flux s'appelle `front`. Sur la
 machine du pont, l'adresse est `127.0.0.1`, sans identifiants ; ailleurs,
 `netvue:<mot de passe>@<IPv4 du pont>`.
 
-Frigate (la même caméra que celle que Netvue Local propose, validée en
+Frigate (la même caméra que celle que Netvue Bridge propose, validée en
 réel) :
 
 ```yaml
@@ -199,16 +199,16 @@ streams:
   front: rtsp://127.0.0.1:8554/front
 ```
 
-## 3. Installer Netvue Local avec HACS
+## 3. Installer Netvue Bridge avec HACS
 
 1. **HACS → Intégrations → ⋮ → Dépôts personnalisés** : ajouter
    `https://github.com/mtx26/netvue-bridge`, catégorie **Intégration**.
-2. Installer **Netvue Local**, puis redémarrer Home Assistant.
+2. Installer **Netvue Bridge**, puis redémarrer Home Assistant.
 
 ## 4. Configurer l'intégration
 
 1. **Paramètres → Appareils et services → Ajouter une intégration → Netvue
-   Local**. Une seule entrée **Netvue Bridge** peut exister.
+   Bridge**. Une seule entrée **Netvue Bridge** peut exister.
 2. Le formulaire propose **ID de la clé TURN** et **Jeton API TURN**.
    Laissez-les vides pour un usage sur le LAN uniquement ; pour le micro et la
    vidéo hors du domicile, voir [Accès distant](./acces-distant.md).
@@ -241,47 +241,65 @@ HA, intégration Frigate puis, au choix, alertes sur les téléphones.
   Dans Portainer, mettre à jour la stack en activant **Re-pull image**. Pour
   figer une version, donner à `NETVUE_BRIDGE_IMAGE` un tag `X.Y.Z` (ou le
   digest du résumé du workflow de publication).
-- **Netvue Local** : mettre à jour dans HACS puis redémarrer Home Assistant.
+- **Netvue Bridge** : mettre à jour dans HACS puis redémarrer Home Assistant.
 - Mettre à jour la stack et l'intégration ensemble quand les notes de version
   le demandent.
 
-### Dépôt renommé `netvue-ha` → `netvue-bridge`
+### Passage de Netvue Local à Netvue Bridge (0.22.0)
 
-Le dépôt GitHub `mtx26/netvue-ha` s'appelle maintenant `mtx26/netvue-bridge` ;
-l'ancienne adresse redirige vers la nouvelle. L'intégration garde son domaine
-`netvue_local`, son dossier `custom_components/netvue_local` et l'image
-`ghcr.io/mtx26/netvue-bridge-go` : appareils, entités et automatisations ne
-changent pas.
+Depuis la 0.22.0, l'intégration s'appelle **Netvue Bridge** et son domaine
+`netvue_bridge` (dossier `custom_components/netvue_bridge`). Le dépôt
+`mtx26/netvue-ha` est devenu `mtx26/netvue-bridge` (l'ancienne adresse
+redirige) et l'image reste `ghcr.io/mtx26/netvue-bridge-go`. Le passage est
+**définitif** : aucun retour vers Netvue Local.
 
-HACS repère un dépôt par son identifiant GitHub et reprend le nouveau nom à la
-vérification suivante (code de HACS 2.x, pas encore observé sur une
-installation). Si HACS ne propose plus de mise à jour :
+1. Faire une sauvegarde de Home Assistant.
+2. Dans HACS, mettre à jour le dépôt, puis redémarrer Home Assistant. HACS
+   repère le dépôt par son identifiant GitHub et installe le nouveau dossier
+   ; l'ancien `custom_components/netvue_local` reste en place et fait
+   tourner l'entrée Netvue Local jusqu'à la migration (code de HACS 2.x, pas
+   encore observé sur une installation).
+   Si HACS ne propose pas la mise à jour : **HACS → ⋮ → Dépôts
+   personnalisés**, ajouter `https://github.com/mtx26/netvue-bridge`,
+   catégorie **Intégration**.
+3. **Paramètres → Appareils et services → Ajouter une intégration → Netvue
+   Bridge** : l'assistant trouve l'entrée Netvue Local et propose de la
+   migrer. Il reprend l'entrée, les caméras, les appareils et leurs noms, les
+   `entity_id` et leurs réglages, les options d'alertes, la connexion au pont
+   et TURN. Automatisations, tableaux de bord et historique continuent de
+   fonctionner ; les sessions du pont et les flux lus par Frigate ne
+   s'arrêtent pas.
+4. Après la migration, supprimer le dossier `custom_components/netvue_local`
+   : il laisserait ajouter une entrée Netvue Local vide.
 
-1. **HACS → ⋮ → Dépôts personnalisés** : ajouter
-   `https://github.com/mtx26/netvue-bridge`, catégorie **Intégration**. HACS
-   rattache l'adresse à l'entrée existante (même identifiant).
-2. Télécharger la mise à jour, puis redémarrer Home Assistant.
+Une copie de l'ancienne entrée, de ses appareils et de ses entités est gardée
+dans `.storage/netvue_bridge.migration` (lisible par Home Assistant seul).
+Elle contient la clé TURN et le jeton du pont de ce moment : après un
+changement de ces secrets, la supprimer.
+Si la migration s'interrompt, Netvue Bridge la reprend à chaque démarrage, sans
+doublon ; les entités et appareils restent tous rattachés à l'une ou l'autre
+entrée.
 
-Ne pas **désinstaller** Netvue Local dans HACS pour changer d'adresse : cela
-supprime les fichiers de l'intégration et l'entrée Netvue Bridge échoue
-jusqu'à la réinstallation (ses caméras et entités restent enregistrées).
+Cas particuliers :
 
-### Passage à la version 0.6.0 de l'intégration
+- **Entrée antérieure à Netvue Local 0.6** (une entrée par caméra) : mettre
+  d'abord Netvue Local à jour en 0.21.0, qui la convertit, puis migrer.
+- **Entrée Netvue Bridge déjà créée à côté de Netvue Local**, ou entrée
+  Netvue Local ajoutée après la migration : rien n'est déplacé et une
+  réparation le signale. Supprimer l'entrée en trop (Netvue Bridge pour
+  migrer ensuite, ou l'entrée Netvue Local vide).
+- Si un identifiant est déjà pris côté Netvue Bridge, la migration s'arrête
+  avant tout déplacement et l'entrée indique l'entité en cause.
+- Automatisations qui citent le domaine `netvue_local` (rare : l'intégration
+  n'a ni service ni déclencheur d'appareil) : remplacer par `netvue_bridge`,
+  par exemple un filtre de journal `custom_components.netvue_local`.
 
-Avant la 0.6.0, chaque caméra était une entrée séparée et TURN se réglait dans
-des « Paramètres globaux ». La migration est **automatique** au premier
-démarrage : les anciennes entrées deviennent des caméras de l'entrée Netvue
-Bridge, en gardant entités, `entity_id`, historique, tableaux de bord et le
-jeton TURN enregistré dans HA. Deux cas demandent une action :
-
-- **Clé TURN fournie au pont par ses variables d'environnement**
-  (`NETVUE_CLOUDFLARE_TURN_*`) : HA ne peut pas la relire. Une réparation
-  « Clé TURN non reprise » apparaît dans **Paramètres > Réparations** ;
-  saisir la clé et le jeton dans **Netvue Bridge > Reconfigurer** la fait
-  disparaître.
-- **Caméra désactivée** : elle redevient active dans l'entrée Netvue Bridge
-  (un avertissement le signale dans le journal). La supprimer si elle ne sert
-  plus.
+Ne pas **désinstaller** l'ancienne version dans HACS ni supprimer son dossier
+avant la migration. Si c'est fait, Home Assistant affiche une réparation
+« intégration introuvable » pour `netvue_local` : **ne pas** utiliser son
+bouton de suppression des anciennes configurations, qui efface l'entrée, ses
+appareils et ses entités. Ajouter Netvue Bridge : la migration reprend
+l'entrée et retire cette réparation.
 
 ## Versions et vérification
 
@@ -289,7 +307,7 @@ Le [workflow CI](../.github/workflows/ci.yml) teste le Go et l'intégration HA
 avant toute publication de `ghcr.io/mtx26/netvue-bridge-go` (amd64 et arm64).
 Il y a deux canaux.
 
-| Canal | Déclencheur | Tags d'image | Version du pont (`/api/v1/status`) | Netvue Local (HACS) |
+| Canal | Déclencheur | Tags d'image | Version du pont (`/api/v1/status`) | Netvue Bridge (HACS) |
 |---|---|---|---|---|
 | **Stable** | Tag `vX.Y.Z` sur un commit de `main`, égal à la version du manifeste | `X.Y.Z`, et `latest` s'il n'existe pas de version plus haute | `X.Y.Z` | Release GitHub `vX.Y.Z`, créée par la CI après l'image |
 | **Développement** | Push sur `main` | `edge`, `sha-<commit>` | `<commit>` | Branche par défaut, si HACS est réglé dessus |
@@ -364,7 +382,7 @@ démarrage des services.
   `recordings` est gardé, envisager de changer de clé TURN.
 - Retirer des tableaux de bord les cartes `custom:netvue-*`, qui n'existent
   plus, et les remplacer par des cartes caméra de HA. Les automatisations qui
-  utilisaient les déclencheurs ou événements IA de Netvue Local sont à refaire
+  utilisaient les déclencheurs ou événements IA de Netvue Bridge sont à refaire
   avec Frigate.
 
 ## Voir aussi

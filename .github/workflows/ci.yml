@@ -105,7 +105,7 @@ jobs:
         run: |
           pip install ruff==0.14.6
           ruff check --select E4,E7,E9,F --target-version py313 \
-            custom_components/netvue_local tests scripts
+            custom_components/netvue_bridge tests scripts
       - run: python -m pytest tests/ha tests/test_home_assistant_integration.py tests/test_ha_go_e2e_synthetic.py tests/test_portainer_config.py tests/test_image_tags.py -q
 
   build:
@@ -224,7 +224,7 @@ jobs:
             --volume "$GITHUB_WORKSPACE:/workspace:ro" \
             --volume "$GITHUB_WORKSPACE/bin:/integration:ro" \
             --workdir /workspace --env PYTHONPATH=/workspace \
-            --env NETVUE_TEST_COMPONENT=/workspace/custom_components/netvue_local \
+            --env NETVUE_TEST_COMPONENT=/workspace/custom_components/netvue_bridge \
             --env NETVUE_TEST_GO_BRIDGE=/integration/netvue-bridge \
             --env NETVUE_TEST_CAMERA_HOST="$camera_ip" \
             --env NETVUE_TEST_CAMERA_2_HOST="$camera2_ip" \
@@ -348,11 +348,11 @@ jobs:
       - name: Package matching Home Assistant integration
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: netvue-local-${{ github.sha }}
+          name: netvue-bridge-${{ github.sha }}
           path: |
-            custom_components/netvue_local/
-            !custom_components/netvue_local/**/__pycache__/**
-            !custom_components/netvue_local/**/*.pyc
+            custom_components/netvue_bridge/
+            !custom_components/netvue_bridge/**/__pycache__/**
+            !custom_components/netvue_bridge/**/*.pyc
           if-no-files-found: error
 
   # HACS offers a version once its GitHub release exists: created last, after
@@ -374,4 +374,4 @@ jobs:
           # A re-run keeps the release already created.
           gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Netvue Local ${GITHUB_REF_NAME#v}" --generate-notes
+            --title "Netvue Bridge ${GITHUB_REF_NAME#v}" --generate-notes

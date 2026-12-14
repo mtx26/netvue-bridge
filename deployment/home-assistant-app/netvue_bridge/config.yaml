@@ -4,7 +4,7 @@
 name: Netvue Bridge
 version: "0.22.0"
 slug: netvue_bridge
-description: Local bridge from Netvue cameras to RTSP, for Netvue Local and Frigate
+description: Local bridge from Netvue cameras to RTSP, for Netvue Bridge (Home Assistant) and Frigate
 url: https://github.com/mtx26/netvue-bridge
 arch:
   - amd64

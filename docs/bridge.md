@@ -206,7 +206,7 @@ MP4 fragmenté pour l'élément `<video>`, sans réencodage.
 pour `edge`, `dev` sinon) et journalisée au démarrage. `revision` (entier, `revision` dans
 `internal/manager/http.go`) augmente de un à chaque version du code du pont
 (fichiers Go hors tests sous `cmd/` et `internal/`), d'elle-même avec le hook
-`pre-commit` (voir [Tests](testing.md#démarrer)) ; Netvue Local demande la
+`pre-commit` (voir [Tests](testing.md#démarrer)) ; Netvue Bridge demande la
 révision avec laquelle il a été écrit (`BRIDGE_REVISION`, égale) et signale un
 pont plus ancien par la réparation **Pont Netvue à mettre à jour**. La CI
 vérifie les deux règles (voir [Tests](testing.md#ce-que-vérifie-la-ci)).

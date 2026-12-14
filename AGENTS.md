@@ -11,7 +11,7 @@ Passerelle locale Netvue Vigil LAN → serveur RTSP du pont → Home Assistant
 - Go : `cmd/netvue-bridge/` (commandes), `internal/netvue/` (protocole et
   médias, simulateur `netvuetest`), `internal/manager/` (sessions
   multi-caméra, API, TURN, talkback par backchannel RTSP).
-- Python : intégration HA `custom_components/netvue_local/` (lecteur et micro
+- Python : intégration HA `custom_components/netvue_bridge/` (lecteur et micro
   natifs de HA). Détection, enregistrement et relecture : Frigate (stack).
 - Déploiement Docker/Portainer : `deployment/`, `Dockerfile`.
 - `archive/` : code retiré (ancienne passerelle Python, WebRTC du pont, IA

@@ -1,4 +1,4 @@
-DOMAIN = "netvue_local"
+DOMAIN = "netvue_bridge"
 BRIDGE_TITLE = "Netvue Bridge"
 # Config subentry type of a camera, and its data.
 SUBENTRY_CAMERA = "camera"
