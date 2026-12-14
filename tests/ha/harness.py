@@ -60,11 +60,6 @@ class FakeBridge:
         self.api_token: str | None = None
         # Fields of GET /status naming the bridge; {} for a bridge older than them.
         self.version = {"version": "dev", "revision": bridge_api.BRIDGE_REVISION}
-        # NETVUE_FRIGATE_URL set: the bridge links Frigate, as Manager.syncFrigate
-        # once Frigate answers (key: the stream name, or `frigate_key` if adopted).
-        self.frigate_link = False
-        self.frigate_key: str | None = None
-        self.frigate_conflict: str | None = None  # the error of a link left out
         self.restart()
         self.port = _free_port()
         self._runner: web.AppRunner | None = None
@@ -97,10 +92,10 @@ class FakeBridge:
 
     def restart(self) -> None:
         """Simulate a bridge restart: it starts the cameras of its cameras file again
-        (address, stream name, quality, name, Frigate link)."""
+        (address, stream name, quality, name)."""
         self.cameras = {
             host: {key: camera[key] for key in ("host", "stream_name", "quality", "rtsp_url",
-                                                "name", "frigate") if key in camera}
+                                                "name") if key in camera}
             | {"state": "supervising"}
             for host, camera in self.cameras.items()}
 
@@ -119,7 +114,7 @@ class FakeBridge:
     async def _status(self, request):
         return self._forced(request) or web.json_response(
             {"cameras": [self.cameras[host] for host in sorted(self.cameras)],
-             "frigate_link": self.frigate_link, "instance_id": self.instance_id, **self.version})
+             "instance_id": self.instance_id, **self.version})
 
     async def _discovery(self, request):
         return self._forced(request) or web.json_response(
@@ -132,32 +127,25 @@ class FakeBridge:
         data = await request.json()
         self.added.append(dict(data))
         # Like Manager.AddCamera: idempotent, 409 on another stream name or quality,
-        # or on a stream name another address uses.
+        # or on a stream name another address uses; 400 on an unknown field.
+        if set(data) - {"host", "stream_name", "quality", "name"}:
+            return web.json_response({"error": "invalid camera request"}, status=400)
         data.setdefault("quality", "hd")
-        link = {key: data.pop(key) for key in ("name", "frigate") if key in data}
+        name = data.pop("name", None)
         if (existing := self.cameras.get(data["host"])) is not None:
             if (existing["stream_name"], existing.get("quality", "hd")) != (data["stream_name"], data["quality"]):
                 return web.json_response({"error": "conflict"}, status=409)
-            self._link(existing, link)
+            if name is not None:
+                existing["name"] = name
             return web.json_response(existing)
         if any(camera["stream_name"] == data["stream_name"] for camera in self.cameras.values()):
             return web.json_response({"error": "conflict"}, status=409)
         camera = {**data, "rtsp_url": f"rtsp://127.0.0.1:8554/{data['stream_name']}",
                   "state": "supervising", **self._advertised.pop(data["host"], {})}
-        self._link(camera, link)
+        if name is not None:
+            camera["name"] = name
         self.cameras[data["host"]] = camera
         return web.json_response(camera, status=202)
-
-    def _link(self, camera: dict, link: dict) -> None:
-        if "name" in link:
-            camera["name"] = link["name"]
-        if (mode := link.get("frigate", (camera.get("frigate") or {}).get("mode", ""))):
-            key = self.frigate_key if mode == "adopt" and self.frigate_key else camera["stream_name"]
-            camera["frigate"] = ({"mode": mode, "key": key, "state": "conflict",
-                                  "error": self.frigate_conflict} if self.frigate_conflict
-                                 else {"mode": mode, "key": key, "state": "linked"})
-        else:
-            camera["frigate"] = {"mode": "", "key": "", "state": "off"}
 
     async def _update(self, request):
         if (forced := self._forced(request)) is not None:
@@ -168,7 +156,7 @@ class FakeBridge:
         # Like Manager.UpdateCamera: in place, the stream kept; 409 on a taken address.
         if (camera := self.cameras.get(host)) is None:
             return web.json_response({"error": "camera not found"}, status=404)
-        if set(data) - {"host", "quality", "name", "frigate"}:
+        if set(data) - {"host", "quality", "name"}:
             return web.json_response({"error": "invalid camera request"}, status=400)
         new_host = data.get("host", host)
         if new_host != host and new_host in self.cameras:
@@ -180,7 +168,8 @@ class FakeBridge:
                 camera.pop(key, None)
             camera.update(host=new_host, **self._advertised.pop(new_host, {}))
         camera["quality"] = data.get("quality", camera.get("quality", "hd"))
-        self._link(camera, {key: data[key] for key in ("name", "frigate") if key in data})
+        if "name" in data:
+            camera["name"] = data["name"]
         self.cameras[new_host] = camera
         return web.json_response(camera)
 
@@ -188,8 +177,7 @@ class FakeBridge:
         """A camera added in the bridge's web page."""
         self.cameras[host] = {"host": host, "stream_name": stream_name, "quality": "hd",
                               "rtsp_url": f"rtsp://127.0.0.1:8554/{stream_name}",
-                              "state": "supervising", "frigate": {"mode": "", "state": "off"},
-                              **fields}
+                              "state": "supervising", **fields}
 
     async def _get(self, request):
         if (forced := self._forced(request)) is not None:
@@ -336,11 +324,18 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
         self._tmp.cleanup()
 
     # -- helpers ---------------------------------------------------------
-    async def setup_bridge(self):
-        """Add the bridge entry through the config flow, as a user would."""
+    async def setup_bridge(self, frigate: str | None = None):
+        """Add the bridge entry through the config flow, as a user would. `frigate`:
+        the id of the Frigate entry chosen; by default the only one, as the form
+        suggests it."""
         flow = self.hass.config_entries.flow
         result = await flow.async_init(DOMAIN, context={"source": "user"})
-        result = await flow.async_configure(result["flow_id"], {})
+        if frigate is None:
+            entries = self.hass.config_entries.async_entries(
+                "frigate", include_ignore=False, include_disabled=False)
+            frigate = entries[0].entry_id if len(entries) == 1 else ""
+        result = await flow.async_configure(
+            result["flow_id"], {"frigate": {"frigate_entry": frigate}} if frigate else {})
         assert result["type"] == "create_entry", result
         await self.hass.async_block_till_done()
         return result["result"]
@@ -384,10 +379,10 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
         await self.frigate.start()
         self.addAsyncCleanup(self.frigate.stop)
 
-    async def add_frigate_entry(self):
-        """The Frigate integration's entry, at the URL of `self.frigate`."""
+    async def add_frigate_entry(self, frigate: "FakeFrigate | None" = None):
+        """The Frigate integration's entry, at the URL of `frigate` (`self.frigate` by default)."""
         entry = config_entries.ConfigEntry(
-            data={"url": f"http://127.0.0.1:{self.frigate.port}/"}, domain="frigate",
+            data={"url": f"http://127.0.0.1:{(frigate or self.frigate).port}/"}, domain="frigate",
             title="Frigate", version=1, minor_version=1, source="user", options={},
             unique_id=None, discovery_keys={}, subentries_data=(),
         )

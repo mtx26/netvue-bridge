@@ -17,9 +17,6 @@ services:
     environment:
       # Saved cameras restart with the bridge.
       NETVUE_CAMERAS_FILE: /data/cameras.json
-      # Optional: the bridge adds and renames the chosen cameras in Frigate
-      # (docs/bridge.md#liaison-frigate); empty, it never calls Frigate.
-      NETVUE_FRIGATE_URL: ${NETVUE_FRIGATE_URL:-}
     volumes:
       - netvue-bridge-data:/data
     # Restarted when it exits; the image's healthcheck only marks a hung bridge

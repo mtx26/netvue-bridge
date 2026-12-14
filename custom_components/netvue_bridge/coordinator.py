@@ -18,10 +18,8 @@ from .bridge_api import (
     async_delete_camera, async_discover_cameras, async_get_status, async_update_camera, bridge_address, parse_camera, stream_url,
 )
 from .const import (
-    BRIDGE_TITLE, CONF_BRIDGE_ID, CONF_FRIGATE, CONF_FRIGATE_CAMERA, CONF_FRIGATE_OFFERED,
-    CONF_HOST, ISSUE_FRIGATE_CONFLICT, CONF_QUALITY, CONF_SERIAL, CONF_STREAM_NAME,
-    DOMAIN, QUALITY_HD, QUALITY_SD, SUBENTRY_CAMERA,
-    UPDATE_INTERVAL,
+    BRIDGE_TITLE, CONF_BRIDGE_ID, CONF_FRIGATE, CONF_HOST, CONF_QUALITY, CONF_SERIAL,
+    CONF_STREAM_NAME, DOMAIN, QUALITY_HD, QUALITY_SD, SUBENTRY_CAMERA, UPDATE_INTERVAL,
 )
 from .rtsp import async_probe_stream
 
@@ -47,8 +45,8 @@ class CameraSettings(NamedTuple):
 
 
 def entry_settings(entry: ConfigEntry) -> tuple[dict, dict[str, CameraSettings]]:
-    """What a reload applies: the connection and the cameras, not Frigate's bookkeeping nor
-    the bridge's instance id."""
+    """What a reload applies: the connection, the Frigate instance and the cameras, not
+    Frigate's bookkeeping nor the bridge's instance id."""
     return {key: value for key, value in entry.data.items() if key != CONF_BRIDGE_ID}, {
         subentry_id: CameraSettings(subentry.title, subentry.data[CONF_HOST],
                                     subentry.data.get(CONF_QUALITY, QUALITY_HD),
@@ -64,17 +62,10 @@ def camera_name(hass: HomeAssistant, entry: ConfigEntry, camera_id: str, title: 
     return (device.name_by_user if device else None) or title
 
 
-def bridge_settings(name: str, data: Mapping, frigate_link: bool) -> dict[str, str]:
+def bridge_settings(name: str) -> dict[str, str]:
     """What the bridge keeps of a camera besides its address, stream and quality:
-    its name (64 printable characters at most) and, when the bridge links Frigate,
-    the link mode of the camera's "Add to Frigate" choice."""
-    settings = {"name": "".join(c for c in name if c.isprintable())[:64]}
-    if frigate_link:
-        # Already in Frigate (added or found by its stream by Home Assistant, or
-        # linked): taken on, never added again.
-        settings["frigate"] = "" if not data.get(CONF_FRIGATE, True) else (
-            "adopt" if data.get(CONF_FRIGATE_OFFERED) else "link")
-    return settings
+    its name, 64 printable characters at most."""
+    return {"name": "".join(c for c in name if c.isprintable())[:64]}
 
 
 def bridge_quality(camera: Mapping) -> str:
@@ -112,7 +103,6 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         # reload its removal schedules.
         self.cameras = self.settings[1]
         self.bridge_version: str | None = None
-        self.frigate_link = False
         self.address = bridge_address(hass, entry.data)
         # The bridge's own device, which the camera devices are linked to.
         self.bridge_identifier = (DOMAIN, f"{entry.entry_id}_bridge")
@@ -166,31 +156,26 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             if changes:
                 registry.async_update_device(device.id, **changes)
 
-    async def _async_send_cameras(self, status: BridgeStatus, bridge_id: str) -> None:
+    async def _async_send_cameras(self, status: BridgeStatus) -> None:
         """Give a bridge not followed yet the cameras of Home Assistant it lacks, and
-        their names to those it has without one (cameras of 0.23 and older); also
-        their Frigate choice to those without a link, when the bridge starts linking
-        Frigate. Once it has them all, follow it."""
+        their names to those it has without one (cameras of 0.23 and older). Once
+        it has them all, follow it."""
         entry = self.config_entry
         streams = {camera.get("stream_name"): camera for camera in status.cameras.values()}
         sent = True
         for subentry_id, subentry in entry.subentries.items():
             data = subentry.data
             stream_name = data[CONF_STREAM_NAME]
-            settings = bridge_settings(camera_name(self.hass, entry, subentry_id, subentry.title),
-                                       data, status.frigate_link)
+            settings = bridge_settings(camera_name(self.hass, entry, subentry_id, subentry.title))
             try:
                 if (current := streams.get(stream_name)) is None:
                     camera = await async_add_camera(self.hass, data[CONF_HOST], stream_name,
                                                     data.get(CONF_QUALITY, QUALITY_HD), settings)
+                elif current.get("name"):
+                    continue
                 else:
-                    changes = {} if current.get("name") else {"name": settings["name"]}
-                    if settings.get("frigate") and not (current.get("frigate") or {}).get("mode"):
-                        changes["frigate"] = settings["frigate"]
-                    if not changes:
-                        continue
                     camera = await async_update_camera(self.hass, current["host"], stream_name,
-                                                       changes)
+                                                       settings)
             except BridgeError as exc:
                 sent = False
                 # Sent again at each update: logged once.
@@ -202,7 +187,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 status.cameras[camera["host"]] = camera
         if sent:
             self.hass.config_entries.async_update_entry(
-                entry, data={**entry.data, CONF_BRIDGE_ID: bridge_id})
+                entry, data={**entry.data, CONF_BRIDGE_ID: status.instance_id})
 
     def _follow_bridge(self) -> None:
         """Make the camera subentries those of the bridge (see the class)."""
@@ -219,8 +204,6 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             data = {**subentry.data, CONF_HOST: camera["host"], CONF_QUALITY: bridge_quality(camera)}
             if camera["host"] != subentry.data[CONF_HOST]:
                 data.pop(CONF_SERIAL, None)  # learnt again: the camera there may be another one
-            if self.frigate_link:
-                data[CONF_FRIGATE] = bool((camera.get("frigate") or {}).get("mode"))
             title, name = subentry.title, camera.get("name")
             renamed = name and name != camera_name(self.hass, entry, subentry_id, title)
             manager.async_update_subentry(entry, subentry, title=name if renamed else title, data=data)
@@ -234,9 +217,8 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             manager.async_add_subentry(entry, ConfigSubentry(
                 data={CONF_HOST: camera["host"], CONF_STREAM_NAME: stream_name,
                       CONF_QUALITY: bridge_quality(camera),
-                      # Without the bridge's link, offered to Frigate as by the flow.
-                      CONF_FRIGATE: bool((camera.get("frigate") or {}).get("mode"))
-                      if self.frigate_link else True},
+                      # Offered to Frigate as by the flow.
+                      CONF_FRIGATE: True},
                 subentry_type=SUBENTRY_CAMERA, title=camera.get("name") or stream_name,
                 unique_id=stream_name))
 
@@ -246,8 +228,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         entry = self.config_entry
         if (subentry := entry.subentries.get(subentry_id)) is None:
             return
-        name = bridge_settings(camera_name(self.hass, entry, subentry_id, subentry.title),
-                               {}, False)["name"]
+        name = bridge_settings(camera_name(self.hass, entry, subentry_id, subentry.title))["name"]
         stream_name = subentry.data[CONF_STREAM_NAME]
         camera = self.bridge_cameras.get(stream_name)
         if camera is None or camera.get("name") == name:
@@ -257,35 +238,6 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 self.hass, camera["host"], stream_name, {"name": name})
         except BridgeError as exc:
             _LOGGER.warning("Unable to rename camera %s in the bridge: %s", subentry.title, exc)
-
-    def _frigate_status(self, subentry_id: str, current: dict | None) -> None:
-        """Store the Frigate camera the bridge linked; report its link conflicts."""
-        if (subentry := self.config_entry.subentries.get(subentry_id)) is None:
-            return
-        issue_id = f"{ISSUE_FRIGATE_CONFLICT}_{subentry_id}"
-        if not self.frigate_link:
-            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
-            return
-        linked = (current or {}).get("frigate") or {}
-        if linked.get("state") == "linked" and linked.get("key") and (
-                subentry.data.get(CONF_FRIGATE_CAMERA) != linked["key"]
-                or not subentry.data.get(CONF_FRIGATE_OFFERED)):
-            # Frigate's bookkeeping: no reload.
-            self.hass.config_entries.async_update_subentry(
-                self.config_entry, subentry, data={
-                    **subentry.data, CONF_FRIGATE_OFFERED: True, CONF_FRIGATE_CAMERA: linked["key"]})
-        # Frigate reading the stream under a camera of its own is left alone, as
-        # Home Assistant never takes on a Frigate camera it did not add.
-        if linked.get("state") == "conflict" and not str(
-                linked.get("error", "")).startswith("stream_in_use:"):
-            ir.async_create_issue(
-                self.hass, DOMAIN, issue_id, config_entry_id=self.config_entry.entry_id,
-                is_fixable=False, severity=ir.IssueSeverity.WARNING,
-                translation_key=ISSUE_FRIGATE_CONFLICT,
-                translation_placeholders={"camera": subentry.title,
-                                          "error": linked.get("error", "")})
-        else:
-            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
 
     def _lost_cameras(self, sessions: dict[str, SessionStatus]) -> set[str]:
         """Store each camera's serial number once known; return the cameras no
@@ -331,7 +283,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                                  for other, camera in cameras.items() if other not in moves)}:
             for subentry_id in blocked:
                 del moves[subentry_id]
-        # The bridge moves each session, its stream and Frigate link kept; an
+        # The bridge moves each session, its stream kept; an
         # address another moving camera still holds waits for it to leave.
         while moves:
             pending = {}
@@ -371,11 +323,9 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         stream_name = subentry.data[CONF_STREAM_NAME]
         camera = self.bridge_cameras[stream_name]
         if add:
-            # A new link would find the camera in Frigate already: it is adopted.
-            mode = (camera.get("frigate") or {}).get("mode")
             camera = await async_add_camera(
                 self.hass, host, stream_name, bridge_quality(camera),
-                {"name": camera.get("name") or "", **({"frigate": "adopt"} if mode else {})})
+                {"name": camera.get("name") or ""})
         else:
             camera = await async_update_camera(
                 self.hass, subentry.data[CONF_HOST], stream_name, {"host": host})
@@ -401,7 +351,6 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 _LOGGER.info("Netvue bridge available again")
             self._bridge_error = None
             self.bridge_version = status.version
-            self.frigate_link = status.frigate_link
             # Written only when it changes; an unreachable bridge keeps the last one.
             dr.async_get(self.hass).async_update_device(
                 self.bridge_device_id, sw_version=status.version)
@@ -414,18 +363,15 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                     severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_BRIDGE_OUTDATED)
             else:
                 ir.async_delete_issue(self.hass, DOMAIN, ISSUE_BRIDGE_OUTDATED)
-                # Linking Frigate, the bridge needs the cameras' Frigate choices once.
-                bridge_id = status.instance_id + ("+frigate" if status.frigate_link else "")
-                followed = bridge_id == self.config_entry.data.get(CONF_BRIDGE_ID)
+                followed = status.instance_id == self.config_entry.data.get(CONF_BRIDGE_ID)
                 if not followed:
-                    await self._async_send_cameras(status, bridge_id)
+                    await self._async_send_cameras(status)
             self.bridge_cameras = {camera.get("stream_name"): camera
                                    for camera in status.cameras.values()}
             if not outdated and followed:
                 self._follow_bridge()
             for subentry_id, camera in self.cameras.items():
                 current = self.bridge_cameras.get(camera.stream_name)
-                self._frigate_status(subentry_id, current)
                 try:
                     if current is None:
                         raise BridgeError("The bridge does not have the camera")

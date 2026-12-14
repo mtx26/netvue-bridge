@@ -1,6 +1,7 @@
 """Offer each Netvue camera to Frigate once, after Frigate's "Add Camera" wizard.
 
-Frigate is reached at the URL of its Home Assistant integration. A camera whose
+Frigate is the entry of its Home Assistant integration chosen in the bridge
+entry, reached at its URL; without one, nothing goes to Frigate. A camera whose
 bridge stream Frigate already reads, under any name, is not added again, and a
 camera is offered only once: one removed from Frigate later does not come back.
 
@@ -30,7 +31,8 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import slugify
 
 from .const import (
-    CONF_FRIGATE, CONF_FRIGATE_CAMERA, CONF_FRIGATE_OFFERED, CONF_STREAM_NAME, CONF_URL, DOMAIN,
+    CONF_FRIGATE, CONF_FRIGATE_CAMERA, CONF_FRIGATE_ENTRY, CONF_FRIGATE_OFFERED, CONF_STREAM_NAME,
+    CONF_URL, DOMAIN,
 )
 from .coordinator import camera_name
 from .rtsp import stream_url_from_name
@@ -46,6 +48,8 @@ STARTUP_RETRY_DELAY = 10
 # name in Frigate.
 # Repair of a camera Frigate refused, followed by "_" and the camera subentry id.
 ISSUE_FRIGATE_REFUSED = "frigate_refused"
+# Repair of an entry of 0.24 or older among several Frigate entries: choose one.
+ISSUE_FRIGATE_CHOICE = "frigate_choice"
 # shortcut: Frigate's default MQTT topic prefix; read it from the Frigate
 # integration if someone changes it.
 AVAILABLE_TOPIC = "frigate/available"
@@ -139,14 +143,11 @@ async def async_add_to_frigate(
     """Add to Frigate, if installed, the cameras not offered yet, one at a time."""
     cameras = [camera for camera in cameras if not camera.data.get(CONF_FRIGATE_OFFERED)
                and camera.data.get(CONF_FRIGATE, True)]
-    if bridge_links(entry):
-        # The bridge's Frigate link adds them: one writer, which reports its conflicts.
-        return
     if entry.data.get(CONF_URL):
         # A Frigate next to HA cannot read 127.0.0.1 of a bridge on another host:
         # the user adds the camera to the Frigate of the bridge's host.
         cameras = []
-    frigate = _frigate_entry(hass)
+    frigate = frigate_entry(hass, entry)
     # The repairs of cameras neither refused again nor left untried go: offered,
     # removed, or without Frigate.
     with ir.async_refresh_issues(hass, DOMAIN, issue_id_pattern=f"{ISSUE_FRIGATE_REFUSED}_",
@@ -229,11 +230,7 @@ async def _async_add_camera(
 async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Find each camera offered to Frigate again by its bridge stream, under a new name
     or one not stored yet, then show it in Frigate under its name in Home Assistant."""
-    if bridge_links(entry):
-        # The bridge renames them: it gets the names at its next update.
-        await entry.runtime_data.async_request_refresh()
-        return
-    if (frigate := _frigate_entry(hass)) is None:
+    if (frigate := frigate_entry(hass, entry)) is None:
         return
     request = _requester(hass, frigate)
     for attempt in range(1, STARTUP_ATTEMPTS + 1):
@@ -309,17 +306,33 @@ def async_listen_renames(hass: HomeAssistant, entry: ConfigEntry) -> CALLBACK_TY
     return hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, device_updated)
 
 
-def bridge_links(entry: ConfigEntry) -> bool:
-    """The bridge adds and renames the cameras in Frigate (NETVUE_FRIGATE_URL)."""
-    coordinator = getattr(entry, "runtime_data", None)  # absent while (re)loading
-    return bool(coordinator and coordinator.frigate_link)
+def frigate_entries(hass: HomeAssistant) -> list[ConfigEntry]:
+    """The Frigate integration's entries the cameras can go to: enabled, with a URL."""
+    return [frigate for frigate in hass.config_entries.async_entries(
+        FRIGATE_DOMAIN, include_ignore=False, include_disabled=False) if frigate.data.get("url")]
 
 
-def _frigate_entry(hass: HomeAssistant) -> ConfigEntry | None:
-    # shortcut: with several Frigate servers, only the first one gets the cameras.
-    frigate = next(iter(hass.config_entries.async_entries(
-        FRIGATE_DOMAIN, include_ignore=False, include_disabled=False)), None)
-    return frigate if frigate and frigate.data.get("url") else None
+def frigate_entry(hass: HomeAssistant, entry: ConfigEntry) -> ConfigEntry | None:
+    """The Frigate entry chosen in the bridge entry, None if none or no longer usable."""
+    frigate = hass.config_entries.async_get_entry(entry.data.get(CONF_FRIGATE_ENTRY) or "")
+    return frigate if frigate in frigate_entries(hass) else None
+
+
+@callback
+def async_choose_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Up to 0.24 the cameras went to the first Frigate entry, without a choice: an
+    entry from then takes the only one; among several, a repair asks which."""
+    if CONF_FRIGATE_ENTRY in entry.data:
+        return
+    entries = frigate_entries(hass)
+    hass.config_entries.async_update_entry(entry, data={
+        **entry.data, CONF_FRIGATE_ENTRY: entries[0].entry_id if len(entries) == 1 else ""})
+    if len(entries) > 1:
+        # Persistent: it stays until the choice is made in the bridge entry's settings.
+        ir.async_create_issue(
+            hass, DOMAIN, ISSUE_FRIGATE_CHOICE, config_entry_id=entry.entry_id,
+            is_fixable=False, is_persistent=True, severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_FRIGATE_CHOICE)
 
 
 def _requester(hass: HomeAssistant, frigate: ConfigEntry) -> Callable[..., Awaitable[dict]]:

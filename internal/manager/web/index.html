@@ -119,10 +119,6 @@
     <input id="add-label" maxlength="64">
     <label for="add-quality" data-t="quality"></label>
     <select id="add-quality"><option value="hd">HD (1080p + SD)</option><option value="sd" data-t="sdOnly"></option></select>
-    <div id="add-frigate-field" hidden>
-      <label for="add-frigate">Frigate</label>
-      <select id="add-frigate"><option value="" data-t="frigateNone"></option><option value="link" data-t="frigateLink"></option><option value="adopt" data-t="frigateAdopt"></option></select>
-    </div>
     <details id="add-advanced" style="margin-top:.75rem">
       <summary data-t="advanced"></summary>
       <label for="add-name" data-t="streamName"></label>
@@ -170,11 +166,7 @@ const texts = {
     failed: "La requête a échoué",
     conflict: "Caméra ou nom de flux déjà présent.", wrongPassword: "Mot de passe incorrect.", wrongToken: "Jeton d'API incorrect.",
     live: "Direct", close: "Fermer le direct", edit: "Modifier", editTitle: "Modifier la caméra", liveLost: "Flux interrompu, nouvelle tentative…",
-    displayName: "Nom (facultatif, repris dans Home Assistant et Frigate)",
-    frigateNone: "Aucun lien", frigateLink: "Ajouter à Frigate", frigateAdopt: "Associer la caméra Frigate existante (qui lit ce flux ; prend ce nom)",
-    frigateStates: { off: "sans lien", pending: "en attente", linked: "liée", conflict: "conflit", unavailable: "Frigate injoignable" },
-    frigateErrors: { key_exists: "une caméra Frigate porte déjà ce nom de flux : choisir « Associer »", stream_in_use: "Frigate lit déjà ce flux sous un autre nom : choisir « Associer » pour la reprendre",
-      renamed_in_frigate: "renommée dans Frigate : le pont ne l'écrase pas", not_in_frigate: "absente de Frigate", not_applied: "Frigate n'a pas appliqué la modification" },
+    displayName: "Nom (facultatif, repris dans Home Assistant)",
     addToHA: "Ajouter à Home Assistant", docs: "Documentation", otherLang: "English",
   },
   en: {
@@ -195,11 +187,7 @@ const texts = {
     failed: "The request failed",
     conflict: "Camera or stream name already present.", wrongPassword: "Wrong password.", wrongToken: "Wrong API token.",
     live: "Live", close: "Close live view", edit: "Edit", editTitle: "Edit the camera", liveLost: "Stream lost, retrying…",
-    displayName: "Name (optional, used in Home Assistant and Frigate)",
-    frigateNone: "No link", frigateLink: "Add to Frigate", frigateAdopt: "Link the existing Frigate camera (reading this stream; takes this name)",
-    frigateStates: { off: "not linked", pending: "pending", linked: "linked", conflict: "conflict", unavailable: "Frigate unreachable" },
-    frigateErrors: { key_exists: "a Frigate camera already has this stream name: choose “Link the existing”", stream_in_use: "Frigate already reads this stream under another name: choose “Link the existing” to take it on",
-      renamed_in_frigate: "renamed in Frigate: the bridge does not overwrite it", not_in_frigate: "not in Frigate", not_applied: "Frigate did not apply the change" },
+    displayName: "Name (optional, used in Home Assistant)",
     addToHA: "Add to Home Assistant", docs: "Documentation", otherLang: "Français",
   },
 };
@@ -217,7 +205,6 @@ function setLanguage(choice) {
 let timer = null;
 let rtspPassword = "";
 let editing = null; // the camera being edited
-let frigateLink = false; // NETVUE_FRIGATE_URL is set
 let cameras = [];
 const urlsOpen = new Set(); // hosts whose stream addresses are unfolded, kept across refreshes
 setLanguage(localStorage.getItem("lang") || (navigator.language.toLowerCase().startsWith("fr") ? "fr" : "en"));
@@ -316,10 +303,8 @@ $("add-cancel").onclick = resetAdd;
 form("add", async () => {
   const camera = { host: $("add-host").value.trim(), stream_name: $("add-name").value.trim(), quality: $("add-quality").value,
     name: $("add-label").value.trim() };
-  // Hidden, the choice is left as it is.
-  if (frigateLink) camera.frigate = $("add-frigate").value;
   if (editing) {
-    // Changed in place: the stream name, which players read, and the Frigate link stay.
+    // Changed in place: the stream name, which players read, stays.
     delete camera.stream_name;
     if (live && live.host === editing.host) closeLive();
     await call("PATCH", "/api/v1/cameras/" + editing.host, camera);
@@ -338,7 +323,6 @@ function edit(camera) {
   $("add-name").dataset.edited = "1";
   $("add-quality").value = camera.quality;
   $("add-label").value = camera.name || "";
-  $("add-frigate").value = camera.frigate.mode;
   openAdd();
 }
 
@@ -432,8 +416,6 @@ function card(camera) {
   const summary = element("div", undefined, "row");
   summary.append(element("span", details.join(" · "), "muted"));
   if (camera.quality === "sd") summary.append(element("span", "SD", "tag"));
-  const frigate = camera.frigate;
-  if (frigate.mode) summary.append(element("span", "Frigate · " + (t.frigateStates[frigate.state] || frigate.state), "tag " + (frigate.state === "linked" ? "ok" : "warn")));
   box.append(summary);
 
   // The last error stays in the status after a recovery: shown only while the camera is not well.
@@ -442,12 +424,6 @@ function card(camera) {
   // Reported only while the main stream runs: otherwise the camera itself is down.
   const subLost = camera.sub_stream && camera.sub_stream.state === "unavailable";
   if (subLost && state === "ok") box.append(element("div", t.subLost, "problem"));
-  if (frigate.error) {
-    // A code, "stream_in_use:<Frigate camera>", or Frigate's error as is.
-    const [code, ...detail] = frigate.error.split(":");
-    const known = t.frigateErrors[code];
-    box.append(element("div", "Frigate" + (lang === "fr" ? " : " : ": ") + (known ? known + (detail.length ? " (" + detail.join(":") + ")" : "") : frigate.error), "problem"));
-  }
 
   if (live && live.host === camera.host) {
     $("live").hidden = false;
@@ -503,8 +479,6 @@ async function refresh() {
   try {
     const status = await call("GET", "/api/v1/status");
     $("version").textContent = status.version;
-    frigateLink = status.frigate_link;
-    $("add-frigate-field").hidden = !frigateLink;
     cameras = status.cameras;
     render();
   } catch (e) { /* shown at the next answer */ }

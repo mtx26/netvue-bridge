@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net"
 	"os"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -66,9 +65,8 @@ type Camera struct {
 	// SubStream is the SD stream Frigate detects on; absent when disabled or
 	// when the main stream is SD.
 	SubStream *SubStreamStatus `json:"sub_stream,omitempty"`
-	// Name, given by the user, is the camera's name in Frigate; "" for its stream name.
-	Name    string        `json:"name,omitempty"`
-	Frigate FrigateStatus `json:"frigate"`
+	// Name, given by the user, is the camera's name; "" for its stream name.
+	Name string `json:"name,omitempty"`
 }
 
 // SubStreamStatus: "connecting" until the first frame, "connected" while
@@ -102,8 +100,6 @@ type cameraSession struct {
 	talkback  *netvue.LiveTalkback
 	health    *cameraHealth
 	subStream *subStreamHealth
-	// frigateWritten is the last name the bridge gave the camera in Frigate.
-	frigateWritten string
 }
 
 // lockOperation waits for the camera's other lifecycle operations, or for ctx.
@@ -261,8 +257,7 @@ type Manager struct {
 	runSession   func(context.Context, string, string, string, string, *netvue.LiveTalkback, func(netvue.SessionEvent)) error
 	runSubStream func(context.Context, string, string, string, func(netvue.SessionEvent)) error
 	ffmpegPath   func() (string, error)
-	liveViewers  chan struct{}  // web live views, each an FFmpeg process
-	frigate      *frigateClient // nil without NETVUE_FRIGATE_URL: Frigate is never called
+	liveViewers  chan struct{} // web live views, each an FFmpeg process
 	discoverLAN  func(context.Context, string) ([]netvue.DiscoveryResult, error)
 	discovered   map[string]netvue.DiscoveryResult
 	cameras      map[string]*cameraSession
@@ -361,15 +356,6 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 		liveViewers:   make(chan struct{}, maxLiveViewers),
 		instanceID:    randomHex(16),
 	}
-	var err error
-	if manager.frigate, err = frigateFromEnv(); err != nil {
-		cancel()
-		return nil, err
-	}
-	if manager.frigate != nil {
-		manager.wg.Add(1)
-		go manager.runFrigate()
-	}
 	return manager, nil
 }
 
@@ -381,24 +367,21 @@ func (manager *Manager) AddCamera(host, streamName, quality string) (Camera, boo
 func (manager *Manager) addAndSaveCamera(request addCameraRequest) (Camera, bool, error) {
 	camera, added, err := manager.addCamera(request)
 	if err == nil {
-		// Also when an existing camera got a new name or Frigate link.
+		// Also when an existing camera got a new name.
 		manager.saveCameras()
 	}
 	return camera, added, err
 }
 
-// validCameraSettings normalizes host and quality ("" for HD) and checks name
-// and frigate, which may be nil.
-func (manager *Manager) validCameraSettings(host, quality string, name, frigate *string) (string, string, error) {
+// validCameraSettings normalizes host and quality ("" for HD) and checks name,
+// which may be nil.
+func (manager *Manager) validCameraSettings(host, quality string, name *string) (string, string, error) {
 	host, err := normalizeCameraHost(host)
 	if err != nil {
 		return "", "", err
 	}
 	if name != nil && !validCameraName(*name) {
 		return "", "", fmt.Errorf("%w: invalid camera name", ErrInvalidCamera)
-	}
-	if frigate != nil && !slices.Contains([]string{"", frigateLink, frigateAdopt}, *frigate) {
-		return "", "", fmt.Errorf("%w: frigate must be empty, %s or %s", ErrInvalidCamera, frigateLink, frigateAdopt)
 	}
 	if quality == "" {
 		quality = qualityHD
@@ -412,24 +395,10 @@ func (manager *Manager) validCameraSettings(host, quality string, name, frigate 
 	return host, quality, nil
 }
 
-// setNameAndFrigateLocked applies the name and Frigate link a request gives.
-func (manager *Manager) setNameAndFrigateLocked(session *cameraSession, name, frigate *string) {
-	if name != nil && *name != session.Name {
-		session.Name = *name
-		if session.Frigate.Mode != "" {
-			manager.setFrigateModeLocked(session, session.Frigate.Mode, session.Frigate.Key)
-		}
-	}
-	if frigate != nil && *frigate != session.Frigate.Mode {
-		manager.setFrigateModeLocked(session, *frigate, "")
-	}
-}
-
 // addCamera adds and starts a camera. Added again with the same address,
-// stream and quality, a camera only takes the name and Frigate link the
-// request gives.
+// stream and quality, a camera only takes the name the request gives.
 func (manager *Manager) addCamera(request addCameraRequest) (Camera, bool, error) {
-	host, quality, err := manager.validCameraSettings(request.Host, request.Quality, request.Name, request.Frigate)
+	host, quality, err := manager.validCameraSettings(request.Host, request.Quality, request.Name)
 	if err != nil {
 		return Camera{}, false, err
 	}
@@ -448,7 +417,9 @@ func (manager *Manager) addCamera(request addCameraRequest) (Camera, bool, error
 		if existing.StreamName != streamName || existing.Quality != quality {
 			return Camera{}, false, ErrCameraConflict
 		}
-		manager.setNameAndFrigateLocked(existing, request.Name, request.Frigate)
+		if request.Name != nil {
+			existing.Name = *request.Name
+		}
 		return existing.snapshot(time.Now()), false, nil
 	}
 	for _, existing := range manager.cameras {
@@ -459,16 +430,10 @@ func (manager *Manager) addCamera(request addCameraRequest) (Camera, bool, error
 
 	session := &cameraSession{Camera: Camera{
 		Host: host, StreamName: streamName, RTSPURL: rtspURL, Quality: quality, State: stateSupervising,
-	}, operation: make(chan struct{}, 1), talkback: netvue.NewLiveTalkback(), frigateWritten: request.frigateWritten}
+	}, operation: make(chan struct{}, 1), talkback: netvue.NewLiveTalkback()}
 	if request.Name != nil {
 		session.Name = *request.Name
 	}
-	mode := ""
-	if request.Frigate != nil {
-		mode = *request.Frigate
-	}
-	// The pass it asks for waits for manager.mu: the camera is in manager.cameras by then.
-	manager.setFrigateModeLocked(session, mode, request.frigateKey)
 	discovery, discovered := manager.discovered[host]
 	if discovered {
 		manager.applyDiscoveryResultLocked(session, discovery)
@@ -478,9 +443,8 @@ func (manager *Manager) addCamera(request addCameraRequest) (Camera, bool, error
 	return session.snapshot(time.Now()), true, nil
 }
 
-// UpdateCamera changes a camera in place: its stream and Frigate link stay. A
-// new address or quality restarts its session; a name or Frigate link alone
-// does not.
+// UpdateCamera changes a camera in place: its stream stays. A new address or
+// quality restarts its session; a name alone does not.
 func (manager *Manager) UpdateCamera(ctx context.Context, host string, request updateCameraRequest) (Camera, error) {
 	host, err := normalizeCameraHost(host)
 	if err != nil {
@@ -506,7 +470,7 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 	if request.Quality != nil {
 		quality = *request.Quality
 	}
-	if newHost, quality, err = manager.validCameraSettings(newHost, quality, request.Name, request.Frigate); err != nil {
+	if newHost, quality, err = manager.validCameraSettings(newHost, quality, request.Name); err != nil {
 		return Camera{}, err
 	}
 
@@ -523,7 +487,9 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 		manager.mu.Unlock()
 		return Camera{}, ErrCameraConflict
 	}
-	manager.setNameAndFrigateLocked(session, request.Name, request.Frigate)
+	if request.Name != nil {
+		session.Name = *request.Name
+	}
 	if newHost == host && quality == session.Quality {
 		camera := session.snapshot(time.Now())
 		manager.mu.Unlock()
@@ -564,7 +530,7 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 	manager.startLocked(session)
 	camera := session.snapshot(time.Now())
 	manager.mu.Unlock()
-	manager.saveCameras() // the name and Frigate link, applied even on a conflict
+	manager.saveCameras() // the name, applied even on a conflict
 	if err != nil {
 		return Camera{}, err
 	}
@@ -640,11 +606,6 @@ type savedCamera struct {
 	StreamName string `json:"stream_name"`
 	Quality    string `json:"quality,omitempty"`
 	Name       string `json:"name,omitempty"`
-	Frigate    string `json:"frigate,omitempty"`
-	// FrigateName is the last name the bridge gave the camera in Frigate,
-	// under FrigateKey.
-	FrigateName string `json:"frigate_name,omitempty"`
-	FrigateKey  string `json:"frigate_key,omitempty"`
 }
 
 // saveCameras keeps the cameras across restarts: the bridge holds the list,
@@ -659,8 +620,7 @@ func (manager *Manager) saveCameras() {
 	saved := make([]savedCamera, 0, len(manager.cameras))
 	for _, session := range manager.cameras {
 		saved = append(saved, savedCamera{Host: session.Host, StreamName: session.StreamName,
-			Quality: session.Quality, Name: session.Name,
-			Frigate: session.Frigate.Mode, FrigateName: session.frigateWritten, FrigateKey: session.Frigate.Key})
+			Quality: session.Quality, Name: session.Name})
 	}
 	manager.mu.RUnlock()
 	sort.Slice(saved, func(i, j int) bool { return saved[i].Host < saved[j].Host })
@@ -678,7 +638,8 @@ func (manager *Manager) saveCameras() {
 
 // restoreCameras starts the cameras saved before a restart. An unreadable
 // file is an error: a bridge started without its cameras would have Home
-// Assistant remove them. Fields of earlier versions (managed_by) are ignored.
+// Assistant remove them. Fields of earlier versions (managed_by, and the
+// Frigate link of 0.24: frigate, frigate_name, frigate_key) are ignored.
 func (manager *Manager) restoreCameras() error {
 	if manager.camerasFile == "" {
 		return nil
@@ -696,8 +657,7 @@ func (manager *Manager) restoreCameras() error {
 	}
 	for _, camera := range saved {
 		request := addCameraRequest{Host: camera.Host, StreamName: camera.StreamName, Quality: camera.Quality,
-			Name: &camera.Name, Frigate: &camera.Frigate, frigateWritten: camera.FrigateName,
-			frigateKey: camera.FrigateKey}
+			Name: &camera.Name}
 		if _, _, err := manager.addCamera(request); err != nil {
 			slog.Warn("Unable to restore a saved camera", "camera", camera.Host, "error", err)
 		}

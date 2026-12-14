@@ -9,8 +9,8 @@ from homeassistant.helpers import device_registry as dr, issue_registry as ir
 
 from custom_components.netvue_bridge import frigate
 from custom_components.netvue_bridge.frigate import async_add_to_frigate, async_sync_frigate
-from harness import HOST, STREAM_NAME, HassTestCase
-from test_integration import _translated
+from harness import HOST, STREAM_NAME, FakeFrigate, HassTestCase
+from test_integration import _fields, _translated
 
 STREAM_URL = f"rtsp://127.0.0.1:8554/{STREAM_NAME}"
 
@@ -177,8 +177,8 @@ class FrigateTests(HassTestCase):
         await self.create_entry(name="Garage")
         await self.create_entry(host="192.168.10.3", name="Jardin")
         frigate = await self.add_frigate_entry()
-        await self.hass.config_entries.async_reload(self.bridge_entry.entry_id)
-        await self.hass.async_block_till_done()
+        # Frigate chosen in the bridge settings: the entry reloads and offers them.
+        await self.reconfigure_bridge({"frigate": {"frigate_entry": frigate.entry_id}})
         self.assertEqual([method for method, *_ in self.frigate.requests],
                          ["GET", "PUT", "PUT", "PUT"] * 2)
         self.assertEqual(self.reloads, [frigate.entry_id])
@@ -345,78 +345,6 @@ class FrigateTests(HassTestCase):
         self.assertEqual(self.frigate.requests, [])
         self.assertIs(cam.entry.state, config_entries.ConfigEntryState.LOADED)
 
-    async def test_a_bridge_linking_frigate_is_its_only_writer(self):
-        self.bridge.frigate_link = True
-        await self.add_frigate_entry()
-        cam = await self.create_entry(name="Entrée")
-        # Home Assistant gives the bridge the camera's name and mode, nothing to Frigate.
-        self.assertEqual(self.bridge.added[-1]["name"], "Entrée")
-        self.assertEqual(self.bridge.added[-1]["frigate"], "link")
-        self.assertEqual(self.changes(), [])
-        # The bridge linked it: the next update stores the Frigate camera, and
-        # the next session (after an address change) adopts it.
-        await cam.entry.runtime_data.async_refresh()
-        await self.hass.async_block_till_done()
-        data = cam.entry.subentries[cam.id].data
-        self.assertEqual((data["frigate_offered"], data["frigate_camera"]),
-                         (True, self.bridge.cameras[HOST]["stream_name"]))
-        # A rename on the device page reaches the bridge, not Frigate; the link stays.
-        device = dr.async_get(self.hass).async_get_device_by_identifier(
-            ("netvue_bridge", cam.id), cam.entry.entry_id)
-        dr.async_get(self.hass).async_update_device(device.id, name_by_user="Porte")
-        await self.hass.async_block_till_done(wait_background_tasks=True)
-        await cam.entry.runtime_data.async_refresh()
-        await self.hass.async_block_till_done()
-        self.assertEqual(self.bridge.cameras[HOST]["name"], "Porte")
-        self.assertEqual(self.bridge.cameras[HOST]["frigate"]["mode"], "link")
-        self.assertEqual(self.changes(), [])
-        # Unlinked in the bridge's page: Home Assistant follows, and links nothing again.
-        self.bridge.cameras[HOST]["frigate"] = {"mode": "", "key": "", "state": "off"}
-        await self.refresh()
-        await self.refresh()
-        self.assertFalse(cam.entry.subentries[cam.id].data["frigate"])
-        self.assertEqual(self.bridge.cameras[HOST]["frigate"]["mode"], "")
-
-    async def test_a_camera_offered_by_home_assistant_is_adopted_by_the_bridge(self):
-        await self.add_frigate_entry()
-        cam = await self.create_entry(name="Entrée")
-        self.assertEqual(cam.entry.subentries[cam.id].data["frigate_camera"], "entree")
-        writes = len(self.changes())
-        # The bridge now links Frigate: it takes on the camera Home Assistant added.
-        self.bridge.frigate_link, self.bridge.frigate_key = True, "entree"
-        await cam.entry.runtime_data.async_refresh()
-        await self.hass.async_block_till_done()
-        self.assertEqual(self.bridge.updated[-1], (HOST, {"frigate": "adopt"}))
-        self.assertEqual(self.bridge.cameras[HOST]["frigate"]["key"], "entree")
-        self.assertEqual(len(self.changes()), writes)
-
-    async def test_a_link_conflict_is_a_repair_but_frigate_s_own_camera_is_left_alone(self):
-        self.bridge.frigate_link = True
-        self.bridge.frigate_conflict = "key_exists"
-        cam = await self.create_entry(name="Garage " + "x" * 70)
-        self.assertEqual(len(self.bridge.added[-1]["name"]), 64)
-        await cam.entry.runtime_data.async_refresh()
-        await self.hass.async_block_till_done()
-        issue_id = f"frigate_conflict_{cam.id}"
-        issue = ir.async_get(self.hass).async_get_issue("netvue_bridge", issue_id)
-        self.assertEqual(issue.translation_placeholders["error"], "key_exists")
-        # The link turned off on the bridge: the repair goes with it.
-        self.bridge.frigate_link = False
-        await cam.entry.runtime_data.async_refresh()
-        await self.hass.async_block_till_done()
-        self.assertIsNone(ir.async_get(self.hass).async_get_issue("netvue_bridge", issue_id))
-        self.bridge.frigate_link = True
-        # A Frigate camera of its own reads the stream: no repair, never taken on.
-        self.bridge.cameras[HOST]["frigate"]["error"] = "stream_in_use:garage_cam"
-        added = len(self.bridge.added)
-        for _ in range(2):
-            await cam.entry.runtime_data.async_refresh()
-            await self.hass.async_block_till_done()
-        self.assertIsNone(ir.async_get(self.hass).async_get_issue("netvue_bridge", issue_id))
-        self.assertEqual(len(self.bridge.added), added)
-        self.assertEqual(self.bridge.cameras[HOST]["frigate"]["mode"], "link")
-        self.assertEqual(self.changes(), [])
-
     async def test_a_camera_left_out_of_frigate_is_not_added(self):
         await self.add_frigate_entry()
         await self.setup_bridge()
@@ -424,10 +352,125 @@ class FrigateTests(HassTestCase):
         self.assertEqual(result["type"], "create_entry", result)
         await self.hass.async_block_till_done()
         self.assertEqual(self.changes(), [])
-        self.bridge.frigate_link = True
-        await self.bridge_entry.runtime_data.async_refresh()
+        self.assertNotIn("frigate", self.bridge.added[-1])
+
+    def choice_issue(self):
+        return ir.async_get(self.hass).async_get_issue("netvue_bridge", "frigate_choice")
+
+    async def reconfigure_bridge(self, user_input: dict):
+        flow = self.hass.config_entries.flow
+        result = await flow.async_init("netvue_bridge", context={
+            "source": "reconfigure", "entry_id": self.bridge_entry.entry_id})
+        result = await flow.async_configure(result["flow_id"], user_input)
         await self.hass.async_block_till_done()
-        self.assertEqual(self.bridge.cameras[HOST]["frigate"]["mode"], "")
+        return result
+
+    async def test_the_bridge_form_chooses_the_frigate_instance(self):
+        frigate = await self.add_frigate_entry()
+        for source in ("user", "reconfigure"):
+            with self.subTest(source):
+                if source == "user":
+                    result = await self.hass.config_entries.flow.async_init(
+                        "netvue_bridge", context={"source": "user"})
+                else:
+                    await self.setup_bridge(frigate="")
+                    result = await self.hass.config_entries.flow.async_init("netvue_bridge", context={
+                        "source": "reconfigure", "entry_id": self.bridge_entry.entry_id})
+                section = next(field for field in _fields(result) if field["name"] == "frigate")
+                self.assertTrue(section["type"] == "expandable" and not section["expanded"])
+                [field] = section["schema"]
+                self.assertEqual((field["name"], field["selector"]),
+                                 ("frigate_entry", {"config_entry": {"integration": "frigate"}}))
+                # The only Frigate is suggested for a new entry; a saved choice is kept.
+                self.assertEqual((field.get("description") or {}).get("suggested_value"),
+                                 frigate.entry_id if source == "user" else None)
+                for key in ("name", "description", "data.frigate_entry",
+                            "data_description.frigate_entry"):
+                    self.assertTrue(all((await _translated(
+                        self.hass, "config", f"step.{source}.sections.frigate.{key}")).values()))
+                self.hass.config_entries.flow.async_abort(result["flow_id"])
+
+    async def test_without_a_chosen_frigate_nothing_goes_to_frigate(self):
+        await self.add_frigate_entry()
+        await self.setup_bridge(frigate="")
+        self.assertEqual(self.bridge_entry.data["frigate_entry"], "")
+        # No "Add to Frigate" choice.
+        result = await self.camera_flow()
+        self.assertNotIn("frigate", [field["name"] for field in _fields(result)])
+        self.hass.config_entries.subentries.async_abort(result["flow_id"])
+        cam = await self.create_entry(name="Entrée")
+        device = dr.async_get(self.hass).async_get_device_by_identifier(
+            ("netvue_bridge", cam.id), cam.entry.entry_id)
+        dr.async_get(self.hass).async_update_device(device.id, name_by_user="Porte")
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        await async_sync_frigate(self.hass, cam.entry)
+        self.assertEqual(self.frigate.requests, [])
+        self.assertNotIn("frigate_offered", cam.entry.subentries[cam.id].data)
+        self.assertIsNone(self.choice_issue())
+
+    async def test_the_chosen_frigate_gets_the_cameras(self):
+        other = FakeFrigate()
+        await other.start()
+        self.addAsyncCleanup(other.stop)
+        await self.add_frigate_entry()
+        chosen = await self.add_frigate_entry(other)
+        await self.setup_bridge(frigate=chosen.entry_id)
+        result = await self.camera_flow()
+        self.assertIn("frigate", [field["name"] for field in _fields(result)])
+        self.hass.config_entries.subentries.async_abort(result["flow_id"])
+        await self.create_entry(name="Entrée")
+        self.assertEqual(self.frigate.requests, [])
+        self.assertIn(("PUT", "config/set"), [request[:2] for request in other.requests])
+        self.assertEqual(self.reloads, [chosen.entry_id])
+
+    async def test_an_entry_of_0_24_takes_the_only_frigate(self):
+        """Before 0.25 the cameras went to the first Frigate entry: an entry from
+        then takes the only one, and its cameras are offered to it."""
+        frigate = await self.add_frigate_entry()
+        cam = await self.create_entry(name="Entrée")
+        self.frigate.requests.clear()
+        subentry = cam.entry.subentries[cam.id]
+        self.hass.config_entries.async_update_subentry(cam.entry, subentry, data={
+            key: value for key, value in subentry.data.items()
+            if key not in ("frigate_offered", "frigate_camera")})
+        self.hass.config_entries.async_update_entry(cam.entry, data={})
+        await self.hass.config_entries.async_reload(cam.entry.entry_id)
+        await self.hass.async_block_till_done()
+        self.assertEqual(cam.entry.data["frigate_entry"], frigate.entry_id)
+        self.assertIsNone(self.choice_issue())
+        self.assertEqual(cam.entry.subentries[cam.id].data["frigate_camera"], "entree")
+
+    async def test_an_entry_of_0_24_with_several_frigates_asks_which_one(self):
+        await self.add_frigate_entry()
+        other = FakeFrigate()
+        await other.start()
+        self.addAsyncCleanup(other.stop)
+        chosen = await self.add_frigate_entry(other)
+        cam = await self.create_entry(name="Entrée")
+        self.hass.config_entries.async_update_entry(cam.entry, data={})
+        await self.hass.config_entries.async_reload(cam.entry.entry_id)
+        await self.hass.async_block_till_done()
+        self.assertEqual(cam.entry.data["frigate_entry"], "")
+        issue = self.choice_issue()
+        self.assertEqual((issue.translation_key, issue.config_entry_id, issue.is_persistent),
+                         ("frigate_choice", cam.entry.entry_id, True))
+        for key in ("title", "description"):
+            self.assertTrue(all((await _translated(
+                self.hass, "issues", f"frigate_choice.{key}")).values()))
+        self.assertEqual(self.frigate.requests + other.requests, [])
+        # Chosen in Reconfigure: the repair goes, the cameras go to that Frigate.
+        result = await self.reconfigure_bridge({"frigate": {"frigate_entry": chosen.entry_id}})
+        self.assertEqual(result["reason"], "reconfigure_successful")
+        self.assertEqual(cam.entry.data["frigate_entry"], chosen.entry_id)
+        self.assertIsNone(self.choice_issue())
+        self.assertEqual(self.frigate.requests, [])
+        self.assertIn(("PUT", "config/set"), [request[:2] for request in other.requests])
+        # Emptied again: nothing more goes to Frigate.
+        result = await self.reconfigure_bridge({})
+        self.assertEqual(cam.entry.data["frigate_entry"], "")
+        other.requests.clear()
+        await self.create_entry(host="192.168.10.3", name="Garage")
+        self.assertEqual(other.requests, [])
 
     async def test_a_camera_moved_to_a_new_address_keeps_its_frigate_stream(self):
         await self.add_frigate_entry()
