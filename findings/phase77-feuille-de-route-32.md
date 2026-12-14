@@ -386,7 +386,28 @@ Conséquences :
 
 La comparaison avec une version de Frigate plus récente n'est pas faite : il
 n'y a pas d'autre image locale, et un téléchargement ne servirait qu'à cette
-comparaison. Conception et bascule depuis HA : question Q6.
+comparaison.
+
+Implémentation (Q6 levée pour le développement isolé) :
+
+- Pont : `internal/manager/frigate.go`, activé par `NETVUE_FRIGATE_URL` ;
+  par caméra `link` ou `adopt`, une seule boucle d'écriture, relecture avant
+  et après chaque écriture, conflits codés sans écriture, nouvel essai toutes
+  les 60 s si Frigate ne répond pas. `adopt` reprend la caméra qui lit le
+  flux (clé de HA, `entree`) et garde sa clé dans `cameras.json`.
+- HA : quand le pont lie Frigate, l'intégration n'écrit plus dans Frigate ;
+  elle envoie au pont le nom et le choix « Ajouter à Frigate » de chaque
+  caméra (`adopt` si elle l'avait déjà ajoutée) et retient la clé liée.
+- #47 : une caméra de HA est refusée (409) à tout changement depuis
+  l'interface web, y compris un nouvel ajout (auparavant 200 sans effet).
+- Tests : faux Frigate `httptest` à fusion profonde (création une fois,
+  rejeu sans écriture, renommage ne touchant que `friendly_name` avec la
+  configuration entière comparée, conflits de clé et de flux, adoption,
+  indisponibilité puis reprise, changement d'adresse, retrait sans
+  suppression, nom changé dans Frigate) ; côté HA, seul écrivain, adoption
+  d'une caméra ajoutée par HA, caméra décochée.
+- Non fait : essai contre un vrai Frigate jetable, flux go2rtc créé par le
+  pont, bascule de l'installation réelle (#24).
 
 ## #28 — Canaux stable et développement
 

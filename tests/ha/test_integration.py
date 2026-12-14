@@ -287,7 +287,7 @@ class CameraFlowTests(HassTestCase):
             result["flow_id"], {"name": "Cuisine", "host": OTHER_HOST})
         self.assertEqual(result["type"], "create_entry")
         self.assertEqual((result["title"], result["data"]), ("Cuisine", {
-            "host": OTHER_HOST, "stream_name": "netvue_192_168_10_3", "quality": "hd"}))
+            "host": OTHER_HOST, "stream_name": "netvue_192_168_10_3", "quality": "hd", "frigate": True}))
         await self.hass.async_block_till_done()
         self.assertEqual(list(self.bridge.cameras), [OTHER_HOST])
         self.assertEqual(self.bridge.cameras[OTHER_HOST]["stream_name"], "netvue_192_168_10_3")
@@ -297,7 +297,7 @@ class CameraFlowTests(HassTestCase):
         self.bridge.discovered = [{"host": OTHER_HOST, "metadata": {"serial_number": "AB12CD34"}}]
         result = await self.camera_flow({"name": "Cuisine", "host": OTHER_HOST})
         self.assertEqual(result["data"], {"host": OTHER_HOST, "stream_name": "netvue_ab12cd34",
-                                          "quality": "hd", "serial_number": "AB12CD34"})
+                                          "quality": "hd", "frigate": True, "serial_number": "AB12CD34"})
         await self.hass.async_block_till_done()
         self.assertEqual(self.bridge.cameras[OTHER_HOST]["stream_name"], "netvue_ab12cd34")
         # The same camera, typed at another address, is already configured.

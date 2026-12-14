@@ -29,7 +29,9 @@ from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import slugify
 
-from .const import CONF_STREAM_NAME, CONF_URL, DOMAIN
+from .const import (
+    CONF_FRIGATE, CONF_FRIGATE_CAMERA, CONF_FRIGATE_OFFERED, CONF_STREAM_NAME, CONF_URL, DOMAIN,
+)
 from .coordinator import camera_name
 from .rtsp import stream_url_from_name
 
@@ -42,8 +44,6 @@ STARTUP_ATTEMPTS = 6
 STARTUP_RETRY_DELAY = 10
 # Camera subentry data: the camera was added to Frigate or found there, and its
 # name in Frigate.
-CONF_FRIGATE_OFFERED = "frigate_offered"
-CONF_FRIGATE_CAMERA = "frigate_camera"
 # Repair of a camera Frigate refused, followed by "_" and the camera subentry id.
 ISSUE_FRIGATE_REFUSED = "frigate_refused"
 
@@ -133,8 +133,10 @@ async def async_add_to_frigate(
     hass: HomeAssistant, entry: ConfigEntry, cameras: list[ConfigSubentry]
 ) -> None:
     """Add to Frigate, if installed, the cameras not offered yet, one at a time."""
-    cameras = [camera for camera in cameras if not camera.data.get(CONF_FRIGATE_OFFERED)]
-    if entry.data.get(CONF_URL):
+    cameras = [camera for camera in cameras if not camera.data.get(CONF_FRIGATE_OFFERED)
+               and camera.data.get(CONF_FRIGATE, True)]
+    if entry.data.get(CONF_URL) or entry.runtime_data.frigate_link:
+        # The bridge's Frigate link adds them: one writer.
         # A Frigate next to HA cannot read 127.0.0.1 of a bridge on another host:
         # the user adds the camera to the Frigate of the bridge's host.
         cameras = []
@@ -221,6 +223,10 @@ async def _async_add_camera(
 async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Find each camera offered to Frigate again by its bridge stream, under a new name
     or one not stored yet, then show it in Frigate under its name in Home Assistant."""
+    if entry.runtime_data.frigate_link:
+        # The bridge renames them: it gets the names at its next update.
+        await entry.runtime_data.async_request_refresh()
+        return
     if (frigate := _frigate_entry(hass)) is None:
         return
     request = _requester(hass, frigate)

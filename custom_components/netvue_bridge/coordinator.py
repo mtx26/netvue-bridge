@@ -18,7 +18,7 @@ from .bridge_api import (
     parse_camera, stream_url,
 )
 from .const import (
-    BRIDGE_TITLE, CONF_HOST, CONF_QUALITY, CONF_SERIAL, CONF_STREAM_NAME, CONF_TURN_API_TOKEN,
+    BRIDGE_TITLE, CONF_FRIGATE, CONF_FRIGATE_CAMERA, CONF_FRIGATE_OFFERED, CONF_HOST, CONF_QUALITY, CONF_SERIAL, CONF_STREAM_NAME, CONF_TURN_API_TOKEN,
     CONF_TURN_KEY_ID, DOMAIN, QUALITY_HD, QUALITY_SD, UPDATE_INTERVAL,
 )
 from .rtsp import async_probe_stream
@@ -42,6 +42,7 @@ class CameraSettings(NamedTuple):
     host: str
     quality: str
     stream_name: str
+    frigate: bool
 
 
 def entry_settings(entry: ConfigEntry) -> tuple[dict, dict[str, CameraSettings]]:
@@ -49,7 +50,8 @@ def entry_settings(entry: ConfigEntry) -> tuple[dict, dict[str, CameraSettings]]
     return dict(entry.data), {
         subentry_id: CameraSettings(subentry.title, subentry.data[CONF_HOST],
                                     subentry.data.get(CONF_QUALITY, QUALITY_HD),
-                                    subentry.data[CONF_STREAM_NAME])
+                                    subentry.data[CONF_STREAM_NAME],
+                                    subentry.data.get(CONF_FRIGATE, True))
         for subentry_id, subentry in entry.subentries.items()
     }
 
@@ -91,6 +93,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         self.cameras = self.settings[1]
         self.turn: TurnCredentials | None = None
         self.bridge_version: str | None = None
+        self.frigate_link = False
         self.address = bridge_address(hass, entry.data)
         # The bridge's own device, which the camera devices are linked to.
         self.bridge_identifier = (DOMAIN, f"{entry.entry_id}_bridge")
@@ -161,17 +164,42 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 _LOGGER.warning("Unable to stop a bridge session no longer wanted: %s", exc)
         sessions: dict[str, SessionStatus] = {}
         errors: dict[str, str] = {}
-        for subentry_id, (title, host, quality, stream_name) in self.cameras.items():
+        for subentry_id, (title, host, quality, stream_name, _) in self.cameras.items():
+            frigate = self._frigate_link(subentry_id, bridge.get(host))
             try:
                 # Adding a camera of the web interface again makes Home Assistant its manager.
                 sessions[subentry_id] = (
                     parse_camera(bridge[host], host, stream_name)
                     if host in bridge and bridge[host].get("managed_by") != MANAGED_BY_WEB
-                    else await async_add_camera(self.hass, host, stream_name, quality))
+                    and frigate is None
+                    else await async_add_camera(self.hass, host, stream_name, quality, frigate))
             except BridgeError as exc:
                 errors[subentry_id] = str(exc)
                 _LOGGER.warning("Unable to start the bridge session of %s: %s", title, exc)
         return sessions, errors
+
+    def _frigate_link(self, subentry_id: str, current: dict | None) -> dict[str, str] | None:
+        """The camera's name and Frigate link mode, when the bridge links Frigate and
+        has others; also stores the Frigate camera the bridge linked."""
+        if not self.frigate_link or (subentry := self.config_entry.subentries.get(subentry_id)) is None:
+            return None
+        linked = (current or {}).get("frigate") or {}
+        if linked.get("state") == "linked" and linked.get("key") and (
+                subentry.data.get(CONF_FRIGATE_CAMERA) != linked["key"]
+                or not subentry.data.get(CONF_FRIGATE_OFFERED)):
+            # Frigate's bookkeeping: no reload.
+            self.hass.config_entries.async_update_subentry(
+                self.config_entry, subentry, data={
+                    **subentry.data, CONF_FRIGATE_OFFERED: True, CONF_FRIGATE_CAMERA: linked["key"]})
+        mode = "" if not subentry.data.get(CONF_FRIGATE, True) else (
+            # Already in Frigate (added by Home Assistant or linked): taken on, never added again.
+            "adopt" if subentry.data.get(CONF_FRIGATE_OFFERED) else "link")
+        wanted = {"name": camera_name(self.hass, self.config_entry, subentry_id, subentry.title),
+                  "frigate": mode}
+        if current is not None and current.get("name") == wanted["name"] and linked.get(
+                "mode", "") == mode:
+            return None
+        return wanted
 
     def _lost_cameras(self, sessions: dict[str, SessionStatus]) -> set[str]:
         """Store each camera's serial number once known; return the cameras no
@@ -270,6 +298,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 _LOGGER.info("Netvue bridge available again")
             self._bridge_error = None
             self.bridge_version = status.version
+            self.frigate_link = status.frigate_link
             # Written only when it changes; an unreachable bridge keeps the last one.
             dr.async_get(self.hass).async_update_device(
                 self.bridge_device_id, sw_version=status.version)

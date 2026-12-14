@@ -32,7 +32,8 @@ from .bridge_api import (
     validate_bridge_url,
 )
 from .const import (
-    BRIDGE_TITLE, CONF_ALERT_OBJECTS, CONF_API_TOKEN, CONF_HOST, CONF_QUALITY, CONF_SERIAL,
+    BRIDGE_TITLE, CONF_ALERT_OBJECTS, CONF_API_TOKEN, CONF_FRIGATE, CONF_HOST, CONF_QUALITY,
+    CONF_SERIAL,
     CONF_STREAM_NAME, CONF_TURN_API_TOKEN, CONF_TURN_KEY_ID, CONF_URL, DOMAIN, QUALITY_HD,
     QUALITY_SD, SUBENTRY_CAMERA,
 )
@@ -333,7 +334,8 @@ class CameraSubentryFlow(ConfigSubentryFlow):
             name, host, error = self._check(user_input)
             if not error:
                 data = {CONF_HOST: host, CONF_STREAM_NAME: self._stream_name(host),
-                        CONF_QUALITY: user_input[CONF_QUALITY]}
+                        CONF_QUALITY: user_input[CONF_QUALITY],
+                        CONF_FRIGATE: user_input.get(CONF_FRIGATE, True)}
                 if serial := self._serials.get(host):
                     data[CONF_SERIAL] = serial
                 return self.async_create_entry(title=name, unique_id=host, data=data)
@@ -359,6 +361,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                     options=self._found, custom_value=True,
                     mode=SelectSelectorMode.DROPDOWN)),
                 vol.Required(CONF_QUALITY, default=QUALITY_HD): _QUALITY,
+                vol.Optional(CONF_FRIGATE, default=True): BooleanSelector(),
             }), user_input or {CONF_HOST: self._found[0] if len(self._found) == 1 else None}),
         )
 
@@ -376,7 +379,8 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                 data = {key: value for key, value in subentry.data.items() if key != CONF_SERIAL}
                 return self.async_update_and_abort(
                     self._get_entry(), subentry, title=name, unique_id=host,
-                    data={**data, CONF_HOST: host, CONF_QUALITY: user_input[CONF_QUALITY]})
+                    data={**data, CONF_HOST: host, CONF_QUALITY: user_input[CONF_QUALITY],
+                          CONF_FRIGATE: user_input.get(CONF_FRIGATE, True)})
             errors["base"] = error
         return self.async_show_form(
             step_id="reconfigure", errors=errors,
@@ -385,5 +389,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                 vol.Required(CONF_HOST): str,
                 vol.Required(CONF_QUALITY, default=subentry.data.get(CONF_QUALITY, QUALITY_HD)):
                     _QUALITY,
+                vol.Optional(CONF_FRIGATE, default=subentry.data.get(CONF_FRIGATE, True)):
+                    BooleanSelector(),
             }), user_input or {CONF_NAME: subentry.title, CONF_HOST: subentry.data[CONF_HOST]}),
         )

@@ -154,7 +154,7 @@ func TestWebInterfaceLeavesHomeAssistantCamerasAlone(t *testing.T) {
 	client.want("POST", "/api/v1/cameras/192.168.10.3/start", "", false, http.StatusOK)
 	// Home Assistant names it and chooses its Frigate link: it would undo a change.
 	client.want("POST", "/api/v1/cameras", `{"host":"192.168.10.3","stream_name":"ha_camera","name":"Web","frigate":"link"}`,
-		false, http.StatusOK)
+		false, http.StatusConflict)
 	if camera, _ := manager.Camera("192.168.10.3"); camera.Name != "" || camera.Frigate.Mode != "" {
 		t.Fatalf("Home Assistant camera changed by the web interface: %+v", camera)
 	}

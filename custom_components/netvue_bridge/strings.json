@@ -87,12 +87,14 @@
           "data": {
             "name": "Name",
             "host": "Camera IPv4 address",
-            "quality": "Video quality"
+            "quality": "Video quality",
+            "frigate": "Add to Frigate"
           },
           "data_description": {
             "name": "Name of the camera device in Home Assistant.",
             "host": "Private IPv4 address (192.168.x.y, 10.x.y.z or 172.16–31.x.y). A fixed DHCP lease is recommended.",
-            "quality": "HD: 1080p. SD only: 360p for every stream (live, recording, detection), about five times less data, for a camera whose Wi-Fi drops in HD."
+            "quality": "HD: 1080p. SD only: 360p for every stream (live, recording, detection), about five times less data, for a camera whose Wi-Fi drops in HD.",
+            "frigate": "Frigate detects and records this camera: Netvue Bridge adds it to Frigate once (or the bridge does, when it links Frigate). Unchecked, nothing is added; nothing is ever removed from Frigate."
           }
         },
         "reconfigure": {
@@ -101,12 +103,14 @@
           "data": {
             "name": "Name",
             "host": "Camera IPv4 address",
-            "quality": "Video quality"
+            "quality": "Video quality",
+            "frigate": "Add to Frigate"
           },
           "data_description": {
             "name": "Name of the camera device in Home Assistant.",
             "host": "Private IPv4 address (192.168.x.y, 10.x.y.z or 172.16–31.x.y). A fixed DHCP lease is recommended.",
-            "quality": "HD: 1080p. SD only: 360p for every stream (live, recording, detection), about five times less data, for a camera whose Wi-Fi drops in HD."
+            "quality": "HD: 1080p. SD only: 360p for every stream (live, recording, detection), about five times less data, for a camera whose Wi-Fi drops in HD.",
+            "frigate": "Frigate detects and records this camera: Netvue Bridge adds it to Frigate once (or the bridge does, when it links Frigate). Unchecked, nothing is added; nothing is ever removed from Frigate."
           }
         }
       },

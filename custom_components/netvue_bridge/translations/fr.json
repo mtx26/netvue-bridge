@@ -87,12 +87,14 @@
           "data": {
             "name": "Nom",
             "host": "Adresse IPv4 de la caméra",
-            "quality": "Qualité vidéo"
+            "quality": "Qualité vidéo",
+            "frigate": "Ajouter à Frigate"
           },
           "data_description": {
             "name": "Nom de l'appareil caméra dans Home Assistant.",
             "host": "Adresse IPv4 privée (192.168.x.y, 10.x.y.z ou 172.16–31.x.y). Un bail DHCP fixe est conseillé.",
-            "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ cinq fois moins de données, pour une caméra dont le Wi-Fi décroche en HD."
+            "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ cinq fois moins de données, pour une caméra dont le Wi-Fi décroche en HD.",
+            "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à Frigate (ou le pont, s'il est lié à Frigate). Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
           }
         },
         "reconfigure": {
@@ -101,12 +103,14 @@
           "data": {
             "name": "Nom",
             "host": "Adresse IPv4 de la caméra",
-            "quality": "Qualité vidéo"
+            "quality": "Qualité vidéo",
+            "frigate": "Ajouter à Frigate"
           },
           "data_description": {
             "name": "Nom de l'appareil caméra dans Home Assistant.",
             "host": "Adresse IPv4 privée (192.168.x.y, 10.x.y.z ou 172.16–31.x.y). Un bail DHCP fixe est conseillé.",
-            "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ cinq fois moins de données, pour une caméra dont le Wi-Fi décroche en HD."
+            "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ cinq fois moins de données, pour une caméra dont le Wi-Fi décroche en HD.",
+            "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à Frigate (ou le pont, s'il est lié à Frigate). Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
           }
         }
       },

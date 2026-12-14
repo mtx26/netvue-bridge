@@ -25,3 +25,8 @@ UPDATE_INTERVAL = 30
 # Bridge option: Frigate labels alerted, of any review severity, and checked by
 # Frigate's AI; empty or absent means no filter.
 CONF_ALERT_OBJECTS = "alert_objects"
+# Camera option: Frigate gets the camera (absent: yes). Frigate's bookkeeping:
+# the camera was offered to Frigate, under this name.
+CONF_FRIGATE = "frigate"
+CONF_FRIGATE_OFFERED = "frigate_offered"
+CONF_FRIGATE_CAMERA = "frigate_camera"

@@ -396,7 +396,8 @@ func (manager *Manager) addAndSaveCamera(request addCameraRequest, managedBy str
 
 // addCamera adds and starts a camera. Added again through the API with the same
 // settings, a web camera passes to the API client (Home Assistant), which then
-// manages it; its name and Frigate link change if the request gives them.
+// manages it; its name and Frigate link change if the request gives them. The
+// web interface cannot change a camera of Home Assistant (ErrCameraConflict).
 func (manager *Manager) addCamera(request addCameraRequest, managedBy string) (Camera, bool, error) {
 	host, err := normalizeCameraHost(request.Host)
 	if err != nil {
@@ -432,20 +433,20 @@ func (manager *Manager) addCamera(request addCameraRequest, managedBy string) (C
 		if existing.StreamName != streamName || existing.Quality != quality {
 			return Camera{}, false, ErrCameraConflict
 		}
-		if managedBy == "" {
-			existing.ManagedBy = ""
-		}
 		// The web interface changes only its cameras: Home Assistant would undo it.
-		if existing.ManagedBy == managedBy {
-			if request.Name != nil && *request.Name != existing.Name {
-				existing.Name = *request.Name
-				if existing.Frigate.Mode != "" {
-					manager.setFrigateModeLocked(existing, existing.Frigate.Mode, existing.Frigate.Key)
-				}
+		if managedBy == managedByWeb && existing.ManagedBy != managedByWeb {
+			return Camera{}, false, fmt.Errorf("%w: camera managed by Home Assistant: change it there",
+				ErrCameraConflict)
+		}
+		existing.ManagedBy = managedBy
+		if request.Name != nil && *request.Name != existing.Name {
+			existing.Name = *request.Name
+			if existing.Frigate.Mode != "" {
+				manager.setFrigateModeLocked(existing, existing.Frigate.Mode, existing.Frigate.Key)
 			}
-			if request.Frigate != nil && *request.Frigate != existing.Frigate.Mode {
-				manager.setFrigateModeLocked(existing, *request.Frigate, "")
-			}
+		}
+		if request.Frigate != nil && *request.Frigate != existing.Frigate.Mode {
+			manager.setFrigateModeLocked(existing, *request.Frigate, "")
 		}
 		return existing.snapshot(time.Now()), false, nil
 	}

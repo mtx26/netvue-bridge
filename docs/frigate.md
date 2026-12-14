@@ -104,8 +104,8 @@ un broker déjà en place, passer à l'étape 2.
 ## Ajout automatique des caméras
 
 Quand l'intégration Frigate est installée avec son URL interne, Netvue Bridge
-propose **une seule fois** chaque caméra à Frigate, comme le ferait
-l'assistant « Add Camera » de Frigate :
+propose **une seule fois** chaque caméra cochée **Ajouter à Frigate** (par
+défaut) à Frigate, comme le ferait l'assistant « Add Camera » de Frigate :
 
 - nom tiré de celui de la caméra dans HA (`Entrée` → `entree`, nom affiché
   `Entrée`) ;
@@ -113,6 +113,12 @@ l'assistant « Add Camera » de Frigate :
 - enregistrement du flux principal avec le son ;
 - flux go2rtc pour le direct et le micro (voie retour sur une connexion à
   part, son converti en Opus).
+
+Si le pont a la [liaison Frigate](bridge.md#liaison-frigate)
+(`NETVUE_FRIGATE_URL`), c'est lui qui ajoute et renomme les caméras, avec les
+mêmes règles, et Home Assistant n'écrit plus dans Frigate : un seul écrivain.
+Une caméra déjà ajoutée par HA est reprise par le pont sous sa clé. Le pont
+n'ajoute pas de flux go2rtc (direct WebRTC et micro dans Frigate).
 
 Règles :
 

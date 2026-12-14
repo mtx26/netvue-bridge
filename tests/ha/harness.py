@@ -61,6 +61,10 @@ class FakeBridge:
         self.turn_errors = 0  # next TURN settings answered HTTP 503
         # Fields of GET /status naming the bridge; {} for a bridge older than them.
         self.version = {"version": "dev", "revision": bridge_api.BRIDGE_REVISION}
+        # NETVUE_FRIGATE_URL set: the bridge links Frigate, as Manager.syncFrigate
+        # once Frigate answers (key: the stream name, or `frigate_key` if adopted).
+        self.frigate_link = False
+        self.frigate_key: str | None = None
         self.restart()
         self.port = _free_port()
         self._runner: web.AppRunner | None = None
@@ -115,7 +119,8 @@ class FakeBridge:
 
     async def _status(self, request):
         return self._forced(request) or web.json_response(
-            {"cameras": [self.cameras[host] for host in sorted(self.cameras)], **self.version})
+            {"cameras": [self.cameras[host] for host in sorted(self.cameras)],
+             "frigate_link": self.frigate_link, **self.version})
 
     async def _discovery(self, request):
         return self._forced(request) or web.json_response(
@@ -164,17 +169,29 @@ class FakeBridge:
         # Like Manager.AddCamera: idempotent, 409 on another stream name or quality,
         # or on a stream name another address uses.
         data.setdefault("quality", "hd")
+        link = {key: data.pop(key) for key in ("name", "frigate") if key in data}
         if (existing := self.cameras.get(data["host"])) is not None:
             if (existing["stream_name"], existing["quality"]) != (data["stream_name"], data["quality"]):
                 return web.json_response({"error": "conflict"}, status=409)
             existing.pop("managed_by", None)  # an API client takes a web camera over
+            self._link(existing, link)
             return web.json_response(existing)
         if any(camera["stream_name"] == data["stream_name"] for camera in self.cameras.values()):
             return web.json_response({"error": "conflict"}, status=409)
         camera = {**data, "rtsp_url": f"rtsp://127.0.0.1:8554/{data['stream_name']}",
                   "state": "supervising", **self._advertised.pop(data["host"], {})}
+        self._link(camera, link)
         self.cameras[data["host"]] = camera
         return web.json_response(camera, status=202)
+
+    def _link(self, camera: dict, link: dict) -> None:
+        if "name" in link:
+            camera["name"] = link["name"]
+        if (mode := link.get("frigate", (camera.get("frigate") or {}).get("mode", ""))):
+            key = self.frigate_key if mode == "adopt" and self.frigate_key else camera["stream_name"]
+            camera["frigate"] = {"mode": mode, "key": key, "state": "linked"}
+        else:
+            camera["frigate"] = {"mode": "", "key": "", "state": "off"}
 
     async def _get(self, request):
         if (forced := self._forced(request)) is not None:

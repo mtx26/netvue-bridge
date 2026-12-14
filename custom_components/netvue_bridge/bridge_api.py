@@ -220,6 +220,8 @@ class BridgeStatus(NamedTuple):
     version: str | None
     # None from a bridge older than the field.
     revision: int | None
+    # NETVUE_FRIGATE_URL is set: the bridge adds and renames the cameras in Frigate.
+    frigate_link: bool = False
 
 
 async def async_get_status(
@@ -236,14 +238,18 @@ async def async_get_status(
         {camera["host"]: camera for camera in cameras},
         version if isinstance(version, str) else None,
         revision if type(revision) is int else None,
+        data.get("frigate_link") is True,
     )
 
 
 async def async_add_camera(
-    hass: HomeAssistant, host: str, stream_name: str, quality: str
+    hass: HomeAssistant, host: str, stream_name: str, quality: str,
+    frigate: dict[str, str] | None = None,
 ) -> SessionStatus:
-    """Start the camera's session; an existing session is returned unchanged."""
-    camera = {"host": host, "stream_name": stream_name}
+    """Start the camera's session; an existing session is returned unchanged,
+    but for the name and Frigate link mode in `frigate`, given to a bridge that
+    links Frigate itself."""
+    camera = {"host": host, "stream_name": stream_name, **(frigate or {})}
     if quality != QUALITY_HD:
         # Only then: a bridge older than the setting refuses the field.
         camera["quality"] = quality

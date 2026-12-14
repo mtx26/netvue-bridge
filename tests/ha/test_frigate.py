@@ -11,7 +11,7 @@ from custom_components.netvue_bridge import frigate
 from custom_components.netvue_bridge.alerts import alert_notification
 from custom_components.netvue_bridge.frigate import (
     async_add_to_frigate, async_set_sub_label, async_sync_frigate)
-from harness import STREAM_NAME, HassTestCase
+from harness import HOST, STREAM_NAME, HassTestCase
 from test_alerts import review
 from test_integration import _translated
 
@@ -326,6 +326,57 @@ class FrigateTests(HassTestCase):
         cam = await self.create_entry()
         self.assertEqual(self.frigate.requests, [])
         self.assertIs(cam.entry.state, config_entries.ConfigEntryState.LOADED)
+
+    async def test_a_bridge_linking_frigate_is_its_only_writer(self):
+        self.bridge.frigate_link = True
+        await self.add_frigate_entry()
+        cam = await self.create_entry(name="Entrée")
+        # Home Assistant gives the bridge the camera's name and mode, nothing to Frigate.
+        self.assertEqual(self.bridge.added[-1]["name"], "Entrée")
+        self.assertEqual(self.bridge.added[-1]["frigate"], "link")
+        self.assertEqual(self.changes(), [])
+        # The bridge linked it: the next update stores the Frigate camera, and
+        # the next session (after an address change) adopts it.
+        await cam.entry.runtime_data.async_refresh()
+        await self.hass.async_block_till_done()
+        data = cam.entry.subentries[cam.id].data
+        self.assertEqual((data["frigate_offered"], data["frigate_camera"]),
+                         (True, self.bridge.cameras[HOST]["stream_name"]))
+        # A rename on the device page reaches the bridge, not Frigate.
+        device = dr.async_get(self.hass).async_get_device_by_identifier(
+            ("netvue_bridge", cam.id), cam.entry.entry_id)
+        dr.async_get(self.hass).async_update_device(device.id, name_by_user="Porte")
+        await self.hass.async_block_till_done()
+        await cam.entry.runtime_data.async_refresh()
+        await self.hass.async_block_till_done()
+        self.assertEqual(self.bridge.cameras[HOST]["name"], "Porte")
+        self.assertEqual(self.bridge.cameras[HOST]["frigate"]["mode"], "adopt")
+        self.assertEqual(self.changes(), [])
+
+    async def test_a_camera_offered_by_home_assistant_is_adopted_by_the_bridge(self):
+        await self.add_frigate_entry()
+        cam = await self.create_entry(name="Entrée")
+        self.assertEqual(cam.entry.subentries[cam.id].data["frigate_camera"], "entree")
+        writes = len(self.changes())
+        # The bridge now links Frigate: it takes on the camera Home Assistant added.
+        self.bridge.frigate_link, self.bridge.frigate_key = True, "entree"
+        await cam.entry.runtime_data.async_refresh()
+        await self.hass.async_block_till_done()
+        self.assertEqual(self.bridge.added[-1]["frigate"], "adopt")
+        self.assertEqual(self.bridge.cameras[HOST]["frigate"]["key"], "entree")
+        self.assertEqual(len(self.changes()), writes)
+
+    async def test_a_camera_left_out_of_frigate_is_not_added(self):
+        await self.add_frigate_entry()
+        await self.setup_bridge()
+        result = await self.camera_flow({"name": "Garage", "host": HOST, "frigate": False})
+        self.assertEqual(result["type"], "create_entry", result)
+        await self.hass.async_block_till_done()
+        self.assertEqual(self.changes(), [])
+        self.bridge.frigate_link = True
+        await self.bridge_entry.runtime_data.async_refresh()
+        await self.hass.async_block_till_done()
+        self.assertEqual(self.bridge.cameras[HOST]["frigate"]["mode"], "")
 
     async def test_a_sub_label_frigate_does_not_take_is_only_logged(self):
         await async_set_sub_label(self.hass, "a", "fausse alerte")  # Frigate not installed

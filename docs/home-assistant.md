@@ -69,6 +69,11 @@ reste conseillé.
   Wi-Fi en HD : sans vidéo elle reste joignable, avec deux flux elle sature
   sa liaison (voir [Dépannage](depannage.md#caméra-qui-décroche-du-wi-fi)).
 
+**Ajouter à Frigate** (ajout ou **Reconfigurer**, coché par défaut) : la
+caméra est proposée à Frigate (voir
+[Frigate](frigate.md#ajout-automatique-des-caméras)). Décochée, rien n'est
+ajouté ; rien n'est jamais retiré de Frigate.
+
 La recherche LAN envoie une diffusion UDP sur le réseau de `NETVUE_SOURCE` et
 attend 2 s ; elle ne démarre aucune session. Une liste vide ne prouve pas
 l'absence de caméra (diffusion filtrée, modèle non pris en charge) : saisir
