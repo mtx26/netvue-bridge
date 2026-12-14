@@ -97,10 +97,12 @@ script voisin les régénère avec le code du tag `v0.21.0`.
 exige `homeassistant==2026.2.3` et échoue à l'import avec 2026.11.2. À
 réévaluer à chaque montée de version HA.
 
-Couverture : entrée Netvue Bridge et TURN, ajout de caméra (découverte LAN,
-saisie), reconfiguration, validation, entités, image caméra, disponibilité,
-panne du gestionnaire, rechargement, suppression, réconciliation avec le pont,
-direct et micro laissés au go2rtc de HA avec le TURN du pont, migration des
+Couverture : entrée Netvue Bridge (clés TURN d'avant 0.24 retirées), ajout
+de caméra (découverte LAN, saisie), reconfiguration, validation, entités,
+image caméra, disponibilité, panne du gestionnaire, rechargement,
+suppression, suivi de la liste du pont dans les deux sens (ajout, retrait,
+modification, renommage, migration 0.23, pont vidé ou trop ancien), direct et
+micro laissés au go2rtc de HA avec ses propres serveurs ICE, migration des
 entrées antérieures à la 0.6.0, Frigate, diagnostics.
 
 ## Simulateur Netvue

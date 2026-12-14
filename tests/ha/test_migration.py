@@ -2,7 +2,7 @@
 
 The registries are those of a Netvue Local 0.21.0 install, made by the real
 0.21.0 code (fixtures/make_netvue_local_0_21_0.py): one bridge entry with TURN
-and alert options, two cameras (one in SD), a renamed device, a renamed entity
+(removed in 0.24) and alert options, two cameras (one in SD), a renamed device, a renamed entity
 and a disabled entity.
 """
 
@@ -36,12 +36,6 @@ GARAGE, JARDIN = (s["subentry_id"] for s in sorted(OLD_ENTRY["subentries"],
 class MigrationTests(HassTestCase):
     storage = STORED
     maxDiff = None
-
-    async def asyncSetUp(self) -> None:
-        await super().asyncSetUp()
-        self.bridge.turn_response = {"ice_servers": [{"urls": ["turns:turn.example.invalid:443"],
-                                                      "username": "u", "credential": "c"}],
-                                     "expires_in": 1800}
 
     def registries(self, domain: str, entry_id: str):
         """What automations, dashboards and history rely on, per entity and device."""
@@ -88,22 +82,25 @@ class MigrationTests(HassTestCase):
         self.assertEqual(self.hass.config_entries.async_entries(OLD), [])
         self.assertEqual(self.hass.config_entries.async_entries(DOMAIN), [entry])
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
-        self.assertEqual(dict(entry.data), OLD_ENTRY["data"])
+        # Then following the bridge; the TURN key, removed in 0.24, is not taken over.
+        self.assertTrue(OLD_ENTRY["data"]["turn_api_token"])
+        self.assertEqual(dict(entry.data), {"bridge_id": "bridge-1"})
         # The options of the phone alerts, removed in 0.23, are not taken over.
         self.assertTrue(OLD_ENTRY["options"])
         self.assertEqual(dict(entry.options), {})
         self.assertEqual((entry.version, entry.minor_version), (2, 2))
+        # Known by their stream since 0.24, by their address before.
         self.assertEqual(
             {sid: (s.title, s.unique_id, dict(s.data)) for sid, s in entry.subentries.items()},
-            {s["subentry_id"]: (s["title"], s["unique_id"], s["data"])
+            {s["subentry_id"]: (s["title"], s["data"]["stream_name"], s["data"])
              for s in OLD_ENTRY["subentries"]})
         self.assertEqual(self.registries(DOMAIN, entry.entry_id), expected)
-        # The streams Frigate and the automations read, and TURN, on the bridge.
+        # The streams Frigate and the automations read, on the bridge.
         self.assertEqual({host: (c["stream_name"], c["quality"])
                           for host, c in self.bridge.cameras.items()},
                          {"192.168.10.2": ("netvue_192_168_10_2", "hd"),
                           "192.168.10.3": ("netvue_192_168_10_3", "sd")})
-        self.assertEqual(self.bridge.webrtc_config["api_token"], "synthetic-secret")
+        self.assertFalse([r for r in self.bridge.requests if "webrtc" in r[1]])
         self.assertEqual([key for key in ir.async_get(self.hass).issues if key[0] == OLD], [])
 
     async def test_a_0_21_0_install_keeps_its_ids_names_settings_and_streams(self):

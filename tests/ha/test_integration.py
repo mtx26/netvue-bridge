@@ -20,21 +20,18 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.translation import async_get_translations
+from homeassistant.setup import async_setup_component
+from homeassistant.components.web_rtc import async_register_ice_servers
 from webrtc_models import RTCIceServer
 
-from custom_components.netvue_bridge import sensor
-from custom_components.netvue_bridge.bridge_api import BRIDGE_REVISION
+from custom_components.netvue_bridge import coordinator as coordinator_module, sensor
+from custom_components.netvue_bridge.bridge_api import BRIDGE_REVISION, BridgeError
 from custom_components.netvue_bridge.const import DOMAIN
 from custom_components.netvue_bridge.diagnostics import async_get_config_entry_diagnostics
 from harness import HOST, STREAM_NAME, Camera, FakeBridge, HassTestCase
 
 OTHER_HOST = "192.168.10.3"
 REMOTE_TOKEN = "0123456789abcdef-token"
-SERVER = {"urls": ["turns:turn.cloudflare.com:443?transport=tcp"],
-          "username": "temporary-user", "credential": "temporary-password"}
-TURN = {"enabled": True, "key_id": "synthetic-key", "api_token": "synthetic-secret",
-        "token_configured": True}
-TURN_OFF = {"enabled": False, "key_id": "", "api_token": "", "token_configured": False}
 ENTITY_SUFFIXES = [("binary_sensor", "_detection"), ("binary_sensor", "_unavailable"),
                    ("button", "_restart"), ("camera", ""),
                    ("sensor", "_bitrate"), ("sensor", "_diagnostic"), ("sensor", "_frame_rate"),
@@ -60,59 +57,29 @@ async def _translated(hass, category: str, key: str) -> dict[str, str]:
 
 
 class BridgeFlowTests(HassTestCase):
-    async def test_bridge_entry_without_turn(self):
+    async def test_bridge_entry(self):
         flow = self.hass.config_entries.flow
         result = await flow.async_init(DOMAIN, context={"source": "user"})
         self.assertEqual((result["type"], result["step_id"]), ("form", "user"))
-        token = next(field for field in _fields(result) if field["name"] == "turn_api_token")
-        self.assertEqual(token["selector"]["text"]["type"], "password")
+        self.assertEqual([field["name"] for field in _fields(result)], ["connection"])
+        await self.bridge.stop()
+        result = await flow.async_configure(result["flow_id"], {})
+        self.assertEqual(result["errors"], {"base": "cannot_connect"})
+        await self.bridge.start()
         result = await flow.async_configure(result["flow_id"], {})
         self.assertEqual(result["type"], "create_entry")
         self.assertEqual(result["title"], "Netvue Bridge")
-        self.assertEqual(result["data"], {"turn_key_id": "", "turn_api_token": ""})
+        self.assertEqual(result["data"], {})
         await self.hass.async_block_till_done()
         self.assertEqual(result["result"].state, ConfigEntryState.LOADED)
-        self.assertEqual(self.bridge.webrtc_config, TURN_OFF)
         # One bridge: a second flow is refused.
         result = await flow.async_init(DOMAIN, context={"source": "user"})
         self.assertEqual((result["type"], result["reason"]), ("abort", "single_instance_allowed"))
 
-    async def test_bridge_entry_with_turn_is_checked_and_keeps_the_token_private(self):
-        flow = self.hass.config_entries.flow
-        cases = [
-            ("unreachable", {"turn_key_id": ""}, "cannot_connect"),
-            ("key only", {"turn_key_id": "synthetic-key"}, "turn_incomplete"),
-            ("token only", {"turn_api_token": "synthetic-secret"}, "turn_incomplete"),
-            ("bad key", {"turn_key_id": "bad key", "turn_api_token": "synthetic-secret"},
-             "turn_invalid"),
-            ("no credentials", {"turn_key_id": "synthetic-key",
-                                "turn_api_token": "synthetic-secret"}, "turn_unavailable"),
-        ]
-        for label, user_input, error in cases:
-            with self.subTest(label):
-                if label == "unreachable":
-                    await self.bridge.stop()
-                result = await flow.async_init(DOMAIN, context={"source": "user"})
-                result = await flow.async_configure(result["flow_id"], user_input)
-                self.assertEqual(result["errors"], {"base": error})
-                # A refused or unusable key is not left on the bridge.
-                self.assertEqual((self.bridge.webrtc_config["enabled"],
-                                  self.bridge.webrtc_config["key_id"]), (False, ""))
-                flow.async_abort(result["flow_id"])
-                if label == "unreachable":
-                    await self.bridge.start()
-        self.bridge.turn_response = {"ice_servers": [SERVER], "expires_in": 1800}
-        entry = await self.setup_bridge(" synthetic-key ", "synthetic-secret")
-        self.assertEqual(dict(entry.data), {"turn_key_id": "synthetic-key",
-                                            "turn_api_token": "synthetic-secret"})
-        self.assertEqual(self.bridge.webrtc_config, TURN)
-        self.assertNotIn("synthetic-secret", json.dumps(
-            [state.as_dict() for state in self.hass.states.async_all()], default=str))
-
     async def _remote_bridge(self, token: str = REMOTE_TOKEN) -> FakeBridge:
         """A second bridge, as on another host: its own port and an API token."""
         remote = FakeBridge()
-        remote.api_token = token
+        remote.api_token, remote.instance_id = token, "bridge-2"
         await remote.start()
         self.addAsyncCleanup(remote.stop)
         return remote
@@ -150,15 +117,14 @@ class BridgeFlowTests(HassTestCase):
         result = await flow.async_configure(result["flow_id"], {
             "connection": {"url": f" {remote.url}/ ", "api_token": f" {REMOTE_TOKEN} "}})
         self.assertEqual(result["type"], "create_entry")
-        self.assertEqual(result["data"], {"turn_key_id": "", "turn_api_token": "",
-                                          "url": remote.url, "api_token": REMOTE_TOKEN})
+        self.assertEqual(result["data"], {"url": remote.url, "api_token": REMOTE_TOKEN})
         await self.hass.async_block_till_done()
         cam = await self.create_entry()
         self.assertEqual(cam.entry.state, ConfigEntryState.LOADED)
         self.assertEqual(list(remote.cameras), [HOST])
         self.assertEqual(self.bridge.requests, [])
         self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
-        # Removing the integration stops the sessions on that bridge.
+        # Removing the integration leaves the bridge its cameras.
         cam_entry = cam.entry
         diagnostics = await async_get_config_entry_diagnostics(self.hass, cam.entry)
         for secret in (REMOTE_TOKEN, remote.url):
@@ -167,109 +133,63 @@ class BridgeFlowTests(HassTestCase):
                 [state.as_dict() for state in self.hass.states.async_all()], default=str))
         await self.hass.config_entries.async_remove(cam_entry.entry_id)
         await self.hass.async_block_till_done()
-        self.assertEqual(remote.cameras, {})
+        self.assertEqual(list(remote.cameras), [HOST])
         self.assertEqual(self.bridge.requests, [])
 
-    async def test_reconfigure_moves_to_another_bridge_keeping_the_cameras(self):
-        self.bridge.turn_response = {"ice_servers": [SERVER], "expires_in": 1800}
-        entry = await self.setup_bridge("synthetic-key", "synthetic-secret")
+    async def test_another_bridge_gets_the_cameras_and_nothing_is_removed(self):
+        entry = await self.setup_bridge()
         cam = await self.create_entry()
         before = self.entity_id(cam, "camera")
         remote = await self._remote_bridge()
-        remote.turn_response = self.bridge.turn_response
         flow = self.hass.config_entries.flow
 
         async def reconfigure(values):
             result = await flow.async_init(
                 DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
+            self.assertEqual(result["step_id"], "reconfigure")
             self.assertNotIn(REMOTE_TOKEN, json.dumps(_fields(result)))
-            result = await flow.async_configure(result["flow_id"], {
-                "turn_key_id": "synthetic-key", **values})
+            result = await flow.async_configure(result["flow_id"], values)
             await self.hass.async_block_till_done()
             return result
 
-        # The stored TURN token stays with this bridge, as the API token.
-        result = await reconfigure({"connection": {"url": remote.url, "api_token": REMOTE_TOKEN}})
-        self.assertEqual(result["errors"], {"base": "turn_incomplete"})
-        self.assertFalse(remote.webrtc_config["enabled"])
-        flow.async_abort(result["flow_id"])
-        moving = {"turn_api_token": "synthetic-secret"}
-        result = await reconfigure({"connection": {"url": remote.url}, **moving})
+        result = await reconfigure({"connection": {"url": remote.url}})
         self.assertEqual(result["errors"], {"base": "invalid_auth"})
         flow.async_abort(result["flow_id"])
-        result = await reconfigure({"connection": {"url": remote.url, "api_token": REMOTE_TOKEN},
-                                    **moving})
+        result = await reconfigure({"connection": {"url": remote.url, "api_token": REMOTE_TOKEN}})
         self.assertEqual(result["reason"], "reconfigure_successful")
+        self.assertTrue(all((await _translated(
+            self.hass, "config", "abort.reconfigure_successful")).values()))
         self.assertEqual(dict(entry.data), {
-            "turn_key_id": "synthetic-key", "turn_api_token": "synthetic-secret",
-            "url": remote.url, "api_token": REMOTE_TOKEN})
+            "url": remote.url, "api_token": REMOTE_TOKEN, "bridge_id": "bridge-2"})
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
-        # Same camera, entities and stream, now on the other bridge, with TURN.
+        # Same camera, entities, stream and name, now on the other bridge.
         self.assertEqual(self.entity_id(cam, "camera"), before)
-        self.assertEqual(remote.cameras[HOST]["stream_name"], STREAM_NAME)
-        self.assertEqual(remote.webrtc_config, TURN)
-        # Its session on this host's bridge stopped.
-        self.assertEqual(self.bridge.cameras, {})
+        self.assertEqual((remote.cameras[HOST]["stream_name"], remote.cameras[HOST]["name"]),
+                         (STREAM_NAME, "Test"))
+        # The previous bridge keeps its own.
+        self.assertEqual(list(self.bridge.cameras), [HOST])
         # An empty token keeps the stored one.
         result = await reconfigure({"connection": {"url": remote.url}})
         self.assertEqual(result["reason"], "reconfigure_successful")
         self.assertEqual(entry.data["api_token"], REMOTE_TOKEN)
+        # An unreachable bridge is not saved.
+        remote.status_override = 503
+        result = await reconfigure({"connection": {"url": remote.url}})
+        self.assertEqual(result["errors"], {"base": "cannot_connect"})
+        flow.async_abort(result["flow_id"])
+        remote.status_override = None
         # Back to this host's bridge: no URL, and the other bridge's token stays out.
-        result = await reconfigure(moving)
+        result = await reconfigure({})
         self.assertEqual(result["reason"], "reconfigure_successful")
         self.assertNotIn("url", entry.data)
         self.assertNotIn("api_token", entry.data)
         # Nor does it go to another bridge typed in.
         remote.requests.clear()
-        result = await reconfigure({"connection": {"url": remote.url}, **moving})
+        result = await reconfigure({"connection": {"url": remote.url}})
         self.assertEqual(result["errors"], {"base": "invalid_auth"})
         flow.async_abort(result["flow_id"])
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         self.assertEqual(self.entity_id(cam, "camera"), before)
-
-    async def test_reconfigure_keeps_or_replaces_the_token_and_turns_turn_off(self):
-        self.bridge.turn_response = {"ice_servers": [SERVER], "expires_in": 1800}
-        entry = await self.setup_bridge("synthetic-key", "synthetic-secret")
-        cam = await self.create_entry()
-        flow = self.hass.config_entries.flow
-
-        async def reconfigure(**values):
-            result = await flow.async_init(
-                DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
-            self.assertEqual(result["step_id"], "reconfigure")
-            fields = {field["name"]: field for field in _fields(result)}
-            self.assertNotIn("synthetic-secret", json.dumps(fields))
-            result = await flow.async_configure(result["flow_id"], values)
-            await self.hass.async_block_till_done()
-            return result
-
-        result = await reconfigure(turn_key_id="second-key")
-        self.assertEqual(result["reason"], "reconfigure_successful")
-        self.assertTrue(all((await _translated(
-            self.hass, "config", "abort.reconfigure_successful")).values()))
-        self.assertEqual(entry.data["turn_api_token"], "synthetic-secret")
-        self.assertEqual(self.bridge.webrtc_config["key_id"], "second-key")
-        self.bridge.status_override = 503
-        result = await reconfigure(turn_key_id="third-key")
-        self.assertEqual(result["errors"], {"base": "cannot_connect"})
-        flow.async_abort(result["flow_id"])
-        self.bridge.status_override = None
-        self.bridge.turn_response = None
-        result = await reconfigure(turn_key_id="third-key", turn_api_token="third-secret")
-        self.assertEqual(result["errors"], {"base": "turn_unavailable"})
-        flow.async_abort(result["flow_id"])
-        self.bridge.turn_response = {"ice_servers": [SERVER], "expires_in": 1800}
-        # The bridge gets the configured key back.
-        self.assertEqual(self.bridge.webrtc_config,
-                         {**TURN, "key_id": "second-key"})
-        self.assertEqual(entry.data["turn_key_id"], "second-key")
-        result = await reconfigure(turn_key_id="")
-        self.assertEqual(result["reason"], "reconfigure_successful")
-        self.assertEqual(dict(entry.data), {"turn_key_id": "", "turn_api_token": ""})
-        self.assertEqual(self.bridge.webrtc_config, TURN_OFF)
-        self.assertEqual(entry.state, ConfigEntryState.LOADED)
-        self.assertIn(HOST, self.bridge.cameras)
-        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
 
 
 class CameraFlowTests(HassTestCase):
@@ -290,7 +210,11 @@ class CameraFlowTests(HassTestCase):
             "host": OTHER_HOST, "stream_name": "netvue_192_168_10_3", "quality": "hd", "frigate": True}))
         await self.hass.async_block_till_done()
         self.assertEqual(list(self.bridge.cameras), [OTHER_HOST])
-        self.assertEqual(self.bridge.cameras[OTHER_HOST]["stream_name"], "netvue_192_168_10_3")
+        camera = self.bridge.cameras[OTHER_HOST]
+        self.assertEqual((camera["stream_name"], camera["name"]), ("netvue_192_168_10_3", "Cuisine"))
+        # Known by its stream, which never changes.
+        self.assertEqual([subentry.unique_id for subentry in self.bridge_entry.subentries.values()],
+                         ["netvue_192_168_10_3"])
 
     async def test_a_discovered_camera_is_named_after_its_serial_number(self):
         await self.setup_bridge()
@@ -389,8 +313,9 @@ class CameraFlowTests(HassTestCase):
         self.assertEqual(self.bridge.cameras[HOST]["quality"], "sd")
         await reconfigure("hd")
         self.assertEqual(self.bridge.cameras[HOST]["quality"], "hd")
-        # HD is the bridge default: a bridge older than the setting still accepts it.
-        self.assertEqual([body.get("quality") for body in self.bridge.added], ["sd", None])
+        # Changed in place, never removed and added again.
+        self.assertEqual([body["quality"] for _, body in self.bridge.updated], ["sd", "hd"])
+        self.assertEqual(self.bridge.added, [])
         self.assertEqual(self.entity_id(cam, "camera"), before)
         self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
 
@@ -406,25 +331,221 @@ class CameraFlowTests(HassTestCase):
         self.assertIsNone(dr.async_get(self.hass).async_get_device_by_identifier((DOMAIN, cam.id), cam.entry.entry_id))
         self.assertEqual(self.state(other, "sensor", "session").state, "supervising")
 
-    async def test_cameras_of_the_bridge_web_interface_are_left_alone(self):
-        web_camera = {"host": "192.168.10.9", "stream_name": "web_camera", "quality": "hd",
-                      "rtsp_url": "rtsp://127.0.0.1:8554/web_camera", "state": "supervising",
-                      "managed_by": "web"}
-        self.bridge.cameras["192.168.10.9"] = dict(web_camera)
-        # Another API client's camera, not configured in Home Assistant, still goes.
-        self.bridge.cameras["192.168.10.8"] = {**web_camera, "host": "192.168.10.8",
-                                               "stream_name": "stale", "managed_by": None}
-        await self.create_entry()
-        self.assertEqual(sorted(self.bridge.cameras), [HOST, "192.168.10.9"])
-        self.assertEqual(self.bridge.cameras["192.168.10.9"], web_camera)
+    async def test_a_change_the_bridge_refuses_is_shown_in_the_form(self):
+        cam = await self.create_entry(name="Salon")
+        manager = self.hass.config_entries.subentries
+        result = await manager.async_init((cam.entry.entry_id, "camera"),
+                                          context={"source": "reconfigure", "subentry_id": cam.id})
+        # Another camera took the address in the bridge since the last update.
+        self.bridge.add(OTHER_HOST, "web_camera")
+        result = await manager.async_configure(
+            result["flow_id"], {"name": "Salon", "host": OTHER_HOST})
+        self.assertEqual(result["errors"], {"base": "already_configured"})
+        self.bridge.status_override = 503
+        result = await manager.async_configure(result["flow_id"], {"name": "Séjour", "host": HOST})
+        self.assertEqual(result["errors"], {"base": "cannot_connect"})
+        self.assertTrue(all((await _translated(
+            self.hass, "config_subentries", "camera.error.cannot_connect")).values()))
+        self.bridge.status_override = None
+        self.assertEqual(cam.entry.subentries[cam.id].title, "Salon")
+        self.assertEqual(self.bridge.cameras[HOST].get("name"), "Salon")
 
-    async def test_home_assistant_takes_over_a_web_camera_it_configures(self):
-        self.bridge.cameras[HOST] = {"host": HOST, "stream_name": STREAM_NAME, "quality": "hd",
-                                     "rtsp_url": f"rtsp://127.0.0.1:8554/{STREAM_NAME}",
-                                     "state": "supervising", "managed_by": "web"}
-        cam = await self.create_entry()
-        self.assertNotIn("managed_by", self.bridge.cameras[HOST])
+
+class BridgeListTests(HassTestCase):
+    """Home Assistant follows the bridge's cameras, and changes them there."""
+
+    def changes(self) -> list[tuple[str, str]]:
+        """The bridge requests that changed a camera."""
+        return [request for request in self.bridge.requests
+                if request[0] != "GET" and "/cameras" in request[1]]
+
+    async def test_removing_a_camera_never_removes_another_at_its_address(self):
+        """Removed in Home Assistant, a camera leaves the bridge by its stream: another
+        camera now at its address stays."""
+        cam = await self.create_entry(name="Garage")
+        # Another bridge, which has another camera at that address.
+        self.bridge.cameras.clear()
+        self.bridge.add(HOST, "other")
+        self.bridge.instance_id = "bridge-2"
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING"):
+            await self.refresh()
+        # The refusal is logged once, not at every update.
+        with self.assertNoLogs("custom_components.netvue_bridge", "WARNING"):
+            await self.refresh()
+        self.hass.config_entries.async_remove_subentry(cam.entry, cam.id)
+        await self.hass.async_block_till_done()
+        self.assertEqual(self.bridge.cameras[HOST]["stream_name"], "other")
+
+    async def test_a_camera_added_in_the_bridge_appears_in_home_assistant(self):
+        await self.create_entry(name="Garage")
+        self.bridge.add(OTHER_HOST, "web_camera", name="Jardin", quality="sd")
+        self.bridge.add("192.168.10.4", "unnamed")
+        self.bridge.requests.clear()
+        await self.refresh()
+        entry = self.bridge_entry
+        cameras = {subentry.unique_id: (subentry.title, dict(subentry.data))
+                   for subentry in entry.subentries.values()}
+        self.assertEqual(cameras["web_camera"], ("Jardin", {
+            "host": OTHER_HOST, "stream_name": "web_camera", "quality": "sd", "frigate": True}))
+        self.assertEqual(cameras["unnamed"][0], "unnamed")
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        jardin = Camera(entry, next(subentry_id for subentry_id, subentry in entry.subentries.items()
+                                    if subentry.unique_id == "web_camera"))
+        self.assertEqual(self.state(jardin, "sensor", "session").state, "supervising")
+        device = dr.async_get(self.hass).async_get_device_by_identifier((DOMAIN, jardin.id), entry.entry_id)
+        self.assertEqual(device.name, "Jardin")
+        # Copied from the bridge: nothing is written back, and nothing reloads in a loop.
+        await self.refresh()
+        self.assertEqual(self.changes(), [])
+        coordinator = entry.runtime_data
+        await self.refresh()
+        self.assertIs(entry.runtime_data, coordinator)
+
+    async def test_a_camera_removed_from_the_bridge_leaves_home_assistant(self):
+        cam = await self.create_entry(name="Garage")
+        other = await self.create_entry(host=OTHER_HOST, name="Jardin")
+        entity_id = self.entity_id(cam, "camera")
+        del self.bridge.cameras[HOST]
+        self.bridge.requests.clear()
+        await self.refresh()
+        self.assertEqual(list(cam.entry.subentries), [other.id])
+        self.assertIsNone(er.async_get(self.hass).async_get(entity_id))
+        self.assertIsNone(dr.async_get(self.hass).async_get_device_by_identifier(
+            (DOMAIN, cam.id), cam.entry.entry_id))
+        # Not deleted from the bridge again.
+        self.assertEqual(self.changes(), [])
+        self.assertEqual(self.state(other, "sensor", "session").state, "supervising")
+
+    async def test_a_camera_changed_in_the_bridge_is_changed_in_home_assistant(self):
+        cam = await self.create_entry(name="Garage")
+        entity_id = self.entity_id(cam, "camera")
+        devices = dr.async_get(self.hass)
+        device = devices.async_get_device_by_identifier((DOMAIN, cam.id), cam.entry.entry_id)
+        devices.async_update_device(device.id, name_by_user="Garage 1")
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(self.bridge.cameras[HOST]["name"], "Garage 1")
+        # Moved, set to SD and renamed in the bridge's page.
+        record = self.bridge.cameras.pop(HOST)
+        self.bridge.cameras[OTHER_HOST] = {**record, "host": OTHER_HOST, "quality": "sd",
+                                           "name": "Atelier"}
+        self.bridge.requests.clear()
+        await self.refresh()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        subentry = cam.entry.subentries[cam.id]
+        self.assertEqual((subentry.title, subentry.data["host"], subentry.data["quality"]),
+                         ("Atelier", OTHER_HOST, "sd"))
+        # The bridge's name shows, in place of the one given on the device page.
+        device = devices.async_get(device.id)
+        self.assertEqual((device.name, device.name_by_user), ("Atelier", None))
+        self.assertEqual(self.entity_id(cam, "camera"), entity_id)
         self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+        # Nothing is sent back, and the entry reloads once.
+        coordinator = cam.entry.runtime_data
+        await self.refresh()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(self.changes(), [])
+        self.assertIs(cam.entry.runtime_data, coordinator)
+
+    async def test_a_camera_renamed_in_home_assistant_is_renamed_in_the_bridge(self):
+        cam = await self.create_entry(name="Garage")
+        manager = self.hass.config_entries.subentries
+        result = await manager.async_init((cam.entry.entry_id, "camera"),
+                                          context={"source": "reconfigure", "subentry_id": cam.id})
+        await manager.async_configure(result["flow_id"], {"name": "Atelier", "host": HOST})
+        await self.hass.async_block_till_done()
+        self.assertEqual(self.bridge.cameras[HOST]["name"], "Atelier")
+        self.assertEqual(self.bridge.updated[-1], (HOST, {
+            "host": HOST, "quality": "hd", "name": "Atelier"}))
+        # On the device page: sent once; the bridge already has it at the next update.
+        devices = dr.async_get(self.hass)
+        device = devices.async_get_device_by_identifier((DOMAIN, cam.id), cam.entry.entry_id)
+        devices.async_update_device(device.id, name_by_user="Porte")
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(self.bridge.cameras[HOST]["name"], "Porte")
+        updates = len(self.bridge.updated)
+        await self.refresh()
+        devices.async_update_device(device.id, sw_version="2")
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(len(self.bridge.updated), updates)
+        self.assertEqual(devices.async_get(device.id).name_by_user, "Porte")
+
+    async def test_cameras_of_0_23_keep_their_ids_and_give_their_names_to_the_bridge(self):
+        """0.23 kept the cameras in Home Assistant: unnamed in the bridge, known by
+        their address, the entry following no bridge yet."""
+        garage = await self.create_entry(name="garage")
+        jardin = await self.create_entry(host=OTHER_HOST, name="jardin")
+        entree = await self.create_entry(host="192.168.10.4", name="entrée")
+        devices = dr.async_get(self.hass)
+        device = devices.async_get_device_by_identifier((DOMAIN, jardin.id), jardin.entry.entry_id)
+        devices.async_update_device(device.id, name_by_user="Jardin")
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        entry = self.bridge_entry
+        await self.hass.config_entries.async_unload(entry.entry_id)
+        manager = self.hass.config_entries
+        manager.async_update_entry(entry, data={
+            key: value for key, value in entry.data.items() if key != "bridge_id"})
+        for subentry in entry.subentries.values():
+            manager.async_update_subentry(entry, subentry, unique_id=subentry.data["host"])
+        for record in self.bridge.cameras.values():
+            record.pop("name")
+        streams = {host: record["stream_name"] for host, record in self.bridge.cameras.items()}
+        before = {entity.entity_id: entity.unique_id for entity in
+                  er.async_entries_for_config_entry(er.async_get(self.hass), entry.entry_id)}
+        self.bridge.requests.clear()
+        await manager.async_setup(entry.entry_id)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        # The title, or the name given on the device page, becomes the bridge's name.
+        self.assertEqual({host: camera["name"] for host, camera in self.bridge.cameras.items()},
+                         {HOST: "garage", OTHER_HOST: "Jardin", "192.168.10.4": "entrée"})
+        self.assertEqual({host: camera["stream_name"] for host, camera in self.bridge.cameras.items()},
+                         streams)
+        self.assertEqual(entry.data["bridge_id"], "bridge-1")
+        self.assertEqual(sorted(entry.subentries), sorted([garage.id, jardin.id, entree.id]))
+        self.assertEqual({subentry.unique_id for subentry in entry.subentries.values()},
+                         set(streams.values()))
+        self.assertEqual({entity.entity_id: entity.unique_id for entity in
+                          er.async_entries_for_config_entry(er.async_get(self.hass), entry.entry_id)},
+                         before)
+        self.assertEqual(self.changes(), [("PATCH", f"/api/v1/cameras/{host}") for host in streams])
+        # Nothing more to do at the next updates.
+        self.bridge.requests.clear()
+        await self.refresh()
+        await self.refresh()
+        self.assertEqual(self.changes(), [])
+
+    async def test_a_bridge_that_lost_its_cameras_gets_them_back_and_removes_nothing(self):
+        cam = await self.create_entry(name="Garage")
+        other = await self.create_entry(host=OTHER_HOST, name="Jardin")
+        # Its volume lost: no camera, a new identity.
+        self.bridge.cameras.clear()
+        self.bridge.instance_id = "bridge-new"
+        # The address of Jardin is now another camera's, added in the page.
+        self.bridge.add(OTHER_HOST, "web_camera", name="Portail")
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING"):
+            await self.refresh()
+        self.assertEqual((self.bridge.cameras[HOST]["stream_name"], self.bridge.cameras[HOST]["name"]),
+                         (STREAM_NAME, "Garage"))
+        self.assertIn(other.id, cam.entry.subentries)
+        self.assertNotEqual(cam.entry.data["bridge_id"], "bridge-new")
+        # Until the bridge has them all, nothing is removed.
+        await self.refresh()
+        self.assertIn(other.id, cam.entry.subentries)
+        del self.bridge.cameras[OTHER_HOST]
+        await self.refresh()
+        self.assertEqual(cam.entry.data["bridge_id"], "bridge-new")
+        self.assertEqual(self.bridge.cameras[OTHER_HOST]["name"], "Jardin")
+
+    async def test_an_outdated_bridge_is_followed_only_once_updated(self):
+        cam = await self.create_entry(name="Garage")
+        self.bridge.version = {"version": "0.23.0", "revision": BRIDGE_REVISION - 1}
+        del self.bridge.cameras[HOST]
+        self.bridge.add(OTHER_HOST, "web_camera")
+        self.bridge.requests.clear()
+        await self.refresh()
+        self.assertEqual(list(cam.entry.subentries), [cam.id])
+        self.assertEqual(self.changes(), [])
+        self.assertIsNotNone(ir.async_get(self.hass).async_get_issue(DOMAIN, "bridge_outdated"))
 
 
 class DefaultEntitiesTests(HassTestCase):
@@ -692,18 +813,14 @@ class EntityTests(HassTestCase):
         self.assertEqual(self.state(cam, "button", "restart").state, "unknown")
 
     async def test_diagnostics_hide_secrets_and_addresses(self):
-        self.bridge.turn_response = {"ice_servers": [SERVER], "expires_in": 1800}
-        await self.setup_bridge("synthetic-key", "synthetic-secret")
         cam = await self.create_entry(name="Salon")
         self.bridge.cameras[HOST]["metadata"] = {"serial_number": "test-serial",
                                                  "wifi_ssid": "test-ssid"}
         await self.refresh()
         diagnostics = await async_get_config_entry_diagnostics(self.hass, cam.entry)
         text = json.dumps(diagnostics)
-        for secret in ("synthetic-key", "synthetic-secret", HOST, "test-serial", "test-ssid",
-                       "temporary-password"):
+        for secret in (HOST, "test-serial", "test-ssid"):
             self.assertNotIn(secret, text)
-        self.assertEqual(diagnostics["turn"], {"configured": True, "servers_offered": 1})
         self.assertEqual(diagnostics["bridge_version"], "dev")
         self.assertEqual(diagnostics["cameras"][cam.id]["title"], "Salon")
         self.assertEqual(diagnostics["cameras"][cam.id]["session"]["state"], "supervising")
@@ -759,69 +876,46 @@ class LifecycleTests(HassTestCase):
         self.assertEqual(dict(cam.entry.options), {"other": 1})
         self.assertIn(HOST, self.bridge.cameras)
 
-    async def test_removing_the_integration_stops_every_session(self):
+    async def test_the_removed_turn_settings_go_at_setup(self):
+        """0.24 left the remote relay to Home Assistant: an entry keeping its TURN key
+        loads and loses it, and it alone, without a request to the bridge for it."""
+        cam = await self.create_entry()
+        data = dict(cam.entry.data)
+        self.hass.config_entries.async_update_entry(cam.entry, data={
+            **data, "turn_key_id": "synthetic-key", "turn_api_token": "synthetic-secret"})
+        self.bridge.requests.clear()
+        await self.hass.config_entries.async_reload(cam.entry.entry_id)
+        await self.hass.async_block_till_done()
+        self.assertEqual(cam.entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(dict(cam.entry.data), data)
+        self.assertFalse([r for r in self.bridge.requests if "webrtc" in r[1]])
+
+    async def test_removing_the_integration_leaves_the_bridge_its_cameras(self):
         cam = await self.create_entry()
         await self.create_entry(host=OTHER_HOST, name="Other")
         entry_id = cam.entry.entry_id
         await self.hass.config_entries.async_remove(entry_id)
         await self.hass.async_block_till_done()
-        self.assertEqual(self.bridge.cameras, {})
+        self.assertEqual(sorted(self.bridge.cameras), [HOST, OTHER_HOST])
         self.assertEqual(er.async_entries_for_config_entry(er.async_get(self.hass), entry_id), [])
         self.assertEqual(dr.async_entries_for_config_entry(dr.async_get(self.hass), entry_id), [])
         self.assertEqual(self.hass.states.async_entity_ids("camera"), [])
 
-    async def test_bridge_restart_gets_turn_back(self):
-        self.bridge.turn_response = {"ice_servers": [SERVER], "expires_in": 1800}
-        await self.setup_bridge("synthetic-key", "synthetic-secret")
+    async def test_bridge_restart_gets_the_cameras_back(self):
         await self.create_entry()
         await self.create_entry(host=OTHER_HOST)
-        coordinator = self.bridge_entry.runtime_data
-        # The bridge restarts its cameras, from its cameras file, but not TURN; without
-        # the file (NETVUE_CAMERAS_FILE unset), Home Assistant adds them again.
+        # The bridge restarts its cameras, from its cameras file; without the file
+        # (NETVUE_CAMERAS_FILE unset), with a new identity, Home Assistant adds them
+        # again.
         for cameras_file in (True, False):
             with self.subTest(cameras_file=cameras_file):
                 self.bridge.restart()
                 if not cameras_file:
                     self.bridge.cameras.clear()
-                self.bridge.requests.clear()
+                    self.bridge.instance_id = "bridge-restarted"
                 with self.assertNoLogs("custom_components.netvue_bridge", "WARNING"):
                     await self.refresh()
                 self.assertEqual(sorted(self.bridge.cameras), [HOST, OTHER_HOST])
-                self.assertEqual(self.bridge.webrtc_config, TURN)
-                self.assertEqual(coordinator.turn.usable(), (RTCIceServer.from_dict(SERVER),))
-                # TURN on the bridge: nothing is sent again.
-                await self.refresh()
-                self.assertEqual(
-                    self.bridge.requests.count(("PUT", "/api/v1/webrtc/config")), 1)
-
-    async def test_turn_refused_by_a_restarted_bridge_is_sent_once(self):
-        self.bridge.turn_response = {"ice_servers": [SERVER], "expires_in": 1800}
-        await self.setup_bridge("synthetic-key", "synthetic-secret")
-        cam = await self.create_entry()
-        self.bridge.restart()
-        self.bridge.turn_refused = True
-        self.bridge.requests.clear()
-        with self.assertLogs("custom_components.netvue_bridge", "WARNING"):
-            await self.refresh()
-        await self.refresh()
-        await self.refresh()
-        self.assertEqual(self.bridge.requests.count(("PUT", "/api/v1/webrtc/config")), 1)
-        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
-
-    async def test_turn_failing_once_on_a_restarted_bridge_is_sent_again(self):
-        self.bridge.turn_response = {"ice_servers": [SERVER], "expires_in": 1800}
-        await self.setup_bridge("synthetic-key", "synthetic-secret")
-        await self.create_entry()
-        coordinator = self.bridge_entry.runtime_data
-        self.bridge.restart()
-        self.bridge.turn_errors = 1
-        self.bridge.requests.clear()
-        with self.assertLogs("custom_components.netvue_bridge", "WARNING"):
-            await self.refresh()
-        self.assertEqual(self.bridge.webrtc_config["enabled"], False)
-        await self.refresh()
-        self.assertEqual(self.bridge.requests.count(("PUT", "/api/v1/webrtc/config")), 2)
-        self.assertEqual(coordinator.turn.usable(), (RTCIceServer.from_dict(SERVER),))
 
     async def test_a_poll_between_a_camera_removal_and_the_reload(self):
         await self.create_entry()
@@ -830,6 +924,7 @@ class LifecycleTests(HassTestCase):
         # The reload the removal schedules has not run yet.
         with patch.object(self.hass.config_entries, "async_schedule_reload") as reload:
             self.hass.config_entries.async_remove_subentry(other.entry, other.id)
+            await self.hass.async_block_till_done()
         reload.assert_called_once_with(other.entry.entry_id)
         await coordinator.async_refresh()
         self.assertTrue(coordinator.last_update_success)
@@ -861,22 +956,6 @@ class LifecycleTests(HassTestCase):
         self.bridge.version = {"version": "0.18.0", "revision": BRIDGE_REVISION + 1}
         await self.refresh()
         self.assertIsNone(issues.async_get_issue(DOMAIN, "bridge_outdated"))
-
-    async def test_unconfigured_bridge_session_is_stopped(self):
-        await self.create_entry()
-        self.bridge.cameras[OTHER_HOST] = {
-            "host": OTHER_HOST, "stream_name": "netvue_192_168_10_3",
-            "rtsp_url": "rtsp://127.0.0.1:8554/netvue_192_168_10_3", "state": "supervising"}
-        await self.refresh()
-        self.assertEqual(list(self.bridge.cameras), [HOST])
-
-    async def test_bridge_session_under_another_stream_is_restarted_under_the_camera_one(self):
-        cam = await self.create_entry()
-        self.bridge.cameras[HOST].update(stream_name="other_name",
-                                         rtsp_url="rtsp://127.0.0.1:8554/other_name")
-        await self.refresh()
-        self.assertEqual(self.bridge.cameras[HOST]["stream_name"], STREAM_NAME)
-        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "healthy")
 
     async def test_bridge_answer_inconsistent_with_the_camera_is_reported(self):
         cam = await self.create_entry()
@@ -921,8 +1000,10 @@ class AddressChangeTests(HassTestCase):
         ]
         await self.refresh()
         subentry = cam.entry.subentries[cam.id]
-        self.assertEqual((subentry.data["host"], subentry.unique_id),
-                         (self.NEW_HOST, self.NEW_HOST))
+        self.assertEqual((subentry.data["host"], subentry.data["serial_number"]),
+                         (self.NEW_HOST, "SN-GARAGE"))
+        # Moved in place: its Frigate link stays.
+        self.assertEqual(self.bridge.updated[-1], (HOST, {"host": self.NEW_HOST}))
         # Same stream (Frigate keeps reading it) and same entities.
         self.assertEqual(list(self.bridge.cameras), [self.NEW_HOST])
         self.assertEqual(self.bridge.cameras[self.NEW_HOST]["stream_name"], STREAM_NAME)
@@ -1018,6 +1099,43 @@ class AddressChangeTests(HassTestCase):
         self.assertEqual({host: camera["stream_name"] for host, camera in self.bridge.cameras.items()},
                          {OTHER_HOST: STREAM_NAME, HOST: "netvue_192_168_10_3"})
 
+    async def test_a_swap_failing_midway_loses_no_camera(self):
+        garage = await self.create_entry(name="Garage")
+        jardin = await self.create_entry(host=OTHER_HOST, name="Jardin")
+        self.seen(HOST, "SN-GARAGE")
+        self.seen(OTHER_HOST, "SN-JARDIN")
+        await self.refresh()
+        self.seen(HOST, "SN-JARDIN")
+        self.seen(OTHER_HOST, "SN-GARAGE")
+        self.bridge.discovered = [
+            {"host": HOST, "metadata": {"serial_number": "SN-JARDIN"}},
+            {"host": OTHER_HOST, "metadata": {"serial_number": "SN-GARAGE"}},
+        ]
+        # Both freed, then the bridge fails to take the second back.
+        add = coordinator_module.async_add_camera
+        calls = []
+
+        async def add_once(*args, **kwargs):
+            calls.append(args)
+            if len(calls) > 1:
+                raise BridgeError("timeout")
+            return await add(*args, **kwargs)
+
+        with (patch.object(coordinator_module, "async_add_camera", side_effect=add_once),
+              self.assertLogs("custom_components.netvue_bridge", "ERROR")):
+            await self.refresh()
+        self.assertEqual(len(self.bridge.cameras), 1)
+        # The next updates give it back to the bridge, at its new address.
+        await self.refresh()
+        await self.refresh()
+        entry = garage.entry
+        self.assertEqual(sorted(subentry.title for subentry in entry.subentries.values()),
+                         ["Garage", "Jardin"])
+        self.assertEqual({host: camera["stream_name"] for host, camera in self.bridge.cameras.items()},
+                         {OTHER_HOST: STREAM_NAME, HOST: "netvue_192_168_10_3"})
+        self.assertEqual(entry.subentries[jardin.id].data["host"], HOST)
+        self.assertEqual(entry.data["bridge_id"], "bridge-1")
+
 
 class _FakeGo2rtc(camera.CameraWebRTCProvider):
     """Stands in for HA's go2rtc provider: same selection and ICE configuration calls."""
@@ -1056,9 +1174,13 @@ class WebRTCTests(HassTestCase):
         config = entity.async_get_webrtc_client_configuration().to_frontend_dict()
         return config["configuration"].get("iceServers", [])
 
-    async def test_live_webrtc_is_left_to_ha_provider_with_bridge_turn_servers(self):
-        self.bridge.turn_response = {"ice_servers": [SERVER], "expires_in": 1800}
-        await self.setup_bridge("synthetic-key", "synthetic-secret")
+    async def test_live_webrtc_is_left_to_ha_provider_with_ha_ice_servers(self):
+        # Set up in Home Assistant, as by the Cloudflare TURN integration.
+        self.assertTrue(await async_setup_component(self.hass, "web_rtc", {}))
+        server = {"urls": "turns:turn.example.invalid:443", "username": "user",
+                  "credential": "password"}
+        self.addCleanup(async_register_ice_servers(
+            self.hass, lambda: [RTCIceServer.from_dict(server)]))
         cam = await self.create_entry()
         entity = camera.get_camera_from_entity_id(self.hass, self.entity_id(cam, "camera"))
         # No Netvue provider and no native WebRTC: without go2rtc HA falls back to HLS.
@@ -1071,7 +1193,7 @@ class WebRTCTests(HassTestCase):
         # HA shows the microphone only over WebRTC with its Labs preview enabled.
         self.assertTrue(entity.camera_entity_capabilities.two_way_audio)
         self.assertFalse(entity.camera_capabilities.two_way_audio)
-        self.assertIn(SERVER, self.ice_servers(cam))
+        self.assertIn(server, self.ice_servers(cam))
 
         go2rtc = _FakeGo2rtc()
         remove = camera.async_register_webrtc_provider(self.hass, go2rtc)
@@ -1082,42 +1204,10 @@ class WebRTCTests(HassTestCase):
         messages = []
         await entity.async_handle_async_webrtc_offer("browser-offer", "live", messages.append)
         self.assertEqual(messages, [camera.WebRTCAnswer("go2rtc-answer")])
-        self.assertIn(SERVER, go2rtc.ice_servers)
+        self.assertIn(server, go2rtc.ice_servers)
         # The microphone rides go2rtc's connection: no signalling of our own.
         self.assertIn("camera/webrtc/offer", self.hass.data[websocket_api.DOMAIN])
         self.assertFalse([command for command in self.hass.data.get(websocket_api.DOMAIN, {})
                           if command.startswith("netvue_bridge/")])
         remove()
         await self.hass.async_block_till_done()
-
-    async def test_turn_credentials_expire_refresh_and_survive_a_failure(self):
-        first = {**SERVER, "username": "first-user"}
-        self.bridge.turn_response = {"ice_servers": [first], "expires_in": 60}
-        now = [100.0]
-        with patch("custom_components.netvue_bridge.turn.monotonic", side_effect=lambda: now[0]):
-            await self.setup_bridge("synthetic-key", "synthetic-secret")
-            cam = await self.create_entry()
-            self.assertIn(first, self.ice_servers(cam))
-            # Cloudflare unavailable: valid credentials stay until they expire.
-            self.bridge.turn_response = None
-            with self.assertLogs("custom_components.netvue_bridge", "WARNING") as logs:
-                await self.refresh()
-            self.assertIn("TURN credentials are unavailable", logs.output[0])
-            self.assertNotIn("first-user", "\n".join(logs.output))
-            self.assertIn(first, self.ice_servers(cam))
-            now[0] = 160.0
-            self.assertNotIn(first, self.ice_servers(cam))
-            refreshed = {**SERVER, "username": "refreshed-user"}
-            self.bridge.turn_response = {"ice_servers": [refreshed], "expires_in": 1800}
-            await self.refresh()
-            self.assertIn(refreshed, self.ice_servers(cam))
-
-    async def test_invalid_ice_response_is_reported_without_credentials(self):
-        cam = await self.create_entry()
-        self.bridge.webrtc_config["enabled"] = True
-        self.bridge.turn_response = {"ice_servers": [{**SERVER, "credential": 42}],
-                                     "expires_in": 1800}
-        with self.assertLogs("custom_components.netvue_bridge", "WARNING") as logs:
-            await self.refresh()
-        self.assertNotIn("temporary-user", "\n".join(logs.output))
-        self.assertNotIn("turn", json.dumps(self.ice_servers(cam)))

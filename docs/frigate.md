@@ -135,8 +135,8 @@ Règles :
 - à la mise à jour depuis une version antérieure à 0.18, une caméra dont
   Frigate lisait encore l'ancienne adresse (changement pas encore suivi) prend
   le nom de ce flux, sauf s'il est celui d'une autre caméra ;
-- renommer une caméra dans HA (**Reconfigurer**, ou page de l'appareil)
-  change son nom affiché dans Frigate (`friendly_name`, appliqué sans
+- renommer une caméra dans HA (**Reconfigurer**, ou page de l'appareil) ou
+  dans le pont (le nom revient dans HA) change son nom affiché dans Frigate (`friendly_name`, appliqué sans
   redémarrage) ; son nom Frigate, qui désigne ses enregistrements, ses
   entités et ses alertes, ne change pas ;
 - rien d'autre n'est jamais modifié ni supprimé dans Frigate ;

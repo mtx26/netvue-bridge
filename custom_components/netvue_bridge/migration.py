@@ -6,8 +6,8 @@ Bridge, whose flow finds the old entry. Then:
 
 1. a backup of the old entry and of its devices and entities is saved
    (`.storage/netvue_bridge.migration`), and the old entry is unloaded;
-2. the flow creates the new entry with the same data, options (but the phone
-   alerts', see without_alerts) and cameras,
+2. the flow creates the new entry with the same data (but TURN, see
+   without_turn), options (but the phone alerts', see without_alerts) and cameras,
    under the same subentry ids: the camera unique ids do not change;
 3. each setup of the new entry, before its entities load, moves what is still
    on the old entry: entities (same entity ids, names and settings), devices
@@ -56,6 +56,12 @@ def without_alerts(options: Mapping[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in options.items() if not key.startswith("alert_")}
 
 
+def without_turn(data: Mapping[str, Any]) -> dict[str, Any]:
+    """The entry data without the TURN key (turn_*), removed in 0.24: Home
+    Assistant's own ICE servers relay every camera now."""
+    return {key: value for key, value in data.items() if not key.startswith("turn_")}
+
+
 def old_entry(hass: HomeAssistant) -> ConfigEntry | None:
     return next(iter(hass.config_entries.async_entries(OLD_DOMAIN)), None)
 
@@ -85,7 +91,7 @@ async def async_prepare(hass: HomeAssistant, old: ConfigEntry) -> dict[str, Any]
     if old.state is ConfigEntryState.LOADED:
         await hass.config_entries.async_unload(old.entry_id)
     return {
-        "data": dict(old.data),
+        "data": without_turn(old.data),
         "options": without_alerts(old.options),
         "subentries": [{"data": dict(subentry.data), "subentry_id": subentry.subentry_id,
                         "subentry_type": subentry.subentry_type, "title": subentry.title,

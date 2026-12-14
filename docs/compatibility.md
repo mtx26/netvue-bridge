@@ -22,7 +22,7 @@ Preuves :
 | Logiciel (version) | Fonction | Chemin | Résultat | Preuve |
 |---|---|---|---|---|
 | Home Assistant 2026.11 (go2rtc intégré) | Direct, son | `stream_source` de Netvue Bridge | Fonctionne | Réel, 08/12 ([phase 73](../findings/phase73-nouvelle-architecture.md)) |
-| Home Assistant 2026.11 Labs, HTTPS | Micro (backchannel) | Lecteur natif → go2rtc → backchannel RTSP | Fonctionne sur le LAN et en 4G par TURN | Réel, 09/12 ([phase 73](../findings/phase73-nouvelle-architecture.md)) |
+| Home Assistant 2026.11 Labs, HTTPS | Micro (backchannel) | Lecteur natif → go2rtc → backchannel RTSP | Fonctionne sur le LAN et en 4G par le TURN du pont (retiré en 0.24.0, relais de HA à revalider) | Réel, 09/12 ([phase 73](../findings/phase73-nouvelle-architecture.md)) |
 | Home Assistant (go2rtc), pont sur une autre machine | Direct, micro | `rtsp://netvue:…@hôte:8554/…` | Authentification testée avec le client gortsplib seulement | Synthétique (#13) ; micro non testé |
 | Frigate 0.18.4 | Détection | `…_sd` | Fonctionne en production | Réel depuis le 08/12 ; validation prolongée en cours |
 | Frigate 0.18.4 | Enregistrement, relecture | Flux principal | Fonctionne en production | Réel depuis le 08/12 ; validation prolongée en cours |

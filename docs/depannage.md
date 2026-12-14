@@ -22,7 +22,7 @@ logger:
 
 Le pont distingue dans ses erreurs protocole, trame média, traitement H.264,
 connexion et publication, avec une étape et une raison. Il ne journalise ni
-données brutes, ni clé caméra, ni jeton TURN ; l'adresse IPv4 des caméras y
+données brutes, ni clé caméra, ni jeton ; l'adresse IPv4 des caméras y
 figure, et leur numéro de série dans le nom des flux (`netvue_<numéro>`).
 Masquer adresses, noms de flux et identifiants avant de partager un journal, et
 préférer le fichier de diagnostics HA (secrets déjà masqués).
@@ -159,9 +159,8 @@ sessions). Le pont réessaie toutes les minutes ; la cause est dans l'attribut
 
 ### Le micro ou la vidéo marche sur le LAN mais pas à distance
 
-Configurer ou vérifier TURN : voir [Accès distant](./acces-distant.md#dépannage).
-Le pont garde TURN en mémoire seulement : après son redémarrage, HA le lui
-renvoie à l'interrogation suivante (30 s au plus).
+Le relais distant se règle dans Home Assistant, pas dans Netvue : voir
+[Accès distant](./acces-distant.md).
 
 ### Une caméra n'apparaît pas dans Frigate
 

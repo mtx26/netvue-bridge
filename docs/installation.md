@@ -42,9 +42,6 @@ La stack lance trois services sur ce nœud, en réseau host :
 | `frigate-init` | Écrit une fois la configuration de départ de Frigate |
 | `frigate` | Détection et enregistrement (voir [Frigate](./frigate.md)) |
 
-Ne saisissez **aucun** identifiant TURN dans Portainer : ils se règlent dans
-Home Assistant, qui les envoie au pont.
-
 ### Variante : le pont seul (Docker Compose)
 
 Sans Swarm ni Frigate, [deployment/compose.yaml](../deployment/compose.yaml)
@@ -123,9 +120,8 @@ Le pont doit alors écouter hors de la boucle locale, avec un jeton :
 3. Dans Home Assistant, **Netvue Bridge → Reconfigurer → Connexion au pont** :
    l'URL (`http://<IPv4 du pont>:8765`, ou `https://` derrière un proxy
    inverse TLS, sur la machine du pont) et le contenu du fichier de jeton.
-   Avec TURN, ressaisir aussi son jeton : il n'est jamais envoyé seul à un
-   autre pont. Caméras, entités et noms de flux sont conservés ; les sessions
-   de l'ancien pont s'arrêtent.
+   Caméras, entités et noms de flux sont conservés : le nouveau pont reçoit
+   les caméras de HA ; l'ancien garde les siennes.
 
 HA lit alors les flux sur `rtsp://<hôte du pont>:8554`, avec des identifiants
 dérivés du jeton ([détails](./bridge.md#api-http-serve)). Le RTSP n'est pas
@@ -210,13 +206,12 @@ streams:
 
 1. **Paramètres → Appareils et services → Ajouter une intégration → Netvue
    Bridge**. Une seule entrée **Netvue Bridge** peut exister.
-2. Le formulaire propose **ID de la clé TURN** et **Jeton API TURN**.
-   Laissez-les vides pour un usage sur le LAN uniquement ; pour le micro et la
-   vidéo hors du domicile, voir [Accès distant](./acces-distant.md).
-3. À la validation, l'intégration vérifie que le pont répond (sinon :
-   « Pont Netvue injoignable ») et, si TURN est renseigné, que les deux champs
-   sont remplis, que le pont accepte la clé et que Cloudflare délivre des
-   identifiants.
+2. Validez : l'intégration vérifie que le pont répond (sinon : « Pont Netvue
+   injoignable »). La section **Connexion au pont** ne sert qu'à un pont sur
+   une autre machine. Les caméras déjà dans le pont apparaissent seules.
+3. Pour le micro et la vidéo hors du domicile, voir
+   [Accès distant](./acces-distant.md) : le relais se règle dans Home
+   Assistant, pas dans Netvue.
 
 ## 5. Ajouter les caméras
 
@@ -245,14 +240,19 @@ blueprint BP2 de [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints)
   digest du résumé du workflow de publication).
 - **Netvue Bridge** : mettre à jour dans HACS puis redémarrer Home Assistant.
 - Mettre à jour la stack et l'intégration ensemble quand les notes de version
-  le demandent.
+  le demandent, l'intégration d'abord. C'est le cas de la 0.24.0 :
+  l'intégration 0.24.0 ne fait que lire un pont plus ancien (réparation
+  **Pont Netvue à mettre à jour**), puis suit sa liste une fois le pont mis à
+  jour. Dans l'autre ordre, l'intégration 0.23 retirerait du pont 0.24 les
+  caméras ajoutées dans sa page web, et ne se rechargerait plus. Les flux RTSP
+  et Frigate ne s'arrêtent pas.
 
 ### Sauvegarder et restaurer le pont
 
 Les caméras (`cameras.json`) et l'administrateur de l'interface web
 (`admin.json`) sont dans le volume du pont : `netvue-bridge-data` avec
 Docker Compose, `<stack>_netvue-bridge-data` dans une stack Portainer
-(`docker volume ls`). Les clés TURN sont dans Home Assistant ; le jeton d'API,
+(`docker volume ls`). Le jeton d'API,
 s'il est utilisé (pont sur une autre machine), est un secret Docker à
 sauvegarder à part, hors Git.
 
@@ -285,7 +285,7 @@ Le pont relancé retrouve ses caméras, leurs noms et l'administrateur, sans
 doublon, et enregistre de nouveau ses changements (`scripts/restore-check.sh`,
 essai isolé avec les réglages de l'exemple public et deux caméras simulées).
 Home Assistant se sauvegarde par sa propre fonction de sauvegarde, qui inclut
-TURN et l'application HA OS.
+l'application HA OS.
 
 ### Passage de Netvue Local à Netvue Bridge (0.22.0)
 
@@ -307,8 +307,8 @@ redirige) et l'image reste `ghcr.io/mtx26/netvue-bridge-go`. Le passage est
 3. **Paramètres → Appareils et services → Ajouter une intégration → Netvue
    Bridge** : l'assistant trouve l'entrée Netvue Local et propose de la
    migrer. Il reprend l'entrée, les caméras, les appareils et leurs noms, les
-   `entity_id` et leurs réglages, et TURN (les options d'alertes ne sont pas
-   reprises : voir [Frigate](./frigate.md#alertes-sur-les-téléphones)). Automatisations, tableaux de bord et historique continuent de
+   `entity_id` et leurs réglages (ni la clé TURN, retirée en 0.24.0, ni les
+   options d'alertes ne sont reprises : voir [Frigate](./frigate.md#alertes-sur-les-téléphones)). Automatisations, tableaux de bord et historique continuent de
    fonctionner ; les sessions du pont et les flux lus par Frigate ne
    s'arrêtent pas.
 4. Après la migration, supprimer le dossier `custom_components/netvue_local`
@@ -316,8 +316,8 @@ redirige) et l'image reste `ghcr.io/mtx26/netvue-bridge-go`. Le passage est
 
 Une copie de l'ancienne entrée, de ses appareils et de ses entités est gardée
 dans `.storage/netvue_bridge.migration` (lisible par Home Assistant seul).
-Elle contient la clé TURN de ce moment : après un changement de cette clé,
-la supprimer.
+Elle peut contenir une ancienne clé TURN : la supprimer une fois la migration
+terminée.
 Si la migration s'interrompt, Netvue Bridge la reprend à chaque démarrage, sans
 doublon ; les entités et appareils restent tous rattachés à l'une ou l'autre
 entrée.
@@ -428,7 +428,7 @@ démarrage des services.
   maison et ancien fichier `.netvue-settings.json`, qui contient le jeton TURN
   en clair), `recordings-protected` et `netvue-ai-config`. Les supprimer efface
   définitivement ces données : récupérer d'abord les vidéos à garder. Si
-  `recordings` est gardé, envisager de changer de clé TURN.
+  `recordings` est gardé, supprimer cette clé TURN dans Cloudflare.
 - Retirer des tableaux de bord les cartes `custom:netvue-*`, qui n'existent
   plus, et les remplacer par des cartes caméra de HA. Les automatisations qui
   utilisaient les déclencheurs ou événements IA de Netvue Bridge sont à refaire
@@ -437,6 +437,6 @@ démarrage des services.
 ## Voir aussi
 
 - [Utilisation dans Home Assistant](./home-assistant.md)
-- [Accès distant (TURN)](./acces-distant.md)
+- [Accès distant](./acces-distant.md)
 - [Frigate](./frigate.md)
 - [Dépannage](./depannage.md)

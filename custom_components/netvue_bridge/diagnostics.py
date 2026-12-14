@@ -1,4 +1,4 @@
-"""Downloadable diagnostics, without TURN secrets, addresses or serial numbers."""
+"""Downloadable diagnostics, without secrets, addresses or serial numbers."""
 
 from dataclasses import asdict
 from typing import Any
@@ -7,9 +7,9 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_HOST, CONF_TURN_API_TOKEN, CONF_TURN_KEY_ID
+from .const import CONF_HOST
 
-TO_REDACT = {CONF_HOST, CONF_TURN_KEY_ID, CONF_TURN_API_TOKEN, "serial_number", "wifi_ssid"}
+TO_REDACT = {CONF_HOST, "serial_number", "wifi_ssid"}
 
 
 async def async_get_config_entry_diagnostics(
@@ -35,13 +35,8 @@ async def async_get_config_entry_diagnostics(
                 },
             }
         cameras[subentry_id] = camera
-    turn = coordinator.turn if coordinator else None
     return async_redact_data({
         "loaded": coordinator is not None,
         "bridge_version": coordinator.bridge_version if coordinator else None,
-        "turn": {
-            "configured": bool(entry.data.get(CONF_TURN_API_TOKEN)),
-            "servers_offered": len(turn.usable()) if turn else 0,
-        },
         "cameras": cameras,
     }, TO_REDACT)

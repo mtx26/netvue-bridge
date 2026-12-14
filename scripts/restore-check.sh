@@ -61,8 +61,10 @@ connected() {
 cameras() {
   api http://127.0.0.1:8765/api/v1/status | python3 -c '
 import json, sys
-print(json.dumps(sorted((c["host"], c["stream_name"], c["quality"], c.get("name", ""), c.get("managed_by", ""))
-                        for c in json.load(sys.stdin)["cameras"])))'
+status = json.load(sys.stdin)
+# The identity too: Home Assistant follows a restored bridge without sending it its cameras.
+print(json.dumps([status["instance_id"], sorted((c["host"], c["stream_name"], c["quality"], c.get("name", ""))
+                                                for c in status["cameras"])]))'
 }
 
 docker volume create "$n-data" >/dev/null

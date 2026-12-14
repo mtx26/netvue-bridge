@@ -50,8 +50,8 @@ RUN case "$TARGETARCH" in \
     && make -j"$(nproc)" ffmpeg
 
 FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
-# No RUN here: the target image needs no emulation. CA certificates for the
-# HTTPS of the Cloudflare TURN API, from the pinned Go image.
+# No RUN here: the target image needs no emulation. CA certificates for an
+# HTTPS NETVUE_FRIGATE_URL, from the pinned Go image.
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 # A new volume on /data takes this owner: the saved cameras (NETVUE_CAMERAS_FILE).
 COPY --from=build --chown=10001:10001 /out/data /data

@@ -19,7 +19,6 @@
   .muted { color: var(--muted); font-size: .9em; }
   .error { color: var(--bad); min-height: 1.2em; }
   .state-ok { color: var(--ok); } .state-bad { color: var(--bad); }
-  .badge { font-size: .8em; border: 1px solid #8886; border-radius: 1rem; padding: 0 .5rem; }
   code { word-break: break-all; }
   [hidden] { display: none !important; }
 </style>
@@ -106,13 +105,11 @@ const texts = {
     quality: "Qualité", sdOnly: "SD seul (360p, liaison faible)", add: "Ajouter", empty: "Aucune caméra.",
     searching: "Recherche…", found: n => n + " caméra(s) trouvée(s)", mismatch: "Les mots de passe diffèrent.",
     restart: "Relancer la session du pont", remove: "Supprimer", confirmRemove: name => "Supprimer la caméra « " + name + " » du pont ?", copy: "Copier", copied: "Copié",
-    managedHA: "Gérée par Home Assistant : la modifier ou la supprimer là-bas.", managedWeb: "Ajoutée ici",
     states: { supervising: "active", stopping: "arrêt…", stopped: "arrêtée", failed: "en échec" },
     health: { connected: "connectée", reconnecting: "reconnexion", degraded: "flux ralenti ou interrompu", unavailable: "indisponible", recovered: "rétablie" },
     fps: "i/s", subLost: "Sous-flux SD indisponible : le direct HD et son URL restent utilisables.",
-    restoreFailed: "et la caméra n'a pas pu être remise :",
     rtspHelp: "Ces URL contiennent l'identifiant des lecteurs sur une autre machine : gardez-les privées.",
-    failed: "La requête a échoué", managedByHA: "Caméra gérée par Home Assistant : la modifier dans Home Assistant.",
+    failed: "La requête a échoué",
     conflict: "Caméra ou nom de flux déjà présent.", wrongPassword: "Mot de passe incorrect.", wrongToken: "Jeton d'API incorrect.",
     live: "Direct", close: "Fermer", edit: "Modifier", editTitle: "Modifier la caméra", liveLost: "Flux interrompu, nouvelle tentative…",
     displayName: "Nom affiché (facultatif, repris dans Frigate)",
@@ -130,13 +127,11 @@ const texts = {
     quality: "Quality", sdOnly: "SD only (360p, weak link)", add: "Add", empty: "No camera.",
     searching: "Searching…", found: n => n + " camera(s) found", mismatch: "The passwords differ.",
     restart: "Restart bridge session", remove: "Remove", confirmRemove: name => "Remove the camera “" + name + "” from the bridge?", copy: "Copy", copied: "Copied",
-    managedHA: "Managed by Home Assistant: change or remove it there.", managedWeb: "Added here",
     states: { supervising: "active", stopping: "stopping…", stopped: "stopped", failed: "failed" },
     health: { connected: "connected", reconnecting: "reconnecting", degraded: "stream slowed or stopped", unavailable: "unavailable", recovered: "recovered" },
     fps: "fps", subLost: "SD sub-stream unavailable: the HD live view and its URL still work.",
-    restoreFailed: "and the camera could not be put back:",
     rtspHelp: "These URLs hold the login of players on another machine: keep them private.",
-    failed: "The request failed", managedByHA: "Camera managed by Home Assistant: change it there.",
+    failed: "The request failed",
     conflict: "Camera or stream name already present.", wrongPassword: "Wrong password.", wrongToken: "Wrong API token.",
     live: "Live", close: "Close", edit: "Edit", editTitle: "Edit the camera", liveLost: "Stream lost, retrying…",
     displayName: "Display name (optional, used in Frigate)",
@@ -154,7 +149,7 @@ for (const element of document.querySelectorAll("[data-t]")) element.textContent
 const $ = id => document.getElementById(id);
 let timer = null;
 let rtspPassword = "";
-let editing = null; // the camera being edited, re-added if its change fails
+let editing = null; // the camera being edited
 let frigateLink = false; // NETVUE_FRIGATE_URL is set
 
 async function call(method, path, body) {
@@ -169,8 +164,7 @@ async function call(method, path, body) {
     // The API answers in English: its conflicts are shown in the page's language.
     const message = (data && data.error) || "";
     const error = new Error(response.status !== 409 || !path.startsWith("/api/v1/cameras")
-      ? message || t.failed + " (" + response.status + ")"
-      : message.includes("managed by Home Assistant") ? t.managedByHA : t.conflict);
+      ? message || t.failed + " (" + response.status + ")" : t.conflict);
     error.status = response.status;
     throw error;
   }
@@ -228,7 +222,7 @@ function resetAdd() {
   $("add").reset();
   delete $("add-name").dataset.edited;
   editing = null;
-  $("add-host").readOnly = false;
+  $("add-name").readOnly = false;
   $("add-cancel").hidden = true;
   $("add").querySelector("h2").textContent = t.addTitle;
   $("add-submit").textContent = t.add;
@@ -239,21 +233,11 @@ form("add", async () => {
     name: $("add-label").value.trim() };
   // Hidden, the choice is left as it is.
   if (frigateLink) camera.frigate = $("add-frigate").value;
-  if (editing && editing.stream_name === camera.stream_name && editing.quality === camera.quality) {
-    // Name and Frigate link change in place: the link to Frigate is kept.
-    await call("POST", "/api/v1/cameras", camera);
-  } else if (editing) {
-    // The bridge has no edit: the camera is removed, then added with its new settings.
-    const previous = editing;
-    if (live && live.host === previous.host) closeLive();
-    await call("DELETE", "/api/v1/cameras/" + previous.host);
-    try { await call("POST", "/api/v1/cameras", camera); } catch (e) {
-      try {
-        await call("POST", "/api/v1/cameras", { host: previous.host, stream_name: previous.stream_name, quality: previous.quality,
-          name: previous.name || "", frigate: previous.frigate.mode });
-      } catch (restore) { throw new Error(e.message + " " + t.restoreFailed + " " + restore.message); }
-      throw e;
-    }
+  if (editing) {
+    // Changed in place: the stream name, which players read, and the Frigate link stay.
+    delete camera.stream_name;
+    if (live && live.host === editing.host) closeLive();
+    await call("PATCH", "/api/v1/cameras/" + editing.host, camera);
   } else {
     await call("POST", "/api/v1/cameras", camera);
   }
@@ -263,8 +247,8 @@ form("add", async () => {
 function edit(camera) {
   editing = camera;
   $("add-host").value = camera.host;
-  $("add-host").readOnly = true;
   $("add-name").value = camera.stream_name;
+  $("add-name").readOnly = true;
   $("add-name").dataset.edited = "1";
   $("add-quality").value = camera.quality;
   $("add-label").value = camera.name || "";
@@ -335,8 +319,7 @@ function streamLine(url) {
 function card(camera) {
   const box = element("section");
   const title = element("div", undefined, "row");
-  title.append(element("strong", camera.name || camera.stream_name), element("span", camera.host, "muted"),
-    element("span", camera.managed_by === "web" ? t.managedWeb : "Home Assistant", "badge"));
+  title.append(element("strong", camera.name || camera.stream_name), element("span", camera.host, "muted"));
   const health = camera.health || {};
   const ok = camera.state === "supervising" && ["connected", "recovered"].includes(health.state);
   const state = element("div", (t.states[camera.state] || camera.state) +
@@ -369,33 +352,24 @@ function card(camera) {
     view.onclick = () => openLive(camera, quality, label);
     actions.append(view);
   }
-  // A supervised camera of Home Assistant restarts from Home Assistant.
-  if (camera.managed_by === "web" || camera.state !== "supervising") {
-    const restart = element("button", t.restart);
-    restart.onclick = async () => {
-      try {
-        if (camera.state === "supervising") await call("POST", "/api/v1/cameras/" + camera.host + "/stop");
-        await call("POST", "/api/v1/cameras/" + camera.host + "/start");
-      } catch (e) { alert(e.message); }
-      refresh();
-    };
-    actions.append(restart);
-  }
-  if (camera.managed_by === "web") {
-    const change = element("button", t.edit);
-    change.onclick = () => edit(camera);
-    actions.append(change);
-    const remove = element("button", t.remove, "danger");
-    remove.onclick = async () => {
-      if (!confirm(t.confirmRemove(camera.name || camera.stream_name))) return;
-      if (live && live.host === camera.host) closeLive();
-      try { await call("DELETE", "/api/v1/cameras/" + camera.host); } catch (e) { alert(e.message); }
-      refresh();
-    };
-    actions.append(remove);
-  } else {
-    actions.append(element("span", t.managedHA, "muted"));
-  }
+  const restart = element("button", t.restart);
+  restart.onclick = async () => {
+    try {
+      if (camera.state === "supervising") await call("POST", "/api/v1/cameras/" + camera.host + "/stop");
+      await call("POST", "/api/v1/cameras/" + camera.host + "/start");
+    } catch (e) { alert(e.message); }
+    refresh();
+  };
+  const change = element("button", t.edit);
+  change.onclick = () => edit(camera);
+  const remove = element("button", t.remove, "danger");
+  remove.onclick = async () => {
+    if (!confirm(t.confirmRemove(camera.name || camera.stream_name))) return;
+    if (live && live.host === camera.host) closeLive();
+    try { await call("DELETE", "/api/v1/cameras/" + camera.host); } catch (e) { alert(e.message); }
+    refresh();
+  };
+  actions.append(restart, change, remove);
   box.append(actions);
   return box;
 }

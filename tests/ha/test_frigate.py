@@ -143,10 +143,9 @@ class FrigateTests(HassTestCase):
             return ("PUT", "config/set", {"requires_restart": 0, "config_data": {
                 "cameras": {"entree": {"friendly_name": name}}}}, {})
 
-        # Renamed in the camera's settings: the entry reloads, Frigate restarts nothing.
-        self.hass.config_entries.async_update_subentry(
-            cam.entry, cam.entry.subentries[cam.id], title="Porte")
-        await self.hass.async_block_till_done()
+        # Renamed in the bridge: the entry follows and reloads, Frigate restarts nothing.
+        self.bridge.cameras["192.168.10.2"]["name"] = "Porte"
+        await self.refresh()
         await async_sync_frigate(self.hass, cam.entry)
         self.assertEqual(self.changes(), [renamed("Porte")])
         # Frigate's nginx caches its GET answers 5 s: Netvue Bridge reads what it wrote.
@@ -361,16 +360,22 @@ class FrigateTests(HassTestCase):
         data = cam.entry.subentries[cam.id].data
         self.assertEqual((data["frigate_offered"], data["frigate_camera"]),
                          (True, self.bridge.cameras[HOST]["stream_name"]))
-        # A rename on the device page reaches the bridge, not Frigate.
+        # A rename on the device page reaches the bridge, not Frigate; the link stays.
         device = dr.async_get(self.hass).async_get_device_by_identifier(
             ("netvue_bridge", cam.id), cam.entry.entry_id)
         dr.async_get(self.hass).async_update_device(device.id, name_by_user="Porte")
-        await self.hass.async_block_till_done()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
         await cam.entry.runtime_data.async_refresh()
         await self.hass.async_block_till_done()
         self.assertEqual(self.bridge.cameras[HOST]["name"], "Porte")
-        self.assertEqual(self.bridge.cameras[HOST]["frigate"]["mode"], "adopt")
+        self.assertEqual(self.bridge.cameras[HOST]["frigate"]["mode"], "link")
         self.assertEqual(self.changes(), [])
+        # Unlinked in the bridge's page: Home Assistant follows, and links nothing again.
+        self.bridge.cameras[HOST]["frigate"] = {"mode": "", "key": "", "state": "off"}
+        await self.refresh()
+        await self.refresh()
+        self.assertFalse(cam.entry.subentries[cam.id].data["frigate"])
+        self.assertEqual(self.bridge.cameras[HOST]["frigate"]["mode"], "")
 
     async def test_a_camera_offered_by_home_assistant_is_adopted_by_the_bridge(self):
         await self.add_frigate_entry()
@@ -381,7 +386,7 @@ class FrigateTests(HassTestCase):
         self.bridge.frigate_link, self.bridge.frigate_key = True, "entree"
         await cam.entry.runtime_data.async_refresh()
         await self.hass.async_block_till_done()
-        self.assertEqual(self.bridge.added[-1]["frigate"], "adopt")
+        self.assertEqual(self.bridge.updated[-1], (HOST, {"frigate": "adopt"}))
         self.assertEqual(self.bridge.cameras[HOST]["frigate"]["key"], "entree")
         self.assertEqual(len(self.changes()), writes)
 
@@ -428,10 +433,10 @@ class FrigateTests(HassTestCase):
         await self.add_frigate_entry()
         cam = await self.create_entry(name="Entrée")
         self.frigate.requests.clear()
-        subentry = cam.entry.subentries[cam.id]
-        self.hass.config_entries.async_update_subentry(
-            cam.entry, subentry, unique_id="192.168.10.9",
-            data={**subentry.data, "host": "192.168.10.9"})
+        manager = self.hass.config_entries.subentries
+        result = await manager.async_init((cam.entry.entry_id, "camera"),
+                                          context={"source": "reconfigure", "subentry_id": cam.id})
+        await manager.async_configure(result["flow_id"], {"name": "Entrée", "host": "192.168.10.9"})
         await self.hass.async_block_till_done()
         # Frigate reads the same bridge stream, now from the new address.
         self.assertEqual(self.frigate.requests, [])

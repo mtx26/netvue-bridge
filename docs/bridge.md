@@ -49,10 +49,8 @@ Variables d'environnement de `serve` : `NETVUE_SUB_STREAM=0` désactive le
 sous-flux `_sd` (utilisé par le scénario E2E de la CI) ;
 `NETVUE_CAMERAS_FILE` est le fichier où le pont garde ses caméras pour les
 relancer à son redémarrage (`/data/cameras.json` dans la stack, volume
-`netvue-bridge-data`). Les variables
-`NETVUE_CLOUDFLARE_TURN_KEY_ID` et `NETVUE_CLOUDFLARE_TURN_API_TOKEN` existent
-mais Home Assistant écrase ces réglages à chaque démarrage : configurer TURN
-dans HA.
+`netvue-bridge-data`). Le pont n'a pas de réglage TURN : voir
+[Accès distant](./acces-distant.md).
 
 ## API HTTP (`serve`)
 
@@ -89,17 +87,15 @@ Ne le confier qu'à des lecteurs de confiance.
 
 | Méthode et chemin | Rôle |
 |---|---|
-| `GET /api/v1/status` | `{"version": "…", "revision": 2, "frigate_link": false, "cameras": [...]}` : version du pont, révision de son code, [liaison Frigate](#liaison-frigate) active et état de toutes les caméras |
+| `GET /api/v1/status` | `{"version": "…", "revision": 3, "instance_id": "…", "frigate_link": false, "cameras": [...]}` : version du pont, révision de son code, identité, [liaison Frigate](#liaison-frigate) active et état de toutes les caméras |
 | `GET /api/v1/cameras/{host}` | État d'une caméra (404 si absente) |
 | `POST /api/v1/cameras` | Ajoute `{host, stream_name, quality, name, frigate}` et démarre ; `quality` vaut `hd` (par défaut) ou `sd` ; `name` (nom affiché, 64 caractères) et `frigate` (`""`, `link` ou `adopt`, voir [Liaison Frigate](#liaison-frigate)) sont facultatifs, absents ils restent inchangés ; idempotent (202 si ajoutée, 200 si déjà présente, ses `name` et `frigate` alors appliqués, 409 si présente avec un autre nom de flux ou une autre qualité) |
+| `PATCH /api/v1/cameras/{host}` | Modifie sur place `{host, quality, name, frigate}` (chacun facultatif) : nouvelle adresse ou qualité, la session redémarre ; le nom de flux et le lien Frigate restent. 200, 404 si absente, 409 si l'adresse est prise, 400 pour un champ invalide ou `stream_name` (jamais modifiable) |
 | `POST /api/v1/cameras/{host}/start` | Relance une session arrêtée ou en échec |
 | `POST /api/v1/cameras/{host}/stop` | Arrête la session sans la retirer |
 | `DELETE /api/v1/cameras/{host}` | Arrête et retire la caméra (404 si absente) |
 | `GET /api/v1/cameras/{host}/live.mp4` | Direct en MP4 fragmenté (`?quality=sd` : sous-flux), copié par FFmpeg sans réencodage ; 4 directs au plus (503 au-delà), 502 si le flux RTSP manque |
 | `POST /api/v1/discovery` | Diffusion UDP sur le réseau de `--source`, 2 s d'écoute ; `{"cameras": [{"host": "…"}]}` ; 409 si une recherche est déjà en cours |
-| `GET /api/v1/webrtc/config` | Réglages TURN : `enabled`, `key_id`, `token_configured` (jamais le jeton) |
-| `PUT /api/v1/webrtc/config` | Modifie `enabled`, `key_id`, `api_token` (en mémoire seulement) |
-| `GET /api/v1/webrtc/ice` | Identifiants TURN temporaires : 200 `{ice_servers, expires_in}`, 204 si TURN désactivé, 503 si Cloudflare ne répond pas |
 
 État d'une caméra :
 
@@ -137,17 +133,31 @@ facultatifs. Erreurs : 400 requête invalide, 404 inconnue,
 409 conflit, 503 gestionnaire arrêté ou requête abandonnée par le client
 pendant une autre opération sur la caméra, avec `{"error": "…"}`.
 
-Un nom de flux est unique et ne peut pas finir par `_sd`. `managed_by` vaut
-`web` pour une caméra ajoutée dans l'interface web, absent sinon.
+Un nom de flux est unique, ne peut pas finir par `_sd` et ne change plus
+après l'ajout : Frigate, go2rtc et les autres lecteurs lisent la caméra par
+lui.
+
+**Une seule liste de caméras, celle du pont.** Elle est gardée dans
+`NETVUE_CAMERAS_FILE` avec, à côté, l'identité du pont (`bridge_id`,
+`instance_id` du statut) : un fichier illisible empêche le pont de démarrer,
+car un pont reparti sans ses caméras les ferait retirer de Home Assistant.
+Sans cette variable, le pont oublie ses caméras à chaque redémarrage et
+prend une nouvelle identité. Restaurer une sauvegarde de `/data` garde
+l'identité : Home Assistant suit le pont restauré et retire les caméras
+ajoutées depuis la sauvegarde. Le champ `managed_by` des versions 0.23 et
+antérieures est ignoré à la lecture. Tout client de l'API (page web, Home
+Assistant, script) ajoute, modifie ou supprime n'importe quelle caméra ; la
+dernière écriture l'emporte. Avec [Home Assistant](./home-assistant.md#gérer-les-caméras),
+une caméra ajoutée, modifiée ou supprimée par l'API l'est aussi dans HA à sa
+mise à jour suivante (30 s au plus).
 
 ## Interface web
 
 `http://<adresse de --listen>/` ouvre une interface en français ou en anglais
-(selon le navigateur), pour un pont sans Home Assistant ni Frigate. Elle
-permet de :
+(selon le navigateur), avec ou sans Home Assistant. Elle permet de :
 
-- rechercher les caméras du réseau, en ajouter, modifier leur nom affiché,
-  leur nom de flux ou leur qualité, les relancer et les supprimer (après
+- rechercher les caméras du réseau, en ajouter, modifier leur adresse, leur
+  nom affiché ou leur qualité, les relancer et les supprimer (après
   confirmation) ;
 - avec la [liaison Frigate](#liaison-frigate), choisir pour chaque caméra :
   aucun lien, ajouter à Frigate, ou associer la caméra Frigate existante ;
@@ -182,27 +192,10 @@ répond 404.
   il n'a plus accès non plus au reste de l'API.
 - L'API accepte toujours le jeton : Home Assistant n'est pas concerné.
 
-**Qui pilote une caméra** : celui qui l'a ajoutée, seul (#47). Deux modes :
-**autonome** (`managed_by: web`, sans Home Assistant) et **piloté par HA**.
-
-| Action | Caméra de l'interface (autonome) | Caméra de Home Assistant |
-|---|---|---|
-| Ajouter | Interface ; HA ne la touche pas | HA (sous-entrée caméra) |
-| Nom affiché, nom de flux, qualité | Interface | HA ; l'interface reçoit 409 |
-| Choix Frigate (`frigate`) | Interface | HA (« Ajouter à Frigate ») ; l'interface reçoit 409 |
-| Arrêter, supprimer | Interface | HA ; l'interface reçoit 409 |
-| Relancer une session arrêtée ou en échec, direct, URL RTSP, diagnostic | Interface | Interface et HA |
-| Écrire dans Frigate | Le pont, si la liaison est active | Le pont si la liaison est active, sinon HA |
-
-- Une caméra de l'interface est conservée dans `NETVUE_CAMERAS_FILE` ; HA ne
-  la supprime pas tant qu'il ne la configure pas lui-même.
-- Le seul changement de mode : HA configure la même caméra (même adresse) et
-  en prend la gestion. Avec le même nom de flux et la même qualité, la
-  session continue ; sinon, ses réglages remplacent ceux de l'interface.
-  L'inverse n'existe pas : retirer la caméra de HA la retire du pont.
-- Redémarrage du pont : les deux modes reprennent depuis
-  `NETVUE_CAMERAS_FILE`. HA injoignable ou absent ne bloque pas une caméra
-  autonome ; une caméra de HA continue avec ses derniers réglages.
+Toutes les caméras se modifient et se suppriment depuis l'interface, quel que
+soit le client qui les a ajoutées. **Modifier** change sur place l'adresse, la
+qualité, le nom affiché et le lien Frigate (`PATCH`) ; le nom de flux n'y est
+pas modifiable.
 
 **Accès** : par défaut, l'interface n'écoute que la boucle locale, comme
 l'API. Pour l'ouvrir au LAN, appliquer d'abord la section précédente :
@@ -279,11 +272,13 @@ nouvel essai. Après redémarrage, la boucle relit Frigate et n'écrit rien si
 tout est à jour. Le
 lien (mode, clé, dernier nom écrit) est gardé dans `NETVUE_CAMERAS_FILE`.
 
-Avec la liaison active, Home Assistant n'écrit plus dans Frigate : il donne
-au pont le nom de chaque caméra (64 caractères au plus) et son choix
-« Ajouter à Frigate », coché par défaut, y compris pour les caméras d'avant
-ce choix : `link`, ou `adopt` pour une caméra qu'il avait lui-même ajoutée ou retenue
-en la trouvant par son flux.
+Avec la liaison active, Home Assistant n'écrit plus dans Frigate. Quand il
+ajoute ou modifie une caméra, il donne au pont son choix « Ajouter à
+Frigate », coché par défaut : `link`, ou `adopt` pour une caméra qu'il avait
+lui-même ajoutée ou retenue en la trouvant par son flux. Quand le pont se
+met à lier Frigate, HA donne une fois ce choix aux caméras du pont encore
+sans lien ; ensuite, il recopie le mode du pont (décoché si `""`) sans le
+réimposer.
 Une caméra créée à la main dans Frigate qui lit déjà le flux est laissée telle
 quelle (`stream_in_use`), comme avant ; les autres conflits deviennent la
 réparation **_Caméra_ non liée à Frigate**.
@@ -291,11 +286,11 @@ réparation **_Caméra_ non liée à Frigate**.
 Limites : le pont écrit les flux en `rtsp://127.0.0.1:8554/…`, donc pour un
 Frigate sur le même hôte réseau que lui (comme dans la stack) ; il n'ajoute
 pas de flux go2rtc à Frigate (pas de direct
-WebRTC ni de micro par Frigate pour une caméra qu'il crée) ; changer la
-qualité ou le nom de flux depuis l'interface retire puis rajoute la caméra :
-le lien est oublié (une qualité changée donne `key_exists`, à passer en
-`adopt` ; un nouveau nom de flux crée une nouvelle caméra Frigate et laisse
-l'ancienne) ; un conflit n'est réexaminé qu'à un changement de nom ou de
+WebRTC ni de micro par Frigate pour une caméra qu'il crée) ; une qualité
+changée après la création garde le lien, mais pas les entrées vidéo de la
+caméra dans Frigate, écrites pour la qualité de départ (HD vers SD : le
+sous-flux `_sd` reste servi ; SD vers HD : Frigate détecte alors sur le flux
+principal) ; un conflit n'est réexaminé qu'à un changement de nom ou de
 mode, ou au redémarrage du pont.
 
 ## Serveur RTSP
