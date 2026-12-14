@@ -12,10 +12,9 @@ Niveaux de preuve :
 
 - **testé** : un test de `tests/ha/test_alerts.py` le vérifie ;
 - **YAML** : lu dans `Stable.yaml` ;
+- **rejoué** : observé en rejouant le blueprint (section [Rejeu](#rejeu)) ;
 - **à vérifier** : vu seulement dans la partie du YAML lue par résumé, à
   confirmer en rejouant le blueprint.
-
-Aucun événement n'a encore été rejoué dans le blueprint.
 
 ## Tableau des écarts
 
@@ -26,18 +25,18 @@ Aucun événement n'a encore été rejoué dans le blueprint.
 | Objets | `alert_objects` (testé) | `labels` (YAML) | Équivalent |
 | Zones Frigate | Absentes | `zones`, `zone_multi`, `zone_order_enforced` (YAML) | Blueprint, ou `review.alerts.required_zones` de Frigate |
 | Présence HA | « Personne à la maison » : `zone.home` à 0 (testé) | `presence_filter` : toutes les entités choisies absentes (YAML) | Équivalent, le blueprint est plus souple |
-| Plage horaire | Début et fin à la minute, plage qui peut passer minuit (testé) | `disable_times` : heures entières à exclure (YAML) | Blueprint à l'heure près ; `custom_filter` (modèle) pour la minute |
-| Délai entre alertes | Par type d'objet, toutes caméras ; une activité continue donne une seule alerte (testé) | `cooldown` par caméra (YAML) | Écart de sens, acceptable |
+| Plage horaire | Début et fin à la minute, plage qui peut passer minuit (testé) | `disable_times` : heures entières à exclure, plage passant minuit possible (rejoué) | Blueprint à l'heure près ; `custom_filter` (modèle) pour la minute |
+| Délai entre alertes | Par type d'objet, toutes caméras ; une activité continue donne une seule alerte (testé) | `cooldown` **par automatisation** : une autre caméra de la même automatisation est réduite au silence (rejoué), malgré la description « pour cette caméra » | Écart : une automatisation par caméra pour un délai par caméra |
 | Accès au clip | Clip de l'objet ou page choisie, avec `{camera}` (testé) | `tap_action`, trois boutons, `{{camera}}` (YAML) | Blueprint plus riche |
 | Pièces jointes | Instantané de l'objet | Miniature, instantané, GIF, clip (YAML) | Blueprint plus riche |
-| Mises à jour silencieuses | `alert_once` et niveau passif après la première sonnerie (testé) | `alert_once` (YAML) | Équivalent |
-| Texte de l'IA | Description d'objet (`tracked_object_update`) qui remplace le texte (testé) | Résumé d'une revue GenAI : `genai_title`, `potential_threat_level` (YAML) ; description d'objet (à vérifier) | Écart : sources différentes |
-| Attente de l'IA | `alert_ai_wait` pour une alerte de personnes, envoi sans l'IA à l'échéance (testé) | Pas d'attente bornée connue (à vérifier) | Écart |
-| Verdict JSON (#26) | Champ du label et `delivery`, quel que soit le fournisseur (testé) | Texte seul, pas de lecture de champ JSON (à vérifier) | Écart principal |
+| Mises à jour silencieuses | `alert_once` et niveau passif après la première sonnerie (testé) | Une mise à jour de la revue (objet ajouté) ne renotifie pas par défaut (rejoué) ; `alert_once` (YAML) | Équivalent |
+| Texte de l'IA | Description d'objet (`tracked_object_update`) qui remplace le texte (testé) | Message `genai` de la revue : seconde notification **muette**, même étiquette, titre `metadata.title` (rejoué) ; description d'objet non lue | Écart : sources différentes |
+| Attente de l'IA | `alert_ai_wait` pour une alerte de personnes, envoi sans l'IA à l'échéance (testé) | Aucune attente : l'alerte part au `new`, le résumé GenAI suit à part (rejoué) | Écart |
+| Verdict JSON (#26) | Champ du label et `delivery`, quel que soit le fournisseur (testé) | Titre du résumé seul, aucun champ JSON lu (rejoué) | Écart principal |
 | Retrait d'une fausse alerte | `clear_notification` si l'IA ne voit aucune des personnes ; une personne vue ou indéterminée garde l'alerte (testé) | Absent (à vérifier) | Écart |
 | Livraison prioritaire | Sonne une fois malgré horaires, présence et délai, sur les caméras et téléphones choisis (testé) | Absent ; `critical` contourne le silencieux, pas les filtres (YAML) | Écart |
 | Sous-label « fausse alerte » dans Frigate | Posé puis retiré selon l'IA (testé) | Absent | Écart, utile sans téléphones |
-| Doublons, plusieurs caméras | Une notification par revue (étiquette), réponses tardives rangées par objet (testé) | Une exécution par revue, mode parallèle (à vérifier) | À rejouer |
+| Doublons, plusieurs caméras | Une notification par revue (étiquette), réponses tardives rangées par objet (testé) | Mode parallèle : deux caméras simultanées notifiées (rejoué) ; un `new` répété **sonne de nouveau** (même étiquette) ; un `update` sans `new` ou un résumé GenAI arrivé avant `new` : pas de nouvelle sonnerie (rejoué) | Netvue Local plus robuste aux doublons |
 | Perte et retour du flux | Notifiés sans Frigate (testé) | Absents (YAML : aucune entrée) | **Garder dans Netvue Local** |
 
 ## Décision
@@ -61,12 +60,43 @@ Aucun événement n'a encore été rejoué dans le blueprint.
 4. Une proposition au blueprint (par exemple lire un champ JSON de la
    description) ne vaut que pour une lacune reproduite par rejeu.
 
+## Rejeu
+
+Le 14/12/2026, le blueprint `Stable.yaml` « Frigate Notifications
+(0.14.0.2y) » (SHA-256 `b4e7cbf688b8ec55…`) a été chargé dans un vrai processus
+HA 2026.11.2 (image de test, hors Internet). Le montage :
+
+- Mosquitto sur un réseau Docker interne ;
+- un téléphone `mobile_app` factice ;
+- des services `notify.<groupe>` qui enregistrent les appels : aucun envoi
+  réel ;
+- des caméras portant l'attribut `camera_name`.
+
+Les messages `frigate/reviews` synthétiques (`new`, `update`, `genai`,
+`end`) ont été publiés par `mosquitto_pub`. Aucune erreur HA.
+
+| Scénario | Résultat |
+|---|---|
+| Personne, caméra choisie | Une notification, clip `…/api/frigate/notifications/<détection>/<caméra>/…` |
+| Voiture, `labels: [person]` | Aucune |
+| Présence : personne absente, puis à la maison | Notifiée, puis aucune |
+| Heure exclue ; plage 22 h → heure courante | Aucune ; aucune |
+| Zone requise : `new` hors zone, puis `update` dans `porch` | Rien au `new`, notification à l'entrée en zone |
+| `cooldown` 60 s, deux caméras dans une automatisation | Seconde caméra réduite au silence |
+| `genai` après `new` ; `genai` avant `new` | Seconde notification muette au même tag ; notification muette seule |
+| `new` répété | Seconde sonnerie |
+| `update` sans `new` | Aucune |
+| Deux caméras simultanées | Deux notifications |
+
+Les décisions ci-dessus sont inchangées.
+
+Le montage de rejeu n'est pas versionné : il dépend du blueprint, à
+télécharger, et d'un téléphone factice. Le retrait d'une fausse alerte et la
+livraison prioritaire n'ont pas d'équivalent à rejouer.
+
 ## Reste à faire
 
-- Rejouer des messages MQTT synthétiques (`frigate/reviews`,
-  `frigate/tracked_object_update`) dans le blueprint 0.14.0.2y, chargé dans
-  le Home Assistant de test, sans envoi réel :
-  - destinataires, caméras, objets, zones, présence, plage qui passe minuit,
-    délai, clip ;
-  - doublons, réponses tardives ou dans le désordre, plusieurs caméras.
-- Confirmer les lignes « à vérifier ».
+- Rejouer `frigate/tracked_object_update` (descriptions d'objets), que le
+  blueprint 0.14.0.2y n'écoute pas dans les déclencheurs lus.
+- Bascule des alertes classiques vers le blueprint : après validation réelle
+  (#24).
