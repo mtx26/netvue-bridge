@@ -3,6 +3,7 @@ package manager
 import (
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -270,6 +271,38 @@ func TestWebAccountWithoutATokenGuardsTheLiveViewOnly(t *testing.T) {
 		client.handler.ServeHTTP(response, request)
 		if response.Code != want {
 			t.Errorf("Host %q: status %d, want %d", host, response.Code, want)
+		}
+	}
+}
+
+// Each password check is logged with the client's address, never the password.
+func TestWebLogsLoginsAndRefusals(t *testing.T) {
+	var logs lockedBuffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	api := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	client := newWebTest(t, filepath.Join(t.TempDir(), "admin.json"), api)
+	client.want("POST", "/ui/setup", `{"password":"long enough","api_token":"wrong"}`, false, http.StatusUnauthorized)
+	client.want("POST", "/ui/setup", `{"password":"long enough","api_token":"`+webTestToken+`"}`, false, http.StatusNoContent)
+	client.want("POST", "/ui/login", `{"password":"guess-1234"}`, false, http.StatusUnauthorized)
+	client.want("POST", "/ui/login", `{"password":"long enough"}`, false, http.StatusNoContent)
+	client.want("POST", "/ui/password", `{"password":"bad guess","new_password":"another one"}`, false, http.StatusUnauthorized)
+	got := logs.String()
+	for _, want := range []string{
+		`msg="Web setup refused: wrong API token" client=192.0.2.1`,
+		`msg="Web administrator created" client=192.0.2.1`,
+		`msg="Web login refused: wrong password" client=192.0.2.1`,
+		`msg="Web login" client=192.0.2.1`,
+		`msg="Web password change refused: wrong password" client=192.0.2.1`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("logs lack %q:\n%s", want, got)
+		}
+	}
+	for _, secret := range []string{"long enough", "guess-1234", "bad guess", webTestToken} {
+		if strings.Contains(got, secret) {
+			t.Errorf("logs hold a secret %q", secret)
 		}
 	}
 }

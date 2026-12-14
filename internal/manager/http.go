@@ -27,7 +27,7 @@ var Version = "dev"
 
 // revision rises with every change to the bridge's code (checked by CI): Home
 // Assistant flags a bridge older than the revision it was written with.
-const revision = 3
+const revision = 4
 
 type statusResponse struct {
 	Version  string `json:"version"`
