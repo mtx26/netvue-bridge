@@ -1,0 +1,309 @@
+"""One-way migration of Netvue Local (netvue_local) to Netvue Bridge (#24, #21).
+
+The registries are those of a Netvue Local 0.21.0 install, made by the real
+0.21.0 code (fixtures/make_netvue_local_0_21_0.py): one bridge entry with TURN
+and alert options, two cameras (one in SD), a renamed device, a renamed entity
+and a disabled entity.
+"""
+
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+from homeassistant import loader
+from homeassistant.config_entries import ConfigEntry, ConfigEntryDisabler, ConfigEntryState
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.setup import async_setup_component
+
+from custom_components.netvue_bridge import migration
+from custom_components.netvue_bridge.const import DOMAIN
+from harness import HassTestCase
+
+FIXTURES = Path(__file__).parent / "fixtures"
+OLD = "netvue_local"
+STORED = json.loads((FIXTURES / "netvue_local_0_21_0.json").read_text())
+(OLD_ENTRY,) = STORED["core.config_entries"]["data"]["entries"]
+OLD_ID = OLD_ENTRY["entry_id"]
+GARAGE, JARDIN = (s["subentry_id"] for s in sorted(OLD_ENTRY["subentries"],
+                                                     key=lambda s: s["title"]))
+
+
+class MigrationTests(HassTestCase):
+    storage = STORED
+    maxDiff = None
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self.bridge.turn_response = {"ice_servers": [{"urls": ["turns:turn.example.invalid:443"],
+                                                      "username": "u", "credential": "c"}],
+                                     "expires_in": 1800}
+
+    def registries(self, domain: str, entry_id: str):
+        """What automations, dashboards and history rely on, per entity and device."""
+        entities = er.async_entries_for_config_entry(er.async_get(self.hass), entry_id)
+        devices = dr.async_entries_for_config_entry(dr.async_get(self.hass), entry_id)
+        return (
+            {item.entity_id: (item.unique_id, item.device_id, item.config_subentry_id, item.name,
+                              item.disabled_by, item.platform == domain) for item in entities},
+            {device.id: (device.name_by_user, device.config_subentry_id,
+                         {value for _, value in device.identifiers},
+                         {d for d, _ in device.identifiers} == {domain}) for device in devices},
+        )
+
+    async def migrate(self):
+        """Add Netvue Bridge, which finds Netvue Local and migrates it."""
+        flow = self.hass.config_entries.flow
+        result = await flow.async_init(DOMAIN, context={"source": "user"})
+        self.assertEqual((result["step_id"], result["description_placeholders"]),
+                         ("migrate", {"cameras": "2"}))
+        result = await flow.async_configure(result["flow_id"], {})
+        await self.hass.async_block_till_done()
+        self.assertEqual(result["type"], "create_entry", result)
+        return result["result"]
+
+    @staticmethod
+    def expected(before, new_id: str):
+        """The 0.21.0 registries, on netvue_bridge, with the bridge's own ids renamed."""
+        entities, devices = before
+
+        def bridge(value):
+            return value.replace(OLD_ID, new_id) if value.startswith(f"{OLD_ID}_bridge") else value
+        return (
+            {entity_id: (bridge(unique_id), *rest[:-1], True)
+             for entity_id, (unique_id, *rest) in entities.items()},
+            {device_id: (name, subentry_id, {bridge(value) for value in identifiers}, True)
+             for device_id, (name, subentry_id, identifiers, _) in devices.items()},
+        )
+
+    def assert_migrated(self, entry: ConfigEntry, expected) -> None:
+        self.assertEqual(self.hass.config_entries.async_entries(OLD), [])
+        self.assertEqual(self.hass.config_entries.async_entries(DOMAIN), [entry])
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(dict(entry.data), OLD_ENTRY["data"])
+        self.assertEqual(dict(entry.options), OLD_ENTRY["options"])
+        self.assertEqual((entry.version, entry.minor_version), (2, 2))
+        self.assertEqual(
+            {sid: (s.title, s.unique_id, dict(s.data)) for sid, s in entry.subentries.items()},
+            {s["subentry_id"]: (s["title"], s["unique_id"], s["data"])
+             for s in OLD_ENTRY["subentries"]})
+        self.assertEqual(self.registries(DOMAIN, entry.entry_id), expected)
+        # The streams Frigate and the automations read, and TURN, on the bridge.
+        self.assertEqual({host: (c["stream_name"], c["quality"])
+                          for host, c in self.bridge.cameras.items()},
+                         {"192.168.10.2": ("netvue_192_168_10_2", "hd"),
+                          "192.168.10.3": ("netvue_192_168_10_3", "sd")})
+        self.assertEqual(self.bridge.webrtc_config["api_token"], "synthetic-secret")
+        self.assertEqual([key for key in ir.async_get(self.hass).issues if key[0] == OLD], [])
+
+    async def test_a_0_21_0_install_keeps_its_ids_names_settings_and_streams(self):
+        before = self.registries(OLD, OLD_ID)
+        self.assertEqual(len(before[0]), 19)
+        # Shown while the old folder was missing: gone with the migration.
+        ir.async_create_issue(self.hass, "homeassistant", "integration_not_found.netvue_local",
+                              is_fixable=True, severity=ir.IssueSeverity.ERROR,
+                              translation_key="integration_not_found")
+        entry = await self.migrate()
+        self.assertIsNone(ir.async_get(self.hass).async_get_issue(
+            "homeassistant", "integration_not_found.netvue_local"))
+        expected = self.expected(before, entry.entry_id)
+        self.assert_migrated(entry, expected)
+        # Same entity ids: the user's names, the disabled entity and the states.
+        self.assertIsNone(self.hass.states.get("button.jardin_restart_session"))
+        self.assertEqual(self.hass.states.get("camera.garage_netvue").state, "idle")
+        # The backup holds the entry before any change, readable by its owner only.
+        path = Path(self.hass.config.path(".storage", "netvue_bridge.migration"))
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        backup = json.loads(path.read_text())["data"]
+        self.assertEqual(backup["old_entry"]["entry_id"], OLD_ID)
+        self.assertEqual(len(backup["entities"]), 19)
+
+        # Second pass: adding Netvue Bridge again, reloading and finishing again
+        # change nothing.
+        result = await self.hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "user"})
+        self.assertEqual(result["reason"], "single_instance_allowed")
+        added = list(self.bridge.added)
+        await self.hass.config_entries.async_reload(entry.entry_id)
+        await self.hass.async_block_till_done()
+        await migration.async_finish(self.hass, entry)
+        self.assert_migrated(entry, expected)
+        self.assertEqual(self.bridge.added, added)
+
+    async def test_an_automation_on_an_entity_and_a_device_keeps_working(self):
+        garage_device = dr.async_get(self.hass).async_get_device_by_identifier(
+            (OLD, GARAGE), OLD_ID).id
+        entry = await self.migrate()
+        self.assertTrue(await async_setup_component(self.hass, "automation", {"automation": [
+            {"triggers": [{"trigger": "state", "entity_id": "binary_sensor.garage_camera_unavailable",
+                           "to": "on"}],
+             "actions": [{"event": "garage_down"}]},
+            # A device target skips configuration entities such as this button:
+            # the device id is checked by a template.
+            {"triggers": [{"trigger": "event", "event_type": "restart_garage"}],
+             "conditions": [{"condition": "template", "value_template":
+                             f"{{{{ 'button.garage_restart_session' in device_entities('{garage_device}') }}}}"}],
+             "actions": [{"action": "button.press",
+                          "target": {"entity_id": "button.garage_restart_session"}}]},
+        ]}))
+        self.bridge.cameras["192.168.10.2"]["state"] = "failed"
+        self.hass.bus.async_fire("restart_garage")
+        await self.hass.async_block_till_done()
+        self.assertEqual(self.bridge.cameras["192.168.10.2"]["state"], "supervising")
+        events = []
+        self.hass.bus.async_listen("garage_down", events.append)
+        self.rtsp_available = False
+        await entry.runtime_data.async_refresh()
+        await self.hass.async_block_till_done()
+        self.assertEqual(len(events), 1)
+
+    async def test_an_interrupted_migration_resumes_without_loss(self):
+        before = self.registries(OLD, OLD_ID)
+        expected_counts = len(before[0])
+        moved = []
+        update_platform = er.EntityRegistry.async_update_entity_platform
+
+        def fail_after_five(registry, entity_id, *args, **kwargs):
+            if len(moved) == 5:
+                raise HomeAssistantError("interrupted")
+            moved.append(entity_id)
+            return update_platform(registry, entity_id, *args, **kwargs)
+
+        with patch.object(er.EntityRegistry, "async_update_entity_platform", fail_after_five):
+            entry = await self.migrate()
+        self.assertEqual(entry.state, ConfigEntryState.SETUP_RETRY)
+        # Nothing lost: every entity is on one of the two entries, under its id.
+        (old,) = self.hass.config_entries.async_entries(OLD)
+        on_old = self.registries(OLD, OLD_ID)[0]
+        on_new = self.registries(DOMAIN, entry.entry_id)[0]
+        self.assertEqual((len(on_new), len(on_old) + len(on_new)), (5, expected_counts))
+        self.assertEqual(len(old.subentries), 2)
+
+        # Restarted with the old folder meanwhile, the old code recreates the
+        # entities already moved on its entry, under new entity ids.
+        registry = er.async_get(self.hass)
+        for entity_id in moved:
+            item = registry.async_get(entity_id)
+            registry.async_get_or_create(item.domain, OLD, item.unique_id,
+                                         config_entry=old, device_id=item.device_id)
+        self.assertEqual(len(self.registries(OLD, OLD_ID)[0]), expected_counts)
+
+        # The next setup removes these duplicates, resumes and finishes.
+        await self.hass.config_entries.async_reload(entry.entry_id)
+        await self.hass.async_block_till_done()
+        self.assert_migrated(entry, self.expected(before, entry.entry_id))
+
+    async def test_an_old_netvue_local_folder_left_by_hacs_keeps_the_sessions(self):
+        # HACS installs custom_components/netvue_bridge and leaves netvue_local.
+        sys.path.insert(0, str(FIXTURES / "netvue_local_double"))
+        self.addCleanup(sys.path.remove, str(FIXTURES / "netvue_local_double"))
+        # Home Assistant lists the custom integrations once: list them again.
+        self.hass.data.pop(loader.DATA_CUSTOM_COMPONENTS, None)
+        self.hass.data.get(loader.DATA_INTEGRATIONS, {}).pop(OLD, None)
+        self.assertTrue(await async_setup_component(self.hass, OLD, {}))
+        await self.hass.async_block_till_done()
+        (old,) = self.hass.config_entries.async_entries(OLD)
+        self.assertEqual(old.state, ConfigEntryState.LOADED)
+        before = self.registries(OLD, OLD_ID)
+
+        entry = await self.migrate()
+        # The old entry was emptied of its cameras before its removal: no session stopped.
+        self.assertNotIn("DELETE", {method for method, _ in self.bridge.requests})
+        self.assert_migrated(entry, self.expected(before, entry.entry_id))
+
+    async def test_a_netvue_bridge_entry_beside_netvue_local_moves_nothing(self):
+        entry = ConfigEntry(
+            data={}, domain=DOMAIN, title="Netvue Bridge", version=2, minor_version=2,
+            source="user", options={}, unique_id=None, discovery_keys={}, subentries_data=())
+        self.hass.config_entries._entries[entry.entry_id] = entry
+        before = self.registries(OLD, OLD_ID)
+        self.assertTrue(await async_setup_component(self.hass, DOMAIN, {}))
+        await self.hass.async_block_till_done()
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(self.registries(OLD, OLD_ID), before)
+        self.assertIsNotNone(ir.async_get(self.hass).async_get_issue(DOMAIN, "old_entry_left"))
+
+    async def test_a_netvue_local_entry_added_after_the_migration_moves_nothing(self):
+        entry = await self.migrate()
+        before = self.registries(DOMAIN, entry.entry_id)
+        # The old folder left by HACS lets the user add an empty Netvue Local entry.
+        empty = ConfigEntry(
+            data={}, domain=OLD, title="Netvue Bridge", version=2, minor_version=2,
+            source="user", options={}, unique_id=None, discovery_keys={}, subentries_data=())
+        self.hass.config_entries._entries[empty.entry_id] = empty
+        await self.hass.config_entries.async_reload(entry.entry_id)
+        await self.hass.async_block_till_done()
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(self.registries(DOMAIN, entry.entry_id), before)
+        self.assertEqual(self.hass.config_entries.async_entries(OLD), [empty])
+        issue = ir.async_get(self.hass).async_get_issue(DOMAIN, "old_entry_left")
+        self.assertEqual(issue.config_entry_id, entry.entry_id)
+
+    async def test_an_id_already_taken_on_netvue_bridge_stops_before_any_move(self):
+        before = self.registries(OLD, OLD_ID)
+        # An entity registered on netvue_bridge under a camera's unique id.
+        garage_camera = next(item for item in er.async_entries_for_config_entry(
+            er.async_get(self.hass), OLD_ID) if item.entity_id == "camera.garage_netvue")
+        er.async_get(self.hass).async_get_or_create(
+            "camera", DOMAIN, garage_camera.unique_id, suggested_object_id="stray")
+        entry = await self.migrate()
+        self.assertEqual(entry.state, ConfigEntryState.SETUP_RETRY)
+        self.assertEqual(self.registries(OLD, OLD_ID), before)
+        self.assertIn("camera.garage_netvue", entry.reason)
+
+    async def test_a_disabled_netvue_local_entry_is_migrated_enabled(self):
+        await self.hass.config_entries.async_set_disabled_by(
+            OLD_ID, ConfigEntryDisabler.USER)
+        await self.hass.async_block_till_done()
+        before = self.registries(OLD, OLD_ID)
+        entry = await self.migrate()
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        # Disabled with the entry, enabled again; the user's choice is kept.
+        self.assertIsNone(er.async_get(self.hass).async_get("camera.garage_netvue").disabled_by)
+        self.assertEqual(er.async_get(self.hass).async_get(
+            "button.jardin_restart_session").disabled_by, er.RegistryEntryDisabler.USER)
+        self.assertEqual(set(self.registries(DOMAIN, entry.entry_id)[0]), set(before[0]))
+
+
+class OlderEntryTests(HassTestCase):
+    """Entries that Netvue Local had not brought to version 2.2."""
+
+    def add_old_entry(self, version: int, minor_version: int, cameras: list[dict]):
+        entry = ConfigEntry(
+            data={"turn_key_id": "", "turn_api_token": ""}, domain=OLD, title="Netvue Bridge",
+            version=version, minor_version=minor_version, source="user", options={},
+            unique_id=None, discovery_keys={}, subentries_data=[{
+                "data": {"quality": "hd", "frigate_offered": True, **data},
+                "subentry_type": "camera", "title": data["host"], "unique_id": data["host"]}
+                for data in cameras])
+        self.hass.config_entries._entries[entry.entry_id] = entry
+        return entry
+
+    async def test_an_entry_from_before_0_6_is_refused(self):
+        self.add_old_entry(1, 1, [])
+        result = await self.hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "user"})
+        self.assertEqual(result["reason"], "migration_too_old")
+        self.assertEqual(len(self.hass.config_entries.async_entries(OLD)), 1)
+
+    async def test_an_entry_from_before_0_18_gets_its_stream_names(self):
+        # The camera moved from .3; Frigate still read the stream named after it.
+        self.add_old_entry(2, 1, [{"host": "192.168.10.2", "frigate_host": "192.168.10.3"},
+                                  {"host": "192.168.10.4"}])
+        flow = self.hass.config_entries.flow
+        result = await flow.async_init(DOMAIN, context={"source": "user"})
+        result = await flow.async_configure(result["flow_id"], {})
+        await self.hass.async_block_till_done()
+        entry = result["result"]
+        self.assertEqual({c.data["host"]: c.data["stream_name"] for c in entry.subentries.values()},
+                         {"192.168.10.2": "netvue_192_168_10_3",
+                          "192.168.10.4": "netvue_192_168_10_4"})
+        self.assertFalse(any("frigate_host" in c.data for c in entry.subentries.values()))
+        # The backup holds the entry before that change.
+        backup = json.loads(Path(self.hass.config.path(
+            ".storage", "netvue_bridge.migration")).read_text())["data"]
+        self.assertEqual(sum("frigate_host" in s["data"] for s in backup["old_entry"]["subentries"]), 1)

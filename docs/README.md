@@ -8,11 +8,12 @@ localement, sans cloud, dans Home Assistant et Frigate.
 
 | Page | Pour… |
 |---|---|
-| [Installation](./installation.md) | Déployer la stack Portainer, installer Netvue Local par HACS, ajouter les caméras, mettre à jour |
+| [Installation](./installation.md) | Déployer la stack Portainer, installer Netvue Bridge par HACS, ajouter les caméras, mettre à jour |
 | [Utilisation dans Home Assistant](./home-assistant.md) | Gérer les caméras, comprendre les entités et le diagnostic, regarder et parler, créer une alerte |
 | [Accès distant (TURN)](./acces-distant.md) | Utiliser le micro et la vidéo hors du domicile avec Cloudflare TURN |
 | [Frigate](./frigate.md) | Détection d'objets, enregistrement et relecture |
 | [Dépannage](./depannage.md) | Trouver la cause d'un problème à partir du symptôme, lire les journaux |
+| [English guide](./en/README.md) | Installation paths, generative AI choices and licence, in English |
 
 ## Développeur
 
@@ -21,6 +22,9 @@ localement, sans cloud, dans Home Assistant et Frigate.
 | [Fonctionnement](./fonctionnement.md) | Comprendre l'architecture, le cycle de vie d'une caméra, la vidéo, le son et le micro, la sécurité |
 | [Pont Go](./bridge.md) | Commandes `serve`/`run`/`test`, API HTTP, serveur RTSP, limites vidéo |
 | [Tests et développement](./testing.md) | Compiler, lancer les tests Go et HA (y compris avec Docker), simulateur, CI |
+| [Migration des réglages](./migration.md) | Où vit chaque réglage, où il ira, comment revenir en arrière |
+| [Compatibilité](./compatibility.md) | Logiciels qui lisent, enregistrent ou exploitent les flux, et niveau de preuve |
+| [Alertes et blueprint SgtBatten](./alerts-comparison.md) | Écarts fonction par fonction et décision (#25) |
 | [Roadmap](./roadmap.md) | Ce qui est fait, testé, validé en réel ou à faire |
 | [Schémas UML](../uml/README.md) | Diagrammes d'architecture et de séquence |
 | [AGENTS.md](../AGENTS.md) | Règles de contribution communes |
@@ -33,6 +37,7 @@ Les rapports détaillés de chaque phase sont dans [findings/](../findings/).
 |---|---|
 | [Protocole LAN Netvue](./netvue-protocol.md) | Faits établis, preuves et limites du protocole |
 | [Spécification du client LAN](./netvue-lan-client-spec.md) | De quoi reconstruire un client : enveloppe, découverte, login, LIVE, médias, micro |
+| [Commandes par fonction](./netvue-commands.md) | Ce qui marche en LAN, ce qui exige le cloud, preuves et essais à autoriser (#19) |
 | [Connexions et reconnexions](./netvue-connections-and-reconnection.md) | Délais, chien de garde, reconnexions, TURN |
 | [Observations historiques](./observations.md) | Constats initiaux sur les caméras et pistes non démontrées |
 

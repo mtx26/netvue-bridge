@@ -21,7 +21,7 @@ Pont Go `netvue-bridge serve`  ── une session + un superviseur par flux
 | Composant | Dossier | Rôle |
 |---|---|---|
 | Pont Go | `cmd/netvue-bridge/`, `internal/` | Seul à parler le protocole Netvue ; sert chaque caméra comme une caméra IP RTSP |
-| Intégration HA | `custom_components/netvue_local/` | Configuration, entités, pilotage de l'API du pont |
+| Intégration HA | `custom_components/netvue_bridge/` | Configuration, entités, pilotage de l'API du pont |
 | Stack | `deployment/go-stack.yaml` | Lance le pont et Frigate sur le réseau host du nœud |
 | Frigate | image officielle | Détection, enregistrement, relecture |
 
@@ -52,7 +52,7 @@ il les relance tout seul, et Frigate retrouve ses flux même si HA n'est pas
 encore démarré. HA réajoute ensuite les caméras manquantes et renvoie la
 configuration TURN ; une session présente sur le pont mais absente de HA est
 arrêtée. HA ne relance jamais seul une session arrêtée : c'est le rôle du
-bouton **Redémarrer la session**.
+bouton **Relancer la session du pont**.
 
 ## Supervision et reconnexions
 
@@ -62,7 +62,7 @@ bouton **Redémarrer la session**.
 - Erreurs fatales (login refusé, protocole ou trame invalide, erreur vidéo
   fatale) : la session passe en `failed`, puis le pont la relance toutes les
   minutes, car la cause peut disparaître (limite de sessions, application
-  Netvue ouverte). **Redémarrer la session** relance sans attendre.
+  Netvue ouverte). **Relancer la session du pont** relance sans attendre.
 - Le sous-flux `_sd` suit la même règle, indépendamment du flux principal ;
   son état est dans `sub_stream` et dans le capteur **Détection Frigate
   indisponible**.

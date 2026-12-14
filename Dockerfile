@@ -1,46 +1,64 @@
-FROM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS build
+# Every RUN executes on the build machine (BUILDPLATFORM) and cross-compiles for
+# TARGETARCH (amd64 or arm64): no emulation, and one recipe for both images.
+FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS build
+ARG TARGETARCH
 
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-# The CI passes the commit; GET /api/v1/status reports it.
+# The CI passes X.Y.Z for a release, else the commit; GET /api/v1/status reports it.
 ARG VERSION=dev
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH \
     go build -trimpath -buildvcs=false \
-    -ldflags="-s -w -X github.com/mtx26/netvue-ha/internal/manager.Version=${VERSION}" \
-    -o /out/netvue-bridge ./cmd/netvue-bridge
+    -ldflags="-s -w -X github.com/mtx26/netvue-bridge/internal/manager.Version=${VERSION}" \
+    -o /out/netvue-bridge ./cmd/netvue-bridge \
+    && mkdir /out/data
 
-# Minimal static LGPL FFmpeg: only the raw PCM -> AAC-LC/ADTS encode of the
-# microphone (internal/manager/opus_aac.go); Opus is decoded in Go. Debian's
-# full ffmpeg package made up most of the image.
-FROM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS ffmpeg
+# Minimal static LGPL FFmpeg: the raw PCM -> AAC-LC/ADTS encode of the
+# microphone (internal/manager/opus_aac.go; Opus is decoded in Go), and the
+# copy of an RTSP stream to fragmented MP4 for the web live view
+# (internal/manager/web.go). Debian's full ffmpeg package made up most of the image.
+FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS ffmpeg
+ARG TARGETARCH
 WORKDIR /ffmpeg
-RUN curl -fsSLo ffmpeg.tar.gz https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.gz \
+RUN case "$TARGETARCH" in \
+      amd64) arch=x86_64 ;; \
+      arm64) arch=aarch64 ;; \
+      *) echo "unsupported TARGETARCH $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+    && if [ "$(dpkg --print-architecture)" != "$TARGETARCH" ]; then \
+      printf '%s\n' \
+        'deb http://snapshot.debian.org/archive/debian/20261105T000000Z bookworm main' \
+        > /etc/apt/sources.list \
+      && rm -f /etc/apt/sources.list.d/debian.sources \
+      && apt-get -o Acquire::Check-Valid-Until=false update \
+      && apt-get install -y --no-install-recommends \
+        "gcc-$(echo "$arch" | tr _ -)-linux-gnu" "libc6-dev-$TARGETARCH-cross"; \
+    fi \
+    && curl -fsSLo ffmpeg.tar.gz https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.gz \
     && echo 'ee4c6b542568921eb9bc2e9bdecb269df45223ed73e407bf8123dd0121aa5e9d  ffmpeg.tar.gz' | sha256sum -c - \
     && tar -xzf ffmpeg.tar.gz --strip-components=1 \
     && ./configure --disable-everything --disable-autodetect --disable-doc \
-      --disable-ffplay --disable-ffprobe --disable-network --disable-x86asm \
+      --disable-ffplay --disable-ffprobe --disable-x86asm \
       --enable-protocol=pipe --enable-demuxer=pcm_s16le --enable-decoder=pcm_s16le \
       --enable-encoder=aac --enable-muxer=adts --enable-filter=aresample \
-      --extra-ldflags=-static \
+      --enable-network --enable-protocol=tcp --enable-demuxer=rtsp \
+      --enable-parser=h264,aac --enable-muxer=mp4 \
+      --enable-cross-compile --cross-prefix="$arch-linux-gnu-" \
+      --arch="$arch" --target-os=linux --extra-ldflags=-static \
     && make -j"$(nproc)" ffmpeg
 
 FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
-RUN rm -f /etc/apt/sources.list.d/debian.sources \
-    && printf '%s\n' \
-      'deb http://snapshot.debian.org/archive/debian/20261105T000000Z bookworm main' \
-      'deb http://snapshot.debian.org/archive/debian-security/20261105T000000Z bookworm-security main' \
-      > /etc/apt/sources.list \
-    && apt-get -o Acquire::Check-Valid-Until=false update \
-    && apt-get install -y --no-install-recommends ca-certificates \
-    && rm -rf /var/lib/apt/lists/* \
-    && install -d -o 10001 -g 10001 /data
+# No RUN here: the target image needs no emulation. CA certificates for the
+# HTTPS of the Cloudflare TURN API, from the pinned Go image.
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+# A new volume on /data takes this owner: the saved cameras (NETVUE_CAMERAS_FILE).
+COPY --from=build --chown=10001:10001 /out/data /data
 COPY --from=ffmpeg /ffmpeg/ffmpeg /usr/local/bin/ffmpeg
 COPY --from=build /out/netvue-bridge /netvue-bridge
-LABEL org.opencontainers.image.source="https://github.com/mtx26/netvue-ha"
+LABEL org.opencontainers.image.source="https://github.com/mtx26/netvue-bridge"
 USER 10001:10001
-# A new volume on /data takes this owner: the saved cameras (NETVUE_CAMERAS_FILE).
 VOLUME /data
 # start-period covers the 30 s wait for the RTSP port during a stack update.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \

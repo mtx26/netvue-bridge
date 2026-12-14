@@ -32,7 +32,7 @@ migration v2/v3 n'est demandée.
   host et est le processus écoutant sur `127.0.0.1:8554` ; aucun service
   n'écoute sur 8765. Portainer CE 2.39.6 est présent.
 - L'ancien pont, lancé en UID/GID 10001, monte
-  `/home/mtx26/netvue-phase12-179f7438/real-state` sur `/state`. Ce répertoire
+  `$HOME/netvue-phase12-179f7438/real-state` sur `/state`. Ce répertoire
   est de mode `0777` ; son budget et son verrou sont en mode `0600`, propriété
   10001:10001. D'autres budgets historiques existent sous les répertoires
   Netvue des phases 10 à 12. Le compte SSH ne peut pas lire ces fichiers et
@@ -71,7 +71,7 @@ migration v2/v3 n'est demandée.
   sauvegarde de son contenu et la vérification de cette sauvegarde n'ont donc
   pas été réalisées.
 - MediaMTX utilise le fichier
-  `/home/mtx26/netvue-pilot-phase10-179f7438/mediamtx.yml`, en lecture seule,
+  `$HOME/netvue-pilot-phase10-179f7438/mediamtx.yml`, en lecture seule,
   qui ne définit que `netvue2`. Les deux services ont une limite de 0,5 CPU ;
   les limites mémoire actuelles sont 256 Mio pour le pont et 128 Mio pour
   MediaMTX. Le pont ancien ne redémarre pas automatiquement ; le nouveau

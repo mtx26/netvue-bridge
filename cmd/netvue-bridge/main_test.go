@@ -8,11 +8,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/mtx26/netvue-ha/internal/netvue"
+	"github.com/mtx26/netvue-bridge/internal/netvue"
 )
 
 func TestRunCommandSanitizesSessionErrors(t *testing.T) {
@@ -40,7 +42,7 @@ func TestRunCommandLogsTheVersionAtStart(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	defer slog.SetDefault(previous)
 
-	runManager := func(context.Context, string, string) error { return nil }
+	runManager := func(context.Context, string, string, string) error { return nil }
 	code := runCommand(context.Background(), []string{"serve", "--source", "192.0.2.10"}, nil, nil, runManager)
 	if code != 0 || !strings.Contains(logs.String(), `msg="Netvue bridge starting" command=serve version=dev`) {
 		t.Fatalf("exit = %d, log = %q", code, logs.String())
@@ -61,7 +63,7 @@ func TestRunCommandUsesBoundedSessionForTest(t *testing.T) {
 		t.Fatal("continuous runner called for test command")
 		return nil
 	}
-	runManager := func(context.Context, string, string) error {
+	runManager := func(context.Context, string, string, string) error {
 		t.Fatal("manager runner called for test command")
 		return nil
 	}
@@ -92,7 +94,7 @@ func TestRunCommandUsesContinuousSupervisorForRun(t *testing.T) {
 		}
 		return nil
 	}
-	runManager := func(context.Context, string, string) error {
+	runManager := func(context.Context, string, string, string) error {
 		t.Fatal("manager runner called for run command")
 		return nil
 	}
@@ -158,7 +160,7 @@ func TestRunCommandRejectsInvalidConfigurationBeforeStarting(t *testing.T) {
 		called = true
 		return nil
 	}
-	runManager := func(context.Context, string, string) error {
+	runManager := func(context.Context, string, string, string) error {
 		called = true
 		return nil
 	}
@@ -182,7 +184,7 @@ func TestRunCommandTreatsCanceledContextAsNormalStop(t *testing.T) {
 		called = true
 		return errors.New("must not run")
 	}
-	runManager := func(context.Context, string, string) error {
+	runManager := func(context.Context, string, string, string) error {
 		called = true
 		return errors.New("must not run")
 	}
@@ -222,7 +224,7 @@ func TestRunCommandTreatsRunnerCancellationAsNormalStop(t *testing.T) {
 func TestRunCommandReportsShutdownErrorAfterContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	called := false
-	runManager := func(context.Context, string, string) error {
+	runManager := func(context.Context, string, string, string) error {
 		called = true
 		cancel()
 		return errors.New("shutdown deadline exceeded")
@@ -253,10 +255,11 @@ func TestRunCommandUsesManagerForServe(t *testing.T) {
 		t.Fatal("single-camera runner called for serve command")
 		return nil
 	}
-	runManager := func(_ context.Context, source, listenAddress string) error {
+	runManager := func(_ context.Context, source, listenAddress, rtspAddress string) error {
 		called = true
-		if source != "192.168.10.10" || listenAddress != "127.0.0.1:8765" {
-			t.Fatalf("manager args = %q %q", source, listenAddress)
+		if source != "192.168.10.10" || listenAddress != "127.0.0.1:8765" ||
+			rtspAddress != "127.0.0.1:8554" {
+			t.Fatalf("manager args = %q %q %q", source, listenAddress, rtspAddress)
 		}
 		return nil
 	}
@@ -286,9 +289,13 @@ func TestParseServeRequiresSourceOnly(t *testing.T) {
 
 func TestHealthcheckFollowsTheBridgeStatus(t *testing.T) {
 	status := http.StatusOK
+	t.Setenv("NETVUE_API_TOKEN_FILE", "")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/status" {
 			t.Errorf("healthcheck path = %q", r.URL.Path)
+		}
+		if got := r.Header.Get("Authorization"); got != "" {
+			t.Errorf("healthcheck Authorization = %q without a token file", got)
 		}
 		w.WriteHeader(status)
 	}))
@@ -296,7 +303,7 @@ func TestHealthcheckFollowsTheBridgeStatus(t *testing.T) {
 	previous := healthURL
 	healthURL = server.URL + "/api/v1/status"
 	t.Cleanup(func() { healthURL = previous })
-	unused := func(context.Context, string, string) error { t.Fatal("manager started"); return nil }
+	unused := func(context.Context, string, string, string) error { t.Fatal("manager started"); return nil }
 
 	if code := runCommand(context.Background(), []string{"healthcheck"}, nil, nil, unused); code != 0 {
 		t.Fatalf("healthy bridge exit code = %d", code)
@@ -308,5 +315,30 @@ func TestHealthcheckFollowsTheBridgeStatus(t *testing.T) {
 	server.Close()
 	if code := runCommand(context.Background(), []string{"healthcheck"}, nil, nil, unused); code != 1 {
 		t.Fatalf("unreachable bridge exit code = %d", code)
+	}
+}
+
+func TestHealthcheckSendsTheAPIToken(t *testing.T) {
+	const token = "0123456789abcdef-token"
+	path := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(path, []byte(token+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NETVUE_API_TOKEN_FILE", path)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	}))
+	defer server.Close()
+	previous := healthURL
+	healthURL = server.URL + "/api/v1/status"
+	t.Cleanup(func() { healthURL = previous })
+	if code := runCommand(context.Background(), []string{"healthcheck"}, nil, nil, nil); code != 0 {
+		t.Fatalf("healthcheck with token exit code = %d", code)
+	}
+	t.Setenv("NETVUE_API_TOKEN_FILE", filepath.Join(t.TempDir(), "missing"))
+	if code := runCommand(context.Background(), []string{"healthcheck"}, nil, nil, nil); code != 1 {
+		t.Fatalf("healthcheck with a missing token file exit code = %d", code)
 	}
 }

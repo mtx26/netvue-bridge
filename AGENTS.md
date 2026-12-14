@@ -11,7 +11,7 @@ Passerelle locale Netvue Vigil LAN → serveur RTSP du pont → Home Assistant
 - Go : `cmd/netvue-bridge/` (commandes), `internal/netvue/` (protocole et
   médias, simulateur `netvuetest`), `internal/manager/` (sessions
   multi-caméra, API, TURN, talkback par backchannel RTSP).
-- Python : intégration HA `custom_components/netvue_local/` (lecteur et micro
+- Python : intégration HA `custom_components/netvue_bridge/` (lecteur et micro
   natifs de HA). Détection, enregistrement et relecture : Frigate (stack).
 - Déploiement Docker/Portainer : `deployment/`, `Dockerfile`.
 - `archive/` : code retiré (ancienne passerelle Python, WebRTC du pont, IA
@@ -94,7 +94,8 @@ Une **autorisation explicite** est nécessaire pour :
 - modifier, redémarrer ou déployer un service de production (stack
   Portainer, Docker, Home Assistant installé) ;
 - supprimer ou remplacer des données réelles ;
-- publier du code ou des images (un push sur `main` publie les images GHCR).
+- publier du code ou des images (un push sur `main` publie les images GHCR
+  `edge` ; un tag `vX.Y.Z` publie `latest` et la release que suit HACS).
 
 L'autorisation désigne les caméras, les opérations et les limites ; elle peut
 couvrir une tâche ou une phase. Tests réels : durée et tentatives bornées, une

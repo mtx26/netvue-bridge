@@ -1,4 +1,4 @@
-"""Vérifie les réglages de la stack Portainer : pont et Frigate."""
+"""Vérifie les réglages de la stack Portainer (pont et Frigate) et de l'exemple Compose."""
 
 import unittest
 from pathlib import Path
@@ -53,6 +53,17 @@ class PortainerConfigTest(unittest.TestCase):
         self.assertIn("http://127.0.0.1:5005/api/version", frigate["healthcheck"]["test"][1])
         self.assertIn("frigate-config", stack["volumes"])
         self.assertIn("frigate-media", stack["volumes"])
+
+    def test_compose_example_runs_the_bridge_alone_like_the_stack(self):
+        compose = yaml.safe_load((ROOT / "deployment/compose.yaml").read_text())
+        bridge, stack_bridge = compose["services"]["netvue-bridge"], load_stack()["services"]["netvue-bridge"]
+        self.assertEqual(set(compose["services"]), {"netvue-bridge"})
+        for key in ("image", "user", "read_only", "cap_drop", "environment", "volumes"):
+            self.assertEqual(bridge[key], stack_bridge[key], key)
+        self.assertEqual(bridge["network_mode"], "host")
+        self.assertNotIn("ports", bridge)
+        # Default --listen: the API stays on the loopback.
+        self.assertEqual(bridge["command"], stack_bridge["command"][:3])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,274 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Netvue Bridge",
+        "description": "Connects Home Assistant to the Netvue Bridge, on this host by default (127.0.0.1:8765); for a bridge on another host or container, open Connection. Cloudflare TURN is only needed for the live view and the microphone away from home: leave both fields empty for local use. Guide: {turn_guide}",
+        "data": {
+          "turn_key_id": "TURN key ID",
+          "turn_api_token": "TURN API token"
+        },
+        "data_description": {
+          "turn_key_id": "ID of a Cloudflare Realtime TURN key (not an SFU app nor a tunnel).",
+          "turn_api_token": "API token generated for that same key. Stored in Home Assistant, never shown."
+        },
+        "sections": {
+          "connection": {
+            "name": "Connection to the bridge",
+            "description": "Only for a bridge on another host or container, started with an API token (NETVUE_API_TOKEN_FILE). Leave empty for the bridge on this host.",
+            "data": {
+              "url": "Bridge API URL",
+              "api_token": "Bridge API token"
+            },
+            "data_description": {
+              "url": "For example http://192.168.1.20:8765, or https:// behind a TLS reverse proxy. Empty: http://127.0.0.1:8765.",
+              "api_token": "Content of the bridge's token file. Stored in Home Assistant, never shown."
+            }
+          }
+        }
+      },
+      "reconfigure": {
+        "title": "Netvue Bridge settings",
+        "description": "Stored TURN token: {token}; stored bridge API token: {api_token}. Leave a token empty to keep it; clear the key ID to turn TURN off.",
+        "data": {
+          "turn_key_id": "TURN key ID",
+          "turn_api_token": "TURN API token"
+        },
+        "data_description": {
+          "turn_key_id": "ID of a Cloudflare Realtime TURN key (not an SFU app nor a tunnel).",
+          "turn_api_token": "Leave empty to keep the stored token."
+        },
+        "sections": {
+          "connection": {
+            "name": "Connection to the bridge",
+            "description": "Only for a bridge on another host or container, started with an API token (NETVUE_API_TOKEN_FILE). Leave empty for the bridge on this host.",
+            "data": {
+              "url": "Bridge API URL",
+              "api_token": "Bridge API token"
+            },
+            "data_description": {
+              "url": "For example http://192.168.1.20:8765, or https:// behind a TLS reverse proxy. Empty: http://127.0.0.1:8765.",
+              "api_token": "Content of the bridge's token file. Stored in Home Assistant, never shown; leave empty to keep the stored one for the same URL."
+            }
+          }
+        }
+      },
+      "migrate": {
+        "title": "Migrate Netvue Local",
+        "description": "Netvue Local is installed with {cameras} camera(s). Netvue Bridge replaces it for good: the entry, cameras, devices, entity ids, names, alerts settings and TURN key move over; automations and dashboards keep working. A copy of the old entry is kept in `.storage/netvue_bridge.migration`; make a Home Assistant backup first. There is no way back to Netvue Local. If the migration stops on the way, Netvue Bridge resumes it at its next start."
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot reach the Netvue bridge (by default 127.0.0.1:8765 on this host). Check that its service is running and, for a bridge on another host, its URL under Connection.",
+      "invalid_auth": "The bridge refused the API token: copy the content of its token file under Connection.",
+      "invalid_connection": "Enter the bridge URL as http://host:port or https://host:port, without a path; the API token takes printable characters only.",
+      "turn_incomplete": "Enter both the TURN key ID and its API token, or neither. On another bridge, enter the TURN token again.",
+      "turn_invalid": "The bridge refused this TURN key ID or token (invalid characters).",
+      "turn_unavailable": "Cloudflare returned no TURN credentials: check that the token belongs to this key and that the bridge can reach rtc.live.cloudflare.com."
+    },
+    "abort": {
+      "single_instance_allowed": "Netvue Bridge is already configured. Add cameras from its page.",
+      "reconfigure_successful": "Reconfiguration was successful",
+      "migration_done": "Netvue Local is already migrated.",
+      "migration_too_old": "This Netvue Local entry predates 0.6: update Netvue Local to 0.21.0 first, then add Netvue Bridge."
+    }
+  },
+  "config_subentries": {
+    "camera": {
+      "entry_type": "Camera",
+      "initiate_flow": {
+        "user": "Add camera",
+        "reconfigure": "Reconfigure camera"
+      },
+      "step": {
+        "user": {
+          "title": "Add a Netvue camera",
+          "description": "The bridge searched the local network: pick a camera or type its IPv4 address. Its session starts right away.",
+          "data": {
+            "name": "Name",
+            "host": "Camera IPv4 address",
+            "quality": "Video quality",
+            "frigate": "Add to Frigate"
+          },
+          "data_description": {
+            "name": "Name of the camera device in Home Assistant.",
+            "host": "Private IPv4 address (192.168.x.y, 10.x.y.z or 172.16–31.x.y). A fixed DHCP lease is recommended.",
+            "quality": "HD: 1080p. SD only: 360p for every stream (live, recording, detection), about five times less data, for a camera whose Wi-Fi drops in HD.",
+            "frigate": "Frigate detects and records this camera: Netvue Bridge adds it to Frigate once (or the bridge does, when it links Frigate). Unchecked, nothing is added; nothing is ever removed from Frigate."
+          }
+        },
+        "reconfigure": {
+          "title": "Change the camera",
+          "description": "A new address or quality restarts the bridge session.",
+          "data": {
+            "name": "Name",
+            "host": "Camera IPv4 address",
+            "quality": "Video quality",
+            "frigate": "Add to Frigate"
+          },
+          "data_description": {
+            "name": "Name of the camera device in Home Assistant.",
+            "host": "Private IPv4 address (192.168.x.y, 10.x.y.z or 172.16–31.x.y). A fixed DHCP lease is recommended.",
+            "quality": "HD: 1080p. SD only: 360p for every stream (live, recording, detection), about five times less data, for a camera whose Wi-Fi drops in HD.",
+            "frigate": "Frigate detects and records this camera: Netvue Bridge adds it to Frigate once (or the bridge does, when it links Frigate). Unchecked, nothing is added; nothing is ever removed from Frigate."
+          }
+        }
+      },
+      "error": {
+        "invalid_host": "Enter a private IPv4 address.",
+        "invalid_name": "Enter a name.",
+        "already_configured": "This camera is already configured.",
+        "discovery_failed": "The bridge could not search the network: type the camera address.",
+        "no_cameras": "No new camera found on the network: type its address."
+      },
+      "abort": {
+        "already_configured": "This camera is already configured.",
+        "reconfigure_successful": "Reconfiguration was successful"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "camera_unavailable": {
+        "name": "Camera unavailable"
+      },
+      "detection_unavailable": {
+        "name": "Frigate detection unavailable"
+      }
+    },
+    "sensor": {
+      "session": {
+        "name": "Session status",
+        "state": {
+          "supervising": "Supervising",
+          "stopping": "Stopping",
+          "stopped": "Stopped",
+          "failed": "Failed"
+        }
+      },
+      "diagnostic": {
+        "name": "Camera diagnosis",
+        "state": {
+          "healthy": "Operating normally",
+          "degraded": "Video delayed or interrupted",
+          "reconnecting": "Reconnecting",
+          "connection_unavailable": "Camera unavailable, retrying",
+          "camera_refused": "Live stream refused by the camera",
+          "recovered": "Video restored",
+          "stream_unavailable": "Video stream unavailable",
+          "bridge_unavailable": "Netvue bridge unavailable",
+          "authentication_failed": "Authentication rejected",
+          "connection_failed": "Unable to connect to camera",
+          "publication_failed": "Unable to publish RTSP stream",
+          "protocol_error": "Invalid camera data",
+          "video_interrupted": "Video stream interrupted or not ready",
+          "session_stopping": "Stopping",
+          "session_stopped": "Session stopped",
+          "session_failed": "Session failed",
+          "session_unknown": "Session status unknown"
+        }
+      },
+      "frame_rate": {
+        "name": "Frame rate"
+      },
+      "bitrate": {
+        "name": "Video bitrate"
+      },
+      "resolution": {
+        "name": "Resolution"
+      }
+    },
+    "button": {
+      "restart_session": {
+        "name": "Restart bridge session"
+      }
+    }
+  },
+  "exceptions": {
+    "bridge_unavailable": {
+      "message": "Netvue bridge unavailable: {error}"
+    },
+    "restart_failed": {
+      "message": "Unable to restart the camera's bridge session: {error}"
+    },
+    "migration_incomplete": {
+      "message": "Migration from Netvue Local interrupted, resumed at the next try: {error}"
+    },
+    "migration_conflict": {
+      "message": "Migration from Netvue Local stopped before any move: ids already used by another entry: {error}. Remove the entity given in brackets, which holds the id, then reload Netvue Bridge."
+    }
+  },
+  "issues": {
+    "bridge_outdated": {
+      "title": "Netvue bridge outdated",
+      "description": "The Netvue bridge is older than this version of its Home Assistant integration, which may need features it lacks. In Portainer, update the stack with **Re-pull image** enabled (the Netvue Bridge documentation: Installation > Updating)."
+    },
+    "frigate_refused": {
+      "title": "{camera} not added to Frigate",
+      "description": "Frigate refused to add the camera {camera}: {error}.\n\n- HTTP 401 or 403: the Frigate integration uses Frigate's authenticated port. Set its URL to Frigate's internal port (http://127.0.0.1:5005 with the Netvue stack), then reload Netvue Bridge.\n- Name already taken: rename the camera in Home Assistant, or add it with Frigate's camera wizard.\n\nNetvue Bridge tries again at each reload; this repair goes away once the camera is in Frigate."
+    },
+    "old_entry_left": {
+      "title": "Netvue Local entry left",
+      "description": "A Netvue Local entry remains beside Netvue Bridge: nothing was moved. If Netvue Bridge holds your cameras, delete the Netvue Local entry. If the Netvue Local entry holds them, Netvue Bridge was added beside it: delete the Netvue Bridge entry, then add Netvue Bridge again to migrate."
+    },
+    "frigate_conflict": {
+      "title": "{camera} not linked to Frigate",
+      "description": "The Netvue bridge left the camera {camera} out of Frigate ({error}); nothing was changed in Frigate.\n\n- key_exists: a Frigate camera or go2rtc stream already has this name: rename or remove it in Frigate.\n- renamed_in_frigate: the camera's name was changed in Frigate: it is kept; give it the Home Assistant name in Frigate to follow renames again.\n- not_in_frigate: the camera was removed from Frigate: it is not added back; to stop linking it, untick “Add to Frigate” (Reconfigure the camera).\n\nThis repair goes once the bridge links the camera."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Alerts on phones",
+        "description": "Phones that get a notification, with the snapshot, for each Frigate alert of a Netvue camera. Phones are those with the Home Assistant Companion app. The other fields narrow which alerts are sent.",
+        "data": {
+          "alert_phones": "Phones",
+          "alert_cameras": "Cameras",
+          "alert_objects": "Objects",
+          "alert_start": "From",
+          "alert_end": "Until",
+          "alert_away": "Outside the hours, when nobody is home",
+          "alert_delay": "Delay between alerts",
+          "alert_ai_wait": "Wait for the AI's description",
+          "alert_url": "Page opened by touching an alert"
+        },
+        "data_description": {
+          "alert_phones": "Leave empty to send no notification.",
+          "alert_cameras": "Leave empty for all cameras.",
+          "alert_objects": "Leave empty for Frigate's alerts (a person or a car by default). Chosen objects are sent even when Frigate only lists them as detections, if Frigate tracks them. Another Frigate label, such as package with Frigate+, can be typed in. The objects Frigate's AI describes are chosen in Frigate.",
+          "alert_start": "With the end time, alerts are sent in this range, e.g. the night (local time, it may span midnight). Leave both empty for all day.",
+          "alert_end": "End of the range, excluded.",
+          "alert_away": "Outside the range, alerts are also sent while no person of Home Assistant is in the home zone (from the phones' location).",
+          "alert_delay": "Minutes without a detection of the same object, from any camera, before a new alert: a person passing several cameras or staying in view gives one alert, a car is still sent. 0 for none.",
+          "alert_ai_wait": "Seconds an alert showing only people waits for Frigate's AI description: it rings with the description, or not at all if the AI sees nobody. Without a description in time, it is sent anyway. 0 for an immediate alert.",
+          "alert_url": "The alert's Frigate clip, or a dashboard: an Advanced Camera Card on it opens the alert's camera at its latest review. Another Home Assistant page can be typed in, where {camera} stands for the camera's name in Frigate."
+        }
+      }
+    },
+    "error": {
+      "mqtt_required": "Alerts need the MQTT integration, connected to the broker Frigate publishes on. Chosen phones get alerts once it is set up and Netvue Bridge is reloaded.",
+      "alert_hours_incomplete": "Give both the start and the end time, or neither."
+    }
+  },
+  "selector": {
+    "alert_objects": {
+      "options": {
+        "person": "Person",
+        "car": "Car",
+        "dog": "Dog",
+        "cat": "Cat"
+      }
+    },
+    "alert_url": {
+      "options": {
+        "clip": "Alert's clip"
+      }
+    },
+    "quality": {
+      "options": {
+        "hd": "HD (1080p)",
+        "sd": "SD only (360p, weak Wi-Fi)"
+      }
+    }
+  }
+}

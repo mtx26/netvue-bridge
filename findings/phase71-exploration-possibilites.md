@@ -1,7 +1,7 @@
 # Phase 71 — Exploration : protocoles et outils standards
 
 Date : 2026-12-04. Périmètre : APK Netvue 5.27.0, deux caméras réelles
-(`192.168.129.1` et `.2`, firmware `4203411735`), documentation actuelle des
+(`192.168.101.1` et `.2`, firmware `4203411735`), documentation actuelle des
 outils tiers. Aucune modification de code de production, de réglage caméra ni
 de firmware.
 

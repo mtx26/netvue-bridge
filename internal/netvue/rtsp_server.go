@@ -3,6 +3,7 @@ package netvue
 import (
 	"fmt"
 	"log/slog"
+	"net"
 	"net/url"
 	"sync"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/bluenviron/gortsplib/v5/pkg/base"
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
+	"github.com/bluenviron/gortsplib/v5/pkg/liberrors"
 	"github.com/pion/rtp"
 )
 
@@ -20,6 +22,37 @@ type RTSPServer struct {
 	server *gortsplib.Server
 	mu     sync.RWMutex
 	paths  map[string]*rtspPath
+	// Credentials asked of readers off the loopback (of all readers without
+	// trustLoopback, in tests); none when user is empty.
+	user, password string
+	trustLoopback  bool
+}
+
+// RequireCredentials makes readers off the loopback authenticate (Basic or
+// Digest); loopback readers, such as a Frigate on the same host, do not.
+func (server *RTSPServer) RequireCredentials(user, password string) {
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	server.user, server.password, server.trustLoopback = user, password, true
+}
+
+func (server *RTSPServer) authorized(conn *gortsplib.ServerConn, request *base.Request) bool {
+	server.mu.RLock()
+	user, password, trustLoopback := server.user, server.password, server.trustLoopback
+	server.mu.RUnlock()
+	if user == "" {
+		return true
+	}
+	if address, ok := conn.NetConn().RemoteAddr().(*net.TCPAddr); ok && trustLoopback && address.IP.IsLoopback() {
+		return true
+	}
+	return conn.VerifyCredentials(request, user, password)
+}
+
+// unauthorized asks for credentials, or closes a connection that gave wrong
+// ones; a new response each time, as the library adds its headers to it.
+func unauthorized() *base.Response {
+	return &base.Response{StatusCode: base.StatusUnauthorized}
 }
 
 type rtspPath struct {
@@ -135,6 +168,9 @@ func (server *RTSPServer) path(path string) *rtspPath {
 }
 
 func (server *RTSPServer) OnDescribe(ctx *gortsplib.ServerHandlerOnDescribeCtx) (*base.Response, *gortsplib.ServerStream, error) {
+	if !server.authorized(ctx.Conn, ctx.Request) {
+		return unauthorized(), nil, liberrors.ErrServerAuth{}
+	}
 	published := server.path(ctx.Path)
 	if published == nil {
 		return &base.Response{StatusCode: base.StatusNotFound}, nil, nil
@@ -143,6 +179,9 @@ func (server *RTSPServer) OnDescribe(ctx *gortsplib.ServerHandlerOnDescribeCtx) 
 }
 
 func (server *RTSPServer) OnSetup(ctx *gortsplib.ServerHandlerOnSetupCtx) (*base.Response, *gortsplib.ServerStream, error) {
+	if !server.authorized(ctx.Conn, ctx.Request) {
+		return unauthorized(), nil, liberrors.ErrServerAuth{}
+	}
 	published := server.path(ctx.Path)
 	// A path republished between two SETUPs has a new stream: describe it again.
 	if published == nil || (ctx.Session.Stream() != nil && ctx.Session.Stream() != published.stream) {
@@ -152,6 +191,9 @@ func (server *RTSPServer) OnSetup(ctx *gortsplib.ServerHandlerOnSetupCtx) (*base
 }
 
 func (server *RTSPServer) OnPlay(ctx *gortsplib.ServerHandlerOnPlayCtx) (*base.Response, error) {
+	if !server.authorized(ctx.Conn, ctx.Request) {
+		return unauthorized(), liberrors.ErrServerAuth{}
+	}
 	published := server.path(ctx.Session.Path())
 	if published != nil && published.backchannel != nil && ctx.Session.Stream() == published.stream {
 		speaker, backchannel := ctx.Session, published.backchannel

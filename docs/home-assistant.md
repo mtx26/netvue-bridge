@@ -1,6 +1,6 @@
 # Utilisation dans Home Assistant
 
-Cette page décrit l'intégration **Netvue Local** au quotidien : gérer les
+Cette page décrit l'intégration **Netvue Bridge** au quotidien : gérer les
 caméras, lire les entités, regarder et parler, créer une alerte et télécharger
 les diagnostics. L'installation est décrite dans [Installation](./installation.md).
 
@@ -12,10 +12,12 @@ entités ; ces appareils sont rattachés à celui du pont, **Netvue Bridge**.
 Home Assistant ne parle jamais le protocole Netvue : il pilote l'API locale du
 pont, qui fait la découverte, l'authentification et la réception vidéo.
 
-Home Assistant est la **seule source de vérité** : à chaque démarrage, et
-après un redémarrage du pont, il renvoie au pont la configuration TURN et la
-liste des caméras. Une session présente sur le pont mais absente de HA est
-arrêtée. Un seul coordinateur interroge le pont toutes les 30 s
+Home Assistant pilote ses caméras : à chaque démarrage, et après un
+redémarrage du pont, il renvoie au pont la configuration TURN et la liste de
+ses caméras. Une session présente sur le pont mais absente de HA est arrêtée,
+sauf une caméra ajoutée dans l'[interface web](./bridge.md#interface-web) du
+pont, laissée en place ; HA en prend la gestion s'il configure la même
+caméra. Un seul coordinateur interroge le pont toutes les 30 s
 (`GET /api/v1/status`) pour toutes les caméras, puis sonde le flux RTSP de
 chacune.
 
@@ -26,7 +28,8 @@ chacune.
 | Ajouter | Page de l'intégration → **Ajouter une caméra** | Recherche LAN par le pont, liste des caméras trouvées non configurées ; saisie libre d'une IPv4 privée possible ; un nom. La session démarre aussitôt |
 | Renommer, changer l'IPv4 ou la qualité | ⋮ de la caméra → **Reconfigurer** (renommer aussi depuis la page de l'appareil, dont le nom l'emporte alors) | Le nouveau nom va aux alertes et au nom affiché dans Frigate. Changer l'IPv4 arrête l'ancienne session et démarre la nouvelle, sous le même nom de flux : Frigate n'a rien à changer. Changer la qualité redémarre la session (voir ci-dessous) |
 | Supprimer | ⋮ de la caméra → **Supprimer** | Entités et appareil retirés, session du pont arrêtée |
-| Modifier ou désactiver TURN | ⋮ de l'entrée Netvue Bridge → **Reconfigurer** | ID de clé vide = TURN désactivé ; jeton vide = jeton enregistré conservé |
+| Modifier ou désactiver TURN | ⋮ de l'entrée Netvue Bridge → **Reconfigurer** | ID de clé vide = TURN désactivé ; jeton vide = jeton enregistré conservé, pour le même pont seulement |
+| Changer de pont | ⋮ de l'entrée Netvue Bridge → **Reconfigurer → Connexion au pont** | Caméras, entités et noms de flux gardés ; sessions arrêtées sur l'ancien pont ; jetons API et TURN à ressaisir ([installation](./installation.md#variante--home-assistant-sur-une-autre-machine)) |
 | Supprimer l'intégration | ⋮ de l'entrée Netvue Bridge → **Supprimer** | Toutes les sessions du pont sont arrêtées |
 
 Désactiver ou recharger l'intégration **ne coupe pas** les sessions du pont :
@@ -41,7 +44,7 @@ avec le nom de la caméra. Aucune URL, aucun
 port ni identifiant n'est à saisir. Une même adresse, ou un même numéro de
 série, ne peut être configuré qu'une fois ; un nom déjà pris reçoit `…_2`.
 
-**Changement d'adresse suivi.** Netvue Local retient le numéro de série que le
+**Changement d'adresse suivi.** Netvue Bridge retient le numéro de série que le
 pont lit sur chaque caméra. Une caméra qui ne répond plus à son adresse (session
 « indisponible »), ou à l'adresse de laquelle répond une autre caméra, est
 recherchée sur le réseau local par le pont, au plus une fois toutes les
@@ -66,6 +69,11 @@ reste conseillé.
   Wi-Fi en HD : sans vidéo elle reste joignable, avec deux flux elle sature
   sa liaison (voir [Dépannage](depannage.md#caméra-qui-décroche-du-wi-fi)).
 
+**Ajouter à Frigate** (ajout ou **Reconfigurer**, coché par défaut) : la
+caméra est proposée à Frigate (voir
+[Frigate](frigate.md#ajout-automatique-des-caméras)). Décochée, rien n'est
+ajouté ; rien n'est jamais retiré de Frigate.
+
 La recherche LAN envoie une diffusion UDP sur le réseau de `NETVUE_SOURCE` et
 attend 2 s ; elle ne démarre aucune session. Une liste vide ne prouve pas
 l'absence de caméra (diffusion filtrée, modèle non pris en charge) : saisir
@@ -78,12 +86,18 @@ alors l'adresse.
 | Netvue | Caméra | Direct, son et micro par le go2rtc de HA ; image instantanée. Nommée `Salon Netvue` (`camera.salon_netvue`), pour laisser `camera.salon` à la caméra de l'intégration Frigate |
 | Caméra indisponible | Capteur binaire (problème) | `on` quand le flux RTSP du pont n'annonce pas de vidéo H.264 : pratique pour les alertes |
 | Détection Frigate indisponible | Capteur binaire (problème) | `on` quand le sous-flux `_sd`, sur lequel Frigate détecte, ne reçoit plus d'images ; inconnu sans sous-flux ; en SD seulement, suit le flux unique, qui sert aussi la détection |
-| État de la session | Capteur (diagnostic) | `supervising`, `stopping`, `stopped`, `failed` ; attribut `error` en cas d'échec |
+| État de la session | Capteur (diagnostic, désactivé par défaut) | `supervising`, `stopping`, `stopped`, `failed` ; attribut `error` en cas d'échec. Le Diagnostic caméra montre déjà ces états |
 | Diagnostic caméra | Capteur (diagnostic) | Cause lisible, voir ci-dessous |
 | Images par seconde | Capteur | Cadence publiée du flux principal ; sous 3, images-clés seules |
-| Débit vidéo | Capteur | kbit/s reçus de la caméra |
-| Résolution | Capteur | Par exemple `1920×1080` ; indisponible avant la première image |
-| Redémarrer la session | Bouton (configuration) | Arrête puis relance la session, pour reconnecter la caméra sans attendre ; une session en échec est aussi relancée par le pont chaque minute. Indisponible pendant un arrêt en cours |
+| Débit vidéo | Capteur (diagnostic, désactivé par défaut) | kbit/s reçus de la caméra |
+| Résolution | Capteur (diagnostic, désactivé par défaut) | Par exemple `1920×1080` ; indisponible avant la première image |
+| Relancer la session du pont | Bouton (configuration) | Action du pont, pas de la caméra : arrête puis relance la session, pour reconnecter la caméra sans attendre ; une session en échec est aussi relancée par le pont chaque minute. Indisponible pendant un arrêt en cours |
+
+Les capteurs désactivés par défaut (depuis 0.22.0) restent actifs sur une
+installation qui les avait déjà ; ailleurs, les activer dans la fiche de
+l'appareil, section **Diagnostic**. Aucune commande matérielle de la caméra
+(veille, redémarrage, confidentialité) n'est proposée : aucune n'est confirmée
+par modèle sur le LAN ([commandes](./netvue-commands.md)).
 
 Le capteur binaire « Flux RTSP H.264 disponible », inverse exact de
 **Caméra indisponible**, a été retiré : il est supprimé des installations
@@ -112,7 +126,7 @@ reprise.
 | Direct refusé par la caméra | La caméra répond par une erreur à la demande de direct (`A=11`), le plus souvent sa limite de sessions ; le pont réessaie. Code dans `last_error` ou `details` |
 | Flux vidéo rétabli | Pendant 35 s après une reprise |
 | Flux vidéo indisponible | Session active mais pas de flux RTSP H.264 |
-| Gestionnaire Netvue indisponible | API du pont injoignable |
+| Pont Netvue indisponible | API du pont injoignable |
 | Authentification refusée | Échec définitif : login refusé |
 | Connexion à la caméra impossible | Échec définitif de connexion |
 | Publication RTSP impossible | Échec définitif côté RTSP |
@@ -130,7 +144,7 @@ l'état n'est écrit dans l'historique que lorsqu'il change (statut du pont pour
 les consulter).
 
 Après un échec, le pont relance la session toutes les minutes ; corriger la
-cause puis appuyer sur **Redémarrer la session** pour ne pas attendre. Voir
+cause puis appuyer sur **Relancer la session du pont** pour ne pas attendre. Voir
 [Dépannage](./depannage.md).
 
 ### Fiche appareil
@@ -179,11 +193,13 @@ Comportement :
 
 Validé en réel en décembre 2026 : son audible sur le haut-parleur depuis le
 navigateur et l'iPhone, sur le LAN puis en 4G par TURN (voir
-[Accès distant](./acces-distant.md)).
+[Accès distant](./acces-distant.md)). Le micro est proposé pour toute caméra,
+mais n'est confirmé que sur des Vigil, en alternat : le duplex simultané
+n'est pas démontré et les messages vocaux préenregistrés ne sont pas prévus.
 
 ## Exemple : alerte « caméra indisponible »
 
-Netvue Local notifie déjà les téléphones choisis pour les alertes Frigate quand le flux
+Netvue Bridge notifie déjà les téléphones choisis pour les alertes Frigate quand le flux
 reste coupé 5 minutes (voir [Frigate](./frigate.md#ordre-des-vérifications)).
 Pour un autre délai ou un autre service, le capteur **Caméra indisponible**
 sert directement de déclencheur. Un délai évite les fausses alertes pendant
@@ -215,13 +231,18 @@ action ; chaque réparation disparaît d'elle-même une fois le problème régl�
 
 - **Pont Netvue à mettre à jour** : le pont est plus ancien que l'intégration.
   Mettre à jour la stack (voir [Installation](./installation.md#mettre-à-jour)).
+- **_Caméra_ non liée à Frigate** : le pont, qui lie Frigate, a laissé la
+  caméra de côté sans rien modifier ; voir
+  [Liaison Frigate](./bridge.md#liaison-frigate).
 - **_Caméra_ non ajoutée à Frigate** : Frigate a refusé la caméra, voir
   [Ajout automatique des caméras](./frigate.md#ajout-automatique-des-caméras).
-- **Clé TURN non reprise** : après la migration depuis une version antérieure
-  à 0.6, saisir la clé TURN (⋮ → **Reconfigurer** sur l'entrée Netvue Bridge).
+- **Entrée Netvue Local restante** : une entrée Netvue Local existe à côté de
+  Netvue Bridge. Supprimer celle qui n'a pas les caméras (en général l'entrée
+  Netvue Local vide) ; voir
+  [Installation](./installation.md#passage-de-netvue-local-à-netvue-bridge-0220).
 
 Un pont injoignable n'en crée pas : un redémarrage normal du pont dure de 5 à
-40 s, et le capteur **Diagnostic caméra** (**Gestionnaire Netvue
+40 s, et le capteur **Diagnostic caméra** (**Pont Netvue
 indisponible**) et les alertes « caméra hors ligne » le signalent déjà.
 
 ## Diagnostics
@@ -237,7 +258,7 @@ pont sont gardés tels quels : les relire avant de partager le fichier.
 
 Ni détection d'objets, ni enregistrement, ni relecture : c'est le rôle de
 [Frigate](./frigate.md), à qui chaque caméra est proposée automatiquement.
-Netvue Local envoie seulement les alertes de Frigate sur les téléphones
+Netvue Bridge envoie seulement les alertes de Frigate sur les téléphones
 choisis (voir [Alertes sur les téléphones](./frigate.md#alertes-sur-les-téléphones)).
 
 ## Voir aussi

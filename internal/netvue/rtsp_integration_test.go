@@ -23,7 +23,7 @@ import (
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts"
 	tscodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts/codecs"
-	"github.com/mtx26/netvue-ha/internal/netvue/netvuetest"
+	"github.com/mtx26/netvue-bridge/internal/netvue/netvuetest"
 	"github.com/pion/rtp"
 )
 

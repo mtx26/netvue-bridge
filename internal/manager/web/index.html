@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Netvue Bridge</title>
+<style>
+  :root { color-scheme: light dark; --accent: #1f6feb; --muted: #8b949e; --bad: #d1242f; --ok: #1a7f37; }
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 0; padding: 1rem; max-width: 60rem; margin-inline: auto; }
+  header { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; }
+  h1 { font-size: 1.3rem; margin: 0; }
+  section, form.card { border: 1px solid #8884; border-radius: .6rem; padding: 1rem; margin: 1rem 0; }
+  label { display: block; margin: .5rem 0 .2rem; }
+  input, select { font: inherit; padding: .45rem; width: 100%; box-sizing: border-box; }
+  button { font: inherit; padding: .45rem .9rem; border-radius: .4rem; border: 1px solid #8886; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.danger { color: var(--bad); }
+  .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .muted { color: var(--muted); font-size: .9em; }
+  .error { color: var(--bad); min-height: 1.2em; }
+  .state-ok { color: var(--ok); } .state-bad { color: var(--bad); }
+  .badge { font-size: .8em; border: 1px solid #8886; border-radius: 1rem; padding: 0 .5rem; }
+  code { word-break: break-all; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Netvue Bridge <span class="muted" id="version"></span></h1>
+  <div class="row" id="toolbar" hidden>
+    <button id="show-password" data-t="password"></button>
+    <button id="logout" data-t="logout"></button>
+  </div>
+</header>
+
+<form class="card" id="setup" hidden>
+  <h2 data-t="setupTitle"></h2>
+  <p class="muted" data-t="setupHelp"></p>
+  <label for="setup-password" data-t="newPassword"></label>
+  <input id="setup-password" type="password" autocomplete="new-password" minlength="8" required>
+  <label for="setup-confirm" data-t="confirmPassword"></label>
+  <input id="setup-confirm" type="password" autocomplete="new-password" minlength="8" required>
+  <div id="setup-token-field" hidden>
+    <label for="setup-token" data-t="apiToken"></label>
+    <input id="setup-token" type="password" autocomplete="off">
+    <p class="muted" data-t="apiTokenHelp"></p>
+  </div>
+  <p class="error" id="setup-error"></p>
+  <button class="primary" data-t="create"></button>
+</form>
+
+<form class="card" id="login" hidden>
+  <label for="login-password" data-t="password"></label>
+  <input id="login-password" type="password" autocomplete="current-password" required>
+  <p class="error" id="login-error"></p>
+  <button class="primary" data-t="login"></button>
+</form>
+
+<form class="card" id="password" hidden>
+  <h2 data-t="password"></h2>
+  <label for="current-password" data-t="currentPassword"></label>
+  <input id="current-password" type="password" autocomplete="current-password" required>
+  <label for="changed-password" data-t="newPassword"></label>
+  <input id="changed-password" type="password" autocomplete="new-password" minlength="8" required>
+  <p class="error" id="password-error"></p>
+  <div class="row"><button class="primary" data-t="save"></button><button type="button" id="hide-password" data-t="cancel"></button></div>
+</form>
+
+<main id="app" hidden>
+  <section id="live" hidden>
+    <div class="row"><strong id="live-title"></strong><span class="muted" id="live-status"></span><button type="button" id="live-close" data-t="close"></button></div>
+    <video id="live-video" controls autoplay muted playsinline style="width:100%;margin-top:.5rem;background:#000"></video>
+  </section>
+  <form class="card" id="add">
+    <h2 data-t="addTitle"></h2>
+    <div class="row"><button type="button" id="discover" data-t="discover"></button><span class="muted" id="discover-status"></span></div>
+    <label for="add-host" data-t="host"></label>
+    <input id="add-host" list="found" inputmode="decimal" placeholder="192.168.1.20" required>
+    <datalist id="found"></datalist>
+    <label for="add-name" data-t="streamName"></label>
+    <input id="add-name" pattern="[A-Za-z0-9_\-]{1,64}" required>
+    <label for="add-quality" data-t="quality"></label>
+    <select id="add-quality"><option value="hd">HD (1080p + SD)</option><option value="sd" data-t="sdOnly"></option></select>
+    <label for="add-label" data-t="displayName"></label>
+    <input id="add-label" maxlength="64">
+    <div id="add-frigate-field" hidden>
+      <label for="add-frigate">Frigate</label>
+      <select id="add-frigate"><option value="" data-t="frigateNone"></option><option value="link" data-t="frigateLink"></option><option value="adopt" data-t="frigateAdopt"></option></select>
+    </div>
+    <p class="error" id="add-error"></p>
+    <div class="row"><button class="primary" id="add-submit" data-t="add"></button><button type="button" id="add-cancel" data-t="cancel" hidden></button></div>
+  </form>
+  <div id="cameras"></div>
+  <p class="muted" id="empty" data-t="empty" hidden></p>
+</main>
+
+<script>
+"use strict";
+const texts = {
+  fr: {
+    setupTitle: "Créer le compte administrateur", setupHelp: "Un seul compte protège l'interface. Choisissez un mot de passe d'au moins 8 caractères.",
+    newPassword: "Nouveau mot de passe", confirmPassword: "Confirmer le mot de passe", currentPassword: "Mot de passe actuel",
+    apiToken: "Jeton d'API du pont", apiTokenHelp: "Contenu du fichier NETVUE_API_TOKEN_FILE : il prouve l'accès au pont.",
+    create: "Créer", password: "Mot de passe", login: "Se connecter", logout: "Se déconnecter", save: "Enregistrer", cancel: "Annuler",
+    addTitle: "Ajouter une caméra", discover: "Rechercher sur le réseau", host: "Adresse IPv4 de la caméra", streamName: "Nom du flux",
+    quality: "Qualité", sdOnly: "SD seul (360p, liaison faible)", add: "Ajouter", empty: "Aucune caméra.",
+    searching: "Recherche…", found: n => n + " caméra(s) trouvée(s)", mismatch: "Les mots de passe diffèrent.",
+    restart: "Relancer la session du pont", remove: "Supprimer", confirmRemove: name => "Supprimer la caméra « " + name + " » du pont ?", copy: "Copier", copied: "Copié",
+    managedHA: "Gérée par Home Assistant : la modifier ou la supprimer là-bas.", managedWeb: "Ajoutée ici",
+    states: { supervising: "active", stopping: "arrêt…", stopped: "arrêtée", failed: "en échec" },
+    health: { connected: "connectée", reconnecting: "reconnexion", degraded: "flux ralenti ou interrompu", unavailable: "indisponible", recovered: "rétablie" },
+    fps: "i/s", subLost: "Sous-flux SD indisponible : le direct HD et son URL restent utilisables.",
+    restoreFailed: "et la caméra n'a pas pu être remise :",
+    rtspHelp: "Ces URL contiennent l'identifiant des lecteurs sur une autre machine : gardez-les privées.",
+    failed: "La requête a échoué", managedByHA: "Caméra gérée par Home Assistant : la modifier dans Home Assistant.",
+    conflict: "Caméra ou nom de flux déjà présent.", wrongPassword: "Mot de passe incorrect.", wrongToken: "Jeton d'API incorrect.",
+    live: "Direct", close: "Fermer", edit: "Modifier", editTitle: "Modifier la caméra", liveLost: "Flux interrompu, nouvelle tentative…",
+    displayName: "Nom affiché (facultatif, repris dans Frigate)",
+    frigateNone: "Aucun lien", frigateLink: "Ajouter à Frigate", frigateAdopt: "Associer la caméra Frigate existante (qui lit ce flux ; prend ce nom affiché)",
+    frigateStates: { off: "sans lien", pending: "en attente", linked: "liée", conflict: "conflit", unavailable: "Frigate injoignable" },
+    frigateErrors: { key_exists: "une caméra Frigate porte déjà ce nom de flux : choisir « Associer »", stream_in_use: "Frigate lit déjà ce flux sous un autre nom : choisir « Associer » pour la reprendre",
+      renamed_in_frigate: "renommée dans Frigate : le pont ne l'écrase pas", not_in_frigate: "absente de Frigate", not_applied: "Frigate n'a pas appliqué la modification" },
+  },
+  en: {
+    setupTitle: "Create the administrator account", setupHelp: "A single account protects the interface. Choose a password of at least 8 characters.",
+    newPassword: "New password", confirmPassword: "Confirm the password", currentPassword: "Current password",
+    apiToken: "Bridge API token", apiTokenHelp: "Content of the NETVUE_API_TOKEN_FILE file: it proves access to the bridge.",
+    create: "Create", password: "Password", login: "Log in", logout: "Log out", save: "Save", cancel: "Cancel",
+    addTitle: "Add a camera", discover: "Search the network", host: "Camera IPv4 address", streamName: "Stream name",
+    quality: "Quality", sdOnly: "SD only (360p, weak link)", add: "Add", empty: "No camera.",
+    searching: "Searching…", found: n => n + " camera(s) found", mismatch: "The passwords differ.",
+    restart: "Restart bridge session", remove: "Remove", confirmRemove: name => "Remove the camera “" + name + "” from the bridge?", copy: "Copy", copied: "Copied",
+    managedHA: "Managed by Home Assistant: change or remove it there.", managedWeb: "Added here",
+    states: { supervising: "active", stopping: "stopping…", stopped: "stopped", failed: "failed" },
+    health: { connected: "connected", reconnecting: "reconnecting", degraded: "stream slowed or stopped", unavailable: "unavailable", recovered: "recovered" },
+    fps: "fps", subLost: "SD sub-stream unavailable: the HD live view and its URL still work.",
+    restoreFailed: "and the camera could not be put back:",
+    rtspHelp: "These URLs hold the login of players on another machine: keep them private.",
+    failed: "The request failed", managedByHA: "Camera managed by Home Assistant: change it there.",
+    conflict: "Camera or stream name already present.", wrongPassword: "Wrong password.", wrongToken: "Wrong API token.",
+    live: "Live", close: "Close", edit: "Edit", editTitle: "Edit the camera", liveLost: "Stream lost, retrying…",
+    displayName: "Display name (optional, used in Frigate)",
+    frigateNone: "No link", frigateLink: "Add to Frigate", frigateAdopt: "Link the existing Frigate camera (reading this stream; takes this display name)",
+    frigateStates: { off: "not linked", pending: "pending", linked: "linked", conflict: "conflict", unavailable: "Frigate unreachable" },
+    frigateErrors: { key_exists: "a Frigate camera already has this stream name: choose “Link the existing”", stream_in_use: "Frigate already reads this stream under another name: choose “Link the existing” to take it on",
+      renamed_in_frigate: "renamed in Frigate: the bridge does not overwrite it", not_in_frigate: "not in Frigate", not_applied: "Frigate did not apply the change" },
+  },
+};
+const lang = navigator.language.toLowerCase().startsWith("fr") ? "fr" : "en";
+const t = texts[lang];
+document.documentElement.lang = lang;
+for (const element of document.querySelectorAll("[data-t]")) element.textContent = t[element.dataset.t];
+
+const $ = id => document.getElementById(id);
+let timer = null;
+let rtspPassword = "";
+let editing = null; // the camera being edited, re-added if its change fails
+let frigateLink = false; // NETVUE_FRIGATE_URL is set
+
+async function call(method, path, body) {
+  const response = await fetch(path, {
+    method, credentials: "same-origin",
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (response.status === 401 && path.startsWith("/api/")) { show(); throw new Error(t.wrongPassword); }
+  const data = response.status === 204 ? null : await response.json().catch(() => null);
+  if (!response.ok) {
+    // The API answers in English: its conflicts are shown in the page's language.
+    const message = (data && data.error) || "";
+    const error = new Error(response.status !== 409 || !path.startsWith("/api/v1/cameras")
+      ? message || t.failed + " (" + response.status + ")"
+      : message.includes("managed by Home Assistant") ? t.managedByHA : t.conflict);
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+async function show() {
+  clearInterval(timer);
+  const session = await call("GET", "/ui/session");
+  for (const id of ["setup", "login", "password", "app", "toolbar"]) $(id).hidden = true;
+  if (session.setup) {
+    $("setup").hidden = false;
+    $("setup-token-field").hidden = !session.token_required;
+  } else if (!session.authenticated) {
+    $("login").hidden = false;
+  } else {
+    rtspPassword = session.rtsp_password || "";
+    $("app").hidden = $("toolbar").hidden = false;
+    refresh();
+    timer = setInterval(refresh, 5000);
+  }
+}
+
+function form(id, action) {
+  $(id).addEventListener("submit", async event => {
+    event.preventDefault();
+    const error = $(id + "-error");
+    error.textContent = "";
+    try { await action(); } catch (e) { error.textContent = e.status === 401 ? (id === "setup" ? t.wrongToken : t.wrongPassword) : e.message; }
+  });
+}
+
+form("setup", async () => {
+  if ($("setup-password").value !== $("setup-confirm").value) throw new Error(t.mismatch);
+  const body = { password: $("setup-password").value };
+  if (!$("setup-token-field").hidden) body.api_token = $("setup-token").value.trim();
+  await call("POST", "/ui/setup", body);
+  show();
+});
+form("login", async () => { await call("POST", "/ui/login", { password: $("login-password").value }); $("login-password").value = ""; show(); });
+form("password", async () => {
+  await call("POST", "/ui/password", { password: $("current-password").value, new_password: $("changed-password").value });
+  $("current-password").value = $("changed-password").value = "";
+  $("password").hidden = true;
+});
+$("show-password").onclick = () => { $("password").hidden = false; };
+$("hide-password").onclick = () => { $("password").hidden = true; };
+$("logout").onclick = async () => { closeLive(); await call("POST", "/ui/logout"); show(); };
+
+$("add-host").addEventListener("input", () => {
+  if (!$("add-name").dataset.edited) $("add-name").value = "netvue_" + $("add-host").value.trim().replaceAll(".", "_");
+});
+$("add-name").addEventListener("input", () => { $("add-name").dataset.edited = "1"; });
+function resetAdd() {
+  $("add").reset();
+  delete $("add-name").dataset.edited;
+  editing = null;
+  $("add-host").readOnly = false;
+  $("add-cancel").hidden = true;
+  $("add").querySelector("h2").textContent = t.addTitle;
+  $("add-submit").textContent = t.add;
+}
+$("add-cancel").onclick = resetAdd;
+form("add", async () => {
+  const camera = { host: $("add-host").value.trim(), stream_name: $("add-name").value.trim(), quality: $("add-quality").value,
+    name: $("add-label").value.trim() };
+  // Hidden, the choice is left as it is.
+  if (frigateLink) camera.frigate = $("add-frigate").value;
+  if (editing && editing.stream_name === camera.stream_name && editing.quality === camera.quality) {
+    // Name and Frigate link change in place: the link to Frigate is kept.
+    await call("POST", "/api/v1/cameras", camera);
+  } else if (editing) {
+    // The bridge has no edit: the camera is removed, then added with its new settings.
+    const previous = editing;
+    if (live && live.host === previous.host) closeLive();
+    await call("DELETE", "/api/v1/cameras/" + previous.host);
+    try { await call("POST", "/api/v1/cameras", camera); } catch (e) {
+      try {
+        await call("POST", "/api/v1/cameras", { host: previous.host, stream_name: previous.stream_name, quality: previous.quality,
+          name: previous.name || "", frigate: previous.frigate.mode });
+      } catch (restore) { throw new Error(e.message + " " + t.restoreFailed + " " + restore.message); }
+      throw e;
+    }
+  } else {
+    await call("POST", "/api/v1/cameras", camera);
+  }
+  resetAdd();
+  refresh();
+});
+function edit(camera) {
+  editing = camera;
+  $("add-host").value = camera.host;
+  $("add-host").readOnly = true;
+  $("add-name").value = camera.stream_name;
+  $("add-name").dataset.edited = "1";
+  $("add-quality").value = camera.quality;
+  $("add-label").value = camera.name || "";
+  $("add-frigate").value = camera.frigate.mode;
+  $("add-cancel").hidden = false;
+  $("add").querySelector("h2").textContent = t.editTitle;
+  $("add-submit").textContent = t.save;
+  $("add").scrollIntoView();
+}
+
+// One live view at a time: each one is an FFmpeg process in the bridge.
+let live = null;
+function openLive(camera, quality, label) {
+  live = { host: camera.host, quality, retry: null };
+  $("live").hidden = false;
+  $("live-title").textContent = camera.stream_name + " · " + label;
+  $("live-status").textContent = "";
+  playLive();
+  $("live").scrollIntoView();
+}
+function playLive() {
+  $("live-video").src = "/api/v1/cameras/" + live.host + "/live.mp4?quality=" + live.quality + "&t=" + Date.now();
+}
+function closeLive() {
+  if (live) clearTimeout(live.retry);
+  live = null;
+  $("live").hidden = true;
+  $("live-video").removeAttribute("src");
+  $("live-video").load(); // ends the request, hence FFmpeg
+}
+function liveLost() {
+  if (!live) return;
+  $("live-status").textContent = t.liveLost;
+  clearTimeout(live.retry);
+  live.retry = setTimeout(() => { if (live) playLive(); }, 3000);
+}
+$("live-video").addEventListener("error", liveLost);
+$("live-video").addEventListener("ended", liveLost);
+$("live-video").addEventListener("playing", () => { $("live-status").textContent = ""; });
+$("live-close").onclick = closeLive;
+$("discover").onclick = async () => {
+  $("discover-status").textContent = t.searching;
+  try {
+    const result = await call("POST", "/api/v1/discovery");
+    $("found").replaceChildren(...result.cameras.map(camera => new Option(camera.host, camera.host)));
+    $("discover-status").textContent = t.found(result.cameras.length);
+  } catch (e) { $("discover-status").textContent = e.message; }
+};
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function streamLine(url) {
+  const line = element("div", undefined, "row");
+  const copy = element("button", t.copy);
+  copy.type = "button";
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(url); copy.textContent = t.copied; } catch (e) { prompt(t.copy, url); }
+  };
+  line.append(element("code", url), copy);
+  return line;
+}
+
+function card(camera) {
+  const box = element("section");
+  const title = element("div", undefined, "row");
+  title.append(element("strong", camera.name || camera.stream_name), element("span", camera.host, "muted"),
+    element("span", camera.managed_by === "web" ? t.managedWeb : "Home Assistant", "badge"));
+  const health = camera.health || {};
+  const ok = camera.state === "supervising" && ["connected", "recovered"].includes(health.state);
+  const state = element("div", (t.states[camera.state] || camera.state) +
+    (health.state ? " · " + (t.health[health.state] || health.state) : "") +
+    (health.frame_rate ? " · " + health.frame_rate.toFixed(1) + " " + t.fps : "") +
+    (health.width ? " · " + health.width + "×" + health.height : ""), ok ? "state-ok" : "state-bad");
+  box.append(title, state);
+  if (camera.error || health.last_error) box.append(element("div", camera.error || health.last_error, "muted"));
+  // Reported only while the main stream runs: otherwise the camera itself is down.
+  const subLost = camera.sub_stream && camera.sub_stream.state === "unavailable";
+  if (subLost && ok) box.append(element("div", t.subLost, "state-bad"));
+  const frigate = camera.frigate;
+  if (frigate.mode || frigate.error) {
+    // A code, "stream_in_use:<Frigate camera>", or Frigate's error as is.
+    const [code, ...detail] = (frigate.error || "").split(":");
+    const known = t.frigateErrors[code];
+    const problem = !frigate.error ? "" : " · " + (known ? known + (detail.length ? " (" + detail.join(":") + ")" : "") : frigate.error);
+    box.append(element("div", "Frigate" + (frigate.key ? " (" + frigate.key + ")" : "") + (lang === "fr" ? " : " : ": ") + (t.frigateStates[frigate.state] || frigate.state) + problem,
+      frigate.state === "linked" ? "state-ok" : frigate.mode ? "state-bad" : "muted"));
+  }
+  const local = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
+  const credentials = rtspPassword && !local ? "netvue:" + rtspPassword + "@" : "";
+  const base = "rtsp://" + credentials + location.hostname + ":8554/" + camera.stream_name;
+  box.append(streamLine(base));
+  if (camera.sub_stream) box.append(streamLine(base + "_sd"));
+  const actions = element("div", undefined, "row");
+  const views = camera.sub_stream && !subLost ? [["hd", "HD"], ["sd", "SD"]] : [["hd", camera.quality === "sd" ? "SD" : "HD"]];
+  for (const [quality, label] of views) {
+    const view = element("button", t.live + " " + label, "primary");
+    view.onclick = () => openLive(camera, quality, label);
+    actions.append(view);
+  }
+  // A supervised camera of Home Assistant restarts from Home Assistant.
+  if (camera.managed_by === "web" || camera.state !== "supervising") {
+    const restart = element("button", t.restart);
+    restart.onclick = async () => {
+      try {
+        if (camera.state === "supervising") await call("POST", "/api/v1/cameras/" + camera.host + "/stop");
+        await call("POST", "/api/v1/cameras/" + camera.host + "/start");
+      } catch (e) { alert(e.message); }
+      refresh();
+    };
+    actions.append(restart);
+  }
+  if (camera.managed_by === "web") {
+    const change = element("button", t.edit);
+    change.onclick = () => edit(camera);
+    actions.append(change);
+    const remove = element("button", t.remove, "danger");
+    remove.onclick = async () => {
+      if (!confirm(t.confirmRemove(camera.name || camera.stream_name))) return;
+      if (live && live.host === camera.host) closeLive();
+      try { await call("DELETE", "/api/v1/cameras/" + camera.host); } catch (e) { alert(e.message); }
+      refresh();
+    };
+    actions.append(remove);
+  } else {
+    actions.append(element("span", t.managedHA, "muted"));
+  }
+  box.append(actions);
+  return box;
+}
+
+async function refresh() {
+  try {
+    const status = await call("GET", "/api/v1/status");
+    $("version").textContent = status.version;
+    frigateLink = status.frigate_link;
+    $("add-frigate-field").hidden = !frigateLink;
+    $("cameras").replaceChildren(...status.cameras.map(card));
+    $("empty").hidden = status.cameras.length > 0;
+    if (status.cameras.length && rtspPassword) $("cameras").append(element("p", t.rtspHelp, "muted"));
+  } catch (e) { /* shown at the next answer */ }
+}
+
+show();
+</script>
+</body>
+</html>

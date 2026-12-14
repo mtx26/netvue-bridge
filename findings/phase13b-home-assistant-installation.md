@@ -2,7 +2,7 @@
 
 ## Nouvelle tentative autorisée
 
-**PROUVÉ :** après l'autorisation du propriétaire, Home Assistant a été arrêté proprement une deuxième fois. Une archive de `/config` a été créée à froid dans `/home/mtx26/netvue-ha-backup-13b-179f7438-retry/homeassistant-config.tar.gz`, dans un répertoire privé. L'archive est lisible en entier par `tar`, mesure 301 284 836 octets et son empreinte SHA-256 est `9ef34dab44f4f567247f2f927d3c04b66fd2619a1f2df7ef163ca3f3612829eb`. L'archivage demandait la conservation des propriétaires numériques, ACL et attributs étendus. Le fichier est maintenant mode 0600.
+**PROUVÉ :** après l'autorisation du propriétaire, Home Assistant a été arrêté proprement une deuxième fois. Une archive de `/config` a été créée à froid dans `$HOME/netvue-ha-backup-13b-179f7438-retry/homeassistant-config.tar.gz`, dans un répertoire privé. L'archive est lisible en entier par `tar`, mesure 301 284 836 octets et son empreinte SHA-256 est `9ef34dab44f4f567247f2f927d3c04b66fd2619a1f2df7ef163ca3f3612829eb`. L'archivage demandait la conservation des propriétaires numériques, ACL et attributs étendus. Le fichier est maintenant mode 0600.
 
 La vérification initiale a été interrompue : le script SSH ne pouvait pas changer directement les permissions de l'archive créée par root. Home Assistant a été redémarré automatiquement, puis les permissions et la lecture complète de l'archive ont été vérifiées dans un conteneur temporaire root isolé. **NON VÉRIFIÉ :** la comparaison de l'archive avec les fichiers à froid et une restauration effective.
 
@@ -18,9 +18,9 @@ La vérification initiale a été interrompue : le script SSH ne pouvait pas cha
 
 ## Environnement et sauvegarde
 
-- Conteneur Docker autonome `homeassistant`, version 2026.7.1, Python 3.14.6, réseau `host` ; `/config` est monté depuis `/home/mtx26/homeassistant`.
+- Conteneur Docker autonome `homeassistant`, version 2026.7.1, Python 3.14.6, réseau `host` ; `/config` est monté depuis `$HOME/homeassistant`.
 - Aucun composant `netvue_local` préexistant n'avait été observé avant la première tentative.
-- Répertoire privé de sauvegarde créé : `/home/mtx26/netvue-ha-backup-13b-179f7438`, mode 0700. Il contient un journal d'erreur privé, mais **aucune archive de configuration valide**. Ne pas considérer ce répertoire comme une sauvegarde.
+- Répertoire privé de sauvegarde créé : `$HOME/netvue-ha-backup-13b-179f7438`, mode 0700. Il contient un journal d'erreur privé, mais **aucune archive de configuration valide**. Ne pas considérer ce répertoire comme une sauvegarde.
 - Home Assistant s'est arrêté proprement. La création de l'archive a échoué avec une erreur de permission : l'image du pont employée pour `tar` utilise par défaut un utilisateur non root, qui ne peut pas écrire dans le répertoire privé. Aucune installation n'a suivi. Le bloc `finally` a redémarré Home Assistant.
 - **PROUVÉ :** un essai ultérieur sur la copie de préparation, sans arrêter Home Assistant ni accéder aux caméras, a réussi avec `docker run --user 0:0` dans un conteneur temporaire isolé. L'archive fictive a été supprimée. **NON VÉRIFIÉ :** la sauvegarde complète avec cet utilisateur, sa relecture et sa comparaison à froid.
 - La prochaine tentative doit vérifier au préalable les permissions du conteneur de sauvegarde, s'assurer que le conteneur HA et ses montages n'ont pas changé, vérifier l'absence de destination existante, archiver `/config` à froid en préservant propriétaires numériques, ACL et attributs étendus, puis relire et comparer l'archive avant toute installation. Prévoir le redémarrage de HA même en cas d'échec. Ne pas exposer l'archive ni le journal privé.

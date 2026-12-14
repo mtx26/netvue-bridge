@@ -44,7 +44,7 @@ et la restitution par le haut-parleur n’est pas prouvée.
   n’était actif. MediaMTX 1.21.4 a été lancé temporairement sur
   `127.0.0.1:8554`, puis arrêté ; aucun service de production n’a été modifié.
 - Après autorisation, une seule session Go de 12 s maximum a ciblé
-  `192.168.129.2`. Elle a envoyé une tonalité AAC-LC/ADTS synthétique 440 Hz,
+  `192.168.101.2`. Elle a envoyé une tonalité AAC-LC/ADTS synthétique 440 Hz,
   mono 8 kHz, décodée sur 1,92 s avec un pic mesuré à −32,43 dBFS. Go a
   journalisé l’envoi complet et terminé avec le code 0.
 - Ce résultat confirme le chemin d’émission TCP de l’implémentation Go, pas

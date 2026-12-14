@@ -10,7 +10,7 @@ deadline ICE de 15 s commencait avant la preparation RTSP/SDP. Un DESCRIBE
 404/503 echouait immediatement.
 
 Diagnostic SSH `home` autorise le 22 novembre 2026 : la camera
-192.168.129.100 est injoignable depuis Debian (trois pings sans reponse,
+192.168.101.100 est injoignable depuis Debian (trois pings sans reponse,
 `Destination Host Unreachable`, voisin ARP `FAILED`). Les logs du pont
 confirment les echecs discovery. L'etat `supervising` indique une supervision
 active, pas une connexion camera reussie. L'alimentation, le repeteur et

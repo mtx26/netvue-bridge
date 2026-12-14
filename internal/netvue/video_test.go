@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
-	"github.com/mtx26/netvue-ha/internal/netvue/netvuetest"
+	"github.com/mtx26/netvue-bridge/internal/netvue/netvuetest"
 )
 
 func TestPublisherRejectsConflictingParameterSetsWithoutChangingState(t *testing.T) {

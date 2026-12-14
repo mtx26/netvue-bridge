@@ -4,7 +4,7 @@
 
 Analyser les journaux de production du 20/11/2026 (21:58–22:51 UTC) : coupures
 `no video received before timeout` sur trois caméras, puis échecs répétés de
-`Connection error [discovery]` sur `192.168.129.0`.
+`Connection error [discovery]` sur `192.168.101.0`.
 
 ## Constats vérifiés (diagnostic passif SSH, sans contact caméra)
 
@@ -17,12 +17,12 @@ Analyser les journaux de production du 20/11/2026 (21:58–22:51 UTC) : coupures
   démarrage. Jusqu'à 4 pairs × 3 caméras = 12 transcodeurs possibles.
 - 22:48:11–22:48:21 : 10 adaptations démarrées en 10 s, puis 22:48:23–26 :
   perte vidéo sur les trois caméras et fin des sessions WebRTC.
-- Le sous-réseau est `192.168.128.0/23` : `192.168.129.0` est une adresse
+- Le sous-réseau est `192.168.100.0/23` : `192.168.101.0` est une adresse
   d'hôte valide. Son entrée ARP est `FAILED` (toujours à 23:01 UTC) : aucun
   équipement ne répond pour cette adresse. `.1` et `.2` sont `REACHABLE`.
 - La caméra avant est derrière un répéteur Wi-Fi. Le cache ARP montre des
-  dizaines d'adresses derrière deux MAC partagées (`6e:4c:bc:0c:17:3c`,
-  `22:23:51:04:0a:cc`) : les répéteurs traduisent les MAC. L'absence de l'OUI
+  dizaines d'adresses derrière deux MAC partagées (`02:00:00:00:00:01`,
+  `02:00:00:00:00:02`) : les répéteurs traduisent les MAC. L'absence de l'OUI
   caméra (`20:32:33`) ne prouve donc rien pour un client du répéteur.
 
 ## Interprétation
@@ -32,8 +32,8 @@ Analyser les journaux de production du 20/11/2026 (21:58–22:51 UTC) : coupures
 - **Probable, non démontré :** la saturation a contribué à la perte vidéo
   simultanée (le LIVE est en TCP, la famine retarde la lecture sans perte).
 - **Hors pont, confirmé :** une découverte LAN unique (autorisée) a trouvé une
-  caméra sur le SSID du répéteur (`WiFi-2.4-5830_bureau`) à
-  `192.168.129.100` (série `2041503611700059`) ; `.1` et `.2` répondent
+  caméra sur le SSID du répéteur (`<SSID du répéteur>`) à
+  `192.168.101.100` (série `<numéro de série>`) ; `.1` et `.2` répondent
   toujours, `.0` non. Le pont associe le même numéro de série à l'entrée `.0`
   (métadonnées mémorisées) : la caméra avant a changé d'IP par DHCP et le pont
   suit une IP fixe. Sur 17 découvertes autorisées suivantes, une a manqué
@@ -85,6 +85,6 @@ Analyser les journaux de production du 20/11/2026 (21:58–22:51 UTC) : coupures
 - Non déployé ; effet en production à confirmer par les mesures cgroup.
 - Un nouveau spectateur attend la prochaine IDR (≤ 1 s, `-g 15`).
 - L'encodeur audio AAC→Opus reste par pair (≈ 1,7 % CPU chacun).
-- La caméra avant doit être reconfigurée sur `192.168.129.100` dans HA ;
+- La caméra avant doit être reconfigurée sur `192.168.101.100` dans HA ;
   réservation DHCP conseillée. Le pont ne suit pas un changement d'IP par
   numéro de série (amélioration possible).

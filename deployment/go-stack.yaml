@@ -16,6 +16,9 @@ services:
     environment:
       # Saved cameras restart with the bridge, before Home Assistant is up.
       NETVUE_CAMERAS_FILE: /data/cameras.json
+      # Optional: the bridge adds and renames the chosen cameras in Frigate
+      # (docs/bridge.md#liaison-frigate); empty, it never calls Frigate.
+      NETVUE_FRIGATE_URL: ${NETVUE_FRIGATE_URL:-}
     volumes:
       - netvue-bridge-data:/data
     stop_signal: SIGTERM

@@ -45,8 +45,8 @@
 ## Validation réelle et limites
 
 - Avant l'essai, `ssh home` fonctionnait, HA était actif, aucun processus ou
-  socket Netvue serveur vers `192.168.129.2` n'était présent et la route source
-  `192.168.129.159` était correcte. L'utilisateur a confirmé avant chaque
+  socket Netvue serveur vers `192.168.101.2` n'était présent et la route source
+  `192.168.101.159` était correcte. L'utilisateur a confirmé avant chaque
   essai l'absence d'une session concurrente.
 - Deux sessions directes Go `talk`, chacune limitée à 10 s, ont utilisé une
   sinusoïde AAC-LC/ADTS mono 8 kHz, 700 Hz, 2 s. Le pic mesuré après décodage

@@ -387,7 +387,7 @@ Le projet dispose d'un serveur Debian accessible par SSH avec les accès déjà 
 
 Caméra Netvue connue :
 
-192.168.129.2
+`<IPv4 de la caméra de développement>`, fournie par l'utilisateur ; la contacter exige l'autorisation explicite décrite dans `AGENTS.md`.
 
 Les diagnostics passifs du serveur sont autorisés dans le cadre du développement.
 

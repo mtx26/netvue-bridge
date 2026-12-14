@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mtx26/netvue-ha/internal/netvue/netvuetest"
+	"github.com/mtx26/netvue-bridge/internal/netvue/netvuetest"
 )
 
 // FuzzHandleMedia sends two camera media packets through the LIVE receiver to

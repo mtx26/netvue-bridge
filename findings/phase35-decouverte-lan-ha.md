@@ -26,8 +26,8 @@ refusées et leur interruption suit l'arrêt du gestionnaire.
   l'entrée réussies ; la validation ultérieure de l'aperçu JPEG échoue dans
   l'environnement local, malgré un décodage FFmpeg indépendant réussi.
 - Essai réel autorisé : une seule diffusion UDP depuis le serveur Debian
-  vers le sous-réseau `192.168.128.0/23` ; l'API du pont temporaire a trouvé
-  la caméra `192.168.129.2` et aucun autre appareil compatible. Aucun login,
+  vers le sous-réseau `192.168.100.0/23` ; l'API du pont temporaire a trouvé
+  la caméra `192.168.101.2` et aucun autre appareil compatible. Aucun login,
   flux ou changement de service de production ; le pont temporaire a été
   arrêté et supprimé.
 - La sélection depuis une installation HA réelle et la compatibilité des

@@ -1,4 +1,4 @@
-module github.com/mtx26/netvue-ha
+module github.com/mtx26/netvue-bridge
 
 go 1.26.0
 

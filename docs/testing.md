@@ -89,7 +89,10 @@ n'écoutent que sur la boucle locale du conteneur.
 
 `tests/ha/harness.py` démarre un vrai `HomeAssistant` par test (dossier
 temporaire, aucun listener, aucun accès à une HA de production) avec un faux
-gestionnaire HTTP local. C'est l'unique système de fixtures.
+gestionnaire HTTP local. C'est l'unique système de fixtures, avec les
+registres d'une installation Netvue Local 0.21.0
+(`tests/ha/fixtures/netvue_local_0_21_0.json`) que la migration reprend ; le
+script voisin les régénère avec le code du tag `v0.21.0`.
 `pytest-homeassistant-custom-component` n'est pas utilisé : sa dernière version
 exige `homeassistant==2026.2.3` et échoue à l'import avec 2026.11.2. À
 réévaluer à chaque montée de version HA.
@@ -133,6 +136,24 @@ L'injection HTTP d'une panne (`/fault-next/{stage}/{fault}`) coupe toujours la
 session courante : une nouvelle authentification est attendue avant la panne,
 y compris pour une panne média. Une reconnexion supplémentaire après une erreur
 fatale reste un échec.
+
+Lecteur sur une autre machine (API et RTSP authentifiés, flux HD et SD) :
+`scripts/remote-rtsp-check.sh <image du pont>` place une caméra simulée, le
+pont et des lecteurs FFmpeg dans des conteneurs distincts, sur un réseau
+Docker interne, puis supprime tout.
+
+Application HA OS (#17) : `scripts/ha-app-check.sh <image du pont>` construit
+l'application comme le Supervisor, avec un `/data` en root contenant
+`options.json` et une caméra simulée sur un réseau interne. Il vérifie que le
+pont tourne sous son propre utilisateur et que la caméra est retrouvée après
+un redémarrage.
+
+Sauvegarde et restauration (#22) : `scripts/restore-check.sh <image du pont>`
+vérifie que l'exemple public `deployment/compose.yaml` se rend, lance le pont
+avec ses réglages (utilisateur, racine en lecture seule, volume `/data`) et deux
+caméras simulées sur un réseau interne, archive le volume, le supprime, le
+restaure dans un volume neuf, retrouve les mêmes caméras et l'administrateur,
+puis vérifie qu'une caméra supprimée après la restauration est enregistrée.
 
 ## Endurance
 
@@ -179,8 +200,12 @@ build, fuzz 10 000 exécutions par cible, actionlint, `govulncheck`), `ha`
 (ruff + pytest, sous HA 2026.11 et 2026.12), `build` + `integration`
 (binaires compilés une fois ; RTSP/FFmpeg, backchannel/audio, E2E ; aucun `SKIP`
 toléré), `docker` (image construite, démarrée, `/api/v1/status`, rendu de la
-stack Portainer sans déploiement). `publish` n'a lieu que sur `main` après
-succès de tous les jobs ; jamais sur PR, aucun déploiement automatique.
+stack Portainer sans déploiement, sur amd64 et arm64). `publish` n'a lieu
+qu'après succès de tous les jobs : sur `main` (images `edge`, `sha-<commit>`)
+et sur un tag `vX.Y.Z` (image `X.Y.Z`, `latest`, puis job `release` qui crée
+la release suivie par HACS ; voir
+[canaux](installation.md#versions-et-vérification)). Jamais sur PR, aucun
+déploiement automatique.
 
 Sur une PR, les jobs `build`, `integration` et `docker` sont ignorés uniquement
 si tous les fichiers modifiés sont sous `docs/`, `findings/` ou `README.md`.
