@@ -228,7 +228,7 @@ peut les écarter. Les deux lisent la réponse JSON décrite plus bas et
 demandent MQTT (voir [MQTT](#mqtt)).
 
 À la mise à jour vers 0.23.0, les options d'alertes de Netvue Bridge
-(téléphones, caméras, objets, heures, délai, attente de l'IA, page) sont
+(téléphones, caméras, objets, heures, absence, délai, attente de l'IA, page) sont
 supprimées au premier chargement, et les alertes « caméra hors ligne » ne
 partent plus : régler BP2, et pour une caméra coupée, une automatisation sur
 le capteur **Caméra indisponible**

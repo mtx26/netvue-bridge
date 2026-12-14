@@ -219,7 +219,7 @@ alertes « caméra hors ligne »), le formulaire d'options, ses traductions et
 `docs/alerts-comparison.md`, devenu sans objet. Les options `alert_*` des
 entrées existantes sont supprimées au premier chargement (les autres
 gardées) et la migration depuis `netvue_local` ne les reprend plus ; pas de
-version d'entrée, le projet n'en a pas pour Netvue Bridge. Seul l'abonnement
+montée de version d'entrée ni d'`async_migrate_entry`, que Netvue Bridge n'a pas. Seul l'abonnement
 MQTT à `frigate/available` reste, déplacé dans `frigate.py` : il retrouve les
 noms des caméras à chaque démarrage de Frigate. Testé hors ligne (chargement
 d'une entrée avec d'anciennes options, migration 0.21.0, démarrage de

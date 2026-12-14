@@ -57,6 +57,10 @@ class MigrationTests(HassTestCase):
 
     async def migrate(self):
         """Add Netvue Bridge, which finds Netvue Local and migrates it."""
+        # The setup's own clean-up of the alert options left out: the migration drops them.
+        cleanup = patch("custom_components.netvue_bridge.without_alerts", dict)
+        cleanup.start()
+        self.addCleanup(cleanup.stop)
         flow = self.hass.config_entries.flow
         result = await flow.async_init(DOMAIN, context={"source": "user"})
         self.assertEqual((result["step_id"], result["description_placeholders"]),
