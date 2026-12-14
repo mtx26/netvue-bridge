@@ -736,7 +736,7 @@ class AlertsTests(HassTestCase):
             result["flow_id"], {"alert_start": "22:00:00", "alert_end": "07:00:00"})
         self.assertEqual(result["type"], "create_entry")
 
-    async def test_saving_other_objects_sets_frigate_ai_at_once(self):
+    async def test_saving_other_objects_leaves_frigate_alone(self):
         await self.create_entry(name="Garage")
         await self.start_frigate()
         await self.add_frigate_entry()
@@ -745,9 +745,11 @@ class AlertsTests(HassTestCase):
         await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(self.frigate.requests, [])
         # Saved without reloading the entry: the alerts waiting for the AI go on.
+        # Frigate's AI is set up in Frigate alone.
         await self.choose_phones([mine], alert_objects=["person", "car"])
         await self.hass.async_block_till_done(wait_background_tasks=True)
-        self.assertEqual([request[:2] for request in self.frigate.requests], [("GET", "config")])
+        self.assertEqual(self.frigate.requests, [])
+        self.assertIs(self.bridge_entry.state, ConfigEntryState.LOADED)
 
     async def test_unloading_the_bridge_stops_listening(self):
         await self.create_entry(name="Garage")
@@ -875,6 +877,11 @@ class AlertNotificationTests(HassTestCase):
         ):
             with self.subTest(raw=raw):
                 self.assertEqual(read_description(raw, "person"), expected)
+        # The same verdict from two providers (Gemini's compact JSON, Ollama's or
+        # OpenAI's spaced one) gives the same decision: no rule of one provider.
+        verdict = {"person": False, "delivery": False, "description": "Un reflet."}
+        self.assertEqual(read_description(json.dumps(verdict, separators=(",", ":")), "person"),
+                         read_description(json.dumps(verdict, indent=2) + "\n", "person"))
         # The verdict on an object is the field named after its label; none without it.
         for raw, label, expected in (
             ('{"person": false, "car": false, "description": "Un reflet."}', "car",

@@ -6,7 +6,8 @@ every phone (Home Assistant Companion app) chosen there, with the snapshot
 served by the Frigate integration. When Frigate's generative AI describes an
 object of a Netvue camera, the description goes to Home Assistant's logbook, on
 the camera, and replaces the text of the object's notification. A person's
-alert can wait for its description. The AI answers in JSON (docs/frigate.md),
+alert can wait for its description. The AI, set up in Frigate, may answer in
+JSON (docs/frigate.md),
 its verdict on an object in the field named after the object's label (Frigate
 publishes the labels apart): when it sees none of an alert's people, the alert
 is not sent, or withdrawn; a delivery rings even when its alert was held back.
@@ -277,23 +278,12 @@ async def async_setup_alerts(hass: HomeAssistant, entry: ConfigEntry) -> None:
             entry.async_create_background_task(hass, async_sync_frigate(hass, entry),
                                                f"{DOMAIN}_frigate_sync")
 
-    chosen = entry.options.get(CONF_ALERT_OBJECTS)
-
-    async def options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
-        # Saved without reloading the entry: the objects Frigate's AI checks follow.
-        nonlocal chosen
-        if (objects := entry.options.get(CONF_ALERT_OBJECTS)) != chosen:
-            chosen = objects
-            entry.async_create_background_task(hass, async_sync_frigate(hass, entry),
-                                               f"{DOMAIN}_frigate_sync")
-
     @callback
     def cancel_waits() -> None:
         for review in reviews.values():
             review.stop_waiting()
 
     entry.async_on_unload(cancel_waits)
-    entry.async_on_unload(entry.add_update_listener(options_updated))
     entry.async_on_unload(await mqtt.async_subscribe(hass, AVAILABLE_TOPIC, frigate_available))
     entry.async_on_unload(await mqtt.async_subscribe(hass, REVIEWS_TOPIC, review_received))
     entry.async_on_unload(await mqtt.async_subscribe(hass, EVENTS_TOPIC, object_received))
@@ -368,8 +358,8 @@ def in_alert_hours(options: dict, now: time) -> bool:
 
 
 def read_description(raw: str, label: str | None) -> tuple[str, bool, bool]:
-    """Text, object seen and delivery of a Frigate description: Gemini's JSON answer
-    (docs/frigate.md), else plain text with neither flag.
+    """Text, object seen and delivery of a Frigate description: the AI's JSON answer
+    (docs/frigate.md), whatever its provider, else plain text with neither flag.
 
     The verdict on the object is the field named after its label ("person" for a
     person); without it, or for an unknown label, the object counts as seen. Only
