@@ -35,7 +35,7 @@ Déroulement :
 
 Les chantiers #23 (pont qui gère ses caméras), #15 (liaison Frigate par le
 pont), #26 (IA réglée dans Frigate), #34 (marquage des faux positifs, BP1) et
-#25 (notifications, BP2) déplacent aussi des réglages. Chaque bascule se fait
+#25 (notifications, BP2, fait en 0.23.0) déplacent aussi des réglages. Chaque bascule se fait
 seule, après validation de son remplacement ; jusque-là l'emplacement actuel
 reste la seule source.
 
@@ -68,9 +68,9 @@ reste la seule source.
 | TURN Cloudflare | `data` de l'entrée (`turn_key_id`, `turn_api_token`), ou variables `NETVUE_CLOUDFLARE_TURN_*` de la stack | Pont, en mémoire seulement | #13 et #23 : à décider avec l'administration du pont | Ressaisir dans **Reconfigurer** |
 | Liaison Frigate | Sous-entrée (`frigate_offered`, `frigate_camera`) ; caméra et flux go2rtc écrits dans Frigate à l'ajout, `friendly_name` suivi | Configuration de Frigate | #15 : pont Go, liaison facultative et désactivée par défaut | Désactiver la liaison ne supprime rien dans Frigate |
 | IA de Frigate : objets, prompt, schéma JSON | Configuration de Frigate (écrite par Netvue Local jusqu'à 0.21 ; depuis 0.22.0, réglée par l'utilisateur) | Fournisseur choisi dans Frigate | #26 fait : l'intégration n'écrit plus, les réglages déjà écrits restent dans Frigate | Sauvegarder la configuration de Frigate avant la mise à jour |
-| Alertes : téléphones, caméras, objets, heures, absence, délai, attente IA, page | `options` de l'entrée (`alert_*`) | MQTT de Frigate, services `notify` | BP2 Frigate Smart Notifications (#25), seul ou avec BP1 (#34), dans le dépôt `ha-blueprints` ; SgtBatten sert de [comparaison](./alerts-comparison.md) | Options et `alerts.py` gardés jusqu'à validation |
-| « Fausse alerte » en sous-étiquette | Écrite dans l'événement Frigate par les alertes | Frigate, galerie (#33) | BP1 (#34), seul à écrire la marque et à confirmer par MQTT ; anciennes marques gardées pour la galerie | Couper l'ancien marquage avant d'activer BP1 |
-| Alertes de perte et retour du flux | Netvue Local, sans Frigate | Services `notify` | Conservées, hors BP2 (#25, #30) | — |
+| Alertes : téléphones, caméras, objets, heures, absence, délai, attente IA, page | `options` de l'entrée (`alert_*`) jusqu'à 0.22.0 | MQTT de Frigate, services `notify` | #25 fait (0.23.0) : BP2 « Frigate Smart Notifications » de [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints), seul ou avec BP1 (#34). L'intégration n'envoie plus rien | Options `alert_*` supprimées au premier chargement de 0.23.0 et non reprises de Netvue Local : régler BP2 |
+| « Fausse alerte » en sous-étiquette | Écrite dans l'objet Frigate par les alertes jusqu'à 0.22.0 | Frigate, galerie (#33) | BP1 (#34), seul à écrire la marque | Marques déjà écrites gardées dans Frigate |
+| Alertes de perte et retour du flux | Netvue Local et Netvue Bridge jusqu'à 0.22.0 | Services `notify` | Retirées en 0.23.0 : automatisation sur le capteur **Caméra indisponible** ([exemple](./home-assistant.md#exemple--alerte--caméra-indisponible-)) | — |
 | Variables du pont (`NETVUE_SUB_STREAM`, `NETVUE_SOURCE`…) | Stack Portainer | — | #16 : exemples publics, valeurs réelles dans le dépôt privé `mtx26-home-assistant/infrastructure` (#22) | Version précédente de la stack |
 
 Les entrées d'avant 0.6 (une par caméra, version 1) ne sont plus fusionnées

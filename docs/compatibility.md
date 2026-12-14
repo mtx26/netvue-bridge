@@ -35,7 +35,7 @@ Preuves :
 | Chrome, Edge, Firefox | Direct de l'interface web | MP4 fragmenté continu | Attendu | Non testé |
 | Safari, iOS | Direct de l'interface web | MP4 fragmenté continu, sans `Range` | Probablement refusé | Non testé |
 | Home Assistant OS (Supervisor) | Application du pont | Construction locale, réseau de l'hôte | Pont sous son propre utilisateur, caméra gardée au redémarrage | Supervisor simulé (`scripts/ha-app-check.sh`, #17) ; vrai HA OS non testé |
-| Blueprint SgtBatten 0.14.0.2y | Alertes Frigate classiques | MQTT `frigate/reviews` | Filtres confirmés, écarts listés | Synthétique, HA 2026.11.2 réel hors Internet ([alertes](./alerts-comparison.md#rejeu)) |
+| Blueprints BP1 et BP2 ([`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints)) | Faux positifs et alertes Frigate sur les téléphones (Netvue Bridge n'en envoie plus depuis 0.23.0) | MQTT et API de Frigate | Toute caméra de Frigate, sans lien avec Netvue Bridge | Tests du dépôt `ha-blueprints` ; non essayé ici |
 | Clients qui exigent ONVIF | Profils ONVIF | Sortie `onvif` d'un go2rtc qui lit le pont | Possible, sans micro ni découverte automatique (voir plus bas) | Doc tierce |
 
 ## Reproduire un essai

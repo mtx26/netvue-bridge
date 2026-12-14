@@ -202,14 +202,28 @@ champs) et #34 BP1 (marquage et confirmation MQTT), dans `ha-blueprints`.
 SgtBatten reste la référence de comparaison ; les résultats ci-dessous sont
 conservés.
 
-- [Tableau des écarts](../docs/alerts-comparison.md) avec le blueprint
-  0.14.0.2y (`Stable.yaml` lu), avec le niveau de preuve de chaque ligne.
-- Décision :
+- Tableau des écarts avec le blueprint 0.14.0.2y (`Stable.yaml` lu), avec
+  le niveau de preuve de chaque ligne (`docs/alerts-comparison.md`, retiré en
+  0.23.0, dans l'historique Git).
+- Décision, remplacée par le retrait ci-dessous :
   - le blueprint pour les alertes classiques ;
   - dans l'intégration : verdict JSON, retrait d'une fausse alerte, attente
     bornée de l'IA, livraison prioritaire et alertes de perte de flux.
-- Aucune bascule. Rejeu MQTT synthétique du blueprint fait (section Rejeu de
-  la comparaison).
+- Rejeu MQTT synthétique du blueprint SgtBatten fait.
+
+Retrait des alertes de l'intégration (14/12, 0.23.0) : BP2, publié dans
+`ha-blueprints`, envoie désormais les alertes, et l'intégration plus aucune
+notification. Retirés : `alerts.py` (revues, objets et descriptions de
+Frigate par MQTT, notifications, journal, sous-étiquettes `fausse alerte`,
+alertes « caméra hors ligne »), le formulaire d'options, ses traductions et
+`docs/alerts-comparison.md`, devenu sans objet. Les options `alert_*` des
+entrées existantes sont supprimées au premier chargement (les autres
+gardées) et la migration depuis `netvue_local` ne les reprend plus ; pas de
+version d'entrée, le projet n'en a pas pour Netvue Bridge. Seul l'abonnement
+MQTT à `frigate/available` reste, déplacé dans `frigate.py` : il retrouve les
+noms des caméras à chaque démarrage de Frigate. Testé hors ligne (chargement
+d'une entrée avec d'anciennes options, migration 0.21.0, démarrage de
+Frigate) ; à faire : régler BP2 en production après la mise à jour.
 
 ## #29 — Guides français et anglais (début)
 

@@ -234,7 +234,8 @@ Vérifier ensuite l'image de l'entité caméra, le capteur **Caméra indisponibl
 
 Frigate démarre sans caméra ni MQTT. Suivre sa
 [mise en route](./frigate.md#mise-en-route) : broker MQTT, intégration MQTT de
-HA, intégration Frigate puis, au choix, alertes sur les téléphones.
+HA, intégration Frigate puis, au choix, alertes sur les téléphones avec le
+blueprint BP2 de [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
 
 ## Mettre à jour
 
@@ -306,7 +307,8 @@ redirige) et l'image reste `ghcr.io/mtx26/netvue-bridge-go`. Le passage est
 3. **Paramètres → Appareils et services → Ajouter une intégration → Netvue
    Bridge** : l'assistant trouve l'entrée Netvue Local et propose de la
    migrer. Il reprend l'entrée, les caméras, les appareils et leurs noms, les
-   `entity_id` et leurs réglages, les options d'alertes et TURN. Automatisations, tableaux de bord et historique continuent de
+   `entity_id` et leurs réglages, et TURN (les options d'alertes ne sont pas
+   reprises : voir [Frigate](./frigate.md#alertes-sur-les-téléphones)). Automatisations, tableaux de bord et historique continuent de
    fonctionner ; les sessions du pont et les flux lus par Frigate ne
    s'arrêtent pas.
 4. Après la migration, supprimer le dossier `custom_components/netvue_local`

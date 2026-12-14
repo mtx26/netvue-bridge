@@ -17,7 +17,8 @@ Caméras Netvue ──(LAN, protocole Netvue)──► Pont Go netvue-bridge
 
 Le pont se comporte comme une caméra IP RTSP standard ; l'intégration
 **Netvue Bridge** ajoute les caméras, expose leur état et fournit le relais
-TURN pour l'accès distant.
+TURN pour l'accès distant. Les alertes sur les téléphones viennent du
+blueprint BP2 de [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
 
 ## Démarrage rapide
 

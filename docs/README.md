@@ -11,7 +11,7 @@ localement, sans cloud, dans Home Assistant et Frigate.
 | [Installation](./installation.md) | Déployer la stack Portainer, installer Netvue Bridge par HACS, ajouter les caméras, mettre à jour |
 | [Utilisation dans Home Assistant](./home-assistant.md) | Gérer les caméras, comprendre les entités et le diagnostic, regarder et parler, créer une alerte |
 | [Accès distant (TURN)](./acces-distant.md) | Utiliser le micro et la vidéo hors du domicile avec Cloudflare TURN |
-| [Frigate](./frigate.md) | Détection d'objets, enregistrement et relecture |
+| [Frigate](./frigate.md) | Détection d'objets, enregistrement et relecture ; alertes sur les téléphones avec le blueprint BP2 de [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints) |
 | [Dépannage](./depannage.md) | Trouver la cause d'un problème à partir du symptôme, lire les journaux |
 | [English guide](./en/README.md) | Installation paths, generative AI choices and licence, in English |
 
@@ -24,7 +24,6 @@ localement, sans cloud, dans Home Assistant et Frigate.
 | [Tests et développement](./testing.md) | Compiler, lancer les tests Go et HA (y compris avec Docker), simulateur, CI |
 | [Migration des réglages](./migration.md) | Où vit chaque réglage, où il ira, comment revenir en arrière |
 | [Compatibilité](./compatibility.md) | Logiciels qui lisent, enregistrent ou exploitent les flux, et niveau de preuve |
-| [Alertes et blueprint SgtBatten](./alerts-comparison.md) | Écarts fonction par fonction et décision (#25) |
 | [Roadmap](./roadmap.md) | Ce qui est fait, testé, validé en réel ou à faire |
 | [Schémas UML](../uml/README.md) | Diagrammes d'architecture et de séquence |
 | [AGENTS.md](../AGENTS.md) | Règles de contribution communes |
