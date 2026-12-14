@@ -152,6 +152,37 @@ tous les lecteurs distants : pour le révoquer, changer le jeton du pont, puis
 le ressaisir dans Home Assistant. Un lecteur qui ne demande pas le
 backchannel ne prend pas le micro.
 
+Exemples génériques, pour une caméra dont le flux s'appelle `front`. Sur la
+machine du pont, l'adresse est `127.0.0.1`, sans identifiants ; ailleurs,
+`netvue:<mot de passe>@<IPv4 du pont>`.
+
+Frigate (la même caméra que celle que Netvue Local propose, validée en
+réel) :
+
+```yaml
+cameras:
+  front:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/front_sd
+          roles: [detect]
+        - path: rtsp://127.0.0.1:8554/front
+          roles: [record]
+      output_args:
+        record: preset-record-generic-audio-copy
+    detect:
+      width: 640
+      height: 360
+      fps: 5
+```
+
+go2rtc autonome (documentation de go2rtc, non essayé avec le pont) :
+
+```yaml
+streams:
+  front: rtsp://127.0.0.1:8554/front
+```
+
 ## 3. Installer Netvue Local avec HACS
 
 1. **HACS → Intégrations → ⋮ → Dépôts personnalisés** : ajouter

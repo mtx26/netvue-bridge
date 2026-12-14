@@ -43,6 +43,18 @@ Diagnostic : **Pont Netvue indisponible**.
 HA réessaie automatiquement la mise en place de l'entrée tant que le pont ne
 répond pas. Une panne de l'API ne masque pas un flux RTSP encore actif.
 
+### Connexion refusée : 401, 421
+
+- **API, 401** : le pont a un jeton (`NETVUE_API_TOKEN_FILE`) et la requête
+  ne le porte pas, ou pas le bon. Dans HA, **Reconfigurer → Connexion au
+  pont**. Dans l'interface web, se reconnecter.
+- **API, 421** : le pont n'a pas de jeton et la requête ne vise pas
+  `127.0.0.1`, `localhost` ou `[::1]`. Utiliser l'une de ces adresses, ou
+  donner un jeton au pont pour l'ouvrir au réseau.
+- **RTSP, 401** : un lecteur hors de la machine du pont doit donner
+  l'utilisateur `netvue` et le mot de passe dérivé du jeton
+  ([installation](./installation.md#variante--lecteur-ou-enregistreur-sur-une-autre-machine)).
+
 ### Le port 8554 est pris / le pont s'arrête au démarrage
 
 L'ancien service `mediamtx` d'une stack antérieure occupe le port. Le pont

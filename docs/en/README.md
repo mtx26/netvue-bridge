@@ -92,6 +92,43 @@ printf 'netvue-bridge rtsp' | openssl dgst -sha256 -hmac "$(tr -d '[:space:]' < 
 
 This password lets a reader play the streams, never administer the bridge.
 
+Generic examples for a stream named `front` (on the bridge's host, use
+`127.0.0.1` without credentials; elsewhere,
+`netvue:<password>@<bridge IPv4>`). Frigate, as Netvue Local offers the
+camera (validated on real cameras):
+
+```yaml
+cameras:
+  front:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/front_sd
+          roles: [detect]
+        - path: rtsp://127.0.0.1:8554/front
+          roles: [record]
+      output_args:
+        record: preset-record-generic-audio-copy
+    detect:
+      width: 640
+      height: 360
+      fps: 5
+```
+
+Standalone go2rtc (from go2rtc's documentation, not tried with the bridge):
+
+```yaml
+streams:
+  front: rtsp://127.0.0.1:8554/front
+```
+
+**Quality**: each camera has an HD stream (the camera's resolution, with sound) and an SD
+sub-stream `_sd` (360p, no sound) for detection. On a weak Wi-Fi link, add
+the camera in SD only: one 360p stream then serves both.
+
+**Audio**: the camera's sound comes with the HD stream. The microphone goes
+through Home Assistant's player (Labs → Two-way audio, HTTPS). The camera is
+half-duplex, and only Vigil cameras are confirmed.
+
 ## 4. Frigate and optional generative AI
 
 Frigate reads the `_sd` stream for detection and the main stream for
@@ -116,6 +153,12 @@ are the same in any language).
   token right for a remote bridge?
 - **Camera stays connecting**: is its IPv4 right? Is another app session
   open? The cameras accept a limited number of sessions.
+- **Refused, 401**: the bridge has a token and the request lacks it. Enter
+  it again in Home Assistant (**Reconfigure → Connection to the bridge**),
+  or log in again in the web interface. An RTSP reader on another machine
+  needs the user `netvue` and the password above.
+- **Refused, 421**: the bridge has no token and was called by a name other
+  than `127.0.0.1`, `localhost` or `[::1]`.
 - **Logs**: `docker logs <bridge container>`.
 
 The French [troubleshooting page](../depannage.md) goes from symptom to
@@ -123,8 +166,18 @@ cause.
 
 ## Updates and rollback
 
-- **Bridge**: pin an image tag, `ghcr.io/mtx26/netvue-bridge-go:<tag>`.
-- **Netvue Local**: HACS can reinstall an earlier release.
+- **Channels**:
+  - `latest` and `X.Y.Z` are stable releases, published from a `vX.Y.Z` tag
+    together with the GitHub release that HACS offers;
+  - `edge` and `sha-<commit>` follow `main`.
+  - Bridge and integration of the same `X.Y.Z` go together; a newer bridge
+    works too.
+- **Bridge**: to stay on a version or go back, set
+  `ghcr.io/mtx26/netvue-bridge-go:X.Y.Z`. Before the stable channel, use
+  `sha-<commit of the tag>`.
+- **Netvue Local**: in HACS, **Redownload** and pick the version, then
+  restart Home Assistant.
+- Details: [installation.md](../installation.md#versions-et-vérification).
 - See [migration.md](../migration.md) for where each setting lives.
 
 ## Licence
