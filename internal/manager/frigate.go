@@ -18,8 +18,9 @@ import (
 )
 
 // The Frigate link (#15): with NETVUE_FRIGATE_URL, the bridge adds to Frigate
-// the cameras the user chose ("link"), or takes on one already there under
-// the camera's stream name ("adopt"), then keeps its name in Frigate
+// the cameras the user chose ("link"), or takes on the Frigate camera already
+// named after the stream or reading it ("adopt", such as one Home Assistant
+// added under its own key), then keeps its name in Frigate
 // (friendly_name). It never changes anything else in Frigate, never removes
 // anything, and writes only after reading Frigate's configuration: its
 // PUT /api/config/set merges without any conflict check (phase 77).
@@ -39,7 +40,8 @@ const (
 var frigateRetryDelay = time.Minute
 
 // FrigateStatus is a camera's link to Frigate. Key, the camera's name in
-// Frigate, is its stream name: neither its address nor its name changes it.
+// Frigate, is its stream name, or the adopted camera's: neither its address
+// nor its name changes it. An adopted camera's key is "" until it is found.
 type FrigateStatus struct {
 	Mode  string `json:"mode"`
 	Key   string `json:"key"`
@@ -139,13 +141,17 @@ func bridgePath(source any) string {
 	return parsed.Path
 }
 
-// readerOf names the Frigate camera, or else the go2rtc stream, that reads the
-// bridge stream or its sub-stream; "" if none does.
-func (config *frigateConfig) readerOf(stream string) string {
-	reads := func(source any) bool {
+func readsStream(stream string) func(source any) bool {
+	return func(source any) bool {
 		path := bridgePath(source)
 		return path == "/"+stream || path == "/"+stream+subStreamSuffix
 	}
+}
+
+// cameraReading names the Frigate camera that reads the bridge stream or its
+// sub-stream; "" if none does.
+func (config *frigateConfig) cameraReading(stream string) string {
+	reads := readsStream(stream)
 	for _, key := range slices.Sorted(maps.Keys(config.Cameras)) {
 		for _, input := range config.Cameras[key].FFmpeg.Inputs {
 			if reads(input.Path) {
@@ -153,6 +159,16 @@ func (config *frigateConfig) readerOf(stream string) string {
 			}
 		}
 	}
+	return ""
+}
+
+// readerOf names the Frigate camera, or else the go2rtc stream, that reads the
+// bridge stream or its sub-stream; "" if none does.
+func (config *frigateConfig) readerOf(stream string) string {
+	if key := config.cameraReading(stream); key != "" {
+		return key
+	}
+	reads := readsStream(stream)
 	for _, key := range slices.Sorted(maps.Keys(config.Go2RTC.Streams)) {
 		sources, isList := config.Go2RTC.Streams[key].([]any)
 		if !isList {
@@ -205,8 +221,8 @@ func frigateCamera(name, stream, quality string, subStream bool) map[string]any 
 
 // frigateTarget is a camera to link, as it was when the pass began.
 type frigateTarget struct {
-	session   *cameraSession
-	mode, key string
+	session           *cameraSession
+	mode, key, stream string
 	// name is the camera's name; written, the last name the bridge gave it in
 	// Frigate, "" until the link is made: then the key is not the bridge's.
 	name, written string
@@ -216,7 +232,15 @@ type frigateTarget struct {
 
 // plan decides, from Frigate's configuration, the camera's state and the one
 // write it needs, if any. Problems are codes for Home Assistant and the page.
-func (target frigateTarget) plan(config *frigateConfig) (state, problem string, write map[string]any) {
+func (target *frigateTarget) plan(config *frigateConfig) (state, problem string, write map[string]any) {
+	if target.key == "" {
+		// Adopted: the camera named after the stream, or else the one reading it.
+		if _, named := config.Cameras[target.stream]; named {
+			target.key = target.stream
+		} else if target.key = config.cameraReading(target.stream); target.key == "" {
+			return frigateConflict, "not_in_frigate", nil
+		}
+	}
 	camera, present := config.Cameras[target.key]
 	if !present {
 		_, streamNamed := config.Go2RTC.Streams[target.key]
@@ -234,7 +258,7 @@ func (target frigateTarget) plan(config *frigateConfig) (state, problem string, 
 			"requires_restart": 1,
 			"update_topic":     "config/cameras/" + target.key + "/add",
 			"config_data": map[string]any{"cameras": map[string]any{
-				target.key: frigateCamera(target.name, target.key, target.quality, target.subStream),
+				target.key: frigateCamera(target.name, target.stream, target.quality, target.subStream),
 			}},
 		}
 	}
@@ -292,7 +316,7 @@ func (manager *Manager) syncFrigate(ctx context.Context) bool {
 	for _, session := range manager.cameras {
 		if session.Frigate.Mode != "" {
 			targets = append(targets, frigateTarget{
-				session: session, mode: session.Frigate.Mode, key: session.StreamName,
+				session: session, mode: session.Frigate.Mode, key: session.Frigate.Key, stream: session.StreamName,
 				name: session.frigateName(), written: session.frigateWritten, quality: session.Quality,
 				subStream: manager.runSubStream != nil && session.Quality == qualityHD,
 			})
@@ -313,6 +337,9 @@ func (manager *Manager) syncFrigate(ctx context.Context) bool {
 	answered := true
 	for _, target := range targets {
 		state, problem, write := target.plan(&config)
+		if target.key != "" && target.key != target.session.Frigate.Key {
+			manager.setFrigateKey(target)
+		}
 		written := ""
 		if write != nil {
 			if err := client.call(ctx, http.MethodPut, "config/set", write, nil); err != nil {
@@ -371,6 +398,22 @@ func (manager *Manager) setFrigateState(target frigateTarget, state, problem, wr
 	}
 }
 
+// setFrigateKey records the key an adopted camera was found under, unless the
+// camera changed meanwhile.
+func (manager *Manager) setFrigateKey(target frigateTarget) {
+	manager.mu.Lock()
+	session := target.session
+	current := manager.cameras[session.Host] == session && session.Frigate.Mode == target.mode &&
+		session.Frigate.Key == "" && !manager.closed
+	if current {
+		session.Frigate.Key = target.key
+	}
+	manager.mu.Unlock()
+	if current {
+		manager.saveCameras()
+	}
+}
+
 // frigateName is the camera's name in Frigate.
 func (session *cameraSession) frigateName() string {
 	if session.Name != "" {
@@ -380,9 +423,13 @@ func (session *cameraSession) frigateName() string {
 }
 
 // setFrigateModeLocked applies a camera's link mode and asks for a pass; ""
-// forgets the link, without removing anything from Frigate.
-func (manager *Manager) setFrigateModeLocked(session *cameraSession, mode string) {
-	session.Frigate.Mode, session.Frigate.Key, session.Frigate.Error = mode, session.StreamName, ""
+// forgets the link, without removing anything from Frigate. key is the key
+// found earlier for this mode, if any.
+func (manager *Manager) setFrigateModeLocked(session *cameraSession, mode, key string) {
+	if key == "" && mode == frigateLink {
+		key = session.StreamName
+	}
+	session.Frigate.Mode, session.Frigate.Key, session.Frigate.Error = mode, key, ""
 	switch {
 	case mode == "":
 		session.Frigate.State, session.frigateWritten = frigateOff, ""

@@ -319,6 +319,40 @@ func TestFrigateAdoptWritesOnlyTheFriendlyName(t *testing.T) {
 	wantFrigateWrites(t, frigate, 1)
 }
 
+// A camera Home Assistant added keeps its key, named after the camera, when
+// the bridge adopts it, also after the bridge restarts.
+func TestFrigateAdoptKeepsTheKeyOfTheCameraReadingTheStream(t *testing.T) {
+	frigate, frigateURL := newFakeFrigate(t, `{"cameras": {"entree": {"friendly_name": "Entrée",
+		"ffmpeg": {"inputs": [{"path": "rtsp://127.0.0.1:8554/netvue_192_168_10_20_sd", "roles": ["detect"]},
+			{"path": "rtsp://127.0.0.1:8554/netvue_192_168_10_20", "roles": ["record"]}]}}}}`)
+	file := filepath.Join(t.TempDir(), "cameras.json")
+	manager := newFrigateManager(t, frigateURL, file)
+	request(t, manager.Handler(), http.MethodPost, "/api/v1/cameras",
+		`{"host":"192.168.10.20","stream_name":"netvue_192_168_10_20","name":"Entrée","frigate":"adopt"}`,
+		http.StatusAccepted)
+	if state := waitFrigateState(t, manager, "192.168.10.20", frigateLinked); state.Key != "entree" {
+		t.Fatalf("Frigate link = %+v, want the key entree", state)
+	}
+	wantFrigateWrites(t, frigate, 0)
+	request(t, manager.Handler(), http.MethodPost, "/api/v1/cameras",
+		`{"host":"192.168.10.20","stream_name":"netvue_192_168_10_20","name":"Entrée principale"}`,
+		http.StatusOK)
+	waitFrigateState(t, manager, "192.168.10.20", frigatePending)
+	waitFrigateState(t, manager, "192.168.10.20", frigateLinked)
+	writes := wantFrigateWrites(t, frigate, 1)
+	if want := map[string]any{"entree": map[string]any{"friendly_name": "Entrée principale"}}; !reflect.DeepEqual(
+		writes[0]["body"].(map[string]any)["config_data"].(map[string]any)["cameras"], want) {
+		t.Fatalf("Frigate write = %v, want %v", writes[0], want)
+	}
+
+	restarted := newFrigateManager(t, frigateURL, file)
+	restarted.restoreCameras()
+	if state := waitFrigateState(t, restarted, "192.168.10.20", frigateLinked); state.Key != "entree" {
+		t.Fatalf("Frigate link after a restart = %+v", state)
+	}
+	wantFrigateWrites(t, frigate, 1)
+}
+
 func TestFrigateLinkWaitsForAnUnavailableFrigate(t *testing.T) {
 	previous := frigateRetryDelay
 	frigateRetryDelay = 20 * time.Millisecond

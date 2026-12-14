@@ -44,8 +44,8 @@ type addCameraRequest struct {
 	// camera's unchanged.
 	Name    *string `json:"name"`
 	Frigate *string `json:"frigate"`
-	// frigateWritten, restored from the saved cameras.
-	frigateWritten string
+	// frigateWritten and frigateKey, restored from the saved cameras.
+	frigateWritten, frigateKey string
 }
 
 func (manager *Manager) Handler() http.Handler {

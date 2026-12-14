@@ -440,11 +440,11 @@ func (manager *Manager) addCamera(request addCameraRequest, managedBy string) (C
 			if request.Name != nil && *request.Name != existing.Name {
 				existing.Name = *request.Name
 				if existing.Frigate.Mode != "" {
-					manager.setFrigateModeLocked(existing, existing.Frigate.Mode)
+					manager.setFrigateModeLocked(existing, existing.Frigate.Mode, existing.Frigate.Key)
 				}
 			}
 			if request.Frigate != nil && *request.Frigate != existing.Frigate.Mode {
-				manager.setFrigateModeLocked(existing, *request.Frigate)
+				manager.setFrigateModeLocked(existing, *request.Frigate, "")
 			}
 		}
 		return existing.snapshot(time.Now()), false, nil
@@ -467,7 +467,7 @@ func (manager *Manager) addCamera(request addCameraRequest, managedBy string) (C
 		mode = *request.Frigate
 	}
 	// The pass it asks for waits for manager.mu: the camera is in manager.cameras by then.
-	manager.setFrigateModeLocked(session, mode)
+	manager.setFrigateModeLocked(session, mode, request.frigateKey)
 	discovery, discovered := manager.discovered[host]
 	if discovered {
 		manager.applyDiscoveryResultLocked(session, discovery)
@@ -548,8 +548,10 @@ type savedCamera struct {
 	ManagedBy  string `json:"managed_by,omitempty"`
 	Name       string `json:"name,omitempty"`
 	Frigate    string `json:"frigate,omitempty"`
-	// FrigateName is the last name the bridge gave the camera in Frigate.
+	// FrigateName is the last name the bridge gave the camera in Frigate,
+	// under FrigateKey.
 	FrigateName string `json:"frigate_name,omitempty"`
+	FrigateKey  string `json:"frigate_key,omitempty"`
 }
 
 // saveCameras lets a restarted bridge serve Frigate before Home Assistant is
@@ -565,7 +567,7 @@ func (manager *Manager) saveCameras() {
 	for _, session := range manager.cameras {
 		saved = append(saved, savedCamera{Host: session.Host, StreamName: session.StreamName,
 			Quality: session.Quality, ManagedBy: session.ManagedBy, Name: session.Name,
-			Frigate: session.Frigate.Mode, FrigateName: session.frigateWritten})
+			Frigate: session.Frigate.Mode, FrigateName: session.frigateWritten, FrigateKey: session.Frigate.Key})
 	}
 	manager.mu.RUnlock()
 	sort.Slice(saved, func(i, j int) bool { return saved[i].Host < saved[j].Host })
@@ -600,7 +602,8 @@ func (manager *Manager) restoreCameras() {
 	}
 	for _, camera := range saved {
 		request := addCameraRequest{Host: camera.Host, StreamName: camera.StreamName, Quality: camera.Quality,
-			Name: &camera.Name, Frigate: &camera.Frigate, frigateWritten: camera.FrigateName}
+			Name: &camera.Name, Frigate: &camera.Frigate, frigateWritten: camera.FrigateName,
+			frigateKey: camera.FrigateKey}
 		if _, _, err := manager.addCamera(request, camera.ManagedBy); err != nil {
 			slog.Warn("Unable to restore a saved camera", "camera", camera.Host, "error", err)
 		}
