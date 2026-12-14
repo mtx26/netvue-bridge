@@ -1,8 +1,8 @@
 """Client of the Netvue Bridge's API, on this host unless the entry names another.
 
-Adding and deleting a camera are idempotent on the bridge; the coordinator
-reconciles the bridge with the configured cameras at each update, so a lost or
-late request is corrected at the next one.
+The bridge holds the list of cameras: Home Assistant follows it at each
+update, and sends it the cameras added, changed or removed in Home Assistant.
+Adding and deleting a camera are idempotent on the bridge.
 """
 
 import asyncio
@@ -24,8 +24,6 @@ API_URL = "http://127.0.0.1:8765"
 # Revision of the bridge's code (status "revision") this integration was written
 # with: the bridge raises it with every change, and CI keeps both equal.
 BRIDGE_REVISION = 3
-# A camera added in the bridge's web interface: Home Assistant leaves it alone.
-MANAGED_BY_WEB = "web"
 REQUEST_TIMEOUT = 5
 DISCOVERY_TIMEOUT = 30
 
@@ -222,6 +220,8 @@ class BridgeStatus(NamedTuple):
     revision: int | None
     # NETVUE_FRIGATE_URL is set: the bridge adds and renames the cameras in Frigate.
     frigate_link: bool = False
+    # Changes when the bridge loses its data, or is another one; None before 0.24.
+    instance_id: str | None = None
 
 
 async def async_get_status(
@@ -233,28 +233,35 @@ async def async_get_status(
             isinstance(camera, dict) and isinstance(camera.get("host"), str)
             for camera in cameras):
         raise BridgeError("Bridge returned an invalid status")
-    version, revision = data.get("version"), data.get("revision")
+    version, revision, instance = data.get("version"), data.get("revision"), data.get("instance_id")
     return BridgeStatus(
         {camera["host"]: camera for camera in cameras},
         version if isinstance(version, str) else None,
         revision if type(revision) is int else None,
         data.get("frigate_link") is True,
+        instance if isinstance(instance, str) and instance else None,
     )
 
 
 async def async_add_camera(
     hass: HomeAssistant, host: str, stream_name: str, quality: str,
-    frigate: dict[str, str] | None = None,
-) -> SessionStatus:
-    """Start the camera's session; an existing session is returned unchanged,
-    but for the name and Frigate link mode in `frigate`, given to a bridge that
-    links Frigate itself."""
-    camera = {"host": host, "stream_name": stream_name, **(frigate or {})}
-    if quality != QUALITY_HD:
-        # Only then: a bridge older than the setting refuses the field.
-        camera["quality"] = quality
+    settings: dict[str, str] | None = None,
+) -> dict:
+    """Add the camera and start its session; an existing identical one only takes
+    the name and Frigate link mode in `settings`. Returns the bridge's camera."""
+    camera = {"host": host, "stream_name": stream_name, "quality": quality, **(settings or {})}
     _, data = await async_request(hass, "POST", "cameras", ok=(200, 202), json=camera)
-    return parse_camera(data, host, stream_name)
+    parse_camera(data, host, stream_name)
+    return data
+
+
+async def async_update_camera(hass: HomeAssistant, host: str, stream_name: str,
+                              changes: dict[str, str]) -> dict:
+    """Change the address, quality, name or Frigate link mode of the camera at
+    host, in place: its stream stays. Returns the bridge's camera."""
+    _, data = await async_request(hass, "PATCH", f"cameras/{quote(host, safe='.')}", json=changes)
+    parse_camera(data, changes.get("host", host), stream_name)
+    return data
 
 
 async def async_stop_camera(hass: HomeAssistant, host: str) -> None:

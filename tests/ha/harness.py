@@ -51,6 +51,9 @@ class FakeBridge:
         # What the camera at an address advertises, read again by a new session.
         self._advertised: dict[str, dict] = {}
         self.added: list[dict] = []  # bodies of the camera additions
+        self.updated: list[tuple[str, dict]] = []  # address and body of the camera changes
+        # Status "instance_id": a new one stands for a bridge that lost its data.
+        self.instance_id = "bridge-1"
         self.discovered: list[str | dict] = []
         self.requests: list[tuple[str, str]] = []
         self.status_override: int | None = None
@@ -92,6 +95,7 @@ class FakeBridge:
         app.router.add_get(base + "/{host}", self._get)
         app.router.add_post(base + "/{host}/start", self._start)
         app.router.add_post(base + "/{host}/stop", self._stop)
+        app.router.add_patch(base + "/{host}", self._update)
         app.router.add_delete(base + "/{host}", self._delete)
         self._runner = web.AppRunner(app)
         await self._runner.setup()
@@ -99,9 +103,11 @@ class FakeBridge:
 
     def restart(self) -> None:
         """Simulate a bridge restart: it starts the cameras of its cameras file again
-        (address, stream name, quality), but loses TURN, kept in memory only."""
+        (address, stream name, quality, name, Frigate link), but loses TURN, kept in
+        memory only."""
         self.cameras = {
-            host: {key: camera[key] for key in ("host", "stream_name", "quality", "rtsp_url")}
+            host: {key: camera[key] for key in ("host", "stream_name", "quality", "rtsp_url",
+                                                "name", "frigate") if key in camera}
             | {"state": "supervising"}
             for host, camera in self.cameras.items()}
         self.webrtc_config = {"enabled": False, "key_id": "", "token_configured": False}
@@ -121,7 +127,7 @@ class FakeBridge:
     async def _status(self, request):
         return self._forced(request) or web.json_response(
             {"cameras": [self.cameras[host] for host in sorted(self.cameras)],
-             "frigate_link": self.frigate_link, **self.version})
+             "frigate_link": self.frigate_link, "instance_id": self.instance_id, **self.version})
 
     async def _discovery(self, request):
         return self._forced(request) or web.json_response(
@@ -172,9 +178,8 @@ class FakeBridge:
         data.setdefault("quality", "hd")
         link = {key: data.pop(key) for key in ("name", "frigate") if key in data}
         if (existing := self.cameras.get(data["host"])) is not None:
-            if (existing["stream_name"], existing["quality"]) != (data["stream_name"], data["quality"]):
+            if (existing["stream_name"], existing.get("quality", "hd")) != (data["stream_name"], data["quality"]):
                 return web.json_response({"error": "conflict"}, status=409)
-            existing.pop("managed_by", None)  # an API client takes a web camera over
             self._link(existing, link)
             return web.json_response(existing)
         if any(camera["stream_name"] == data["stream_name"] for camera in self.cameras.values()):
@@ -195,6 +200,38 @@ class FakeBridge:
                                  else {"mode": mode, "key": key, "state": "linked"})
         else:
             camera["frigate"] = {"mode": "", "key": "", "state": "off"}
+
+    async def _update(self, request):
+        if (forced := self._forced(request)) is not None:
+            return forced
+        host = request.match_info["host"]
+        data = await request.json()
+        self.updated.append((host, dict(data)))
+        # Like Manager.UpdateCamera: in place, the stream kept; 409 on a taken address.
+        if (camera := self.cameras.get(host)) is None:
+            return web.json_response({"error": "camera not found"}, status=404)
+        if set(data) - {"host", "quality", "name", "frigate"}:
+            return web.json_response({"error": "invalid camera request"}, status=400)
+        new_host = data.get("host", host)
+        if new_host != host and new_host in self.cameras:
+            return web.json_response({"error": "conflict"}, status=409)
+        if new_host != host:
+            # Learnt again from the camera at the new address.
+            del self.cameras[host]
+            for key in ("metadata", "connection_port", "health"):
+                camera.pop(key, None)
+            camera.update(host=new_host, **self._advertised.pop(new_host, {}))
+        camera["quality"] = data.get("quality", camera.get("quality", "hd"))
+        self._link(camera, {key: data[key] for key in ("name", "frigate") if key in data})
+        self.cameras[new_host] = camera
+        return web.json_response(camera)
+
+    def add(self, host: str, stream_name: str, **fields) -> None:
+        """A camera added in the bridge's web page."""
+        self.cameras[host] = {"host": host, "stream_name": stream_name, "quality": "hd",
+                              "rtsp_url": f"rtsp://127.0.0.1:8554/{stream_name}",
+                              "state": "supervising", "frigate": {"mode": "", "state": "off"},
+                              **fields}
 
     async def _get(self, request):
         if (forced := self._forced(request)) is not None:

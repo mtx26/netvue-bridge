@@ -91,7 +91,7 @@
             "frigate": "Add to Frigate"
           },
           "data_description": {
-            "name": "Name of the camera device in Home Assistant.",
+            "name": "Name of the camera, the same in the bridge, Home Assistant and Frigate (64 characters at most).",
             "host": "Private IPv4 address (192.168.x.y, 10.x.y.z or 172.16–31.x.y). A fixed DHCP lease is recommended.",
             "quality": "HD: 1080p. SD only: 360p for every stream (live, recording, detection), about five times less data, for a camera whose Wi-Fi drops in HD.",
             "frigate": "Frigate detects and records this camera: Netvue Bridge adds it to Frigate once (or the bridge does, when it links Frigate). Unchecked, nothing is added; nothing is ever removed from Frigate."
@@ -107,7 +107,7 @@
             "frigate": "Add to Frigate"
           },
           "data_description": {
-            "name": "Name of the camera device in Home Assistant.",
+            "name": "Name of the camera, the same in the bridge, Home Assistant and Frigate (64 characters at most).",
             "host": "Private IPv4 address (192.168.x.y, 10.x.y.z or 172.16–31.x.y). A fixed DHCP lease is recommended.",
             "quality": "HD: 1080p. SD only: 360p for every stream (live, recording, detection), about five times less data, for a camera whose Wi-Fi drops in HD.",
             "frigate": "Frigate detects and records this camera: Netvue Bridge adds it to Frigate once (or the bridge does, when it links Frigate). Unchecked, nothing is added; nothing is ever removed from Frigate."
@@ -119,7 +119,8 @@
         "invalid_name": "Enter a name.",
         "already_configured": "This camera is already configured.",
         "discovery_failed": "The bridge could not search the network: type the camera address.",
-        "no_cameras": "No new camera found on the network: type its address."
+        "no_cameras": "No new camera found on the network: type its address.",
+        "cannot_connect": "The Netvue bridge did not take the change: check that it is running and up to date."
       },
       "abort": {
         "already_configured": "This camera is already configured.",
@@ -201,7 +202,7 @@
   "issues": {
     "bridge_outdated": {
       "title": "Netvue bridge outdated",
-      "description": "The Netvue bridge is older than this version of its Home Assistant integration, which may need features it lacks. In Portainer, update the stack with **Re-pull image** enabled (the Netvue Bridge documentation: Installation > Updating)."
+      "description": "The Netvue bridge is older than this version of its Home Assistant integration, which needs features it lacks: until then, Home Assistant shows its cameras but no longer follows its list, and changes or removes nothing there. In Portainer, update the stack with **Re-pull image** enabled (the Netvue Bridge documentation: Installation > Updating)."
     },
     "frigate_refused": {
       "title": "{camera} not added to Frigate",

@@ -1,7 +1,7 @@
 """Netvue Bridge: Home Assistant side of the local Netvue bridge.
 
 One config entry stands for the bridge (with the optional Cloudflare TURN key);
-each camera is one of its config subentries.
+each camera of the bridge is one of its config subentries.
 """
 
 import logging
@@ -12,8 +12,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 
-from .bridge_api import BridgeError, async_delete_camera, bridge_address
-from .const import CONF_HOST, DOMAIN
+from .bridge_api import BridgeError, async_delete_camera
+from .const import CONF_STREAM_NAME, DOMAIN
 from .coordinator import NetvueCoordinator, async_apply_turn, entry_settings
 from .frigate import async_add_to_frigate, async_listen_frigate_start, async_listen_renames
 from .migration import MigrationConflict, async_finish as async_finish_migration, without_alerts
@@ -46,6 +46,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             translation_domain=DOMAIN, translation_key="bridge_unavailable",
             translation_placeholders={"error": str(exc)},
         ) from exc
+    # Before 0.24 a camera was known by its address, which the bridge may now
+    # change: by its stream, which never changes.
+    for subentry in entry.subentries.values():
+        hass.config_entries.async_update_subentry(
+            entry, subentry, unique_id=subentry.data[CONF_STREAM_NAME])
     coordinator = entry.runtime_data = NetvueCoordinator(hass, entry)
     # Registered first: a camera added during setup still reloads the entry.
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
@@ -60,22 +65,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    # Adding, changing or removing a camera, or changing TURN, reloads the entry;
-    # the coordinator then adds or stops the bridge sessions.
-    if entry_settings(entry) != entry.runtime_data.settings:
+    coordinator = entry.runtime_data
+    # A camera removed in Home Assistant leaves the bridge before the reload, which
+    # would otherwise find it there and add it back; one removed because the
+    # bridge no longer has it is not deleted there again.
+    for subentry_id in coordinator.cameras.keys() - entry.subentries.keys():
+        camera = coordinator.cameras[subentry_id]
+        if camera.stream_name in coordinator.gone:
+            continue
+        coordinator.gone.add(camera.stream_name)
+        try:
+            await async_delete_camera(hass, camera.host)
+        except BridgeError as exc:
+            _LOGGER.warning("Unable to remove camera %s from the bridge: %s", camera.title, exc)
+    # Adding, changing or removing a camera, or changing TURN, reloads the entry.
+    if entry_settings(entry) != coordinator.settings:
         hass.config_entries.async_schedule_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    # Bridge sessions keep running (Frigate reads them); removal stops them.
+    # The bridge keeps its cameras, also when the entry is removed: it holds them.
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-
-
-async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    # The entry is already out of the registry: its bridge comes from its data.
-    address = bridge_address(hass, entry.data)
-    for subentry in entry.subentries.values():
-        try:
-            await async_delete_camera(hass, subentry.data[CONF_HOST], address)
-        except BridgeError as exc:
-            _LOGGER.warning("Unable to stop the bridge session of %s: %s", subentry.title, exc)

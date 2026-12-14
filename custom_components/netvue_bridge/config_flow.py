@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping
 from contextlib import suppress
-import logging
 from typing import Any
 
 import voluptuous as vol
@@ -21,8 +20,8 @@ from homeassistant.helpers.selector import (
 
 from . import bridge_api, migration
 from .bridge_api import (
-    BridgeAddress, BridgeError, async_discover_cameras, async_get_status, async_set_turn,
-    validate_bridge_url,
+    BridgeAddress, BridgeError, async_add_camera, async_discover_cameras, async_get_status,
+    async_set_turn, async_update_camera, validate_bridge_url,
 )
 from .const import (
     BRIDGE_TITLE, CONF_API_TOKEN, CONF_FRIGATE, CONF_HOST, CONF_QUALITY,
@@ -30,10 +29,11 @@ from .const import (
     CONF_STREAM_NAME, CONF_TURN_API_TOKEN, CONF_TURN_KEY_ID, CONF_URL, DOMAIN, QUALITY_HD,
     QUALITY_SD, SUBENTRY_CAMERA,
 )
+from .coordinator import bridge_settings
+from .frigate import bridge_links
 from .rtsp import stream_name_for_host, stream_name_for_serial, validate_host
 from .turn import async_get_turn_credentials
 
-_LOGGER = logging.getLogger(__name__)
 
 TURN_GUIDE_URL = "https://github.com/mtx26/netvue-bridge/wiki/acces-distant"
 _PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
@@ -187,20 +187,13 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
                 self.hass, user_input, {CONF_TURN_KEY_ID: key_id, CONF_TURN_API_TOKEN: api_token},
                 entry.data, previous)
             if not error:
-                old = bridge_api.bridge_address(self.hass, entry.data)
-                if bridge_api.bridge_address(self.hass, data).url != old.url:
-                    # The cameras move: their sessions on the old bridge stop, once
-                    # the entry no longer adds them there.
-                    await self.hass.config_entries.async_unload(entry.entry_id)
-                    for subentry in entry.subentries.values():
-                        try:
-                            await bridge_api.async_delete_camera(
-                                self.hass, subentry.data[CONF_HOST], old)
-                        except bridge_api.BridgeError as exc:
-                            _LOGGER.warning("Unable to stop the session of %s on the previous "
-                                            "bridge: %s", subentry.title, exc)
+                if bridge_api.bridge_address(self.hass, data).url != bridge_api.bridge_address(
+                        self.hass, entry.data).url:
+                    # Another bridge: it gets the cameras (see NetvueCoordinator); the
+                    # previous one keeps its own.
                     return self.async_update_reload_and_abort(entry, data=data)
-                return self.async_update_and_abort(entry, data=data)
+                # The same bridge: still followed (CONF_BRIDGE_ID).
+                return self.async_update_and_abort(entry, data={**entry.data, **data})
             errors["base"] = error
         return self.async_show_form(
             step_id="reconfigure", errors=errors,
@@ -241,6 +234,14 @@ class CameraSubentryFlow(ConfigSubentryFlow):
             return name, host, "already_configured"
         return name, host, None
 
+    async def _async_send(self, send) -> str | None:
+        """Error key of a change the bridge refused, None once it has it."""
+        try:
+            await send
+        except BridgeError as exc:
+            return "already_configured" if exc.status == 409 else "cannot_connect"
+        return None
+
     def _stream_name(self, host: str) -> str:
         """Named after the serial number, else after the address until it is known."""
         used = {camera.data.get(CONF_STREAM_NAME)
@@ -265,7 +266,13 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                         CONF_FRIGATE: user_input.get(CONF_FRIGATE, True)}
                 if serial := self._serials.get(host):
                     data[CONF_SERIAL] = serial
-                return self.async_create_entry(title=name, unique_id=host, data=data)
+                # The bridge holds the camera, and Home Assistant follows it.
+                error = await self._async_send(async_add_camera(
+                    self.hass, host, data[CONF_STREAM_NAME], data[CONF_QUALITY],
+                    bridge_settings(name, data, bridge_links(self._get_entry()))))
+            if not error:
+                return self.async_create_entry(
+                    title=name, unique_id=data[CONF_STREAM_NAME], data=data)
             errors["base"] = error
         if self._found is None:
             cameras = self._get_entry().subentries.values()
@@ -300,14 +307,19 @@ class CameraSubentryFlow(ConfigSubentryFlow):
         if user_input is not None:
             name, host, error = self._check(user_input, subentry.subentry_id)
             if not error:
-                # The update reloads the entry, which moves or restarts the bridge
-                # session; the stream keeps its name. The serial number is learnt
-                # again: the camera at the address may be another one.
+                # The bridge changes the camera in place: the stream and its Frigate
+                # link stay. The serial number is learnt again: the camera at the
+                # address may be another one.
                 data = {key: value for key, value in subentry.data.items() if key != CONF_SERIAL}
+                data.update({CONF_HOST: host, CONF_QUALITY: user_input[CONF_QUALITY],
+                             CONF_FRIGATE: user_input.get(CONF_FRIGATE, True)})
+                error = await self._async_send(async_update_camera(
+                    self.hass, subentry.data[CONF_HOST], data[CONF_STREAM_NAME],
+                    {CONF_HOST: host, CONF_QUALITY: data[CONF_QUALITY],
+                     **bridge_settings(name, data, bridge_links(self._get_entry()))}))
+            if not error:
                 return self.async_update_and_abort(
-                    self._get_entry(), subentry, title=name, unique_id=host,
-                    data={**data, CONF_HOST: host, CONF_QUALITY: user_input[CONF_QUALITY],
-                          CONF_FRIGATE: user_input.get(CONF_FRIGATE, True)})
+                    self._get_entry(), subentry, title=name, data=data)
             errors["base"] = error
         return self.async_show_form(
             step_id="reconfigure", errors=errors,

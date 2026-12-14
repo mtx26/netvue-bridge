@@ -139,7 +139,7 @@ async def async_add_to_frigate(
     """Add to Frigate, if installed, the cameras not offered yet, one at a time."""
     cameras = [camera for camera in cameras if not camera.data.get(CONF_FRIGATE_OFFERED)
                and camera.data.get(CONF_FRIGATE, True)]
-    if _bridge_links(entry):
+    if bridge_links(entry):
         # The bridge's Frigate link adds them: one writer, which reports its conflicts.
         return
     if entry.data.get(CONF_URL):
@@ -229,7 +229,7 @@ async def _async_add_camera(
 async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Find each camera offered to Frigate again by its bridge stream, under a new name
     or one not stored yet, then show it in Frigate under its name in Home Assistant."""
-    if _bridge_links(entry):
+    if bridge_links(entry):
         # The bridge renames them: it gets the names at its next update.
         await entry.runtime_data.async_request_refresh()
         return
@@ -293,21 +293,23 @@ async def async_listen_frigate_start(hass: HomeAssistant, entry: ConfigEntry) ->
 
 @callback
 def async_listen_renames(hass: HomeAssistant, entry: ConfigEntry) -> CALLBACK_TYPE:
-    """Give Frigate the new name of a camera renamed on its device page."""
+    """Give the bridge and Frigate the new name of a camera renamed on its device page."""
 
     @callback
     def device_updated(event: Event[dr.EventDeviceRegistryUpdatedData]) -> None:
         if (event.data["action"] == "update" and "name_by_user" in event.data["changes"]
                 and (device := dr.async_get(hass).async_get(event.data["device_id"]))
-                and any((DOMAIN, camera_id) in device.identifiers
-                        for camera_id in entry.subentries)):
+                and (camera_id := next((camera_id for camera_id in entry.subentries
+                                        if (DOMAIN, camera_id) in device.identifiers), None))):
+            entry.async_create_background_task(
+                hass, entry.runtime_data.async_send_name(camera_id), f"{DOMAIN}_rename")
             entry.async_create_background_task(
                 hass, async_sync_frigate(hass, entry), f"{DOMAIN}_frigate_sync")
 
     return hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, device_updated)
 
 
-def _bridge_links(entry: ConfigEntry) -> bool:
+def bridge_links(entry: ConfigEntry) -> bool:
     """The bridge adds and renames the cameras in Frigate (NETVUE_FRIGATE_URL)."""
     coordinator = getattr(entry, "runtime_data", None)  # absent while (re)loading
     return bool(coordinator and coordinator.frigate_link)

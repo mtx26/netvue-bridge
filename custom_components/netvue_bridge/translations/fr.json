@@ -91,7 +91,7 @@
             "frigate": "Ajouter à Frigate"
           },
           "data_description": {
-            "name": "Nom de l'appareil caméra dans Home Assistant.",
+            "name": "Nom de la caméra, le même dans le pont, Home Assistant et Frigate (64 caractères au plus).",
             "host": "Adresse IPv4 privée (192.168.x.y, 10.x.y.z ou 172.16–31.x.y). Un bail DHCP fixe est conseillé.",
             "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ cinq fois moins de données, pour une caméra dont le Wi-Fi décroche en HD.",
             "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à Frigate (ou le pont, s'il est lié à Frigate). Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
@@ -107,7 +107,7 @@
             "frigate": "Ajouter à Frigate"
           },
           "data_description": {
-            "name": "Nom de l'appareil caméra dans Home Assistant.",
+            "name": "Nom de la caméra, le même dans le pont, Home Assistant et Frigate (64 caractères au plus).",
             "host": "Adresse IPv4 privée (192.168.x.y, 10.x.y.z ou 172.16–31.x.y). Un bail DHCP fixe est conseillé.",
             "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ cinq fois moins de données, pour une caméra dont le Wi-Fi décroche en HD.",
             "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à Frigate (ou le pont, s'il est lié à Frigate). Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
@@ -119,7 +119,8 @@
         "invalid_name": "Saisissez un nom.",
         "already_configured": "Cette caméra est déjà configurée.",
         "discovery_failed": "Le pont n'a pas pu chercher sur le réseau : tapez l'adresse de la caméra.",
-        "no_cameras": "Aucune nouvelle caméra trouvée sur le réseau : tapez son adresse."
+        "no_cameras": "Aucune nouvelle caméra trouvée sur le réseau : tapez son adresse.",
+        "cannot_connect": "Le pont Netvue n'a pas pris la modification : vérifiez qu'il tourne et qu'il est à jour."
       },
       "abort": {
         "already_configured": "Cette caméra est déjà configurée.",
@@ -201,7 +202,7 @@
   "issues": {
     "bridge_outdated": {
       "title": "Pont Netvue à mettre à jour",
-      "description": "Le pont Netvue est plus ancien que cette version de son intégration Home Assistant, qui peut avoir besoin de fonctions qu'il n'a pas. Dans Portainer, mettez à jour la stack en activant **Re-pull image** (documentation de Netvue Bridge : Installation > Mettre à jour)."
+      "description": "Le pont Netvue est plus ancien que cette version de son intégration Home Assistant, qui a besoin de fonctions qu'il n'a pas : en attendant, Home Assistant affiche ses caméras mais ne suit plus sa liste et n'y change ni n'y supprime rien. Dans Portainer, mettez à jour la stack en activant **Re-pull image** (documentation de Netvue Bridge : Installation > Mettre à jour)."
     },
     "frigate_refused": {
       "title": "{camera} non ajoutée à Frigate",

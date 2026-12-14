@@ -433,7 +433,7 @@ async def main():
                 await wait_camera_login_count(camera2_host, expected_fault_logins + 1)
                 await decode_rtsp_stream(camera_b["stream_name"])
 
-            # Removing the integration stops every session it configured.
+            # The bridge holds the cameras: removing the integration leaves them there.
             await hass.config_entries.async_remove(entry.entry_id)
             await hass.async_block_till_done()
             async with ClientSession() as session:
@@ -441,8 +441,8 @@ async def main():
                     async with session.get(
                         f"http://127.0.0.1:8765/api/v1/cameras/{host}"
                     ) as response:
-                        if response.status != 404:
-                            raise RuntimeError("Go manager retained a removed camera")
+                        if response.status != 200:
+                            raise RuntimeError("Go manager lost a camera when the integration left")
             print("HA -> Go discovery -> synthetic Netvue -> Go RTSP -> HA JPEG: "
                   "failure diagnostic, explicit restart and removal verified", flush=True)
             print("Go multi-camera E2E: camera B failure isolated, reconnect and RTSP decode verified",

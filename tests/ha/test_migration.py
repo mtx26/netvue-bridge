@@ -88,14 +88,17 @@ class MigrationTests(HassTestCase):
         self.assertEqual(self.hass.config_entries.async_entries(OLD), [])
         self.assertEqual(self.hass.config_entries.async_entries(DOMAIN), [entry])
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
-        self.assertEqual(dict(entry.data), OLD_ENTRY["data"])
+        # Then following the bridge.
+        self.assertEqual({key: value for key, value in entry.data.items() if key != "bridge_id"},
+                         OLD_ENTRY["data"])
         # The options of the phone alerts, removed in 0.23, are not taken over.
         self.assertTrue(OLD_ENTRY["options"])
         self.assertEqual(dict(entry.options), {})
         self.assertEqual((entry.version, entry.minor_version), (2, 2))
+        # Known by their stream since 0.24, by their address before.
         self.assertEqual(
             {sid: (s.title, s.unique_id, dict(s.data)) for sid, s in entry.subentries.items()},
-            {s["subentry_id"]: (s["title"], s["unique_id"], s["data"])
+            {s["subentry_id"]: (s["title"], s["data"]["stream_name"], s["data"])
              for s in OLD_ENTRY["subentries"]})
         self.assertEqual(self.registries(DOMAIN, entry.entry_id), expected)
         # The streams Frigate and the automations read, and TURN, on the bridge.
