@@ -1,5 +1,6 @@
 """Adding Netvue cameras to Frigate, against a fake Frigate API."""
 
+import asyncio
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -9,6 +10,7 @@ from homeassistant.helpers import device_registry as dr, issue_registry as ir
 
 from custom_components.netvue_bridge import frigate
 from custom_components.netvue_bridge.frigate import async_add_to_frigate, async_sync_frigate
+from custom_components.netvue_bridge.rtsp import rtsp_password
 from harness import HOST, STREAM_NAME, FakeFrigate, HassTestCase
 from test_integration import _fields, _translated
 
@@ -36,7 +38,7 @@ class FrigateTests(HassTestCase):
 
     async def remove(self, cam):
         self.hass.config_entries.async_remove_subentry(cam.entry, cam.id)
-        await self.hass.async_block_till_done()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
 
     def changes(self):
         return [item for item in self.frigate.requests if item[0] != "GET"]
@@ -90,7 +92,7 @@ class FrigateTests(HassTestCase):
         self.frigate.requests.clear()
         entry = self.hass.config_entries.async_entries("netvue_bridge")[0]
         await self.hass.config_entries.async_reload(entry.entry_id)
-        await self.hass.async_block_till_done()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(self.frigate.requests, [])
 
     async def test_a_camera_renamed_in_home_assistant_keeps_its_frigate_name(self):
@@ -99,7 +101,7 @@ class FrigateTests(HassTestCase):
         subentry = cam.entry.subentries[cam.id]
         self.assertEqual(subentry.data["frigate_camera"], "entree")
         self.hass.config_entries.async_update_subentry(cam.entry, subentry, title="Porte")
-        await self.hass.async_block_till_done()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(cam.entry.subentries[cam.id].data["frigate_camera"], "entree")
 
     async def test_a_camera_renamed_in_frigate_is_found_again(self):
@@ -239,20 +241,40 @@ class FrigateTests(HassTestCase):
             title=camera.title, unique_id=camera.unique_id, subentry_id=cam.id)])
         self.assertEqual(cam.entry.subentries, {})
 
-    async def test_cameras_of_a_bridge_on_another_host_are_not_offered(self):
+    async def test_cameras_of_a_bridge_on_another_host_are_offered_at_its_address(self):
+        """Frigate reads the stream where Home Assistant reads it: on the bridge's host,
+        with the RTSP credentials derived from its API token."""
         await self.add_frigate_entry()
         cam = await self.create_entry()
         self.frigate.requests.clear()
         entry = cam.entry
-        # A Frigate next to HA would get 127.0.0.1, where the remote bridge is not.
         self.hass.config_entries.async_update_entry(
-            entry, data={**entry.data, "url": "http://192.0.2.10:8765"})
-        camera = entry.subentries[cam.id]
+            entry, data={**entry.data, "url": "http://192.0.2.10:8765", "api_token": "token"})
         await async_add_to_frigate(self.hass, entry, [ConfigSubentry(
             data=MappingProxyType({"host": "192.168.1.60", "stream_name": "garden"}),
             subentry_type="camera", title="Garden", unique_id="192.168.1.60")])
-        self.assertEqual(self.changes(), [])
-        self.assertEqual(camera, entry.subentries[cam.id])
+        url = f"rtsp://netvue:{rtsp_password('token')}@192.0.2.10:8554/garden"
+        self.assertEqual(len(self.changes()), 3)  # camera, go2rtc stream, live stream
+        camera, streams = (body["config_data"] for _, _, body, _ in self.changes()[:2])
+        self.assertEqual(camera["cameras"]["garden"]["ffmpeg"]["inputs"], [
+            {"path": f"{url}_sd", "roles": ["detect"]}, {"path": url, "roles": ["record"]}])
+        self.assertEqual(streams["go2rtc"]["streams"]["garden"],
+                         [f"{url}#backchannel=0", url, "ffmpeg:garden#audio=opus"])
+
+    async def test_a_slow_frigate_does_not_hold_home_assistant(self):
+        """Home Assistant waits for an entry's tasks before it has started: offering
+        the cameras to Frigate, which may take long, must not be one of them."""
+        await self.add_frigate_entry()
+        await self.setup_bridge()
+        self.frigate.hold = asyncio.Event()
+        result = await self.camera_flow({"name": "Entrée", "host": HOST})
+        self.assertEqual(result["type"], "create_entry", result)
+        await asyncio.wait_for(self.hass.async_block_till_done(), 3)
+        self.assertEqual(self.bridge_entry.state, config_entries.ConfigEntryState.LOADED)
+        self.frigate.hold.set()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(self.bridge_entry.subentries[next(iter(self.bridge_entry.subentries))]
+                         .data["frigate_camera"], "entree")
 
     async def test_refusing_frigate_does_not_block_the_camera(self):
         await self.add_frigate_entry()
@@ -271,7 +293,7 @@ class FrigateTests(HassTestCase):
         async def reload():
             with self.assertLogs("custom_components.netvue_bridge", "WARNING"):
                 await self.hass.config_entries.async_reload(cam.entry.entry_id)
-                await self.hass.async_block_till_done()
+                await self.hass.async_block_till_done(wait_background_tasks=True)
 
         # Frigate starting, or unreachable, tells nothing: the repair stays.
         self.frigate.failures = 1
@@ -283,7 +305,7 @@ class FrigateTests(HassTestCase):
         await self.frigate.start()
         self.frigate.status = 200
         await self.hass.config_entries.async_reload(cam.entry.entry_id)
-        await self.hass.async_block_till_done()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertTrue(cam.entry.subentries[cam.id].data["frigate_offered"])
         self.assertIsNone(self.refused(cam))
 
@@ -350,7 +372,7 @@ class FrigateTests(HassTestCase):
         await self.setup_bridge()
         result = await self.camera_flow({"name": "Garage", "host": HOST, "frigate": False})
         self.assertEqual(result["type"], "create_entry", result)
-        await self.hass.async_block_till_done()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(self.changes(), [])
         self.assertNotIn("frigate", self.bridge.added[-1])
 
@@ -362,7 +384,7 @@ class FrigateTests(HassTestCase):
         result = await flow.async_init("netvue_bridge", context={
             "source": "reconfigure", "entry_id": self.bridge_entry.entry_id})
         result = await flow.async_configure(result["flow_id"], user_input)
-        await self.hass.async_block_till_done()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
         return result
 
     async def test_the_bridge_form_chooses_the_frigate_instance(self):
@@ -437,7 +459,7 @@ class FrigateTests(HassTestCase):
             if key not in ("frigate_offered", "frigate_camera")})
         self.hass.config_entries.async_update_entry(cam.entry, data={})
         await self.hass.config_entries.async_reload(cam.entry.entry_id)
-        await self.hass.async_block_till_done()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(cam.entry.data["frigate_entry"], frigate.entry_id)
         self.assertIsNone(self.choice_issue())
         self.assertEqual(cam.entry.subentries[cam.id].data["frigate_camera"], "entree")
@@ -451,7 +473,7 @@ class FrigateTests(HassTestCase):
         cam = await self.create_entry(name="Entrée")
         self.hass.config_entries.async_update_entry(cam.entry, data={})
         await self.hass.config_entries.async_reload(cam.entry.entry_id)
-        await self.hass.async_block_till_done()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(cam.entry.data["frigate_entry"], "")
         issue = self.choice_issue()
         self.assertEqual((issue.translation_key, issue.config_entry_id, issue.is_persistent),
@@ -482,7 +504,7 @@ class FrigateTests(HassTestCase):
         result = await manager.async_init((cam.entry.entry_id, "camera"),
                                           context={"source": "reconfigure", "subentry_id": cam.id})
         await manager.async_configure(result["flow_id"], {"name": "Entrée", "host": "192.168.10.9"})
-        await self.hass.async_block_till_done()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
         # Frigate reads the same bridge stream, now from the new address.
         self.assertEqual(self.frigate.requests, [])
         self.assertEqual(self.bridge.cameras["192.168.10.9"]["rtsp_url"], STREAM_URL)
@@ -498,7 +520,7 @@ class FrigateTests(HassTestCase):
             "host": subentry.data["host"], "stream_name": STREAM_NAME, "frigate_offered": True})
         self.frigate.requests.clear()
         await self.hass.config_entries.async_reload(cam.entry.entry_id)
-        await self.hass.async_block_till_done()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(self.frigate.requests, [])  # offered: not added again
         await async_sync_frigate(self.hass, cam.entry)
         self.assertEqual(cam.entry.subentries[cam.id].data["frigate_camera"], "entree")

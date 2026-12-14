@@ -32,10 +32,10 @@ from homeassistant.util import slugify
 
 from .const import (
     CONF_FRIGATE, CONF_FRIGATE_CAMERA, CONF_FRIGATE_ENTRY, CONF_FRIGATE_OFFERED, CONF_STREAM_NAME,
-    CONF_URL, DOMAIN,
+    DOMAIN,
 )
+from . import bridge_api
 from .coordinator import camera_name
-from .rtsp import stream_url_from_name
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -143,10 +143,6 @@ async def async_add_to_frigate(
     """Add to Frigate, if installed, the cameras not offered yet, one at a time."""
     cameras = [camera for camera in cameras if not camera.data.get(CONF_FRIGATE_OFFERED)
                and camera.data.get(CONF_FRIGATE, True)]
-    if entry.data.get(CONF_URL):
-        # A Frigate next to HA cannot read 127.0.0.1 of a bridge on another host:
-        # the user adds the camera to the Frigate of the bridge's host.
-        cameras = []
     frigate = frigate_entry(hass, entry)
     # The repairs of cameras neither refused again nor left untried go: offered,
     # removed, or without Frigate.
@@ -168,7 +164,10 @@ async def _async_add_camera(
 ) -> bool:
     """Add the camera unless Frigate reads its stream; True if Frigate got a new camera."""
     stream_name = camera.data[CONF_STREAM_NAME]
-    stream_url = stream_url_from_name(stream_name)
+    # Where Home Assistant reads it. shortcut: 127.0.0.1 for a bridge HA reaches on
+    # its loopback, which only a Frigate on the bridge's host network can read;
+    # give HA the bridge's LAN URL and token (Connection) for another Frigate.
+    stream_url = bridge_api.stream_url(bridge_api.bridge_address(hass, entry.data), stream_name)
     name = frigate_name(camera)
     created = False
 

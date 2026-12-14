@@ -63,6 +63,10 @@ services:
             listen: "127.0.0.1:8564"
           webrtc:
             listen: ":8555"
+            # The public address, found by STUN, announced on 8555 for the live view
+            # away from home; it opens no port.
+            candidates:
+              - stun:8555
         mqtt:
           enabled: false
         detectors:

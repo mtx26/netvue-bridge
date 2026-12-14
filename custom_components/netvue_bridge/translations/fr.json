@@ -24,7 +24,7 @@
               "frigate_entry": "Instance Frigate"
             },
             "data_description": {
-              "frigate_entry": "Une entrée de l'intégration Frigate ; son URL doit être le port interne de Frigate (http://127.0.0.1:5005 avec la stack Netvue). Avec un pont sur une autre machine, les caméras ne sont pas ajoutées (ce Frigate ne lirait pas ses flux en 127.0.0.1) : les ajouter au Frigate de la machine du pont ; seuls leurs noms sont tenus à jour."
+              "frigate_entry": "Une entrée de l'intégration Frigate ; son URL doit être le port interne de Frigate (http://127.0.0.1:5005 avec la stack Netvue). Frigate lit chaque caméra là où Home Assistant la lit : 127.0.0.1 pour le pont de cette machine, lisible seulement par un Frigate sur le réseau de la machine du pont ; pour un autre Frigate, renseignez l'URL du pont sur le LAN et son jeton dans Connexion."
             }
           }
         }
@@ -52,7 +52,7 @@
               "frigate_entry": "Instance Frigate"
             },
             "data_description": {
-              "frigate_entry": "Une entrée de l'intégration Frigate ; son URL doit être le port interne de Frigate (http://127.0.0.1:5005 avec la stack Netvue). Avec un pont sur une autre machine, les caméras ne sont pas ajoutées (ce Frigate ne lirait pas ses flux en 127.0.0.1) : les ajouter au Frigate de la machine du pont ; seuls leurs noms sont tenus à jour."
+              "frigate_entry": "Une entrée de l'intégration Frigate ; son URL doit être le port interne de Frigate (http://127.0.0.1:5005 avec la stack Netvue). Frigate lit chaque caméra là où Home Assistant la lit : 127.0.0.1 pour le pont de cette machine, lisible seulement par un Frigate sur le réseau de la machine du pont ; pour un autre Frigate, renseignez l'URL du pont sur le LAN et son jeton dans Connexion."
             }
           }
         }

@@ -263,7 +263,8 @@ class FakeFrigate:
 
 
 class HassTestCase(unittest.IsolatedAsyncioTestCase):
-    """Fresh real HomeAssistant per test; assert on states, registries and the bridge."""
+    """Fresh real HomeAssistant per test; assert on states, registries and the bridge.
+    The helpers also wait for the background tasks, such as offering cameras to Frigate."""
 
     # The tests read the session sensor, disabled by default (#30).
     enable_session_sensor = True
@@ -337,7 +338,7 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
         result = await flow.async_configure(
             result["flow_id"], {"frigate": {"frigate_entry": frigate}} if frigate else {})
         assert result["type"] == "create_entry", result
-        await self.hass.async_block_till_done()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
         return result["result"]
 
     @property
@@ -360,7 +361,7 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
             await self.setup_bridge()
         result = await self.camera_flow({"name": name, "host": host})
         assert result["type"] == "create_entry", result
-        await self.hass.async_block_till_done()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
         entry = self.bridge_entry
         subentry_id = next(subentry_id for subentry_id, subentry in entry.subentries.items()
                            if subentry.data["host"] == host)
@@ -388,7 +389,7 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
         )
         # The Frigate integration is not installed here: its setup fails, its entry stays.
         await self.hass.config_entries.async_add(entry)
-        await self.hass.async_block_till_done()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
         return entry
 
     def state(self, camera: Camera, domain: str, suffix: str | None = None):
@@ -396,7 +397,7 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
 
     async def refresh(self, _camera: Camera | None = None) -> None:
         await self.bridge_entry.runtime_data.async_refresh()
-        await self.hass.async_block_till_done()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
 
 
 def _free_port() -> int:

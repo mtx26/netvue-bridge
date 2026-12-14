@@ -68,7 +68,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass, async_listen_frigate_start(hass, entry), f"{DOMAIN}_frigate_start")
     entry.async_on_unload(async_listen_renames(hass, entry))
     cameras = [entry.subentries[subentry_id] for subentry_id in coordinator.cameras]
-    entry.async_create_task(hass, async_add_to_frigate(hass, entry, cameras), f"{DOMAIN}_frigate")
+    # In the background: Home Assistant does not wait for a slow Frigate to start.
+    entry.async_create_background_task(
+        hass, async_add_to_frigate(hass, entry, cameras), f"{DOMAIN}_frigate")
     return True
 
 
