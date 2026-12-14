@@ -49,7 +49,7 @@ RUN case "$TARGETARCH" in \
       --arch="$arch" --target-os=linux --extra-ldflags=-static \
     && make -j"$(nproc)" ffmpeg
 
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 # No RUN here: the target image needs no emulation.
 # A new volume on /data takes this owner: the saved cameras (NETVUE_CAMERAS_FILE).
 COPY --from=build --chown=10001:10001 /out/data /data
