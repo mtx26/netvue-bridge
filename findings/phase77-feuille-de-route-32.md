@@ -21,10 +21,10 @@ chantier.
   (`HacsRepositories.register`, `common_update_data` : lecture du code, pas
   d'essai). Récupération documentée dans
   [installation.md](../docs/installation.md#passage-de-netvue-local-à-netvue-bridge-0220).
-- 14/12 : dépôt transféré vers `mtx26-home-assistant/netvue-bridge` (même
-  identifiant GitHub, l'ancienne adresse redirige). Image GHCR : question
-  ouverte (publication depuis un dépôt d'organisation vers un paquet de compte
-  personnel).
+- 14/12 : dépôt transféré vers `mtx26-home-assistant/netvue-bridge` puis,
+  à la demande de l'utilisateur, rendu à `mtx26/netvue-bridge` (même
+  identifiant GitHub ; issues, workflows et image
+  `ghcr.io/mtx26/netvue-bridge-go` inchangés).
 - Tests : contrôles Go, HA et stack locaux réussis. Reste : installation HACS
   neuve et mise à jour depuis l'ancienne adresse après publication.
 
