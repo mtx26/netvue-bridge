@@ -112,7 +112,8 @@ const texts = {
     fps: "i/s", subLost: "Sous-flux SD indisponible : le direct HD et son URL restent utilisables.",
     restoreFailed: "et la caméra n'a pas pu être remise :",
     rtspHelp: "Ces URL contiennent l'identifiant des lecteurs sur une autre machine : gardez-les privées.",
-    failed: "La requête a échoué", wrongPassword: "Mot de passe incorrect.", wrongToken: "Jeton d'API incorrect.",
+    failed: "La requête a échoué", managedByHA: "Caméra gérée par Home Assistant : la modifier dans Home Assistant.",
+    conflict: "Caméra ou nom de flux déjà présent.", wrongPassword: "Mot de passe incorrect.", wrongToken: "Jeton d'API incorrect.",
     live: "Direct", close: "Fermer", edit: "Modifier", editTitle: "Modifier la caméra", liveLost: "Flux interrompu, nouvelle tentative…",
     displayName: "Nom affiché (facultatif, repris dans Frigate)",
     frigateNone: "Aucun lien", frigateLink: "Ajouter à Frigate", frigateAdopt: "Associer la caméra Frigate existante (même nom de flux)",
@@ -135,7 +136,8 @@ const texts = {
     fps: "fps", subLost: "SD sub-stream unavailable: the HD live view and its URL still work.",
     restoreFailed: "and the camera could not be put back:",
     rtspHelp: "These URLs hold the login of players on another machine: keep them private.",
-    failed: "The request failed", wrongPassword: "Wrong password.", wrongToken: "Wrong API token.",
+    failed: "The request failed", managedByHA: "Camera managed by Home Assistant: change it there.",
+    conflict: "Camera or stream name already present.", wrongPassword: "Wrong password.", wrongToken: "Wrong API token.",
     live: "Live", close: "Close", edit: "Edit", editTitle: "Edit the camera", liveLost: "Stream lost, retrying…",
     displayName: "Display name (optional, used in Frigate)",
     frigateNone: "No link", frigateLink: "Add to Frigate", frigateAdopt: "Link the existing Frigate camera (same stream name)",
@@ -164,7 +166,11 @@ async function call(method, path, body) {
   if (response.status === 401 && path.startsWith("/api/")) { show(); throw new Error(t.wrongPassword); }
   const data = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) {
-    const error = new Error((data && data.error) || t.failed + " (" + response.status + ")");
+    // The API answers in English: its conflicts are shown in the page's language.
+    const message = (data && data.error) || "";
+    const error = new Error(response.status !== 409 || !path.startsWith("/api/v1/cameras")
+      ? message || t.failed + " (" + response.status + ")"
+      : message.includes("managed by Home Assistant") ? t.managedByHA : t.conflict);
     error.status = response.status;
     throw error;
   }
@@ -381,7 +387,7 @@ function card(camera) {
     actions.append(change);
     const remove = element("button", t.remove, "danger");
     remove.onclick = async () => {
-      if (!confirm(t.confirmRemove(camera.stream_name))) return;
+      if (!confirm(t.confirmRemove(camera.name || camera.stream_name))) return;
       if (live && live.host === camera.host) closeLive();
       try { await call("DELETE", "/api/v1/cameras/" + camera.host); } catch (e) { alert(e.message); }
       refresh();

@@ -191,7 +191,7 @@ répond 404.
 | Nom affiché, nom de flux, qualité | Interface | HA ; l'interface reçoit 409 |
 | Choix Frigate (`frigate`) | Interface | HA (« Ajouter à Frigate ») ; l'interface reçoit 409 |
 | Arrêter, supprimer | Interface | HA ; l'interface reçoit 409 |
-| Relancer, direct, URL RTSP, diagnostic | Interface | Interface et HA |
+| Relancer une session arrêtée ou en échec, direct, URL RTSP, diagnostic | Interface | Interface et HA |
 | Écrire dans Frigate | Le pont, si la liaison est active | Le pont si la liaison est active, sinon HA |
 
 - Une caméra de l'interface est conservée dans `NETVUE_CAMERAS_FILE` ; HA ne
