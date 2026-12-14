@@ -103,7 +103,13 @@ class MigrationTests(HassTestCase):
     async def test_a_0_21_0_install_keeps_its_ids_names_settings_and_streams(self):
         before = self.registries(OLD, OLD_ID)
         self.assertEqual(len(before[0]), 19)
+        # Shown while the old folder was missing: gone with the migration.
+        ir.async_create_issue(self.hass, "homeassistant", "integration_not_found.netvue_local",
+                              is_fixable=True, severity=ir.IssueSeverity.ERROR,
+                              translation_key="integration_not_found")
         entry = await self.migrate()
+        self.assertIsNone(ir.async_get(self.hass).async_get_issue(
+            "homeassistant", "integration_not_found.netvue_local"))
         expected = self.expected(before, entry.entry_id)
         self.assert_migrated(entry, expected)
         # Same entity ids: the user's names, the disabled entity and the states.
@@ -177,7 +183,16 @@ class MigrationTests(HassTestCase):
         self.assertEqual((len(on_new), len(on_old) + len(on_new)), (5, expected_counts))
         self.assertEqual(len(old.subentries), 2)
 
-        # The next setup resumes and finishes.
+        # Restarted with the old folder meanwhile, the old code recreates the
+        # entities already moved on its entry, under new entity ids.
+        registry = er.async_get(self.hass)
+        for entity_id in moved:
+            item = registry.async_get(entity_id)
+            registry.async_get_or_create(item.domain, OLD, item.unique_id,
+                                         config_entry=old, device_id=item.device_id)
+        self.assertEqual(len(self.registries(OLD, OLD_ID)[0]), expected_counts)
+
+        # The next setup removes these duplicates, resumes and finishes.
         await self.hass.config_entries.async_reload(entry.entry_id)
         await self.hass.async_block_till_done()
         self.assert_migrated(entry, self.expected(before, entry.entry_id))

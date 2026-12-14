@@ -12,8 +12,10 @@ Bridge, whose flow finds the old entry. Then:
    on the old entry: entities (same entity ids, names and settings), devices
    (same device ids), then removes the old entry. Every step can run again:
    an interrupted migration resumes at the next setup, and only netvue_bridge
-   remains at the end. Only the entry the backup names is moved, and nothing
-   moves when an id is already taken on netvue_bridge.
+   remains at the end. Only the entry the backup names is moved. Restarted
+   with the old folder before the migration ended, the old code recreates on
+   its entry the entities and devices already moved: these duplicates go.
+   Nothing moves when an id is taken by another entry.
 
 The old entry is emptied of its cameras before its removal: an old
 netvue_local folder left by HACS would otherwise stop their bridge sessions.
@@ -103,7 +105,7 @@ async def async_finish(hass: HomeAssistant, entry: ConfigEntry) -> None:
         return
     if old.state is ConfigEntryState.LOADED:
         await hass.config_entries.async_unload(old.entry_id)
-    _check_free(hass, old.entry_id, entry.entry_id)
+    _drop_duplicates(hass, old.entry_id, entry.entry_id)
     # Entities first: moving a device removes its entities left on the old entry.
     _move_entities(hass, old.entry_id, entry.entry_id)
     _move_devices(hass, old.entry_id, entry.entry_id)
@@ -138,19 +140,26 @@ def _identifiers(old_id: str, new_id: str, device: dr.DeviceEntry) -> set[tuple[
 
 
 @callback
-def _check_free(hass: HomeAssistant, old_id: str, new_id: str) -> None:
-    """Refuse before any move when an id is already taken on netvue_bridge:
-    Home Assistant would register the entity twice."""
+def _drop_duplicates(hass: HomeAssistant, old_id: str, new_id: str) -> None:
+    """Remove from the old entry what `new_id` already holds under the same id,
+    recreated by the old code; refuse before any move when another entry holds
+    an id: Home Assistant would register the entity twice."""
     entities = er.async_get(hass)
+    conflicts = []
     for item in er.async_entries_for_config_entry(entities, old_id):
-        if taken := entities.async_get_entity_id(item.domain, DOMAIN,
-                                                 _unique_id(old_id, new_id, item)):
-            raise MigrationConflict(f"{item.entity_id}: id already used by {taken}")
+        taken = entities.async_get_entity_id(item.domain, DOMAIN, _unique_id(old_id, new_id, item))
+        if taken and entities.async_get(taken).config_entry_id == new_id:
+            entities.async_remove(item.entity_id)
+        elif taken:
+            conflicts.append(f"{item.entity_id} ({taken})")
     devices = dr.async_get(hass)
     for device in dr.async_entries_for_config_entry(devices, old_id):
-        for identifier in _identifiers(old_id, new_id, device):
-            if devices.async_get_device_by_identifier(identifier, new_id):
-                raise MigrationConflict(f"device {device.name}: id already used")
+        identifiers = _identifiers(old_id, new_id, device)
+        if any(devices.async_get_device_by_identifier(identifier, new_id)
+               for identifier in identifiers):
+            devices.async_remove_device(device.id)
+    if conflicts:
+        raise MigrationConflict(", ".join(conflicts))
 
 
 @callback

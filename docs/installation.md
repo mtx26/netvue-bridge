@@ -288,8 +288,12 @@ Cas particuliers :
   Netvue Local ajoutée après la migration : rien n'est déplacé et une
   réparation le signale. Supprimer l'entrée en trop (Netvue Bridge pour
   migrer ensuite, ou l'entrée Netvue Local vide).
-- Si un identifiant est déjà pris côté Netvue Bridge, la migration s'arrête
-  avant tout déplacement et l'entrée indique l'entité en cause.
+- Redémarrée avec l'ancien dossier avant la fin d'une migration interrompue,
+  l'ancienne version recrée les entités déjà déplacées (`camera.garage_2`…) :
+  la reprise les supprime. Si une autre entrée utilise un identifiant, la
+  migration s'arrête avant tout déplacement et l'entrée Netvue Bridge liste
+  les entités en cause : les supprimer de Netvue Local, puis recharger Netvue
+  Bridge.
 - Automatisations qui citent le domaine `netvue_local` (rare : l'intégration
   n'a ni service ni déclencheur d'appareil) : remplacer par `netvue_bridge`,
   par exemple un filtre de journal `custom_components.netvue_local`.

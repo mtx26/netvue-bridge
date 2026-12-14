@@ -49,7 +49,7 @@ reste la seule source.
   `netvue_bridge` reste actif.
 - Une seule source pilote chaque réglage ; l'autre côté le lit ou le reçoit.
 - Une migration est rejouable : relancée, elle ne change rien
-  (`MigrationTests` de `tests/ha/test_integration.py`).
+  (`tests/ha/test_migration.py`).
 - Aucune automatisation, aucun tableau de bord externe n'est modifié
   automatiquement. Rien n'est supprimé dans Frigate.
 - Une ancienne option et son code ne sont retirés qu'après validation du
@@ -67,7 +67,7 @@ reste la seule source.
 | Identifiants appareils et entités | `(netvue_local, <subentry_id>)`, `<subentry_id><suffixe>` | Registres HA, automatisations | Réassociés à `netvue_bridge` (#21), `entity_id` et identifiants préservés | Sauvegarde HA ; migration relancée |
 | TURN Cloudflare | `data` de l'entrée (`turn_key_id`, `turn_api_token`), ou variables `NETVUE_CLOUDFLARE_TURN_*` de la stack | Pont, en mémoire seulement | #13 et #23 : à décider avec l'administration du pont | Ressaisir dans **Reconfigurer** |
 | Liaison Frigate | Sous-entrée (`frigate_offered`, `frigate_camera`) ; caméra et flux go2rtc écrits dans Frigate à l'ajout, `friendly_name` suivi | Configuration de Frigate | #15 : pont Go, liaison facultative et désactivée par défaut | Désactiver la liaison ne supprime rien dans Frigate |
-| IA de Frigate : objets, prompt, schéma JSON | Configuration de Frigate (écrite par Netvue Local jusqu'à 0.21 ; depuis 0.22.0, réglée par l'utilisateur) | Fournisseur choisi dans Frigate | #26 fait : Netvue Local n'écrit plus, les réglages déjà écrits restent dans Frigate | Sauvegarder la configuration de Frigate avant la mise à jour |
+| IA de Frigate : objets, prompt, schéma JSON | Configuration de Frigate (écrite par Netvue Local jusqu'à 0.21 ; depuis 0.22.0, réglée par l'utilisateur) | Fournisseur choisi dans Frigate | #26 fait : l'intégration n'écrit plus, les réglages déjà écrits restent dans Frigate | Sauvegarder la configuration de Frigate avant la mise à jour |
 | Alertes : téléphones, caméras, objets, heures, absence, délai, attente IA, page | `options` de l'entrée (`alert_*`) | MQTT de Frigate, services `notify` | BP2 Frigate Smart Notifications (#25), seul ou avec BP1 (#34), dans le dépôt `ha-blueprints` ; SgtBatten sert de [comparaison](./alerts-comparison.md) | Options et `alerts.py` gardés jusqu'à validation |
 | « Fausse alerte » en sous-étiquette | Écrite dans l'événement Frigate par les alertes | Frigate, galerie (#33) | BP1 (#34), seul à écrire la marque et à confirmer par MQTT ; anciennes marques gardées pour la galerie | Couper l'ancien marquage avant d'activer BP1 |
 | Alertes de perte et retour du flux | Netvue Local, sans Frigate | Services `notify` | Conservées, hors BP2 (#25, #30) | — |

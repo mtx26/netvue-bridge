@@ -30,11 +30,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     try:
         await async_finish_migration(hass, entry)
     except (HomeAssistantError, ValueError) as exc:
-        _LOGGER.warning("Netvue Local migration interrupted, resumed at the next try: %s", exc)
-        error = str(exc) if isinstance(exc, MigrationConflict) else type(exc).__name__
+        _LOGGER.warning("Netvue Local migration not finished: %s", exc)
+        conflict = isinstance(exc, MigrationConflict)
         raise ConfigEntryNotReady(
-            translation_domain=DOMAIN, translation_key="migration_incomplete",
-            translation_placeholders={"error": error},
+            translation_domain=DOMAIN,
+            translation_key="migration_conflict" if conflict else "migration_incomplete",
+            translation_placeholders={"error": str(exc) if conflict else type(exc).__name__},
         ) from exc
     try:
         await async_apply_turn(hass, entry)

@@ -189,6 +189,9 @@
     },
     "migration_incomplete": {
       "message": "Migration from Netvue Local interrupted, resumed at the next try: {error}"
+    },
+    "migration_conflict": {
+      "message": "Migration from Netvue Local stopped before any move: ids already used by another entry: {error}. Remove these entities from Netvue Local, then reload Netvue Bridge."
     }
   },
   "issues": {
@@ -202,7 +205,7 @@
     },
     "old_entry_left": {
       "title": "Netvue Local entry left",
-      "description": "A Netvue Local entry remains beside Netvue Bridge, which was not created by its migration: nothing was moved. To migrate it, delete the Netvue Bridge entry, then add Netvue Bridge again; or delete the Netvue Local entry if it is no longer used."
+      "description": "A Netvue Local entry remains beside Netvue Bridge: nothing was moved. If Netvue Bridge holds your cameras, delete the Netvue Local entry. If the Netvue Local entry holds them, Netvue Bridge was added beside it: delete the Netvue Bridge entry, then add Netvue Bridge again to migrate."
     }
   },
   "options": {

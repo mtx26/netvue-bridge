@@ -182,7 +182,7 @@ func (config *frigateConfig) readerOf(stream string) string {
 }
 
 // Objects Frigate tracks, and the camera's clock and logo, which Frigate would
-// take for motion: as Netvue Local's frigate_camera.
+// take for motion: as the integration's frigate_camera.
 var (
 	frigateObjects     = []string{"person", "car", "dog", "cat"}
 	frigateMotionMasks = map[string]any{

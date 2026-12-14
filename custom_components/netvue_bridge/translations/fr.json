@@ -189,6 +189,9 @@
     },
     "migration_incomplete": {
       "message": "Migration depuis Netvue Local interrompue, reprise au prochain essai : {error}"
+    },
+    "migration_conflict": {
+      "message": "Migration depuis Netvue Local arrêtée avant tout déplacement : identifiants déjà utilisés par une autre entrée : {error}. Supprimez ces entités de Netvue Local, puis rechargez Netvue Bridge."
     }
   },
   "issues": {
@@ -202,7 +205,7 @@
     },
     "old_entry_left": {
       "title": "Entrée Netvue Local restante",
-      "description": "Une entrée Netvue Local reste à côté de Netvue Bridge, qui n'a pas été créée par sa migration : rien n'a été déplacé. Pour la migrer, supprimez l'entrée Netvue Bridge puis ajoutez de nouveau Netvue Bridge ; ou supprimez l'entrée Netvue Local si elle ne sert plus."
+      "description": "Une entrée Netvue Local reste à côté de Netvue Bridge : rien n'a été déplacé. Si Netvue Bridge contient vos caméras, supprimez l'entrée Netvue Local. Si c'est l'entrée Netvue Local qui les contient, Netvue Bridge a été ajouté à côté : supprimez l'entrée Netvue Bridge, puis ajoutez de nouveau Netvue Bridge pour migrer."
     }
   },
   "options": {
