@@ -89,6 +89,7 @@ HA peut afficher l'URL avec ce mot de passe de lecture.
 | `POST /api/v1/cameras/{host}/start` | Relance une session arrêtée ou en échec |
 | `POST /api/v1/cameras/{host}/stop` | Arrête la session sans la retirer |
 | `DELETE /api/v1/cameras/{host}` | Arrête et retire la caméra (404 si absente) |
+| `GET /api/v1/cameras/{host}/live.mp4` | Direct en MP4 fragmenté (`?quality=sd` : sous-flux), copié par FFmpeg sans réencodage ; 4 directs au plus (503 au-delà), 502 si le flux RTSP manque |
 | `POST /api/v1/discovery` | Diffusion UDP sur le réseau de `--source`, 2 s d'écoute ; `{"cameras": [{"host": "…"}]}` ; 409 si une recherche est déjà en cours |
 | `GET /api/v1/webrtc/config` | Réglages TURN : `enabled`, `key_id`, `token_configured` (jamais le jeton) |
 | `PUT /api/v1/webrtc/config` | Modifie `enabled`, `key_id`, `api_token` (en mémoire seulement) |
@@ -126,7 +127,73 @@ la caméra est en `sd`. Les champs `metadata`, `health`, `sub_stream`,
 409 conflit, 503 gestionnaire arrêté ou requête abandonnée par le client
 pendant une autre opération sur la caméra, avec `{"error": "…"}`.
 
-Un nom de flux est unique et ne peut pas finir par `_sd`.
+Un nom de flux est unique et ne peut pas finir par `_sd`. `managed_by` vaut
+`web` pour une caméra ajoutée dans l'interface web, absent sinon.
+
+## Interface web
+
+`http://<adresse de --listen>/` ouvre une interface en français ou en anglais
+(selon le navigateur), pour un pont sans Home Assistant ni Frigate. Elle
+permet de :
+
+- rechercher les caméras du réseau, en ajouter, modifier leur nom de flux ou
+  leur qualité, les relancer et les supprimer (après confirmation) ;
+- voir l'état et le diagnostic de chaque caméra ;
+- ouvrir le direct HD ou SD ;
+- copier les URL RTSP. Hors boucle locale, ces URL portent l'utilisateur
+  `netvue` et son mot de passe dérivé du jeton.
+
+Elle demande `NETVUE_CAMERAS_FILE` (posé par la stack). Sans ce fichier, `/`
+répond 404.
+
+**Compte** : un seul administrateur, créé à la première visite.
+
+- Avec `NETVUE_API_TOKEN_FILE`, la création demande aussi le jeton.
+- Sans jeton, l'API n'écoute que la boucle locale, ouverte à tout processus
+  de la machine (Home Assistant, Frigate) : le compte protège l'interface et
+  le direct, pas le reste de l'API.
+- Le mot de passe (8 caractères au moins) est conservé haché
+  (PBKDF2-SHA256, 600 000 itérations) dans `admin.json`, à côté de
+  `NETVUE_CAMERAS_FILE`. Supprimer ce fichier puis redémarrer le pont
+  réinitialise le compte. Un fichier illisible empêche le pont de démarrer.
+- Les sessions durent sept jours, 16 au plus, et sont gardées en mémoire : un
+  redémarrage déconnecte.
+- Le cookie est `HttpOnly` et `SameSite=Strict`, et `Secure` derrière un
+  proxy HTTPS (`X-Forwarded-Proto`).
+- Une modification venue de la page d'un autre site est refusée (403,
+  `http.CrossOriginProtection` de Go), avec ou sans jeton.
+- Une vérification de mot de passe à la fois : les suivantes reçoivent 429.
+- Changer le mot de passe ferme les autres sessions.
+- Déconnecté, le navigateur n'a plus accès au direct (401). Avec un jeton,
+  il n'a plus accès non plus au reste de l'API.
+- L'API accepte toujours le jeton : Home Assistant n'est pas concerné.
+
+**Qui pilote une caméra** : celui qui l'a ajoutée.
+
+- Une caméra ajoutée dans l'interface (`managed_by: web`) est conservée dans
+  `NETVUE_CAMERAS_FILE`. Home Assistant ne la supprime pas tant qu'il ne la
+  configure pas lui-même.
+- Une caméra de Home Assistant s'affiche, mais l'interface refuse de
+  l'arrêter ou de la supprimer (409) : HA la rajouterait. On la modifie dans
+  HA.
+- Si HA configure la même caméra (même adresse), il en prend la gestion :
+  - avec le même nom de flux et la même qualité, la session continue ;
+  - sinon, ses réglages remplacent ceux de l'interface.
+
+**Accès** : par défaut, l'interface n'écoute que la boucle locale, comme
+l'API. Pour l'ouvrir au LAN, appliquer d'abord la section précédente :
+`--listen 0.0.0.0:8765` avec le jeton, et un proxy TLS entre deux machines.
+
+**Direct** : le FFmpeg de l'image copie le flux RTSP de la boucle locale en
+MP4 fragmenté pour l'élément `<video>`, sans réencodage.
+
+- Il se ferme avec la vue, et la vue reprend seule si le flux revient.
+- Il s'arrête aussi si le navigateur ne lit plus pendant 10 s (onglet
+  suspendu), ou si le flux n'envoie plus rien pendant 10 s.
+- Le navigateur doit décoder le H.264 en MP4 fragmenté continu. Chrome, Edge
+  et Firefox sont attendus, mais pas le Chromium libre (sans H.264). Safari et
+  iOS ne sont pas vérifiés : ce flux sans fin, sans requêtes partielles,
+  risque de leur échapper.
 
 `version` est fixée à la compilation (le commit pour l'image publiée, `dev`
 sinon) et journalisée au démarrage. `revision` (entier, `revision` dans

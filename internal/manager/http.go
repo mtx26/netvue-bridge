@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -13,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -51,6 +51,7 @@ func (manager *Manager) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/cameras/{host}/start", manager.handleStartCamera)
 	mux.HandleFunc("POST /api/v1/cameras/{host}/stop", manager.handleStopCamera)
 	mux.HandleFunc("DELETE /api/v1/cameras/{host}", manager.handleDeleteCamera)
+	mux.HandleFunc("GET /api/v1/cameras/{host}/live.mp4", manager.handleLive)
 	mux.HandleFunc("GET /api/v1/webrtc/ice", manager.handleWebRTCICE)
 	return mux
 }
@@ -173,7 +174,11 @@ func (manager *Manager) handleAddCamera(w http.ResponseWriter, r *http.Request) 
 	if !decodeJSONRequest(w, r, &request, "invalid camera request") || r.Context().Err() != nil {
 		return
 	}
-	camera, added, err := manager.AddCamera(request.Host, request.StreamName, request.Quality)
+	managedBy := ""
+	if fromWeb(r.Context()) {
+		managedBy = managedByWeb
+	}
+	camera, added, err := manager.addAndSaveCamera(request.Host, request.StreamName, request.Quality, managedBy)
 	if err != nil {
 		writeManagerError(w, err)
 		return
@@ -212,7 +217,21 @@ func (manager *Manager) handleStartCamera(w http.ResponseWriter, r *http.Request
 	writeJSON(w, status, camera)
 }
 
+// managedElsewhere refuses to the web interface a change to a camera that Home
+// Assistant (or another API client) manages: it would add it back.
+func (manager *Manager) managedElsewhere(w http.ResponseWriter, r *http.Request) bool {
+	camera, found := manager.Camera(r.PathValue("host"))
+	if !fromWeb(r.Context()) || !found || camera.ManagedBy == managedByWeb {
+		return false
+	}
+	writeAPIError(w, http.StatusConflict, "camera managed by Home Assistant: change it there")
+	return true
+}
+
 func (manager *Manager) handleStopCamera(w http.ResponseWriter, r *http.Request) {
+	if manager.managedElsewhere(w, r) {
+		return
+	}
 	camera, err := manager.StopCamera(r.Context(), r.PathValue("host"))
 	if err != nil {
 		writeManagerError(w, err)
@@ -222,6 +241,9 @@ func (manager *Manager) handleStopCamera(w http.ResponseWriter, r *http.Request)
 }
 
 func (manager *Manager) handleDeleteCamera(w http.ResponseWriter, r *http.Request) {
+	if manager.managedElsewhere(w, r) {
+		return
+	}
 	deleted, err := manager.DeleteCamera(r.Context(), r.PathValue("host"))
 	if err != nil {
 		writeManagerError(w, err)
@@ -291,20 +313,6 @@ func APIToken() (string, error) {
 	return token, nil
 }
 
-// requireToken answers 401 to a request without the bearer token. Loopback
-// clients need it too: behind a reverse proxy every client is local.
-func requireToken(token string, next http.Handler) http.Handler {
-	expected := []byte("Bearer " + token)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), expected) != 1 {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="netvue-bridge"`)
-			writeAPIError(w, http.StatusUnauthorized, "missing or invalid API token")
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
 // RTSPUser is the user that RTSP readers off the loopback give, with
 // RTSPPassword, when the API has a token.
 const RTSPUser = "netvue"
@@ -360,6 +368,17 @@ func run(ctx context.Context, source, listenAddress, rtspAddress, apiToken strin
 	if err != nil {
 		return err
 	}
+	// The web interface keeps its administrator next to the saved cameras.
+	adminFile := ""
+	if manager.camerasFile != "" {
+		adminFile = filepath.Join(filepath.Dir(manager.camerasFile), "admin.json")
+	}
+	auth, err := newWebAuth(adminFile, apiToken)
+	if err != nil {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		return errors.Join(err, manager.Close(closeCtx))
+	}
 	manager.restoreCameras()
 	listener, err := net.Listen("tcp", listenAddress)
 	if err != nil {
@@ -370,12 +389,10 @@ func run(ctx context.Context, source, listenAddress, rtspAddress, apiToken strin
 		}
 		return fmt.Errorf("listen for control API: %w", err)
 	}
-	handler := manager.Handler()
-	if apiToken != "" {
-		handler = requireToken(apiToken, handler)
-	}
+	// With a token, every API request needs it or a web session, loopback
+	// included: behind a reverse proxy every client is local.
 	server := &http.Server{
-		Handler:           handler,
+		Handler:           auth.Handler(manager.Handler()),
 		ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout:       5 * time.Second,
 		IdleTimeout:       60 * time.Second,

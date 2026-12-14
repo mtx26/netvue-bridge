@@ -63,7 +63,12 @@ type Camera struct {
 	// SubStream is the SD stream Frigate detects on; absent when disabled or
 	// when the main stream is SD.
 	SubStream *SubStreamStatus `json:"sub_stream,omitempty"`
+	// ManagedBy is managedByWeb for a camera added in the web interface, which
+	// Home Assistant leaves alone; empty for one added through the API.
+	ManagedBy string `json:"managed_by,omitempty"`
 }
+
+const managedByWeb = "web"
 
 // SubStreamStatus: "connecting" until the first frame, "connected" while
 // frames arrive, "unavailable" otherwise.
@@ -253,6 +258,7 @@ type Manager struct {
 	runSession    func(context.Context, string, string, string, string, *netvue.LiveTalkback, func(netvue.SessionEvent)) error
 	runSubStream  func(context.Context, string, string, string, func(netvue.SessionEvent)) error
 	ffmpegPath    func() (string, error)
+	liveViewers   chan struct{} // web live views, each an FFmpeg process
 	turn          *cloudflareTURN
 	discoverLAN   func(context.Context, string) ([]netvue.DiscoveryResult, error)
 	discovered    map[string]netvue.DiscoveryResult
@@ -346,6 +352,7 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 		discovered:    make(map[string]netvue.DiscoveryResult),
 		cameras:       make(map[string]*cameraSession),
 		closeComplete: make(chan struct{}),
+		liveViewers:   make(chan struct{}, maxLiveViewers),
 	}
 	turn, err := cloudflareTURNFromEnv()
 	if err != nil {
@@ -358,14 +365,22 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 
 // AddCamera registers a camera. added is false for an existing identical camera.
 func (manager *Manager) AddCamera(host, streamName, quality string) (Camera, bool, error) {
-	camera, added, err := manager.addCamera(host, streamName, quality)
-	if added {
+	return manager.addAndSaveCamera(host, streamName, quality, "")
+}
+
+func (manager *Manager) addAndSaveCamera(host, streamName, quality, managedBy string) (Camera, bool, error) {
+	camera, added, err := manager.addCamera(host, streamName, quality, managedBy)
+	if err == nil {
+		// Also when an existing camera changed hands.
 		manager.saveCameras()
 	}
 	return camera, added, err
 }
 
-func (manager *Manager) addCamera(host, streamName, quality string) (Camera, bool, error) {
+// addCamera adds and starts a camera. Added again through the API with the same
+// settings, a web camera passes to the API client (Home Assistant), which then
+// manages it.
+func (manager *Manager) addCamera(host, streamName, quality, managedBy string) (Camera, bool, error) {
 	host, err := normalizeCameraHost(host)
 	if err != nil {
 		return Camera{}, false, err
@@ -393,6 +408,9 @@ func (manager *Manager) addCamera(host, streamName, quality string) (Camera, boo
 		if existing.StreamName != streamName || existing.Quality != quality {
 			return Camera{}, false, ErrCameraConflict
 		}
+		if managedBy == "" {
+			existing.ManagedBy = ""
+		}
 		return existing.snapshot(time.Now()), false, nil
 	}
 	for _, existing := range manager.cameras {
@@ -403,6 +421,7 @@ func (manager *Manager) addCamera(host, streamName, quality string) (Camera, boo
 
 	session := &cameraSession{Camera: Camera{
 		Host: host, StreamName: streamName, RTSPURL: rtspURL, Quality: quality, State: stateSupervising,
+		ManagedBy: managedBy,
 	}, operation: make(chan struct{}, 1), talkback: netvue.NewLiveTalkback()}
 	discovery, discovered := manager.discovered[host]
 	if discovered {
@@ -481,10 +500,11 @@ type savedCamera struct {
 	Host       string `json:"host"`
 	StreamName string `json:"stream_name"`
 	Quality    string `json:"quality,omitempty"`
+	ManagedBy  string `json:"managed_by,omitempty"`
 }
 
 // saveCameras lets a restarted bridge serve Frigate before Home Assistant is
-// up; Home Assistant stays the only editor of the list.
+// up, and keeps the cameras of the web interface.
 func (manager *Manager) saveCameras() {
 	if manager.camerasFile == "" {
 		return
@@ -494,7 +514,8 @@ func (manager *Manager) saveCameras() {
 	manager.mu.RLock()
 	saved := make([]savedCamera, 0, len(manager.cameras))
 	for _, session := range manager.cameras {
-		saved = append(saved, savedCamera{Host: session.Host, StreamName: session.StreamName, Quality: session.Quality})
+		saved = append(saved, savedCamera{Host: session.Host, StreamName: session.StreamName,
+			Quality: session.Quality, ManagedBy: session.ManagedBy})
 	}
 	manager.mu.RUnlock()
 	sort.Slice(saved, func(i, j int) bool { return saved[i].Host < saved[j].Host })
@@ -528,7 +549,7 @@ func (manager *Manager) restoreCameras() {
 		return
 	}
 	for _, camera := range saved {
-		if _, _, err := manager.addCamera(camera.Host, camera.StreamName, camera.Quality); err != nil {
+		if _, _, err := manager.addCamera(camera.Host, camera.StreamName, camera.Quality, camera.ManagedBy); err != nil {
 			slog.Warn("Unable to restore a saved camera", "camera", camera.Host, "error", err)
 		}
 	}

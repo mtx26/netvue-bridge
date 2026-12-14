@@ -24,6 +24,8 @@ API_URL = "http://127.0.0.1:8765"
 # Revision of the bridge's code (status "revision") this integration was written
 # with: the bridge raises it with every change, and CI keeps both equal.
 BRIDGE_REVISION = 2
+# A camera added in the bridge's web interface: Home Assistant leaves it alone.
+MANAGED_BY_WEB = "web"
 REQUEST_TIMEOUT = 5
 DISCOVERY_TIMEOUT = 30
 

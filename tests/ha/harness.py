@@ -165,6 +165,7 @@ class FakeBridge:
         if (existing := self.cameras.get(data["host"])) is not None:
             if (existing["stream_name"], existing["quality"]) != (data["stream_name"], data["quality"]):
                 return web.json_response({"error": "conflict"}, status=409)
+            existing.pop("managed_by", None)  # an API client takes a web camera over
             return web.json_response(existing)
         if any(camera["stream_name"] == data["stream_name"] for camera in self.cameras.values()):
             return web.json_response({"error": "conflict"}, status=409)

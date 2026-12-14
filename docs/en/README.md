@@ -33,8 +33,12 @@ curl -fsSLO https://raw.githubusercontent.com/mtx26/netvue-bridge/main/deploymen
 NETVUE_SOURCE=192.168.1.10 docker compose up -d   # this host's LAN IPv4
 ```
 
-Add a camera through the API, then play `rtsp://127.0.0.1:8554/front` in VLC
-or FFmpeg (over TCP):
+Open the bridge's web interface at `http://127.0.0.1:8765/` on its host (from
+another computer: `ssh -L 8765:127.0.0.1:8765 <server>`). The first visit
+creates the administrator account. Then search for or add the cameras, watch
+them live and copy their RTSP URLs
+([details](../bridge.md#interface-web)). You can also add a camera through
+the API, then play `rtsp://127.0.0.1:8554/front` in VLC or FFmpeg (over TCP):
 
 ```bash
 curl -X POST http://127.0.0.1:8765/api/v1/cameras \

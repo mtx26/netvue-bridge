@@ -13,7 +13,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
 
 from .bridge_api import (
-    BRIDGE_REVISION, BridgeError, CameraMetadata, SessionStatus, async_add_camera,
+    BRIDGE_REVISION, MANAGED_BY_WEB, BridgeError, CameraMetadata, SessionStatus, async_add_camera,
     async_delete_camera, async_discover_cameras, async_get_status, async_set_turn, bridge_address,
     parse_camera, stream_url,
 )
@@ -152,6 +152,8 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                     QUALITY_SD if current.get("quality") == QUALITY_SD else QUALITY_HD
             ) == camera.quality:
                 continue
+            if camera is None and current.get("managed_by") == MANAGED_BY_WEB:
+                continue  # added in the bridge's web interface, managed there
             try:
                 await async_delete_camera(self.hass, host)
                 del bridge[host]
@@ -161,8 +163,10 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         errors: dict[str, str] = {}
         for subentry_id, (title, host, quality, stream_name) in self.cameras.items():
             try:
+                # Adding a camera of the web interface again makes Home Assistant its manager.
                 sessions[subentry_id] = (
-                    parse_camera(bridge[host], host, stream_name) if host in bridge
+                    parse_camera(bridge[host], host, stream_name)
+                    if host in bridge and bridge[host].get("managed_by") != MANAGED_BY_WEB
                     else await async_add_camera(self.hass, host, stream_name, quality))
             except BridgeError as exc:
                 errors[subentry_id] = str(exc)

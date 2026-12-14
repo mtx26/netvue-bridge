@@ -15,9 +15,10 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH \
     -o /out/netvue-bridge ./cmd/netvue-bridge \
     && mkdir /out/data
 
-# Minimal static LGPL FFmpeg: only the raw PCM -> AAC-LC/ADTS encode of the
-# microphone (internal/manager/opus_aac.go); Opus is decoded in Go. Debian's
-# full ffmpeg package made up most of the image.
+# Minimal static LGPL FFmpeg: the raw PCM -> AAC-LC/ADTS encode of the
+# microphone (internal/manager/opus_aac.go; Opus is decoded in Go), and the
+# copy of an RTSP stream to fragmented MP4 for the web live view
+# (internal/manager/web.go). Debian's full ffmpeg package made up most of the image.
 FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS ffmpeg
 ARG TARGETARCH
 WORKDIR /ffmpeg
@@ -39,9 +40,11 @@ RUN case "$TARGETARCH" in \
     && echo 'ee4c6b542568921eb9bc2e9bdecb269df45223ed73e407bf8123dd0121aa5e9d  ffmpeg.tar.gz' | sha256sum -c - \
     && tar -xzf ffmpeg.tar.gz --strip-components=1 \
     && ./configure --disable-everything --disable-autodetect --disable-doc \
-      --disable-ffplay --disable-ffprobe --disable-network --disable-x86asm \
+      --disable-ffplay --disable-ffprobe --disable-x86asm \
       --enable-protocol=pipe --enable-demuxer=pcm_s16le --enable-decoder=pcm_s16le \
       --enable-encoder=aac --enable-muxer=adts --enable-filter=aresample \
+      --enable-network --enable-protocol=tcp --enable-demuxer=rtsp \
+      --enable-parser=h264,aac --enable-muxer=mp4 \
       --enable-cross-compile --cross-prefix="$arch-linux-gnu-" \
       --arch="$arch" --target-os=linux --extra-ldflags=-static \
     && make -j"$(nproc)" ffmpeg

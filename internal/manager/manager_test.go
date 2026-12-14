@@ -1211,7 +1211,11 @@ func TestAPITokenComesFromItsFile(t *testing.T) {
 
 func TestControlAPIWithATokenRefusesOtherClients(t *testing.T) {
 	const token = "0123456789abcdef-token"
-	handler := requireToken(token, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	auth, err := newWebAuth("", token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := auth.Handler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	for header, want := range map[string]int{

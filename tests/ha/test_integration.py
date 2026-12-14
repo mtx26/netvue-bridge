@@ -401,6 +401,26 @@ class CameraFlowTests(HassTestCase):
         self.assertIsNone(dr.async_get(self.hass).async_get_device_by_identifier((DOMAIN, cam.id), cam.entry.entry_id))
         self.assertEqual(self.state(other, "sensor", "session").state, "supervising")
 
+    async def test_cameras_of_the_bridge_web_interface_are_left_alone(self):
+        web_camera = {"host": "192.168.10.9", "stream_name": "web_camera", "quality": "hd",
+                      "rtsp_url": "rtsp://127.0.0.1:8554/web_camera", "state": "supervising",
+                      "managed_by": "web"}
+        self.bridge.cameras["192.168.10.9"] = dict(web_camera)
+        # Another API client's camera, not configured in Home Assistant, still goes.
+        self.bridge.cameras["192.168.10.8"] = {**web_camera, "host": "192.168.10.8",
+                                               "stream_name": "stale", "managed_by": None}
+        await self.create_entry()
+        self.assertEqual(sorted(self.bridge.cameras), [HOST, "192.168.10.9"])
+        self.assertEqual(self.bridge.cameras["192.168.10.9"], web_camera)
+
+    async def test_home_assistant_takes_over_a_web_camera_it_configures(self):
+        self.bridge.cameras[HOST] = {"host": HOST, "stream_name": STREAM_NAME, "quality": "hd",
+                                     "rtsp_url": f"rtsp://127.0.0.1:8554/{STREAM_NAME}",
+                                     "state": "supervising", "managed_by": "web"}
+        cam = await self.create_entry()
+        self.assertNotIn("managed_by", self.bridge.cameras[HOST])
+        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+
 
 class EntityTests(HassTestCase):
     async def test_entities_device_and_initial_states(self):

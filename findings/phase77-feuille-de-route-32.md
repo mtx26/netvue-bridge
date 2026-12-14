@@ -174,6 +174,97 @@ sans Frigate ni MQTT ; rechargement, redémarrage du pont, migration relancée).
 - Limites : pages détaillées non traduites ; guide non suivi sur une
   installation vierge.
 
+## #23 — Interface web locale
+
+- Décisions :
+  - l'interface est dans le pont (`internal/manager/web.go`, une page
+    `web/index.html` intégrée, sans dépendance ni outil de build) ;
+  - un seul administrateur. Le mot de passe est en PBKDF2-SHA256 de la
+    bibliothèque standard, dans `admin.json` à côté de
+    `NETVUE_CAMERAS_FILE`. Les sessions sont en mémoire ;
+  - la création du compte exige le jeton d'API quand il existe ; sans jeton,
+    l'API n'écoute que la boucle locale ;
+  - contre la CSRF, `http.CrossOriginProtection` de la bibliothèque standard
+    (il remplace un en-tête maison après la revue) ; le cookie est
+    `SameSite=Strict` et la page a une CSP ;
+  - sans jeton, l'API de la boucle locale reste ouverte (HA, Frigate) : le
+    compte protège l'interface et le direct seulement.
+- Pilotage :
+  - une caméra porte `managed_by: web` quand elle vient de l'interface. HA
+    ne la supprime pas ;
+  - l'interface refuse d'arrêter ou de supprimer une caméra de HA (409) ;
+  - HA prend en charge une caméra de l'interface qu'il configure : il la
+    rajoute, ce qui retire `managed_by` (test HA).
+  - Les modifications se font en supprimant puis en rajoutant la caméra,
+    l'ancien réglage étant restauré si l'ajout échoue.
+- Direct : FFmpeg de l'image, élargi à RTSP sur TCP, au muxer MP4 et aux
+  parseurs H.264 et AAC (LGPL, environ 2 Mo de plus). Il copie le flux de la
+  boucle locale en MP4 fragmenté, sans réencodage.
+  - Au plus 4 directs, processus tué à la fermeture.
+  - Le direct utilise les horodatages d'arrivée : sans eux, le sous-flux du
+    simulateur arrivait avec des DTS nuls et FFmpeg n'en finissait pas de
+    l'analyser (constaté, cause côté flux non instruite).
+  - Écarté : multiplexeur fMP4 en Go (plus de code), WebRTC (retiré, #13).
+- Tests Go :
+  - compte : création, mauvais jeton, mot de passe court, en-tête manquant,
+    connexion, déconnexion, changement de mot de passe qui ferme les autres
+    sessions, persistance du compte mais pas des sessions ;
+  - propriété des caméras ;
+  - direct avec un faux FFmpeg : arguments, fin à la fermeture, flux perdu
+    (502), limite (503), refus après déconnexion.
+- Test HA : une caméra `web` absente de HA n'est pas supprimée.
+- Bout en bout dans un réseau Docker interne : deux caméras simulées, l'image
+  du pont et Chromium (Playwright). Parcours de l'issue :
+  - création du compte, ajout de deux caméras, sessions connectées ;
+  - URL RTSP avec identifiants, direct en MP4 (`ftyp`) ;
+  - modification SD → HD ;
+  - aucun FFmpeg restant ;
+  - flux `live.mp4` lus par ffprobe (HD H.264 + AAC, SD H.264) ;
+  - redémarrage du pont : caméras et réglages conservés, nouvelle connexion
+    demandée ;
+  - mobile 390 px en anglais, changement de mot de passe, 401 après
+    déconnexion.
+- Corrections après revue :
+  - pas de contournement trouvé avec jeton ;
+  - le direct exige une session même sans jeton ;
+  - prise en charge réelle par HA ;
+  - échéance d'écriture de 10 s et `-timeout` RTSP ;
+  - une vérification de mot de passe à la fois (429) ;
+  - hachage calculé seulement si aucun compte n'existe ;
+  - `fsync` de `admin.json` ;
+  - erreur de restauration affichée.
+- Limites :
+  - le Chromium libre n'a pas de décodeur H.264 : la lecture à l'écran reste
+    à voir dans Chrome ou Firefox ; Safari et iOS (MP4 continu sans `Range`)
+    probablement non pris en charge ;
+  - essai réel non fait ;
+  - le script Playwright n'est pas versionné (paquet non disponible hors
+    ligne).
+
+## #15 — Liaison Frigate depuis le pont : étude de l'API
+
+Essai sur un Frigate 0.18.4-e078001 jetable (image `stable`, `--network none`,
+configuration d'essai à deux caméras, port interne 5000) :
+
+| Opération (`PUT /api/config/set`) | Résultat |
+|---|---|
+| Ajout comme Netvue Local (`update_topic` `config/cameras/<clé>/add`, `requires_restart: 1`) | 200, caméra écrite dans `config.yml`, visible dans `GET /api/config` |
+| `friendly_name` seul (`requires_restart: 0`) | 200, appliqué sans redémarrage |
+| Second ajout sur la même clé, autre URL | 200 **sans conflit** : fusion profonde, la liste `inputs` est remplacée, `friendly_name` gardé |
+| `friendly_name` d'une caméra absente | 400 (configuration invalide) : un renommage ne crée pas de caméra fantôme |
+| Port authentifié 8971 sans connexion | 401 |
+| Redémarrage | Clé, nom et entrées conservés ; l'autre caméra et sa zone intactes |
+
+Conséquences :
+- aucune écriture ciblée n'est atomique (pas de `If-Match`) ;
+- l'appelant doit lire puis écrire, et seulement sur une clé qu'il a créée
+  ou qu'on lui a associée explicitement ;
+- un renommage par `friendly_name` est sûr.
+
+La comparaison avec une version de Frigate plus récente n'est pas faite : il
+n'y a pas d'autre image locale, et un téléchargement ne servirait qu'à cette
+comparaison. Conception et bascule depuis HA : question Q6.
+
 ## #28 — Canaux stable et développement
 
 - Contre-analyse indépendante :

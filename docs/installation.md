@@ -61,6 +61,11 @@ gardées dans le volume `netvue-bridge-data` et reviennent quand le conteneur
 est recréé. Le pont est relancé s'il s'arrête ; un pont bloqué apparaît
 `unhealthy` dans `docker ps` et Portainer (seul Swarm le remplace).
 
+Les caméras s'ajoutent et se regardent dans l'[interface web](./bridge.md#interface-web)
+du pont, `http://127.0.0.1:8765/` sur sa machine (un tunnel SSH
+`ssh -L 8765:127.0.0.1:8765 <serveur>` y mène depuis un autre poste). La
+première visite crée le compte administrateur.
+
 ### Variante : Home Assistant sur une autre machine
 
 Le pont doit alors écouter hors de la boucle locale, avec un jeton :
