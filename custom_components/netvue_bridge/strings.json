@@ -55,7 +55,7 @@
       },
       "migrate": {
         "title": "Migrate Netvue Local",
-        "description": "Netvue Local is installed with {cameras} camera(s). Netvue Bridge replaces it for good: the entry, cameras, devices, entity ids, names, alerts settings, bridge connection and TURN key move over; automations and dashboards keep working. A copy of the old entry is kept in `.storage/netvue_bridge.migration`; make a Home Assistant backup first. There is no way back to Netvue Local. If the migration stops on the way, Netvue Bridge resumes it at its next start."
+        "description": "Netvue Local is installed with {cameras} camera(s). Netvue Bridge replaces it for good: the entry, cameras, devices, entity ids, names, alerts settings and TURN key move over; automations and dashboards keep working. A copy of the old entry is kept in `.storage/netvue_bridge.migration`; make a Home Assistant backup first. There is no way back to Netvue Local. If the migration stops on the way, Netvue Bridge resumes it at its next start."
       }
     },
     "error": {
@@ -195,7 +195,7 @@
       "message": "Migration from Netvue Local interrupted, resumed at the next try: {error}"
     },
     "migration_conflict": {
-      "message": "Migration from Netvue Local stopped before any move: ids already used by another entry: {error}. Remove these entities from Netvue Local, then reload Netvue Bridge."
+      "message": "Migration from Netvue Local stopped before any move: ids already used by another entry: {error}. Remove the entity given in brackets, which holds the id, then reload Netvue Bridge."
     }
   },
   "issues": {
@@ -213,7 +213,7 @@
     },
     "frigate_conflict": {
       "title": "{camera} not linked to Frigate",
-      "description": "The Netvue bridge left the camera {camera} out of Frigate ({error}); nothing was changed in Frigate.\n\n- key_exists: a Frigate camera or go2rtc stream already has this name: rename or remove it in Frigate.\n- renamed_in_frigate: the camera's name was changed in Frigate: it is kept; give it the Home Assistant name in Frigate to follow renames again.\n- not_in_frigate: the camera was removed from Frigate: it is not added back.\n\nThis repair goes once the bridge links the camera."
+      "description": "The Netvue bridge left the camera {camera} out of Frigate ({error}); nothing was changed in Frigate.\n\n- key_exists: a Frigate camera or go2rtc stream already has this name: rename or remove it in Frigate.\n- renamed_in_frigate: the camera's name was changed in Frigate: it is kept; give it the Home Assistant name in Frigate to follow renames again.\n- not_in_frigate: the camera was removed from Frigate: it is not added back; to stop linking it, untick “Add to Frigate” (Reconfigure the camera).\n\nThis repair goes once the bridge links the camera."
     }
   },
   "options": {

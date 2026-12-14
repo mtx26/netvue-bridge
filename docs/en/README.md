@@ -109,6 +109,7 @@ cameras:
       output_args:
         record: preset-record-generic-audio-copy
     detect:
+      enabled: true # off by default since Frigate 0.18
       width: 640
       height: 360
       fps: 5

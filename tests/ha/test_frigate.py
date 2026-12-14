@@ -376,6 +376,12 @@ class FrigateTests(HassTestCase):
         issue_id = f"frigate_conflict_{cam.id}"
         issue = ir.async_get(self.hass).async_get_issue("netvue_bridge", issue_id)
         self.assertEqual(issue.translation_placeholders["error"], "key_exists")
+        # The link turned off on the bridge: the repair goes with it.
+        self.bridge.frigate_link = False
+        await cam.entry.runtime_data.async_refresh()
+        await self.hass.async_block_till_done()
+        self.assertIsNone(ir.async_get(self.hass).async_get_issue("netvue_bridge", issue_id))
+        self.bridge.frigate_link = True
         # A Frigate camera of its own reads the stream: no repair, never taken on.
         self.bridge.cameras[HOST]["frigate"]["error"] = "stream_in_use:garage_cam"
         added = len(self.bridge.added)

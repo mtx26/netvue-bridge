@@ -179,6 +179,7 @@ cameras:
       output_args:
         record: preset-record-generic-audio-copy
     detect:
+      enabled: true # off by default since Frigate 0.18
       width: 640
       height: 360
       fps: 5
@@ -265,8 +266,7 @@ redirige) et l'image reste `ghcr.io/mtx26/netvue-bridge-go`. Le passage est
 3. **Paramètres → Appareils et services → Ajouter une intégration → Netvue
    Bridge** : l'assistant trouve l'entrée Netvue Local et propose de la
    migrer. Il reprend l'entrée, les caméras, les appareils et leurs noms, les
-   `entity_id` et leurs réglages, les options d'alertes, la connexion au pont
-   et TURN. Automatisations, tableaux de bord et historique continuent de
+   `entity_id` et leurs réglages, les options d'alertes et TURN. Automatisations, tableaux de bord et historique continuent de
    fonctionner ; les sessions du pont et les flux lus par Frigate ne
    s'arrêtent pas.
 4. Après la migration, supprimer le dossier `custom_components/netvue_local`
@@ -274,8 +274,8 @@ redirige) et l'image reste `ghcr.io/mtx26/netvue-bridge-go`. Le passage est
 
 Une copie de l'ancienne entrée, de ses appareils et de ses entités est gardée
 dans `.storage/netvue_bridge.migration` (lisible par Home Assistant seul).
-Elle contient la clé TURN et le jeton du pont de ce moment : après un
-changement de ces secrets, la supprimer.
+Elle contient la clé TURN de ce moment : après un changement de cette clé,
+la supprimer.
 Si la migration s'interrompt, Netvue Bridge la reprend à chaque démarrage, sans
 doublon ; les entités et appareils restent tous rattachés à l'une ou l'autre
 entrée.
@@ -292,8 +292,9 @@ Cas particuliers :
   l'ancienne version recrée les entités déjà déplacées (`camera.garage_2`…) :
   la reprise les supprime. Si une autre entrée utilise un identifiant, la
   migration s'arrête avant tout déplacement et l'entrée Netvue Bridge liste
-  les entités en cause : les supprimer de Netvue Local, puis recharger Netvue
-  Bridge.
+  les entités en cause, chacune suivie entre parenthèses de celle qui occupe
+  déjà son identifiant : supprimer celle entre parenthèses, puis recharger
+  Netvue Bridge.
 - Automatisations qui citent le domaine `netvue_local` (rare : l'intégration
   n'a ni service ni déclencheur d'appareil) : remplacer par `netvue_bridge`,
   par exemple un filtre de journal `custom_components.netvue_local`.
@@ -329,7 +330,9 @@ Pour **livrer** une version :
 La CI publie alors l'image et la release.
 
 **Compatibilité** : le pont et l'intégration de la même version `X.Y.Z`. Un
-pont plus récent fonctionne aussi. Un pont plus ancien que l'intégration
+pont plus récent fonctionne aussi, sauf avec Netvue Local 0.21.0, qui retire
+en silence du pont les caméras ajoutées par son interface web : migrer
+l'intégration avant de mettre le pont à jour (ou de passer sur `edge`). Un pont plus ancien que l'intégration
 déclenche la réparation « pont trop ancien » (révision du pont).
 
 **Transition** : avant le canal stable, `latest` suivait `main`. Une

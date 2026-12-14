@@ -182,7 +182,11 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
     def _frigate_link(self, subentry_id: str, current: dict | None) -> dict[str, str] | None:
         """The camera's name and Frigate link mode, when the bridge links Frigate and
         has others; also stores the Frigate camera the bridge linked."""
-        if not self.frigate_link or (subentry := self.config_entry.subentries.get(subentry_id)) is None:
+        if (subentry := self.config_entry.subentries.get(subentry_id)) is None:
+            return None
+        issue_id = f"{ISSUE_FRIGATE_CONFLICT}_{subentry_id}"
+        if not self.frigate_link:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
             return None
         linked = (current or {}).get("frigate") or {}
         if linked.get("state") == "linked" and linked.get("key") and (
@@ -192,7 +196,6 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             self.hass.config_entries.async_update_subentry(
                 self.config_entry, subentry, data={
                     **subentry.data, CONF_FRIGATE_OFFERED: True, CONF_FRIGATE_CAMERA: linked["key"]})
-        issue_id = f"{ISSUE_FRIGATE_CONFLICT}_{subentry_id}"
         # Frigate reading the stream under a camera of its own is left alone, as
         # Home Assistant never takes on a Frigate camera it did not add.
         if linked.get("state") == "conflict" and not str(
@@ -206,8 +209,8 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         else:
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
         mode = "" if not subentry.data.get(CONF_FRIGATE, True) else (
-            # Already in Frigate (added by Home Assistant, or linked): taken on,
-            # never added again.
+            # Already in Frigate (added or found by its stream by Home Assistant, or
+            # linked): taken on, never added again.
             "adopt" if subentry.data.get(CONF_FRIGATE_OFFERED) else "link")
         name = camera_name(self.hass, self.config_entry, subentry_id, subentry.title)
         # The bridge takes 64 printable characters at most.

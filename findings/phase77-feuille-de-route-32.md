@@ -46,7 +46,7 @@ Frontière retenue :
 
 | Public (`netvue-bridge` ; blueprints dans `mtx26-home-assistant/ha-blueprints`) | Privé (`mtx26-home-assistant/infrastructure`, sans secret) | Hors Git |
 |---|---|---|
-| Pont, Netvue Local, tests, guides, `deployment/go-stack.yaml` et `.env.example` génériques, preuves anonymisées | Valeurs réelles de la stack (nœud, IPv4 source, digest épinglé), configuration Frigate (caméras, zones, masques, prompts, modèle), automatisations et tableaux de bord HA, procédure d'exploitation du serveur | Jetons TURN, clés IA, mots de passe : secrets Docker ou stockage HA |
+| Pont, intégration Netvue Bridge, tests, guides, `deployment/go-stack.yaml` et `.env.example` génériques, preuves anonymisées | Valeurs réelles de la stack (nœud, IPv4 source, digest épinglé), configuration Frigate (caméras, zones, masques, prompts, modèle), automatisations et tableaux de bord HA, procédure d'exploitation du serveur | Jetons TURN, clés IA, mots de passe : secrets Docker ou stockage HA |
 
 Le dépôt privé référence une version publiée (tag ou digest), jamais une copie
 du code.
@@ -173,7 +173,7 @@ local réussi après renommage. Non essayé : vrai HA mis à jour par HACS.
   à Gemini, Ollama, OpenAI et Azure, mais ignoré par llama.cpp ; Frigate
   n'impose aucun schéma aux descriptions d'objets et ne bascule pas d'un
   fournisseur à l'autre.
-- Netvue Local 0.22.0 n'écrit plus l'IA de Frigate (prompt, objets, schéma) :
+- Netvue Bridge 0.22.0 n'écrit plus l'IA de Frigate (prompt, objets, schéma) :
   `_ai_updates`, ses constantes et l'écouteur d'options sont supprimés. Les
   réglages écrits par 0.21 restent dans Frigate et continuent de fonctionner.
   Les alertes lisent le même JSON quel que soit le fournisseur.
@@ -196,7 +196,7 @@ conservés.
   0.14.0.2y (`Stable.yaml` lu), avec le niveau de preuve de chaque ligne.
 - Décision :
   - le blueprint pour les alertes classiques ;
-  - dans Netvue Local : verdict JSON, retrait d'une fausse alerte, attente
+  - dans l'intégration : verdict JSON, retrait d'une fausse alerte, attente
     bornée de l'IA, livraison prioritaire et alertes de perte de flux.
 - Aucune bascule. Rejeu MQTT synthétique du blueprint fait (section Rejeu de
   la comparaison).

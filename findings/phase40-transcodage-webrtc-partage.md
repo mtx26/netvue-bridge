@@ -32,7 +32,7 @@ Analyser les journaux de production du 20/11/2026 (21:58–22:51 UTC) : coupures
 - **Probable, non démontré :** la saturation a contribué à la perte vidéo
   simultanée (le LIVE est en TCP, la famine retarde la lecture sans perte).
 - **Hors pont, confirmé :** une découverte LAN unique (autorisée) a trouvé une
-  caméra sur le SSID du répéteur (`WiFi-2.4-5830_bureau`) à
+  caméra sur le SSID du répéteur (`<SSID du répéteur>`) à
   `192.168.101.100` (série `<numéro de série>`) ; `.1` et `.2` répondent
   toujours, `.0` non. Le pont associe le même numéro de série à l'entrée `.0`
   (métadonnées mémorisées) : la caméra avant a changé d'IP par DHCP et le pont

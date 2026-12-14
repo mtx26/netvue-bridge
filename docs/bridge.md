@@ -282,12 +282,15 @@ lien (mode, clé, dernier nom écrit) est gardé dans `NETVUE_CAMERAS_FILE`.
 Avec la liaison active, Home Assistant n'écrit plus dans Frigate : il donne
 au pont le nom de chaque caméra (64 caractères au plus) et son choix
 « Ajouter à Frigate », coché par défaut, y compris pour les caméras d'avant
-ce choix : `link`, ou `adopt` pour une caméra qu'il avait lui-même ajoutée.
+ce choix : `link`, ou `adopt` pour une caméra qu'il avait lui-même ajoutée ou retenue
+en la trouvant par son flux.
 Une caméra créée à la main dans Frigate qui lit déjà le flux est laissée telle
 quelle (`stream_in_use`), comme avant ; les autres conflits deviennent la
 réparation **_Caméra_ non liée à Frigate**.
 
-Limites : le pont n'ajoute pas de flux go2rtc à Frigate (pas de direct
+Limites : le pont écrit les flux en `rtsp://127.0.0.1:8554/…`, donc pour un
+Frigate sur le même hôte réseau que lui (comme dans la stack) ; il n'ajoute
+pas de flux go2rtc à Frigate (pas de direct
 WebRTC ni de micro par Frigate pour une caméra qu'il crée) ; changer la
 qualité ou le nom de flux depuis l'interface retire puis rajoute la caméra :
 le lien est oublié (une qualité changée donne `key_exists`, à passer en
