@@ -19,6 +19,7 @@ Références : [protocole](./netvue-protocol.md),
 | LOGIN | 4 s | Au plus 8 paquets ; exigence `A=1,V=1/2,C=0`. |
 | Port RTSP local au démarrage | 30 s | Réessayé chaque seconde : l'ancien pont peut encore le tenir pendant une mise à jour de stack. |
 | Serveur RTSP (gortsplib) | 10 s | Lecture et écriture : valeurs par défaut de gortsplib. |
+| Réponse RTSP 400 | 1 s | Retenue avant l'envoi, dans la seule connexion fautive ; gortsplib ferme ensuite cette connexion. Borne la boucle de reconnexion de go2rtc 1.10 (backchannel configuré deux fois) à un essai par seconde. |
 
 Après LOGIN, la caméra reçoit `Q=3,V=2` avec la vidéo HD `[1,1]` (flux
 principal) ou SD `[1,3]` (sous-flux `_sd`, ou caméra réglée en qualité `sd`),
@@ -47,9 +48,11 @@ Après une congestion, la caméra ne transmet plus que des images-clés
 (~1 par 1,2 s) jusqu'au `Q3` suivant ; ce mode satisfait le délai de 30 s,
 d'où la re-sélection ([phase 72](../findings/phase72-fluidite-congestion.md)).
 Le statut d'une caméra expose la cadence publiée (`health.frame_rate`).
-En mode `serve`, chaque caméra a deux sessions (flux principal et sous-flux
-`_sd`, vidéo seule) ; chacune a ses propres délais et sa propre reconnexion.
-Une erreur définitive du sous-flux n'arrête pas la caméra : il est retenté
+En mode `serve` et en qualité `hd`, le pont ouvre deux sessions par caméra :
+le flux principal (1080p, son, micro) et le sous-flux 360p `_sd` (vidéo seule),
+sauf avec `NETVUE_SUB_STREAM=0`. En qualité `sd`, une seule session 360p sert
+les deux noms. Chaque session a ses propres délais et sa propre reconnexion.
+Une erreur fatale du sous-flux n'arrête pas la caméra : il est relancé
 chaque minute.
 Un paquet vidéo exactement répété avec le même PTS n'est pas republié ; un PTS
 invariant pendant 30 s interrompt la session. Une collision ponctuelle ou un
@@ -70,14 +73,23 @@ login reste fatale. La clé n'est ni persistée ni journalisée.
 
 - Maximum : 30 s, avec une variation aléatoire entre 75 % et 100 % du délai.
 - Après au moins 5 min de fonctionnement stable : retour à 2 s.
-- Erreurs récupérables : discovery, réseau, EOF, interruption, timeout,
-  première vidéo absente et réponse RTSP 503.
-- Erreurs fatales : login rejeté, protocole/trame invalide, URL invalide,
-  erreur vidéo fatale et RTSP 403.
-- Pas de plafond global de tentatives.
+- Erreurs récupérables : découverte, réseau, EOF, connexion fermée,
+  interruption, délai dépassé, première vidéo absente, erreur caméra `A=11`
+  reçue avant l'ACK LIVE.
+- Erreurs fatales : login rejeté après une découverte fraîche, protocole ou
+  trame invalide, URL invalide, erreur vidéo fatale (écoute RTSP impossible,
+  chemin déjà servi, encodeur RTP).
+- Pas de plafond global de tentatives récupérables.
 - Annulation explicite : fermeture immédiate des sockets.
 
-Pendant les reprises récupérables, l'état HA reste `supervising`.
+Une erreur fatale termine le superviseur de la session, sans les essais
+rapides de 2 à 30 s : la caméra passe en `failed` (`health.state` =
+`unavailable`). En mode `serve`, le gestionnaire la relance une fois par
+minute, sans limite, car la cause peut disparaître (limite de sessions,
+application Netvue ouverte). Les commandes `run` et `test` s'arrêtent.
+
+Pendant les reprises récupérables, le champ `state` de la caméra dans l'API du
+pont reste `supervising`.
 
 ### Santé par caméra
 
@@ -97,7 +109,7 @@ un diagnostic assaini.
 ## Audio
 
 - Audio demandé uniquement si annoncé dans la découverte.
-- AAC/ADTS : publié en RTP ; caméra réelle surtout 8 kHz mono.
+- AAC/ADTS : publié en RTP ; seul format observé en réel : AAC-LC mono 8 kHz.
 - PCM : publié en L16 16 bits ; l'ordre des octets n'est pas établi pour tous
   les firmwares.
 - Un format invalide désactive l'audio sans fermer la vidéo.
@@ -113,7 +125,7 @@ au haut-parleur confirmée sur caméra réelle (décembre 2026).
 
 | Élément | Valeur |
 |---|---:|
-| Ouverture de la parole côté caméra | 5 s |
+| Ouverture (envoi de `Q=5,P=[3]`, sans ACK attendu) | 5 s |
 | Écriture d'une commande ou d'une trame | 2 s |
 | Fermeture (`P=[1]`) | 4 s |
 | Cadence | 1024 échantillons par trame |
@@ -147,12 +159,8 @@ celles de Home Assistant.
 
 ## HTTP
 
-| Élément | Valeur |
-|---|---:|
-| Timeout HTTP HA courant | 5 s |
-| Timeout découverte HA | 30 s |
-| Timeout sonde RTSP HA | 4 s |
-| Mise à jour coordinateur HA (état, sonde RTSP) | 30 s |
+Les délais HTTP de l'intégration (API du pont, découverte, sonde RTSP, Frigate)
+sont dans [Home Assistant](./home-assistant.md#délais-de-lintégration).
 
 ## Arrêt
 

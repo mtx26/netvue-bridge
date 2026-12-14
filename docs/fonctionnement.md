@@ -40,11 +40,12 @@ l'API HTTP, le serveur RTSP et le micro.
 2. Le pont l'enregistre dans `NETVUE_CAMERAS_FILE`. Le coordinateur HA, qui
    interroge le pont toutes les 30 s (`GET /api/v1/status`), crée la
    sous-entrée d'une caméra ajoutée dans le pont.
-3. Le pont démarre **deux sessions** : le flux principal en 1080p fixe (son,
-   micro) et le sous-flux 360p fixe `_sd` (vidéo seule, pour la détection
-   Frigate). Leurs encodeurs sont indépendants ; l'arrêt du sous-flux n'affecte
-   pas le flux principal, et le pont le retente chaque minute après une erreur
-   définitive.
+3. En qualité `hd`, le pont ouvre deux sessions par caméra : le flux
+   principal (1080p, son, micro) et le sous-flux 360p `_sd` (vidéo seule,
+   pour la détection Frigate), sauf avec `NETVUE_SUB_STREAM=0`. Leurs
+   encodeurs sont indépendants ; l'arrêt du sous-flux n'affecte pas le flux
+   principal, et le pont le retente chaque minute après une erreur
+   définitive. En qualité `sd`, une seule session 360p sert les deux noms.
 4. Chaque session enchaîne découverte UDP, connexion TCP, login avec la clé
    annoncée par la caméra, puis demande LIVE.
 5. Le pont publie la vidéo dès qu'il a les paramètres SPS/PPS et une image
@@ -66,8 +67,8 @@ session du pont**.
 ## Supervision et reconnexions
 
 - Erreurs récupérables (réseau, découverte, fin de flux, délai dépassé…) :
-  nouvel essai après 2, 4, 8, 16 puis 30 s au plus, sans limite de nombre ;
-  retour à 2 s après 5 min stables. La session reste `supervising`.
+  nouvel essai, de plus en plus espacé, sans limite de nombre. La session
+  reste `supervising`.
 - Erreurs fatales (login refusé, protocole ou trame invalide, erreur vidéo
   fatale) : la session passe en `failed`, puis le pont la relance toutes les
   minutes, car la cause peut disparaître (limite de sessions, application
@@ -75,9 +76,10 @@ session du pont**.
 - Le sous-flux `_sd` suit la même règle, indépendamment du flux principal ;
   son état est dans `sub_stream` et dans le capteur **Détection Frigate
   indisponible**.
-- Chien de garde vidéo : 15 s pour la première image, 30 s sans image ensuite.
-  Si la caméra n'envoie plus que des images-clés après une congestion, le pont
-  renouvelle la demande LIVE pour retrouver la cadence normale.
+- Un chien de garde vidéo reconnecte une session sans première image, ou
+  restée trop longtemps sans image. Si la caméra n'envoie plus que des
+  images-clés après une congestion, le pont renouvelle la demande LIVE pour
+  retrouver la cadence normale.
 
 Valeurs exactes : [Connexions et reconnexions](./netvue-connections-and-reconnection.md).
 
@@ -89,11 +91,13 @@ Valeurs exactes : [Connexions et reconnexions](./netvue-connections-and-reconnec
   WebRTC ; il convertit le son en Opus. Hors du domicile, le relais est celui
   de HA ([Accès distant](./acces-distant.md)).
 - **Micro** : le navigateur envoie l'Opus à go2rtc, qui le relaie au
-  **backchannel RTSP ONVIF** du flux principal. Le pont ouvre la parole après
-  200 ms de voix, convertit l'Opus en AAC-LC/ADTS avec FFmpeg et l'envoie sur
-  la session caméra déjà ouverte (jamais une seconde session) ; il referme
-  après 1 s de silence ou 60 s de parole continue. Un seul locuteur par
-  caméra. La caméra est en demi-duplex.
+  **backchannel RTSP ONVIF** du flux principal. Le pont décode l'Opus,
+  l'encode en AAC-LC/ADTS avec FFmpeg et l'envoie sur la session caméra déjà
+  ouverte (jamais une seconde session). Il ouvre la parole quand la voix
+  arrive et la referme après un silence ou une parole trop longue ; un seul
+  locuteur par caméra
+  ([seuils](./netvue-connections-and-reconnection.md#direct-et-push-to-talk)).
+  La caméra est en demi-duplex.
 - **Frigate** lit `_sd` pour la détection et le flux principal pour
   l'enregistrement.
 
@@ -101,34 +105,25 @@ Le pont n'écrit ni vidéo ni clé sur disque.
 
 ## Sécurité
 
-- L'API (`8765`) et le RTSP (`8554`) écoutent sur `127.0.0.1`, sans
-  authentification (avec un jeton hors de la boucle locale) : tout processus
-  du réseau host du nœud peut les appeler, et une caméra qu'il supprime du
-  pont disparaît aussi de HA, avec son appareil et ses entités. Ne jamais les
-  publier.
-- Le protocole Netvue observé n'est pas chiffré : la clé locale envoyée au
-  login peut être vue sur le LAN. Utiliser un réseau de confiance.
-- Le conteneur du pont tourne sans privilège (`cap_drop: ALL`), en lecture
-  seule, avec un utilisateur non root.
+Par défaut, l'API (`8765`) et le RTSP (`8554`) n'écoutent que sur
+`127.0.0.1`, sans authentification : tout processus du réseau host de la
+machine peut les appeler. Hors de la boucle locale, un jeton est obligatoire.
+Le protocole Netvue observé n'est pas chiffré. Le conteneur du pont tourne
+sans privilège, en lecture seule, avec un utilisateur non root. Détail et
+réglages : [Réseau et sécurité](./reseau-et-securite.md).
 
 ## Ce qui est validé
 
-| Élément | État |
-|---|---|
-| Protocole, vidéo, son, sous-flux, reconnexions | Tests synthétiques (simulateur) et essais courts sur caméras réelles |
-| Pont = caméra RTSP | En production depuis le 08/12/2026 (deux caméras) |
-| Micro par le lecteur natif HA | Validé en réel le 09/12/2026 (navigateur, iPhone, LAN) |
-| Accès distant | Relais de HA depuis la 0.24.0 ; essai réel en 4G à faire (TURN du pont validé le 09/12/2026, retiré) |
-| Frigate | En production : détection et enregistrement lus le 14/12/2026 ([phase 78](../findings/phase78-audit-connexions.md)) |
-| Configuration HA native (0.6.0) | Testée hors ligne ; essai sur l'installation réelle à faire |
-
-Suivi à jour : [roadmap](./roadmap.md). Rapport de la refonte :
+Le niveau de preuve de chaque fonction (réel, isolé, test automatique…) est
+tenu dans [Compatibilité](./compatibility.md) ; ce qui reste à valider, dans
+la [roadmap](./roadmap.md). Rapport de la refonte vers le pont RTSP :
 [phase 73](../findings/phase73-nouvelle-architecture.md). Diagrammes :
 [uml/](../uml/README.md).
 
 ## Voir aussi
 
 - [Pont Go : commandes et API](./bridge.md)
+- [Réseau et sécurité](./reseau-et-securite.md)
 - [Protocole LAN Netvue](./netvue-protocol.md)
 - [Spécification du client LAN](./netvue-lan-client-spec.md)
 - [Connexions et reconnexions](./netvue-connections-and-reconnection.md)

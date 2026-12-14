@@ -8,7 +8,9 @@ Cette page part d'un symptôme et donne la cause probable et la solution. Les
 
 | Journal | Où |
 |---|---|
-| Pont | Portainer → **Services → `netvue-bridge` → Logs**, ou `docker service logs <stack>_netvue-bridge` sur le nœud |
+| Pont (stack Portainer) | Portainer → **Services → `netvue-bridge` → Logs**, ou `docker service logs <stack>_netvue-bridge` sur le nœud |
+| Pont (Docker Compose) | `docker compose -f deployment/compose.yaml logs netvue-bridge` ; état : `docker ps` (`healthy`) |
+| Pont (Home Assistant OS) | **Paramètres → Applications → Netvue Bridge → Journal** |
 | Home Assistant | **Paramètres → Système → Journaux** ; filtrer sur `netvue_bridge` |
 | Frigate | Portainer → **Services → `frigate` → Logs** |
 
@@ -33,8 +35,9 @@ préférer le fichier de diagnostics HA (secrets déjà masqués).
 
 Diagnostic : **Pont Netvue indisponible**.
 
-- Vérifier que le service `netvue-bridge` est à `1/1` dans Portainer et lire
-  son journal.
+- Vérifier que le pont tourne (service `netvue-bridge` à `1/1` dans
+  Portainer, conteneur `healthy` dans `docker ps`, application démarrée sur
+  HA OS) et lire son journal.
 - Vérifier que HA et le pont partagent le **réseau host** du même nœud : HA
   appelle `127.0.0.1:8765`.
 - Le pont ne démarre pas si le port 8554 est pris (souvent l'ancien MediaMTX,
@@ -53,13 +56,23 @@ répond pas. Une panne de l'API ne masque pas un flux RTSP encore actif.
   donner un jeton au pont pour l'ouvrir au réseau.
 - **RTSP, 401** : un lecteur hors de la machine du pont doit donner
   l'utilisateur `netvue` et le mot de passe dérivé du jeton
-  ([installation](./installation.md#variante--lecteur-ou-enregistreur-sur-une-autre-machine)).
+  ([installation](./reseau-et-securite.md#lecteurs-et-enregistreurs-sur-une-autre-machine)).
+
+### L'interface web du pont répond 404, 401 ou 503
+
+- **404 sur `/`** : le pont n'a pas `NETVUE_CAMERAS_FILE` (posé par la stack
+  et l'exemple Compose) ; sans liste de caméras gardée, pas de page web.
+- **401** : session expirée (sept jours) ou fermée (redémarrage du pont,
+  mot de passe changé depuis une autre session) ; se reconnecter.
+- **503 sur un direct** : quatre directs sont déjà ouverts ; en fermer un.
+- **502 sur un direct** : le flux RTSP de la caméra n'est pas publié (voir
+  le Diagnostic ou le journal du pont).
 
 ### Le port 8554 est pris / le pont s'arrête au démarrage
 
 L'ancien service `mediamtx` d'une stack antérieure occupe le port. Le pont
 attend 30 s qu'il se libère puis échoue. Supprimer les anciens services (voir
-[Migration depuis l'ancienne stack](./installation.md#migration-depuis-lancienne-stack-avant-la-phase-73)).
+[Migration depuis l'ancienne stack](./installation.md#migration-depuis-lancienne-stack-avant-040)).
 
 ### La recherche de caméras ne trouve rien
 
@@ -86,11 +99,12 @@ tentatives en cours** ou **Connexion à la caméra impossible**.
   sur le LAN. Une caméra dont l'IPv4 a changé est retrouvée par son numéro de
   série dans les 5 minutes (avertissement « found at a new address » dans le
   journal de HA) ; sinon (recherche LAN filtrée, adresse encore configurée pour
-  une autre caméra, caméra jamais connectée depuis la 0.18), ⋮ de la caméra →
+  une autre caméra, caméra jamais connectée depuis Netvue Local 0.18), ⋮ de la caméra →
   **Reconfigurer**, qui sert aussi pour une caméra remplacée par une autre à
   la même adresse (numéro de série réappris).
-- Les erreurs passagères sont réessayées sans fin (2, 4, 8, 16 puis 30 s) ;
-  la session reste `supervising`.
+- Les erreurs passagères sont réessayées sans fin, de plus en plus espacées
+  ([délais](./netvue-connections-and-reconnection.md#reconnexion)) ; la
+  session reste `supervising`.
 
 ### Direct refusé par la caméra
 
@@ -153,7 +167,7 @@ sessions). Le pont réessaie toutes les minutes ; la cause est dans l'attribut
 - Activer **Paramètres → Système → Labs → Two-way audio** (HA 2026.11 ou plus).
 - Ouvrir HA en **HTTPS** et autoriser le micro dans le navigateur.
 - Une seule personne parle à la fois : un autre locuteur est ignoré tant que
-  le premier n'a pas fait une pause de 1 s.
+  le premier n'a pas fait une courte pause.
 - La caméra coupe son propre micro pendant qu'on parle (demi-duplex) : c'est
   normal.
 - Avec go2rtc 1.10.0 (HA 2026.12.2), au troisième micro sur un flux resté
@@ -183,7 +197,7 @@ Frigate n'a pas décrit la personne : l'événement n'a pas de description dans
 Frigate (**Explorer**). Avec `send_triggers.tracked_object_end: false`, une
 personne n'est décrite qu'après 10 images en mouvement ; un passage court
 n'est donc jamais décrit. Mettre `tracked_object_end: true` (configuration
-recommandée dans [Frigate](./frigate.md#descriptions-par-ia-facultatif)) et
+recommandée dans [Frigate](./frigate-ia.md)) et
 laisser BP2 attendre la description (`wait_for_ai`).
 
 ### Frigate redémarre en boucle

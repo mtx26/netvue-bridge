@@ -32,10 +32,13 @@ Les alertes sur les téléphones viennent du blueprint BP2 de
 
 1. Dans Portainer, déployer [deployment/go-stack.yaml](deployment/go-stack.yaml)
    avec `NETVUE_NODE` (nœud de HA) et `NETVUE_SOURCE` (IPv4 LAN du nœud).
+   Sans Swarm : le pont seul avec Docker Compose ; sur Home Assistant OS :
+   l'application Netvue Bridge ([Installation](docs/installation.md#2-déployer-le-pont)).
 2. Ouvrir la page web du pont, `http://127.0.0.1:8765/` sur son hôte, et
    ajouter les caméras ([pont seul](docs/bridge.md#interface-web)).
-3. Avec Home Assistant : dans HACS, ajouter le dépôt
-   `https://github.com/mtx26/netvue-bridge` (catégorie Intégration), installer
+3. Avec Home Assistant : dans le Marketplace (ex-HACS), ajouter le dépôt
+   personnalisé `https://github.com/mtx26/netvue-bridge` (catégorie
+   Intégration), installer
    **Netvue Bridge**, redémarrer HA, puis ajouter l'intégration :
 
    [![Ajouter l'intégration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=netvue_bridge)
@@ -48,8 +51,8 @@ Guide détaillé : [Installation](docs/installation.md).
 ## Documentation
 
 Tout est dans le **[wiki](docs/README.md)** : installation, utilisation dans
-Home Assistant, accès distant, Frigate, dépannage, fonctionnement, pont Go,
-tests et protocole.
+Home Assistant, réseau et sécurité, accès distant, Frigate, dépannage,
+fonctionnement, pont Go, tests et protocole.
 
 ## Licence
 
@@ -63,7 +66,7 @@ Assistant, Frigate et go2rtc à part) : détail dans le
 
 Par défaut, l'API et le RTSP du pont écoutent sur `127.0.0.1` sans
 authentification ; hors de la boucle locale, ils exigent un jeton
-([Home Assistant sur une autre machine](docs/installation.md#variante--home-assistant-sur-une-autre-machine)).
+([Réseau et sécurité](docs/reseau-et-securite.md)).
 Le protocole Netvue observé n'est pas chiffré : utiliser un LAN de confiance
 et ne jamais exposer ces ports. Les tests synthétiques ne prouvent ni la
 compatibilité avec tous les modèles ni la stabilité prolongée.
