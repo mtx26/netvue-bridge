@@ -343,7 +343,15 @@ func TestFrigateAdoptKeepsTheKeyOfTheCameraReadingTheStream(t *testing.T) {
 	request(t, manager.Handler(), http.MethodPost, "/api/v1/cameras",
 		`{"host":"192.168.10.20","stream_name":"netvue_192_168_10_20","name":"Entrée principale"}`,
 		http.StatusOK)
-	waitFrigateState(t, manager, "192.168.10.20", frigatePending)
+	// The pending state can end before the first look: wait for the write instead.
+	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, writes, _ := frigate.snapshot(); len(writes) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the new name was never written to Frigate")
+		}
+	}
 	waitFrigateState(t, manager, "192.168.10.20", frigateLinked)
 	writes := wantFrigateWrites(t, frigate, 1)
 	if want := map[string]any{"entree": map[string]any{"friendly_name": "Entrée principale"}}; !reflect.DeepEqual(
