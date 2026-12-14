@@ -23,9 +23,11 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
 from webrtc_models import RTCIceServer
 
+from custom_components.netvue_local import async_migrate_entry
 from custom_components.netvue_local.bridge_api import BRIDGE_REVISION
 from custom_components.netvue_local.const import DOMAIN
 from custom_components.netvue_local.diagnostics import async_get_config_entry_diagnostics
+from custom_components.netvue_local.migration import async_merge_camera_entries
 from harness import HOST, STREAM_NAME, Camera, HassTestCase
 
 OTHER_HOST = "192.168.10.3"
@@ -968,6 +970,48 @@ class MigrationTests(HassTestCase):
         self.assertEqual(self._stream_names(entry),
                          {HOST: STREAM_NAME, OTHER_HOST: "netvue_192_168_10_3"})
         self.assertEqual(self.bridge.added, [])
+
+    async def test_an_upgrade_run_again_changes_nothing(self):
+        # #24: multi-camera upgrade with TURN and alert options, without Frigate
+        # or MQTT; reloading, a bridge restart and running the migration again
+        # keep the cameras, their streams, TURN and the options.
+        entry = ConfigEntry(
+            data={"turn_key_id": "synthetic-key", "turn_api_token": "synthetic-secret"},
+            domain=DOMAIN, title="Netvue Bridge", version=2, minor_version=1, source="user",
+            options={"alert_phones": ["mobile_app_phone"], "alert_start": "22:00:00",
+                     "alert_end": "06:00:00", "alert_objects": ["person"]},
+            unique_id=None, discovery_keys={}, subentries_data=[{
+                "data": {"host": host, "quality": "hd"}, "subentry_type": "camera",
+                "title": title, "unique_id": host}
+                for host, title in ((HOST, "Garage"), (OTHER_HOST, "Jardin"))])
+        self.hass.config_entries._entries[entry.entry_id] = entry
+        self.bridge.turn_response = {"ice_servers": [SERVER], "expires_in": 1800}
+        self.assertTrue(await async_setup_component(self.hass, DOMAIN, {}))
+        await self.hass.async_block_till_done()
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+
+        def snapshot():
+            entities = er.async_entries_for_config_entry(er.async_get(self.hass), entry.entry_id)
+            return (dict(entry.data), dict(entry.options), (entry.version, entry.minor_version),
+                    {sid: (s.title, s.unique_id, dict(s.data)) for sid, s in entry.subentries.items()},
+                    sorted((item.entity_id, item.unique_id) for item in entities),
+                    {host: camera["stream_name"] for host, camera in self.bridge.cameras.items()})
+        before = snapshot()
+        self.assertEqual(before[5], {HOST: STREAM_NAME, OTHER_HOST: "netvue_192_168_10_3"})
+        added = list(self.bridge.added)
+
+        self.bridge.restart()
+        await self.hass.config_entries.async_reload(entry.entry_id)
+        await self.hass.async_block_till_done()
+        await async_merge_camera_entries(self.hass)
+        self.assertTrue(await async_migrate_entry(self.hass, entry))
+        await self.hass.async_block_till_done()
+
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(snapshot(), before)
+        self.assertEqual(self.bridge.added, added)
+        self.assertEqual(self.bridge.webrtc_config["api_token"], "synthetic-secret")
+        self.assertEqual(ir.async_get(self.hass).issues, {})
 
     async def test_disabled_entries_and_a_turn_key_from_the_environment(self):
         disabled = self.add_v1_entry({"host": HOST}, title="Garage",
