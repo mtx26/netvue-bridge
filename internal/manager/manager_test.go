@@ -1562,24 +1562,44 @@ func wait(started <-chan string, host string) <-chan struct{} {
 
 func TestRestoreReadsTheCamerasOfEarlierVersions(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "cameras.json")
-	// 0.23 marked the cameras of the web interface.
+	// 0.23 marked the cameras of the web interface; 0.24 kept their Frigate link,
+	// which the bridge no longer has (#15).
 	if err := os.WriteFile(file, []byte(`[{"host":"192.168.10.20","stream_name":"garage","managed_by":"web"},`+
-		`{"host":"192.168.10.21","stream_name":"jardin"}]`), 0o600); err != nil {
+		`{"host":"192.168.10.21","stream_name":"jardin","frigate":"link","frigate_name":"Jardin","frigate_key":"jardin"},`+
+		`{"host":"192.168.10.22","stream_name":"porte","frigate":{"mode":""}}]`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	manager := newFrigateManager(t, "", file)
+	newRestoredManager := func() *Manager {
+		manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
+			<-ctx.Done()
+			return nil
+		})
+		manager.camerasFile = file
+		return manager
+	}
+	manager := newRestoredManager()
 	if err := manager.restoreCameras(); err != nil {
 		t.Fatal(err)
 	}
-	if cameras := manager.Cameras(); len(cameras) != 2 {
+	if cameras := manager.Cameras(); len(cameras) != 3 {
 		t.Fatalf("restored cameras = %+v", cameras)
+	}
+	api := manager.Handler()
+	if status := request(t, api, http.MethodGet, "/api/v1/status", "", http.StatusOK).Body.String(); strings.Contains(status, "frigate") {
+		t.Fatalf("status names Frigate: %s", status)
+	}
+	request(t, api, http.MethodPatch, "/api/v1/cameras/192.168.10.21", `{"frigate":"link"}`, http.StatusBadRequest)
+	// The next save drops the old fields.
+	request(t, api, http.MethodPatch, "/api/v1/cameras/192.168.10.21", `{"name":"Jardin"}`, http.StatusOK)
+	if saved, _ := os.ReadFile(file); strings.Contains(string(saved), "frigate") {
+		t.Fatalf("saved cameras = %s", saved)
 	}
 
 	if err := os.WriteFile(file, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// Started without its cameras, the bridge would have Home Assistant remove them.
-	if err := newFrigateManager(t, "", file).restoreCameras(); err == nil {
+	if err := newRestoredManager().restoreCameras(); err == nil {
 		t.Fatal("unreadable cameras file accepted")
 	}
 }

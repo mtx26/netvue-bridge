@@ -448,6 +448,64 @@ Implémentation (Q6 levée pour le développement isolé) :
 - Non fait : flux go2rtc créé par le pont, bascule de l'installation réelle
   (#24).
 
+Décision du propriétaire (0.25.0) : deux liaisons Frigate faisaient la même
+chose ; seule celle de l'intégration reste, le pont redevient générique.
+
+- Retiré : `internal/manager/frigate.go` et ses tests, `NETVUE_FRIGATE_URL`
+  (stack, Compose, `.env.example`, certificats CA de l'image, devenus
+  inutiles), champ `frigate` des caméras (API, `cameras.json`, `POST` et
+  `PATCH`, qui le refusent désormais comme tout champ inconnu),
+  `frigate_link` du statut, champ et étiquettes Frigate de la page web ;
+  côté HA, `bridge_links`, le mode envoyé au pont, la réparation
+  `frigate_conflict` et l'identité `+frigate`. Révision du pont : 4.
+- Chargement tolérant : un `cameras.json` de 0.24 (`frigate` en chaîne ou en
+  objet, `frigate_name`, `frigate_key`) se charge, les champs sont ignorés
+  puis effacés au prochain enregistrement (test Go). Rien n'est retiré de
+  Frigate.
+- Ajouté : section repliable « Frigate » des réglages du pont (ajout et
+  Reconfigurer), sélecteur `config_entry` de l'intégration `frigate`, comme
+  BP1 et BP2 ; donnée `frigate_entry` (`""` : aucune). Vide, rien n'est
+  ajouté ni renommé et « Ajouter à Frigate » disparaît du formulaire de
+  caméra ; choisie, `frigate.py` utilise son URL. La seule instance est
+  proposée à l'ajout.
+- Migration : au chargement, une entrée sans `frigate_entry` (0.24 ou avant,
+  ou reprise de Netvue Local) prend la seule entrée Frigate active avec URL ;
+  avec plusieurs, aucune et une réparation persistante « Choisir l'instance
+  Frigate », retirée à l'enregistrement des réglages.
+- Corrigé : la description de Reconfigurer affichait « Jeton … enregistré :
+  — » ; reformulée, sans valeur non traduite.
+- Tests rouges puis verts : Go (`cameras.json` hérité, statut sans Frigate,
+  `PATCH {"frigate"}` refusé) ; HA (formulaire, sélecteur vide, instance
+  choisie parmi deux faux Frigate, migration à une et à deux instances,
+  réparation puis choix, faux pont qui refuse tout champ inconnu).
+- Audit (même version) :
+  - D1 : l'intégration écrivait toujours `rtsp://127.0.0.1:8554/…` dans
+    Frigate. Elle écrit désormais l'URL où HA lit le flux : l'hôte du pont de
+    **Connexion au pont** avec `netvue:<mot de passe dérivé>` (utilisateur
+    gardé pour le micro du go2rtc de Frigate), `127.0.0.1` pour le pont de la
+    machine de HA. Ce dernier cas reste lisible par un Frigate sur le réseau de
+    la machine du pont seulement (choix le plus simple, documenté) ; la
+    production (pont et Frigate sur la même machine) ne change pas, et les
+    caméras déjà proposées ne sont pas réécrites. Un pont distant n'empêche
+    plus l'ajout. Test rouge puis vert.
+  - Démarrage : l'ajout à Frigate tournait en tâche suivie, que HA attend
+    avant d'avoir démarré ; un Frigate lent le retardait (test rouge avec un
+    faux Frigate bloqué). Il tourne en tâche de fond.
+  - D4 : candidat `stun:8555` dans la configuration de départ de Frigate
+    (stack, test), documenté ; il n'ouvre aucun port.
+  - Preuves citées : réel du 14/12 en 4G (commentaire de #53) : direct de
+    Frigate en environ 0,5 s par le chemin direct grâce à `stun:8555`, micro
+    par le go2rtc de Frigate ; essai isolé du 14/12 (réseau Docker interne,
+    simulateur, pont 0.24.0 avec jeton, Frigate 0.18.4 sur sa propre IP) :
+    détection à 5 i/s, enregistrement, export, relecture HLS, micro par le
+    go2rtc 1.9.14 de Frigate (47 trames de talkback en 6 s), reconnexion.
+  - D5 et D3 : micro par le go2rtc de Frigate constaté en réel, qualité SD en
+    production, parcours du Marketplace de HA 2026.12 (désinstaller puis
+    installer, sans jamais supprimer l'entrée) corrigés dans la doc.
+- Reste à vérifier en production : chargement du `cameras.json` réel par le
+  pont 0.25, instance choisie d'office, aucune caméra rajoutée ni renommée à
+  tort dans Frigate.
+
 ## #28 — Canaux stable et développement
 
 - Contre-analyse indépendante :

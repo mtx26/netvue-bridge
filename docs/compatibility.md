@@ -26,6 +26,8 @@ Preuves :
 | Home Assistant (go2rtc), pont sur une autre machine | Direct, micro | `rtsp://netvue:…@hôte:8554/…` | Authentification testée avec le client gortsplib seulement | Synthétique (#13) ; micro non testé |
 | Frigate 0.18.4 | Détection | `…_sd` | Fonctionne en production | Réel depuis le 08/12 ; validation prolongée en cours |
 | Frigate 0.18.4 | Enregistrement, relecture | Flux principal | Fonctionne en production | Réel depuis le 08/12 ; validation prolongée en cours |
+| Frigate 0.18.4 (go2rtc 1.9.14) | Direct WebRTC et micro | Page Caméras de Frigate, candidat `stun:8555` | Fonctionne en 4G, démarrage en environ 0,5 s, chemin direct | Réel, 14/12 (#53) |
+| Frigate 0.18.4, autre machine | Détection, enregistrement, export, relecture, micro, reconnexion | `rtsp://netvue:…@hôte:8554/…` | Fonctionne | Isolé, réseau Docker interne, simulateur, 14/12 ([phase 77](../findings/phase77-feuille-de-route-32.md)) |
 | FFmpeg 8.1.3 (image HA 2026.12.2) | Lecture HD et SD, Digest/Basic | `--rtsp-listen`, autre conteneur | H.264 + AAC (HD), H.264 (SD), 401 sans identifiants, deux lecteurs simultanés | Synthétique, réseau Docker interne (#14) |
 | FFmpeg (image HA de la CI) | Lecture, backchannel, audio | Boucle locale | Fonctionne | CI (`integration`) |
 | VLC (live555) | Lecture | RTSP/TCP | — | Non testé |

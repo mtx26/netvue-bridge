@@ -86,10 +86,12 @@ Home Assistant on another machine:
 2. In Home Assistant, enter the bridge URL and the token under
    **Reconfigure → Connection to the bridge**.
 
-Netvue Bridge then stops offering the cameras to Frigate: a Frigate next to
-Home Assistant would read `127.0.0.1`, where the bridge is not. Add them to
-the Frigate on the bridge's machine, or to another Frigate with the RTSP
-credentials below.
+Netvue Bridge then offers the cameras to the chosen Frigate instance at that
+same address, with the RTSP credentials below: any Frigate reaching the bridge
+on the LAN reads them. With the bridge on Home Assistant's machine (no
+Connection set), it writes `127.0.0.1`, readable only by a Frigate on the
+bridge's host network. A camera offered earlier keeps its old source in
+Frigate: fix it by hand.
 
 The token travels in clear over HTTP and RTSP is not encrypted, so stay on
 the LAN or use a VPN. Never expose these ports to the Internet.
@@ -153,11 +155,11 @@ app (APK), the camera is half-duplex; only Vigil cameras are confirmed.
 ## 4. Frigate and optional generative AI
 
 Frigate reads the `_sd` stream for detection and the main stream for
-recording. Netvue Bridge can offer each camera to Frigate once ("Add to
-Frigate" in the camera form, on by default). With `NETVUE_FRIGATE_URL`, the
-bridge itself adds and renames the chosen cameras in Frigate instead, and
-Home Assistant no longer writes to Frigate; it never removes anything nor
-touches zones, AI or recording ([details](../bridge.md#liaison-frigate)). Generative AI
+recording. Netvue Bridge can offer each camera once to the Frigate instance chosen in
+its settings (Frigate section; "Add to Frigate" in the camera form, on by
+default), then keeps its name there; it never removes anything nor touches
+zones, AI or recording ([details](../frigate.md#ajout-automatique-des-caméras)).
+The bridge itself knows nothing of Frigate. Generative AI
 is set in Frigate alone: provider, model, prompt and JSON schema. Netvue
 Bridge never writes them. There are three paths:
 
@@ -245,16 +247,20 @@ includes the HA OS app.
 - **Netvue Bridge**: in HACS, **Redownload** and pick the version, then
   restart Home Assistant. Going back below 0.22.0 is not possible once
   migrated.
-- **From Netvue Local (0.21.0 and earlier)**: back up Home Assistant, update
-  in HACS, restart, then **Add integration → Netvue Bridge**. The wizard
+- **From Netvue Local (0.21.0 and earlier)**: back up Home Assistant. The
+  Home Assistant 2026.12 Marketplace refuses the update (domain changed):
+  uninstall the old version, install Netvue Bridge, restart, then **Add
+  integration → Netvue Bridge**. Uninstalling removes the code, not the
+  entry: never delete the Netvue Local entry, its devices or entities (in the
+  real run of #24 it vanished during this step, cause unknown: restore the
+  backup if it is gone). The wizard
   migrates the Netvue Local entry for good: cameras, devices, entity ids,
   names are kept (not the TURN key, removed in 0.24.0, nor the alert options:
   set up BP2), and so are automations and dashboards. A copy of the old entry,
   which may hold an old TURN key, stays in
   `.storage/netvue_bridge.migration`: delete it once the migration is done. An interrupted migration resumes at the next
   start. Then delete the old `custom_components/netvue_local` folder.
-  Do not uninstall the old version in HACS before the migration. Before the
-  migration, never use the "integration not found" repair's
+  Before the migration, never use the "integration not found" repair's
   button that removes old configurations: it deletes the entry, its devices
   and entities. Entries from before 0.6 need Netvue Local 0.21.0 first.
 - Details: [installation.md](../installation.md#versions-et-vérification).

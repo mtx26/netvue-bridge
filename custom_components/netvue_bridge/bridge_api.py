@@ -23,7 +23,7 @@ from .rtsp import rtsp_password, stream_url_from_name, validate_host
 API_URL = "http://127.0.0.1:8765"
 # Revision of the bridge's code (status "revision") this integration was written
 # with: the bridge raises it with every change, and CI keeps both equal.
-BRIDGE_REVISION = 4
+BRIDGE_REVISION = 5
 REQUEST_TIMEOUT = 5
 DISCOVERY_TIMEOUT = 30
 
@@ -218,8 +218,6 @@ class BridgeStatus(NamedTuple):
     version: str | None
     # None from a bridge older than the field.
     revision: int | None
-    # NETVUE_FRIGATE_URL is set: the bridge adds and renames the cameras in Frigate.
-    frigate_link: bool = False
     # Changes when the bridge loses its data, or is another one; None before 0.24.
     instance_id: str | None = None
 
@@ -238,7 +236,6 @@ async def async_get_status(
         {camera["host"]: camera for camera in cameras},
         version if isinstance(version, str) else None,
         revision if type(revision) is int else None,
-        data.get("frigate_link") is True,
         instance if isinstance(instance, str) and instance else None,
     )
 
@@ -248,7 +245,7 @@ async def async_add_camera(
     settings: dict[str, str] | None = None,
 ) -> dict:
     """Add the camera and start its session; an existing identical one only takes
-    the name and Frigate link mode in `settings`. Returns the bridge's camera."""
+    the name in `settings`. Returns the bridge's camera."""
     camera = {"host": host, "stream_name": stream_name, "quality": quality, **(settings or {})}
     _, data = await async_request(hass, "POST", "cameras", ok=(200, 202), json=camera)
     parse_camera(data, host, stream_name)
@@ -257,7 +254,7 @@ async def async_add_camera(
 
 async def async_update_camera(hass: HomeAssistant, host: str, stream_name: str,
                               changes: dict[str, str]) -> dict:
-    """Change the address, quality, name or Frigate link mode of the camera at
+    """Change the address, quality or name of the camera at
     host, in place: its stream stays. Returns the bridge's camera."""
     _, data = await async_request(hass, "PATCH", f"cameras/{quote(host, safe='.')}", json=changes)
     parse_camera(data, changes.get("host", host), stream_name)

@@ -14,7 +14,9 @@ from homeassistant.helpers import config_validation as cv
 from .bridge_api import BridgeError, async_delete_camera, async_get_status
 from .const import CONF_STREAM_NAME, DOMAIN
 from .coordinator import NetvueCoordinator, entry_settings
-from .frigate import async_add_to_frigate, async_listen_frigate_start, async_listen_renames
+from .frigate import (
+    async_add_to_frigate, async_choose_frigate, async_listen_frigate_start, async_listen_renames,
+)
 from .migration import (
     MigrationConflict, async_finish as async_finish_migration, without_alerts, without_turn,
 )
@@ -32,6 +34,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # So does the TURN key, removed in 0.24.
     if (data := without_turn(entry.data)) != entry.data:
         hass.config_entries.async_update_entry(entry, data=data)
+    # And the Frigate instance, chosen since 0.25.
+    async_choose_frigate(hass, entry)
     # Before the entities load: they take over those of Netvue Local.
     try:
         await async_finish_migration(hass, entry)
@@ -64,7 +68,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass, async_listen_frigate_start(hass, entry), f"{DOMAIN}_frigate_start")
     entry.async_on_unload(async_listen_renames(hass, entry))
     cameras = [entry.subentries[subentry_id] for subentry_id in coordinator.cameras]
-    entry.async_create_task(hass, async_add_to_frigate(hass, entry, cameras), f"{DOMAIN}_frigate")
+    # In the background: Home Assistant does not wait for a slow Frigate to start.
+    entry.async_create_background_task(
+        hass, async_add_to_frigate(hass, entry, cameras), f"{DOMAIN}_frigate")
     return True
 
 

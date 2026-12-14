@@ -27,28 +27,22 @@ var Version = "dev"
 
 // revision rises with every change to the bridge's code (checked by CI): Home
 // Assistant flags a bridge older than the revision it was written with.
-const revision = 4
+const revision = 5
 
 type statusResponse struct {
 	Version  string `json:"version"`
 	Revision int    `json:"revision"`
 	// InstanceID changes only with the bridge's data (loadInstanceID).
-	InstanceID string `json:"instance_id"`
-	// FrigateLink tells whether NETVUE_FRIGATE_URL is set.
-	FrigateLink bool     `json:"frigate_link"`
-	Cameras     []Camera `json:"cameras"`
+	InstanceID string   `json:"instance_id"`
+	Cameras    []Camera `json:"cameras"`
 }
 
 type addCameraRequest struct {
 	Host       string `json:"host"`
 	StreamName string `json:"stream_name"`
 	Quality    string `json:"quality"`
-	// Name and Frigate ("", "link" or "adopt"), when absent, leave an existing
-	// camera's unchanged.
-	Name    *string `json:"name"`
-	Frigate *string `json:"frigate"`
-	// frigateWritten and frigateKey, restored from the saved cameras.
-	frigateWritten, frigateKey string
+	// Name, when absent, leaves an existing camera's unchanged.
+	Name *string `json:"name"`
 }
 
 // updateCameraRequest changes what it gives; the stream name never changes:
@@ -57,7 +51,6 @@ type updateCameraRequest struct {
 	Host    *string `json:"host"`
 	Quality *string `json:"quality"`
 	Name    *string `json:"name"`
-	Frigate *string `json:"frigate"`
 }
 
 func (manager *Manager) Handler() http.Handler {
@@ -106,7 +99,7 @@ func (manager *Manager) handleDiscovery(w http.ResponseWriter, r *http.Request) 
 
 func (manager *Manager) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, statusResponse{Version: Version, Revision: revision, InstanceID: manager.instanceID,
-		FrigateLink: manager.frigate != nil, Cameras: manager.Cameras()})
+		Cameras: manager.Cameras()})
 }
 
 // decodeJSONRequest decodes a body of exactly one JSON object into request;

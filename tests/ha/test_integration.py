@@ -61,7 +61,7 @@ class BridgeFlowTests(HassTestCase):
         flow = self.hass.config_entries.flow
         result = await flow.async_init(DOMAIN, context={"source": "user"})
         self.assertEqual((result["type"], result["step_id"]), ("form", "user"))
-        self.assertEqual([field["name"] for field in _fields(result)], ["connection"])
+        self.assertEqual([field["name"] for field in _fields(result)], ["connection", "frigate"])
         await self.bridge.stop()
         result = await flow.async_configure(result["flow_id"], {})
         self.assertEqual(result["errors"], {"base": "cannot_connect"})
@@ -69,7 +69,7 @@ class BridgeFlowTests(HassTestCase):
         result = await flow.async_configure(result["flow_id"], {})
         self.assertEqual(result["type"], "create_entry")
         self.assertEqual(result["title"], "Netvue Bridge")
-        self.assertEqual(result["data"], {})
+        self.assertEqual(result["data"], {"frigate_entry": ""})
         await self.hass.async_block_till_done()
         self.assertEqual(result["result"].state, ConfigEntryState.LOADED)
         # One bridge: a second flow is refused.
@@ -117,7 +117,8 @@ class BridgeFlowTests(HassTestCase):
         result = await flow.async_configure(result["flow_id"], {
             "connection": {"url": f" {remote.url}/ ", "api_token": f" {REMOTE_TOKEN} "}})
         self.assertEqual(result["type"], "create_entry")
-        self.assertEqual(result["data"], {"url": remote.url, "api_token": REMOTE_TOKEN})
+        self.assertEqual(result["data"], {"url": remote.url, "api_token": REMOTE_TOKEN,
+                                          "frigate_entry": ""})
         await self.hass.async_block_till_done()
         cam = await self.create_entry()
         self.assertEqual(cam.entry.state, ConfigEntryState.LOADED)
@@ -148,6 +149,8 @@ class BridgeFlowTests(HassTestCase):
                 DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
             self.assertEqual(result["step_id"], "reconfigure")
             self.assertNotIn(REMOTE_TOKEN, json.dumps(_fields(result)))
+            # Nothing untranslated in the text, such as "—" for no token.
+            self.assertFalse(result["description_placeholders"])
             result = await flow.async_configure(result["flow_id"], values)
             await self.hass.async_block_till_done()
             return result
@@ -160,7 +163,7 @@ class BridgeFlowTests(HassTestCase):
         self.assertTrue(all((await _translated(
             self.hass, "config", "abort.reconfigure_successful")).values()))
         self.assertEqual(dict(entry.data), {
-            "url": remote.url, "api_token": REMOTE_TOKEN, "bridge_id": "bridge-2"})
+            "url": remote.url, "api_token": REMOTE_TOKEN, "bridge_id": "bridge-2", "frigate_entry": ""})
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         # Same camera, entities, stream and name, now on the other bridge.
         self.assertEqual(self.entity_id(cam, "camera"), before)
@@ -1002,7 +1005,7 @@ class AddressChangeTests(HassTestCase):
         subentry = cam.entry.subentries[cam.id]
         self.assertEqual((subentry.data["host"], subentry.data["serial_number"]),
                          (self.NEW_HOST, "SN-GARAGE"))
-        # Moved in place: its Frigate link stays.
+        # Moved in place: its stream stays.
         self.assertEqual(self.bridge.updated[-1], (HOST, {"host": self.NEW_HOST}))
         # Same stream (Frigate keeps reading it) and same entities.
         self.assertEqual(list(self.bridge.cameras), [self.NEW_HOST])

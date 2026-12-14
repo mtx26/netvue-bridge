@@ -16,12 +16,22 @@
               "url": "Par exemple http://192.168.1.20:8765, ou https:// derrière un proxy inverse TLS. Vide : http://127.0.0.1:8765.",
               "api_token": "Contenu du fichier de jeton du pont. Gardé dans Home Assistant, jamais affiché."
             }
+          },
+          "frigate": {
+            "name": "Frigate",
+            "description": "L'instance Frigate à laquelle Netvue Bridge ajoute les caméras, puis dont il tient les noms à jour. Vide : rien n'est ajouté ni renommé dans Frigate.",
+            "data": {
+              "frigate_entry": "Instance Frigate"
+            },
+            "data_description": {
+              "frigate_entry": "Une entrée de l'intégration Frigate ; son URL doit être le port interne de Frigate (http://127.0.0.1:5005 avec la stack Netvue). Frigate lit chaque caméra là où Home Assistant la lit : 127.0.0.1 pour le pont de cette machine, lisible seulement par un Frigate sur le réseau de la machine du pont ; pour un autre Frigate, renseignez l'URL du pont sur le LAN et son jeton dans Connexion."
+            }
           }
         }
       },
       "reconfigure": {
         "title": "Réglages du pont Netvue",
-        "description": "Jeton de l'API du pont enregistré : {api_token}. Laissez le jeton vide pour le conserver.",
+        "description": "Connexion au pont et instance Frigate des caméras. Un jeton laissé vide conserve celui enregistré, pour la même URL.",
         "sections": {
           "connection": {
             "name": "Connexion au pont",
@@ -33,6 +43,16 @@
             "data_description": {
               "url": "Par exemple http://192.168.1.20:8765, ou https:// derrière un proxy inverse TLS. Vide : http://127.0.0.1:8765.",
               "api_token": "Contenu du fichier de jeton du pont. Gardé dans Home Assistant, jamais affiché ; laisser vide pour conserver le jeton enregistré pour la même URL."
+            }
+          },
+          "frigate": {
+            "name": "Frigate",
+            "description": "L'instance Frigate à laquelle Netvue Bridge ajoute les caméras, puis dont il tient les noms à jour. Vide : rien n'est ajouté ni renommé dans Frigate.",
+            "data": {
+              "frigate_entry": "Instance Frigate"
+            },
+            "data_description": {
+              "frigate_entry": "Une entrée de l'intégration Frigate ; son URL doit être le port interne de Frigate (http://127.0.0.1:5005 avec la stack Netvue). Frigate lit chaque caméra là où Home Assistant la lit : 127.0.0.1 pour le pont de cette machine, lisible seulement par un Frigate sur le réseau de la machine du pont ; pour un autre Frigate, renseignez l'URL du pont sur le LAN et son jeton dans Connexion."
             }
           }
         }
@@ -75,7 +95,7 @@
             "name": "Nom de la caméra, le même dans le pont, Home Assistant et Frigate (64 caractères au plus).",
             "host": "Adresse IPv4 privée (192.168.x.y, 10.x.y.z ou 172.16–31.x.y). Un bail DHCP fixe est conseillé.",
             "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ cinq fois moins de données, pour une caméra dont le Wi-Fi décroche en HD.",
-            "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à Frigate (ou le pont, s'il est lié à Frigate). Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
+            "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à l'instance Frigate choisie dans les réglages du pont. Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
           }
         },
         "reconfigure": {
@@ -91,7 +111,7 @@
             "name": "Nom de la caméra, le même dans le pont, Home Assistant et Frigate (64 caractères au plus).",
             "host": "Adresse IPv4 privée (192.168.x.y, 10.x.y.z ou 172.16–31.x.y). Un bail DHCP fixe est conseillé.",
             "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ cinq fois moins de données, pour une caméra dont le Wi-Fi décroche en HD.",
-            "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à Frigate (ou le pont, s'il est lié à Frigate). Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
+            "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à l'instance Frigate choisie dans les réglages du pont. Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
           }
         }
       },
@@ -193,9 +213,9 @@
       "title": "Entrée Netvue Local restante",
       "description": "Une entrée Netvue Local reste à côté de Netvue Bridge : rien n'a été déplacé. Si Netvue Bridge contient vos caméras, supprimez l'entrée Netvue Local. Si c'est l'entrée Netvue Local qui les contient, Netvue Bridge a été ajouté à côté : supprimez l'entrée Netvue Bridge, puis ajoutez de nouveau Netvue Bridge pour migrer."
     },
-    "frigate_conflict": {
-      "title": "{camera} non liée à Frigate",
-      "description": "Le pont Netvue a laissé la caméra {camera} hors de Frigate ({error}) ; rien n'a été modifié dans Frigate.\n\n- key_exists : une caméra ou un flux go2rtc de Frigate porte déjà ce nom : le renommer ou le retirer dans Frigate.\n- renamed_in_frigate : le nom de la caméra a été changé dans Frigate : il est gardé ; lui redonner dans Frigate le nom de Home Assistant pour suivre de nouveau les renommages.\n- not_in_frigate : la caméra a été retirée de Frigate : elle n'y est pas remise ; pour ne plus la lier, décocher « Ajouter à Frigate » (Reconfigurer la caméra).\n\nCette réparation disparaît une fois la caméra liée par le pont."
+    "frigate_choice": {
+      "title": "Choisir l'instance Frigate de Netvue Bridge",
+      "description": "Plusieurs instances Frigate sont configurées dans Home Assistant : Netvue Bridge ne devine plus laquelle reçoit les caméras, et n'ajoute ni ne renomme rien dans Frigate tant qu'aucune n'est choisie. Ouvrez Netvue Bridge, puis ⋮ > Reconfigurer, et choisissez l'instance dans Frigate (ou laissez vide pour aucune)."
     }
   },
   "selector": {

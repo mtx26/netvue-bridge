@@ -84,7 +84,8 @@ class MigrationTests(HassTestCase):
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         # Then following the bridge; the TURN key, removed in 0.24, is not taken over.
         self.assertTrue(OLD_ENTRY["data"]["turn_api_token"])
-        self.assertEqual(dict(entry.data), {"bridge_id": "bridge-1"})
+        # No Frigate here: none chosen.
+        self.assertEqual(dict(entry.data), {"bridge_id": "bridge-1", "frigate_entry": ""})
         # The options of the phone alerts, removed in 0.23, are not taken over.
         self.assertTrue(OLD_ENTRY["options"])
         self.assertEqual(dict(entry.options), {})

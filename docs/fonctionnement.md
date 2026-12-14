@@ -52,7 +52,7 @@ l'API HTTP, le serveur RTSP et le micro.
 6. HA sonde le flux RTSP (`DESCRIBE`, H.264 attendu) pour ses capteurs.
 
 **Le pont est la référence des caméras.** Il garde leur liste (adresse,
-qualité, nom, nom de flux, lien Frigate, sans secret) dans
+qualité, nom, nom de flux, sans secret) dans
 `NETVUE_CAMERAS_FILE`, avec son identité : après un redémarrage, il les
 relance tout seul, et Frigate retrouve ses flux même sans HA. On les ajoute,
 modifie ou supprime dans son interface web, par son API, ou depuis HA, qui

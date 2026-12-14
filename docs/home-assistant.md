@@ -39,8 +39,9 @@ lu : réparation **Pont Netvue à mettre à jour**.
 | Action | Où | Effet |
 |---|---|---|
 | Ajouter | Page de l'intégration → **Ajouter une caméra**, ou l'interface web du pont | Recherche LAN par le pont, liste des caméras trouvées non configurées ; saisie libre d'une IPv4 privée possible ; un nom. Le pont l'ajoute et démarre la session ; un refus du pont (adresse prise) s'affiche dans le formulaire |
-| Renommer, changer l'IPv4 ou la qualité | ⋮ de la caméra → **Reconfigurer**, page de l'appareil (nom seul) ou interface web du pont | Le pont change la caméra sur place : même nom de flux, même lien Frigate. Le nom est le même dans le pont, HA et Frigate ; un nom changé dans le pont remplace celui de la page de l'appareil. Changer l'IPv4 ou la qualité redémarre la session (voir ci-dessous) |
+| Renommer, changer l'IPv4 ou la qualité | ⋮ de la caméra → **Reconfigurer**, page de l'appareil (nom seul) ou interface web du pont | Le pont change la caméra sur place : même nom de flux, que Frigate continue de lire. Le nom est le même dans le pont, HA et Frigate ; un nom changé dans le pont remplace celui de la page de l'appareil. Changer l'IPv4 ou la qualité redémarre la session (voir ci-dessous) |
 | Supprimer | ⋮ de la caméra → **Supprimer**, ou l'interface web du pont | Caméra retirée du pont, entités et appareil retirés de HA |
+| Choisir l'instance Frigate | ⋮ de l'entrée Netvue Bridge → **Reconfigurer → Frigate** | Entrée de l'intégration Frigate qui reçoit les caméras ; vide, rien n'est ajouté ni renommé dans Frigate (voir [Frigate](./frigate.md#ajout-automatique-des-caméras)) |
 | Changer de pont | ⋮ de l'entrée Netvue Bridge → **Reconfigurer → Connexion au pont** | Le nouveau pont reçoit les caméras de HA (entités et noms de flux gardés), puis HA suit sa liste ; l'ancien pont garde les siennes ; jeton d'API à ressaisir ([installation](./installation.md#variante--home-assistant-sur-une-autre-machine)) |
 | Supprimer l'intégration | ⋮ de l'entrée Netvue Bridge → **Supprimer** | Le pont garde ses caméras et leurs sessions |
 
@@ -61,10 +62,9 @@ pont lit sur chaque caméra. Une caméra qui ne répond plus à son adresse (ses
 « indisponible »), ou à l'adresse de laquelle répond une autre caméra, est
 recherchée sur le réseau local par le pont, au plus une fois toutes les
 5 minutes. Trouvée ailleurs, HA change son adresse dans le pont, comme avec
-**Reconfigurer** : même flux, même lien Frigate, mêmes entités. Deux caméras
+**Reconfigurer** : même flux, mêmes entités. Deux caméras
 qui ont échangé leurs adresses sont retirées du pont puis rajoutées chacune à
-sa nouvelle adresse, avec leur nom et leur qualité (un lien Frigate repasse
-en `adopt`). Une adresse encore configurée
+sa nouvelle adresse, avec leur nom et leur qualité. Une adresse encore configurée
 pour une caméra qui ne bouge pas n'est jamais prise. Le journal de HA
 l'indique (avertissement « found at a new address »). Une caméra connue,
 trouvée à une nouvelle adresse, n'est pas proposée par **Ajouter une caméra**.
@@ -84,9 +84,10 @@ reste conseillé.
   sa liaison (voir [Dépannage](depannage.md#caméra-qui-décroche-du-wi-fi)).
 
 **Ajouter à Frigate** (ajout ou **Reconfigurer**, coché par défaut) : la
-caméra est proposée à Frigate (voir
-[Frigate](frigate.md#ajout-automatique-des-caméras)). Décochée, rien n'est
-ajouté ; rien n'est jamais retiré de Frigate.
+caméra est proposée à l'instance Frigate choisie dans les réglages du pont
+(voir [Frigate](frigate.md#ajout-automatique-des-caméras)). Décochée, rien
+n'est ajouté ; rien n'est jamais retiré de Frigate. Sans instance choisie, ce
+choix n'apparaît pas.
 
 La recherche LAN envoie une diffusion UDP sur le réseau de `NETVUE_SOURCE` et
 attend 2 s ; elle ne démarre aucune session. Une liste vide ne prouve pas
@@ -244,9 +245,9 @@ action ; chaque réparation disparaît d'elle-même une fois le problème régl�
 
 - **Pont Netvue à mettre à jour** : le pont est plus ancien que l'intégration.
   Mettre à jour la stack (voir [Installation](./installation.md#mettre-à-jour)).
-- **_Caméra_ non liée à Frigate** : le pont, qui lie Frigate, a laissé la
-  caméra de côté sans rien modifier ; voir
-  [Liaison Frigate](./bridge.md#liaison-frigate).
+- **Choisir l'instance Frigate de Netvue Bridge** : entrée d'avant 0.25 avec
+  plusieurs instances Frigate ; en choisir une (ou aucune) par ⋮ →
+  **Reconfigurer** de Netvue Bridge, section **Frigate**.
 - **_Caméra_ non ajoutée à Frigate** : Frigate a refusé la caméra, voir
   [Ajout automatique des caméras](./frigate.md#ajout-automatique-des-caméras).
 - **Entrée Netvue Local restante** : une entrée Netvue Local existe à côté de

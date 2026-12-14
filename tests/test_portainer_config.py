@@ -47,7 +47,9 @@ class PortainerConfigTest(unittest.TestCase):
         self.assertIn("[ -s /config/config.yml ] && exit 0", config)
         # Only 8971 (TLS and login) and 8555 (WebRTC) may be reachable from the LAN.
         for setting in ('internal: "127.0.0.1:5005"', 'listen: "127.0.0.1:1984"',
-                        'listen: "127.0.0.1:8564"', "cameras: {}"):
+                        'listen: "127.0.0.1:8564"', "cameras: {}",
+                        # Public address announced for WebRTC away from home: no port opened.
+                        "candidates:\n      - stun:8555"):
             self.assertIn(setting, config)
         # The image's healthcheck polls 5000; Swarm kills the task when it fails.
         self.assertIn("http://127.0.0.1:5005/api/version", frigate["healthcheck"]["test"][1])

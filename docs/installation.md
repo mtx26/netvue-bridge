@@ -129,11 +129,13 @@ chiffré : LAN ou VPN seulement, jamais exposé sur Internet. Un 401 du pont
 (jeton changé) apparaît comme pont injoignable : ressaisir le jeton par
 **Reconfigurer**.
 
-Netvue Bridge ne propose alors plus les caméras à Frigate : un Frigate placé à
-côté de HA lirait `127.0.0.1`, où le pont n'est pas. Ajouter les caméras au
-Frigate de la machine du pont (exemple plus bas), ou à un autre Frigate avec
-les identifiants RTSP. Une caméra déjà proposée avant le changement garde
-dans Frigate son ancienne source : la corriger à la main.
+Netvue Bridge propose alors les caméras à l'instance Frigate choisie avec
+cette même adresse et ces identifiants : tout Frigate qui joint le pont sur le
+LAN les lit. Avec le pont de la machine de HA (sans **Connexion au pont**), il
+écrit `127.0.0.1`, que seul un Frigate sur le réseau de la machine du pont
+peut lire ; pour un Frigate ailleurs, régler **Connexion au pont** comme
+ci-dessus. Une caméra déjà proposée garde dans Frigate son ancienne source :
+la corriger à la main.
 
 ### Variante : lecteur ou enregistreur sur une autre machine
 
@@ -208,7 +210,9 @@ streams:
    Bridge**. Une seule entrée **Netvue Bridge** peut exister.
 2. Validez : l'intégration vérifie que le pont répond (sinon : « Pont Netvue
    injoignable »). La section **Connexion au pont** ne sert qu'à un pont sur
-   une autre machine. Les caméras déjà dans le pont apparaissent seules.
+   une autre machine ; la section **Frigate** choisit l'instance Frigate qui
+   reçoit les caméras (à faire après l'étape 6 si Frigate n'est pas encore
+   installé). Les caméras déjà dans le pont apparaissent seules.
 3. Pour le micro et la vidéo hors du domicile, voir
    [Accès distant](./acces-distant.md) : le relais se règle dans Home
    Assistant, pas dans Netvue.
@@ -229,8 +233,10 @@ Vérifier ensuite l'image de l'entité caméra, le capteur **Caméra indisponibl
 
 Frigate démarre sans caméra ni MQTT. Suivre sa
 [mise en route](./frigate.md#mise-en-route) : broker MQTT, intégration MQTT de
-HA, intégration Frigate puis, au choix, alertes sur les téléphones avec le
-blueprint BP2 de [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
+HA, intégration Frigate, choix de cette instance dans Netvue Bridge (⋮ →
+**Reconfigurer**, section **Frigate**) puis, au choix, alertes sur les
+téléphones avec le blueprint BP2 de
+[`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
 
 ## Mettre à jour
 
@@ -296,14 +302,16 @@ redirige) et l'image reste `ghcr.io/mtx26/netvue-bridge-go`. Le passage est
 **définitif** : aucun retour vers Netvue Local.
 
 1. Faire une sauvegarde de Home Assistant.
-2. Dans HACS, mettre à jour le dépôt, puis redémarrer Home Assistant. HACS
-   repère le dépôt par son identifiant GitHub et installe le nouveau dossier
-   ; l'ancien `custom_components/netvue_local` reste en place et fait
-   tourner l'entrée Netvue Local jusqu'à la migration (code de HACS 2.x, pas
-   encore observé sur une installation).
-   Si HACS ne propose pas la mise à jour : **HACS → ⋮ → Dépôts
-   personnalisés**, ajouter `https://github.com/mtx26/netvue-bridge`,
-   catégorie **Intégration**.
+2. Installer la nouvelle version, puis redémarrer Home Assistant. Le
+   Marketplace de HA 2026.12 refuse la mise à jour (« changed its domain from
+   netvue_local to netvue_bridge, uninstall it and install it again », constaté
+   le 14/12, #24) : **désinstaller** l'ancienne version, puis installer
+   Netvue Bridge (au besoin, ajouter `https://github.com/mtx26/netvue-bridge`
+   comme dépôt personnalisé, catégorie **Intégration**). Désinstaller retire
+   le code, pas l'entrée : **ne jamais supprimer l'entrée Netvue Local**, ses
+   appareils ni ses entités, la migration les reprend. Lors de l'essai réel,
+   l'entrée a disparu pendant cette manipulation sans cause établie : d'où la
+   sauvegarde de l'étape 1, à restaurer si l'entrée n'est plus là.
 3. **Paramètres → Appareils et services → Ajouter une intégration → Netvue
    Bridge** : l'assistant trouve l'entrée Netvue Local et propose de la
    migrer. Il reprend l'entrée, les caméras, les appareils et leurs noms, les
@@ -341,12 +349,12 @@ Cas particuliers :
   n'a ni service ni déclencheur d'appareil) : remplacer par `netvue_bridge`,
   par exemple un filtre de journal `custom_components.netvue_local`.
 
-Ne pas **désinstaller** l'ancienne version dans HACS ni supprimer son dossier
-avant la migration. Si c'est fait, Home Assistant affiche une réparation
-« intégration introuvable » pour `netvue_local` : **ne pas** utiliser son
-bouton de suppression des anciennes configurations, qui efface l'entrée, ses
-appareils et ses entités. Ajouter Netvue Bridge : la migration reprend
-l'entrée et retire cette réparation.
+Une fois l'ancienne version désinstallée, Home Assistant peut afficher une
+réparation « intégration introuvable » pour `netvue_local` : **ne pas**
+utiliser son bouton de suppression des anciennes configurations, qui efface
+l'entrée, ses appareils et ses entités (cause possible, non vérifiée, de la
+disparition observée). Ajouter Netvue Bridge : la migration reprend l'entrée
+et retire cette réparation.
 
 ## Versions et vérification
 
