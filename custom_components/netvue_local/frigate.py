@@ -29,7 +29,7 @@ from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import slugify
 
-from .const import CONF_STREAM_NAME, DOMAIN
+from .const import CONF_STREAM_NAME, CONF_URL, DOMAIN
 from .coordinator import camera_name
 from .rtsp import stream_url_from_name
 
@@ -134,6 +134,10 @@ async def async_add_to_frigate(
 ) -> None:
     """Add to Frigate, if installed, the cameras not offered yet, one at a time."""
     cameras = [camera for camera in cameras if not camera.data.get(CONF_FRIGATE_OFFERED)]
+    if entry.data.get(CONF_URL):
+        # A Frigate next to HA cannot read 127.0.0.1 of a bridge on another host:
+        # the user adds the camera to the Frigate of the bridge's host.
+        cameras = []
     frigate = _frigate_entry(hass)
     # The repairs of cameras neither refused again nor left untried go: offered,
     # removed, or without Frigate.

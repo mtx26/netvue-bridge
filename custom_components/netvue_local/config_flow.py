@@ -114,8 +114,7 @@ async def _async_check_input(
         connection = _connection(user_input, stored)
     except ValueError:
         return data, "invalid_connection"
-    address = BridgeAddress(connection.get(CONF_URL) or bridge_api.API_URL,
-                            connection.get(CONF_API_TOKEN, ""))
+    address = bridge_api.bridge_address(hass, connection)
     if connection.get(CONF_URL) != (stored or {}).get(CONF_URL):
         # The previous TURN settings belong to the previous bridge.
         previous = ("", "")
@@ -170,9 +169,14 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             key_id = user_input.get(CONF_TURN_KEY_ID, "").strip()
             url = (user_input.get(CONNECTION) or {}).get(CONF_URL, "")
-            # An empty token keeps the stored one; an empty key turns TURN off.
+            # An empty token keeps the stored one, for the same bridge only, as the
+            # API token; an empty key turns TURN off.
+            try:
+                same_bridge = _connection(user_input).get(CONF_URL) == entry.data.get(CONF_URL)
+            except ValueError:
+                same_bridge = False  # reported by _async_check_input
             api_token = key_id and (user_input.get(CONF_TURN_API_TOKEN, "").strip()
-                                    or entry.data.get(CONF_TURN_API_TOKEN, ""))
+                                    or same_bridge and entry.data.get(CONF_TURN_API_TOKEN, ""))
             previous = (entry.data.get(CONF_TURN_KEY_ID, ""), entry.data.get(CONF_TURN_API_TOKEN, ""))
             data, error = await _async_check_input(
                 self.hass, user_input, {CONF_TURN_KEY_ID: key_id, CONF_TURN_API_TOKEN: api_token},

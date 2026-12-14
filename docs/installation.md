@@ -122,14 +122,22 @@ Le pont doit alors écouter hors de la boucle locale, avec un jeton :
 2. Lancer `serve` avec `--listen 0.0.0.0:8765 --rtsp-listen 0.0.0.0:8554`.
 3. Dans Home Assistant, **Netvue Bridge → Reconfigurer → Connexion au pont** :
    l'URL (`http://<IPv4 du pont>:8765`, ou `https://` derrière un proxy
-   inverse TLS) et le contenu du fichier de jeton. Caméras, entités, noms de
-   flux et TURN sont conservés ; les sessions de l'ancien pont s'arrêtent.
+   inverse TLS, sur la machine du pont) et le contenu du fichier de jeton.
+   Avec TURN, ressaisir aussi son jeton : il n'est jamais envoyé seul à un
+   autre pont. Caméras, entités et noms de flux sont conservés ; les sessions
+   de l'ancien pont s'arrêtent.
 
 HA lit alors les flux sur `rtsp://<hôte du pont>:8554`, avec des identifiants
 dérivés du jeton ([détails](./bridge.md#api-http-serve)). Le RTSP n'est pas
 chiffré : LAN ou VPN seulement, jamais exposé sur Internet. Un 401 du pont
 (jeton changé) apparaît comme pont injoignable : ressaisir le jeton par
 **Reconfigurer**.
+
+Netvue Local ne propose alors plus les caméras à Frigate : un Frigate placé à
+côté de HA lirait `127.0.0.1`, où le pont n'est pas. Ajouter les caméras au
+Frigate de la machine du pont (exemple plus bas), ou à un autre Frigate avec
+les identifiants RTSP. Une caméra déjà proposée avant le changement garde
+dans Frigate son ancienne source : la corriger à la main.
 
 ### Variante : lecteur ou enregistreur sur une autre machine
 

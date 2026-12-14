@@ -250,6 +250,21 @@ class FrigateTests(HassTestCase):
             title=camera.title, unique_id=camera.unique_id, subentry_id=cam.id)])
         self.assertEqual(cam.entry.subentries, {})
 
+    async def test_cameras_of_a_bridge_on_another_host_are_not_offered(self):
+        await self.add_frigate_entry()
+        cam = await self.create_entry()
+        self.frigate.requests.clear()
+        entry = cam.entry
+        # A Frigate next to HA would get 127.0.0.1, where the remote bridge is not.
+        self.hass.config_entries.async_update_entry(
+            entry, data={**entry.data, "url": "http://192.0.2.10:8765"})
+        camera = entry.subentries[cam.id]
+        await async_add_to_frigate(self.hass, entry, [ConfigSubentry(
+            data=MappingProxyType({"host": "192.168.1.60", "stream_name": "garden"}),
+            subentry_type="camera", title="Garden", unique_id="192.168.1.60")])
+        self.assertEqual(self.changes(), [])
+        self.assertEqual(camera, entry.subentries[cam.id])
+
     async def test_refusing_frigate_does_not_block_the_camera(self):
         await self.add_frigate_entry()
         self.frigate.status = 401

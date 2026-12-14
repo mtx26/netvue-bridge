@@ -58,7 +58,7 @@
       "cannot_connect": "Pont Netvue injoignable (par défaut 127.0.0.1:8765 sur cette machine). Vérifiez que son service tourne et, pour un pont sur une autre machine, son URL dans Connexion.",
       "invalid_auth": "Le pont refuse le jeton d'API : copiez le contenu de son fichier de jeton dans Connexion.",
       "invalid_connection": "Saisissez l'URL du pont sous la forme http://hôte:port ou https://hôte:port, sans chemin ; le jeton d'API ne prend que des caractères imprimables.",
-      "turn_incomplete": "Saisissez l'ID de la clé TURN et son jeton API, ou aucun des deux.",
+      "turn_incomplete": "Saisissez l'ID de la clé TURN et son jeton API, ou aucun des deux. Pour un autre pont, ressaisissez le jeton TURN.",
       "turn_invalid": "Le pont refuse cet ID de clé ou ce jeton TURN (caractères invalides).",
       "turn_unavailable": "Cloudflare n'a fourni aucun identifiant TURN : vérifiez que le jeton appartient à cette clé et que le pont joint rtc.live.cloudflare.com."
     },

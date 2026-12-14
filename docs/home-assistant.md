@@ -12,10 +12,12 @@ entités ; ces appareils sont rattachés à celui du pont, **Netvue Bridge**.
 Home Assistant ne parle jamais le protocole Netvue : il pilote l'API locale du
 pont, qui fait la découverte, l'authentification et la réception vidéo.
 
-Home Assistant est la **seule source de vérité** : à chaque démarrage, et
-après un redémarrage du pont, il renvoie au pont la configuration TURN et la
-liste des caméras. Une session présente sur le pont mais absente de HA est
-arrêtée. Un seul coordinateur interroge le pont toutes les 30 s
+Home Assistant pilote ses caméras : à chaque démarrage, et après un
+redémarrage du pont, il renvoie au pont la configuration TURN et la liste de
+ses caméras. Une session présente sur le pont mais absente de HA est arrêtée,
+sauf une caméra ajoutée dans l'[interface web](./bridge.md#interface-web) du
+pont, laissée en place ; HA en prend la gestion s'il configure la même
+caméra. Un seul coordinateur interroge le pont toutes les 30 s
 (`GET /api/v1/status`) pour toutes les caméras, puis sonde le flux RTSP de
 chacune.
 
@@ -26,7 +28,8 @@ chacune.
 | Ajouter | Page de l'intégration → **Ajouter une caméra** | Recherche LAN par le pont, liste des caméras trouvées non configurées ; saisie libre d'une IPv4 privée possible ; un nom. La session démarre aussitôt |
 | Renommer, changer l'IPv4 ou la qualité | ⋮ de la caméra → **Reconfigurer** (renommer aussi depuis la page de l'appareil, dont le nom l'emporte alors) | Le nouveau nom va aux alertes et au nom affiché dans Frigate. Changer l'IPv4 arrête l'ancienne session et démarre la nouvelle, sous le même nom de flux : Frigate n'a rien à changer. Changer la qualité redémarre la session (voir ci-dessous) |
 | Supprimer | ⋮ de la caméra → **Supprimer** | Entités et appareil retirés, session du pont arrêtée |
-| Modifier ou désactiver TURN | ⋮ de l'entrée Netvue Bridge → **Reconfigurer** | ID de clé vide = TURN désactivé ; jeton vide = jeton enregistré conservé |
+| Modifier ou désactiver TURN | ⋮ de l'entrée Netvue Bridge → **Reconfigurer** | ID de clé vide = TURN désactivé ; jeton vide = jeton enregistré conservé, pour le même pont seulement |
+| Changer de pont | ⋮ de l'entrée Netvue Bridge → **Reconfigurer → Connexion au pont** | Caméras, entités et noms de flux gardés ; sessions arrêtées sur l'ancien pont ; jetons API et TURN à ressaisir ([installation](./installation.md#variante--home-assistant-sur-une-autre-machine)) |
 | Supprimer l'intégration | ⋮ de l'entrée Netvue Bridge → **Supprimer** | Toutes les sessions du pont sont arrêtées |
 
 Désactiver ou recharger l'intégration **ne coupe pas** les sessions du pont :

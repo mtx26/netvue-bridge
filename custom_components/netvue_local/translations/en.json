@@ -58,7 +58,7 @@
       "cannot_connect": "Cannot reach the Netvue bridge (by default 127.0.0.1:8765 on this host). Check that its service is running and, for a bridge on another host, its URL under Connection.",
       "invalid_auth": "The bridge refused the API token: copy the content of its token file under Connection.",
       "invalid_connection": "Enter the bridge URL as http://host:port or https://host:port, without a path; the API token takes printable characters only.",
-      "turn_incomplete": "Enter both the TURN key ID and its API token, or neither.",
+      "turn_incomplete": "Enter both the TURN key ID and its API token, or neither. On another bridge, enter the TURN token again.",
       "turn_invalid": "The bridge refused this TURN key ID or token (invalid characters).",
       "turn_unavailable": "Cloudflare returned no TURN credentials: check that the token belongs to this key and that the bridge can reach rtc.live.cloudflare.com."
     },

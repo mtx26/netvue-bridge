@@ -191,10 +191,17 @@ class BridgeFlowTests(HassTestCase):
             await self.hass.async_block_till_done()
             return result
 
-        result = await reconfigure({"connection": {"url": remote.url}})
+        # The stored TURN token stays with this bridge, as the API token.
+        result = await reconfigure({"connection": {"url": remote.url, "api_token": REMOTE_TOKEN}})
+        self.assertEqual(result["errors"], {"base": "turn_incomplete"})
+        self.assertFalse(remote.webrtc_config["enabled"])
+        flow.async_abort(result["flow_id"])
+        moving = {"turn_api_token": "synthetic-secret"}
+        result = await reconfigure({"connection": {"url": remote.url}, **moving})
         self.assertEqual(result["errors"], {"base": "invalid_auth"})
         flow.async_abort(result["flow_id"])
-        result = await reconfigure({"connection": {"url": remote.url, "api_token": REMOTE_TOKEN}})
+        result = await reconfigure({"connection": {"url": remote.url, "api_token": REMOTE_TOKEN},
+                                    **moving})
         self.assertEqual(result["reason"], "reconfigure_successful")
         self.assertEqual(dict(entry.data), {
             "turn_key_id": "synthetic-key", "turn_api_token": "synthetic-secret",
@@ -211,13 +218,13 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual(result["reason"], "reconfigure_successful")
         self.assertEqual(entry.data["api_token"], REMOTE_TOKEN)
         # Back to this host's bridge: no URL, and the other bridge's token stays out.
-        result = await reconfigure({})
+        result = await reconfigure(moving)
         self.assertEqual(result["reason"], "reconfigure_successful")
         self.assertNotIn("url", entry.data)
         self.assertNotIn("api_token", entry.data)
         # Nor does it go to another bridge typed in.
         remote.requests.clear()
-        result = await reconfigure({"connection": {"url": remote.url}})
+        result = await reconfigure({"connection": {"url": remote.url}, **moving})
         self.assertEqual(result["errors"], {"base": "invalid_auth"})
         flow.async_abort(result["flow_id"])
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
