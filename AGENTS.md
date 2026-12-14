@@ -14,8 +14,9 @@ Passerelle locale Netvue Vigil LAN → serveur RTSP du pont → Home Assistant
 - Python : intégration HA `custom_components/netvue_bridge/` (lecteur et micro
   natifs de HA). Détection, enregistrement et relecture : Frigate (stack).
 - Déploiement Docker/Portainer : `deployment/`, `Dockerfile`.
-- `archive/` : code retiré (ancienne passerelle Python, WebRTC du pont, IA
-  et enregistrement maison), historique uniquement.
+- Code retiré (ancienne passerelle Python, WebRTC du pont, IA et
+  enregistrement maison) : historique Git, consultable dans `archive/` du tag
+  `v0.22.0`.
 - `docs/` : documentation active ; `findings/` : rapports de phase.
 
 Le logiciel doit rester simple et lisible, fiable et performant, économe,

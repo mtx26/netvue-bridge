@@ -4,7 +4,7 @@ Ces schémas décrivent l'architecture active : Home Assistant (go2rtc intégré
 le pont Go qui sert ses flux comme une caméra RTSP standard et Frigate pour la
 détection et l'enregistrement, ainsi que les parcours caméra et Home
 Assistant. L'ancien schéma WebRTC du pont est dans
-[`archive/webrtc-talk/uml/`](../archive/webrtc-talk/uml/). Les versions et bibliothèques indiquées sont celles
+[`archive/webrtc-talk/uml/`](https://github.com/mtx26/netvue-bridge/tree/v0.22.0/archive/webrtc-talk/uml/) (tag `v0.22.0`). Les versions et bibliothèques indiquées sont celles
 du dépôt. Les diagrammes décrivent le code présent, pas une validation
 automatique sur caméra réelle.
 
