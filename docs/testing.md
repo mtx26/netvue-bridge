@@ -148,6 +148,12 @@ l'application comme le Supervisor, avec un `/data` en root contenant
 pont tourne sous son propre utilisateur et que la caméra est retrouvée après
 un redémarrage.
 
+Sauvegarde et restauration (#22) : `scripts/restore-check.sh <image du pont>`
+vérifie que l'exemple public `deployment/compose.yaml` se rend, lance le pont
+avec ses réglages (utilisateur, racine en lecture seule, volume `/data`) et deux
+caméras simulées sur un réseau interne, archive le volume, le supprime, le
+restaure dans un volume neuf et retrouve les mêmes caméras et l'administrateur.
+
 ## Endurance
 
 Workflow [endurance.yml](../.github/workflows/endurance.yml) (nuit ou

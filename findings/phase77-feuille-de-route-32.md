@@ -52,6 +52,15 @@ Frontière retenue :
 Le dépôt privé référence une version publiée (tag ou digest), jamais une copie
 du code.
 
+Restauration isolée (14/12, consigne d'ordre de #32) : `scripts/restore-check.sh`
+rend l'exemple public `deployment/compose.yaml`, lance le pont avec ses
+réglages et deux caméras simulées sur un réseau interne, archive le volume
+`/data`, le supprime, le restaure dans un volume neuf : mêmes caméras, noms et
+qualités, administrateur gardé, création du compte refusée (409), aucun reste.
+Procédure documentée dans `installation.md` et le guide anglais. Non fait :
+inventaire et restauration des données réelles (privées, autorisation
+requise).
+
 ## #24 — Migration définitive
 
 Nouveau découpage de #32 (14/12) : migration à sens unique `netvue_local` →

@@ -246,6 +246,24 @@ HA, intégration Frigate puis, au choix, alertes sur les téléphones.
 - Mettre à jour la stack et l'intégration ensemble quand les notes de version
   le demandent.
 
+### Sauvegarder et restaurer le pont
+
+Les caméras (`cameras.json`) et l'administrateur de l'interface web
+(`admin.json`) sont dans le volume `netvue-bridge-data` ; le jeton d'API et les
+clés TURN sont des secrets Docker, à sauvegarder à part, hors Git. Pont
+arrêté :
+
+```bash
+docker run --rm -v netvue-bridge-data:/data:ro -v "$PWD:/backup" busybox tar -C /data -cf /backup/netvue-bridge-data.tar .
+# Restauration, dans un volume neuf, avant de démarrer le pont :
+docker run --rm -v netvue-bridge-data:/data -v "$PWD:/backup:ro" busybox tar -C /data -xpf /backup/netvue-bridge-data.tar
+```
+
+Le pont redémarré retrouve ses caméras, leurs noms et l'administrateur, sans
+doublon (`scripts/restore-check.sh`, essai isolé avec deux caméras simulées).
+Home Assistant se sauvegarde par sa propre fonction de sauvegarde ;
+l'application HA OS y est incluse.
+
 ### Passage de Netvue Local à Netvue Bridge (0.22.0)
 
 Depuis la 0.22.0, l'intégration s'appelle **Netvue Bridge** et son domaine

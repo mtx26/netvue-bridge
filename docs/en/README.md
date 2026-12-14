@@ -182,6 +182,23 @@ are the same in any language).
 The French [troubleshooting page](../depannage.md) goes from symptom to
 cause.
 
+## Backup and restore
+
+The cameras (`cameras.json`) and the web administrator (`admin.json`) live in
+the `netvue-bridge-data` volume; the API token and TURN keys are Docker
+secrets, backed up apart, outside Git. With the bridge stopped:
+
+```bash
+docker run --rm -v netvue-bridge-data:/data:ro -v "$PWD:/backup" busybox tar -C /data -cf /backup/netvue-bridge-data.tar .
+# Restore, into a new volume, before starting the bridge:
+docker run --rm -v netvue-bridge-data:/data -v "$PWD:/backup:ro" busybox tar -C /data -xpf /backup/netvue-bridge-data.tar
+```
+
+The restarted bridge finds its cameras, names and administrator again, with no
+duplicate (`scripts/restore-check.sh`, isolated check with two simulated
+cameras). Home Assistant backs itself up with its own backup feature, which
+includes the HA OS app.
+
 ## Updates and rollback
 
 - **Channels**:
