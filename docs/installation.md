@@ -249,20 +249,38 @@ HA, intégration Frigate puis, au choix, alertes sur les téléphones.
 ### Sauvegarder et restaurer le pont
 
 Les caméras (`cameras.json`) et l'administrateur de l'interface web
-(`admin.json`) sont dans le volume `netvue-bridge-data` ; le jeton d'API et les
-clés TURN sont des secrets Docker, à sauvegarder à part, hors Git. Pont
-arrêté :
+(`admin.json`) sont dans le volume du pont : `netvue-bridge-data` avec
+Docker Compose, `<stack>_netvue-bridge-data` dans une stack Portainer
+(`docker volume ls`). Les clés TURN sont dans Home Assistant ; le jeton d'API,
+s'il est utilisé (pont sur une autre machine), est un secret Docker à
+sauvegarder à part, hors Git.
 
-```bash
-docker run --rm -v netvue-bridge-data:/data:ro -v "$PWD:/backup" busybox tar -C /data -cf /backup/netvue-bridge-data.tar .
-# Restauration, dans un volume neuf, avant de démarrer le pont :
-docker run --rm -v netvue-bridge-data:/data -v "$PWD:/backup:ro" busybox tar -C /data -xpf /backup/netvue-bridge-data.tar
-```
+1. Arrêter le pont : `docker compose stop`, ou dans une stack le service à
+   0 (`docker service scale <stack>_netvue-bridge=0`), Swarm le relançant
+   sinon.
+2. Archiver le volume et vérifier que l'archive contient `cameras.json` (un
+   nom de volume erroné crée un volume vide et une archive vide, sans
+   erreur) :
 
-Le pont redémarré retrouve ses caméras, leurs noms et l'administrateur, sans
-doublon (`scripts/restore-check.sh`, essai isolé avec deux caméras simulées).
-Home Assistant se sauvegarde par sa propre fonction de sauvegarde ;
-l'application HA OS y est incluse.
+   ```bash
+   volume=netvue-bridge-data # <stack>_netvue-bridge-data dans une stack
+   docker run --rm -v "$volume:/data:ro" -v "$PWD:/backup" busybox tar -C /data -cf /backup/netvue-bridge-data.tar .
+   tar -tf netvue-bridge-data.tar | grep cameras.json
+   ```
+
+3. Restaurer, dans un volume neuf ou vide, avant de démarrer le pont :
+
+   ```bash
+   docker run --rm -v "$volume:/data" -v "$PWD:/backup:ro" busybox tar -C /data -xpf /backup/netvue-bridge-data.tar
+   ```
+
+4. Relancer le pont (`docker compose start`, ou le service à 1).
+
+Le pont relancé retrouve ses caméras, leurs noms et l'administrateur, sans
+doublon, et enregistre de nouveau ses changements (`scripts/restore-check.sh`,
+essai isolé avec les réglages de l'exemple public et deux caméras simulées).
+Home Assistant se sauvegarde par sa propre fonction de sauvegarde, qui inclut
+TURN et l'application HA OS.
 
 ### Passage de Netvue Local à Netvue Bridge (0.22.0)
 

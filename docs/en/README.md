@@ -185,19 +185,36 @@ cause.
 ## Backup and restore
 
 The cameras (`cameras.json`) and the web administrator (`admin.json`) live in
-the `netvue-bridge-data` volume; the API token and TURN keys are Docker
-secrets, backed up apart, outside Git. With the bridge stopped:
+the bridge's volume: `netvue-bridge-data` with Docker Compose,
+`<stack>_netvue-bridge-data` in a Portainer stack (`docker volume ls`). TURN
+keys live in Home Assistant; the API token, if used (bridge on another
+machine), is a Docker secret to back up apart, outside Git.
 
-```bash
-docker run --rm -v netvue-bridge-data:/data:ro -v "$PWD:/backup" busybox tar -C /data -cf /backup/netvue-bridge-data.tar .
-# Restore, into a new volume, before starting the bridge:
-docker run --rm -v netvue-bridge-data:/data -v "$PWD:/backup:ro" busybox tar -C /data -xpf /backup/netvue-bridge-data.tar
-```
+1. Stop the bridge: `docker compose stop`, or scale a stack's service to 0
+   (`docker service scale <stack>_netvue-bridge=0`), as Swarm restarts it
+   otherwise.
+2. Archive the volume and check the archive holds `cameras.json` (a wrong
+   volume name creates an empty volume and an empty archive, without error):
 
-The restarted bridge finds its cameras, names and administrator again, with no
-duplicate (`scripts/restore-check.sh`, isolated check with two simulated
+   ```bash
+   volume=netvue-bridge-data # <stack>_netvue-bridge-data in a stack
+   docker run --rm -v "$volume:/data:ro" -v "$PWD:/backup" busybox tar -C /data -cf /backup/netvue-bridge-data.tar .
+   tar -tf netvue-bridge-data.tar | grep cameras.json
+   ```
+
+3. Restore, into a new or empty volume, before starting the bridge:
+
+   ```bash
+   docker run --rm -v "$volume:/data" -v "$PWD:/backup:ro" busybox tar -C /data -xpf /backup/netvue-bridge-data.tar
+   ```
+
+4. Start the bridge again (`docker compose start`, or scale back to 1).
+
+The restarted bridge finds its cameras, names and administrator again, with
+no duplicate, and saves its changes again (`scripts/restore-check.sh`,
+isolated check with the public example's settings and two simulated
 cameras). Home Assistant backs itself up with its own backup feature, which
-includes the HA OS app.
+includes TURN and the HA OS app.
 
 ## Updates and rollback
 

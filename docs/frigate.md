@@ -442,10 +442,10 @@ l'autre : si l'IA locale est en panne, rien ne part vers un service distant
 
 Le message porte `{"type": "description", "id", "description", "camera"}`,
 sans le label de l'objet (code de Frigate 0.18.4) : le label vient de
-l'événement. Les deux blueprints (#34, #25) rejouent un même jeu de réponses
-synthétiques, valides, incomplètes, invalides, tardives, en JSON compact ou
-indenté, et une chaîne `"true"` n'y vaut jamais le booléen `true` :
-`tests/fixtures/contract-26.json` de
+l'événement. Les deux blueprints (#34, #25) rejoueront un même jeu de
+réponses synthétiques (priorités, structure, écritures, réponses tardives, JSON
+compact ou indenté ; une chaîne `"true"` n'y vaut jamais le booléen `true`),
+dans `tests/fixtures/contract-26.json` de
 [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
 
 #### Trois parcours

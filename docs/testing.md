@@ -152,7 +152,8 @@ Sauvegarde et restauration (#22) : `scripts/restore-check.sh <image du pont>`
 vérifie que l'exemple public `deployment/compose.yaml` se rend, lance le pont
 avec ses réglages (utilisateur, racine en lecture seule, volume `/data`) et deux
 caméras simulées sur un réseau interne, archive le volume, le supprime, le
-restaure dans un volume neuf et retrouve les mêmes caméras et l'administrateur.
+restaure dans un volume neuf, retrouve les mêmes caméras et l'administrateur,
+puis vérifie qu'une caméra ajoutée après la restauration est enregistrée.
 
 ## Endurance
 

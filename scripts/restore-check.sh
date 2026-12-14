@@ -6,7 +6,7 @@
 # Its data (cameras.json, admin.json) is archived as docs/installation.md says,
 # the container and volume are removed, the archive restored into a new volume,
 # and a new bridge must find the same cameras, names and administrator, with no
-# duplicate.
+# duplicate, and save its changes again.
 #
 # Usage: scripts/restore-check.sh [bridge image]
 # Needs Go (to build the simulator) and Docker. Run from the repository root.
@@ -32,7 +32,7 @@ import json, sys
 service = json.load(open(sys.argv[1]))["services"]["netvue-bridge"]
 assert service["user"] == "10001:10001" and service["read_only"] and service["cap_drop"] == ["ALL"]
 assert service["environment"]["NETVUE_CAMERAS_FILE"] == "/data/cameras.json"
-assert any(v["target"] == "/data" for v in service["volumes"])
+assert any(v["target"] == "/data" and v["source"] == "netvue-bridge-data" for v in service["volumes"])
 EOF
 
 CGO_ENABLED=0 go build -trimpath -o "$work/netvue-sim" ./tests/simulator/netvue-sim
@@ -80,6 +80,7 @@ cameras > "$work/before.json"
 # Backup as documented: stop the bridge, archive the volume, then lose it all.
 docker stop "$n-bridge" >/dev/null
 docker run --rm -v "$n-data:/data:ro" -v "$work:/backup" busybox tar -C /data -cf /backup/backup.tar .
+tar -tf "$work/backup.tar" | grep -q cameras.json || fail "empty backup"
 docker volume rm "$n-data" >/dev/null
 docker volume create "$n-restored" >/dev/null
 docker run --rm -v "$n-restored:/data" -v "$work:/backup:ro" busybox tar -C /data -xpf /backup/backup.tar
@@ -92,4 +93,8 @@ api -o /dev/null -H 'Content-Type: application/json' -d '{"password":"restore ch
   http://127.0.0.1:8765/ui/login || fail "administrator not restored"
 [ "$(api -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"password":"restore check pass"}' \
   http://127.0.0.1:8765/ui/setup || true)" = 409 ] || fail "setup offered again after the restore"
+# The restored volume takes changes again: a camera removed then read back.
+api -o /dev/null -X DELETE "http://127.0.0.1:8765/api/v1/cameras/$garden"
+docker run --rm -v "$n-restored:/data:ro" busybox cat /data/cameras.json | grep -q "$garden" &&
+  fail "change not saved after the restore"
 echo "ok: public example, backup, isolated restore: $(cat "$work/after.json"), administrator kept"
