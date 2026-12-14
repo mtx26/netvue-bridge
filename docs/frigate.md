@@ -479,9 +479,10 @@ recherche par texte ajoute environ 1,5 Go. La relever si plusieurs caméras la
 saturent. Les enregistrements occupent le
 volume `frigate-media` ; régler leur conservation selon le disque.
 
-Déployé en production depuis le 8 décembre 2026. Restent à valider en réel :
-détection d'un objet réel et enregistrement observés, ajout automatique des
-caméras en production. Le micro par le go2rtc de Frigate est constaté en réel
+Déployé en production depuis le 8 décembre 2026. Lu en production le 14/12
+(audit des connexions, [phase 78](../findings/phase78-audit-connexions.md)) :
+détection à 5 i/s sur les trois caméras, enregistrements continus et revues.
+Reste à valider en réel : l'ajout automatique des caméras en production. Le micro par le go2rtc de Frigate est constaté en réel
 (page Caméras de Frigate, en 4G, #53) et dans un essai isolé. Si la caméra refuse la
 seconde session (sous-flux), le pont la retente chaque minute et Frigate n'a
 pas de flux de détection entre-temps.

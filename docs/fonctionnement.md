@@ -119,7 +119,7 @@ Le pont n'écrit ni vidéo ni clé sur disque.
 | Pont = caméra RTSP | En production depuis le 08/12/2026 (deux caméras) |
 | Micro par le lecteur natif HA | Validé en réel le 09/12/2026 (navigateur, iPhone, LAN) |
 | Accès distant | Relais de HA depuis la 0.24.0 ; essai réel en 4G à faire (TURN du pont validé le 09/12/2026, retiré) |
-| Frigate | Déployé ; détection et enregistrement réels à observer |
+| Frigate | En production : détection et enregistrement lus le 14/12/2026 ([phase 78](../findings/phase78-audit-connexions.md)) |
 | Configuration HA native (0.6.0) | Testée hors ligne ; essai sur l'installation réelle à faire |
 
 Suivi à jour : [roadmap](./roadmap.md). Rapport de la refonte :

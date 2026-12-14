@@ -1,5 +1,5 @@
 @startuml
-title Home Assistant — configuration native, suivi de la liste du pont dans les deux sens
+title Home Assistant — configuration native, suivi de la liste du pont, liaison Frigate
 autonumber
 
 actor Utilisateur
@@ -9,6 +9,7 @@ participant "Coordinateur unique\ncoordinator.py" as Coordinator
 participant "API du pont\n/api/v1" as API
 participant "Manager Go\nmanager.go" as Manager
 participant "Serveur RTSP\ndu pont" as RTSP
+participant "Frigate choisi\n(API, MQTT)" as Frigate
 
 == Installation : entrée Netvue Bridge ==
 Utilisateur -> Flow : connexion au pont (URL et jeton, facultatifs)
@@ -52,6 +53,25 @@ loop
   end
   Coordinator -> RTSP : DESCRIBE de chaque flux (H.264 ?)
   Coordinator --> Utilisateur : capteurs, diagnostic, caméra
+end
+
+== Liaison Frigate (facultative, frigate.py) ==
+opt instance Frigate choisie dans les réglages (une seule : choisie d'office)
+  loop en tâche de fond, chaque caméra cochée « Ajouter à Frigate »\net jamais proposée, l'une après l'autre
+    Entry -> Frigate : GET config (flux déjà lu ? nom pris ?)
+    alt flux déjà lu par Frigate
+      Entry -> Entry : caméra notée « proposée », rien n'est écrit
+    else nom pris ou Frigate refuse (401…)
+      Entry --> Utilisateur : réparation
+    else Frigate injoignable
+      Entry -> Entry : nouvel essai au chargement suivant
+    else
+      Entry -> Frigate : PUT config/set : caméra (_sd détection,\n/<flux> enregistrement), puis flux go2rtc\n(URL du pont telle que HA la lit)
+    end
+  end
+  opt Frigate démarre (MQTT frigate/available) ou caméra renommée dans HA
+    Entry -> Frigate : retrouver chaque caméra par son flux,\nréécrire friendly_name
+  end
 end
 
 == Actions utilisateur ==
