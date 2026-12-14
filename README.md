@@ -1,5 +1,7 @@
 # Netvue Bridge
 
+*English: [guide](docs/en/README.md).*
+
 Utiliser des caméras **Netvue** (Vigil) en local, sans cloud, dans **Home
 Assistant** et **Frigate** : direct, son, micro, détection et enregistrement.
 
@@ -35,6 +37,14 @@ Guide détaillé : [Installation](docs/installation.md).
 Tout est dans le **[wiki](docs/README.md)** : installation, utilisation dans
 Home Assistant, accès distant, Frigate, dépannage, fonctionnement, pont Go,
 tests et protocole.
+
+## Licence
+
+[MIT](LICENSE) : réutilisation libre, y compris commerciale, en conservant la
+mention de copyright et la licence. Les composants tiers gardent leur licence
+(bibliothèques Go MIT ou BSD, FFmpeg de l'image sous LGPL 2.1+, base Debian avec ses licences, Home
+Assistant, Frigate et go2rtc à part) : détail dans le
+[guide anglais](docs/en/README.md#licence).
 
 ## Sécurité
 

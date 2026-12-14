@@ -80,6 +80,27 @@ chiffré : LAN ou VPN seulement, jamais exposé sur Internet. Un 401 du pont
 (jeton changé) apparaît comme pont injoignable : ressaisir le jeton par
 **Reconfigurer**.
 
+### Variante : lecteur ou enregistreur sur une autre machine
+
+Avec les mêmes réglages (`NETVUE_API_TOKEN_FILE` et
+`--rtsp-listen 0.0.0.0:8554`), un NAS, VLC ou un autre Frigate lit les flux en
+RTSP/TCP, sans relais go2rtc ni accès à l'API :
+
+- HD : `rtsp://netvue:<mot de passe>@<IPv4 du pont>:8554/<nom du flux>` ;
+- SD : le même chemin suivi de `_sd` (le nom du flux apparaît dans les
+  diagnostics de la caméra).
+
+Le mot de passe se calcule à partir du fichier de jeton :
+
+```bash
+printf 'netvue-bridge rtsp' | openssl dgst -sha256 -hmac "$(tr -d '[:space:]' < /chemin/du/jeton)" | awk '{print substr($NF, 1, 32)}'
+```
+
+Il donne la lecture des flux, pas l'administration du pont. Il est commun à
+tous les lecteurs distants : pour le révoquer, changer le jeton du pont, puis
+le ressaisir dans Home Assistant. Un lecteur qui ne demande pas le
+backchannel ne prend pas le micro.
+
 ## 3. Installer Netvue Local avec HACS
 
 1. **HACS → Intégrations → ⋮ → Dépôts personnalisés** : ajouter

@@ -134,6 +134,11 @@ session courante : une nouvelle authentification est attendue avant la panne,
 y compris pour une panne média. Une reconnexion supplémentaire après une erreur
 fatale reste un échec.
 
+Lecteur sur une autre machine (API et RTSP authentifiés, flux HD et SD) :
+`scripts/remote-rtsp-check.sh <image du pont>` place une caméra simulée, le
+pont et des lecteurs FFmpeg dans des conteneurs distincts, sur un réseau
+Docker interne, puis supprime tout.
+
 ## Endurance
 
 Workflow [endurance.yml](../.github/workflows/endurance.yml) (nuit ou

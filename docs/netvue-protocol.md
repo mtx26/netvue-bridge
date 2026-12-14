@@ -84,11 +84,12 @@ le statut des caméras fournit les mêmes champs après une découverte de sessi
 Cette information vient de la réponse UDP déjà nécessaire à la connexion, sans
 requête supplémentaire ni accès cloud. Une recherche LAN explicite rafraîchit
 le cache. Série et firmware conservent leur dernière valeur non vide; les
-capacités, le SSID et le signal reflètent la dernière réponse valide et sont
-effacés si cette réponse omet ces champs. Un booléen ou niveau reçu
-explicitement, même `false` ou `0`, est conservé.
+capacités et le SSID reflètent la dernière réponse valide et sont effacés si
+cette réponse omet ces champs. Un booléen reçu explicitement, même `false`, est
+conservé.
 L'API expose uniquement la série, le firmware, les capacités audio/flip/lumière/
-carte SD, le SSID et le niveau Wi-Fi brut. Elle n'expose ni clé locale,
+carte SD et le SSID. Le niveau Wi-Fi (`wifiSL`) n'est plus lu depuis la phase
+75 : il valait toujours 0 sur les trois caméras réelles. Elle n'expose ni clé locale,
 `offlineToken`, `ability` ni `clientVersion`; le SSID n'est jamais journalisé.
 
 ### LIVE, sélection et direction audio

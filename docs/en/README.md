@@ -1,0 +1,135 @@
+# Netvue Bridge — English guide
+
+Netvue Bridge makes **Netvue** (Vigil) cameras work locally, without the cloud,
+in **Home Assistant** and **Frigate**. It provides live view, sound, the
+microphone, detection and recording. The full documentation is in French
+([wiki](../README.md)). This page covers the same install paths.
+
+```text
+Netvue cameras ──(LAN, Netvue protocol)──► netvue-bridge (Go)
+                                            │ RTSP :8554 (1080p + sound + mic, 360p _sd)
+                                            │ API  :8765 (driven by Home Assistant)
+                      ┌─────────────────────┴──────────────────────┐
+                      ▼                                            ▼
+    Home Assistant (Netvue Local integration,            Frigate (detection,
+    native player through its go2rtc, microphone)        recording, playback)
+```
+
+The bridge acts like a standard RTSP IP camera. By default its API and RTSP
+server listen on `127.0.0.1` only, without authentication. The Netvue
+protocol it speaks is not encrypted, so use it on a trusted LAN only.
+
+## Requirements
+
+- Linux on amd64 or arm64, with Docker.
+- The host and the cameras on the same LAN.
+- The bridge must use `network_mode: host`: camera discovery is a UDP
+  broadcast.
+
+## 1. The bridge alone (Docker Compose)
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/mtx26/netvue-bridge/main/deployment/compose.yaml
+NETVUE_SOURCE=192.168.1.10 docker compose up -d   # this host's LAN IPv4
+```
+
+Add a camera through the API, then play `rtsp://127.0.0.1:8554/front` in VLC
+or FFmpeg (over TCP):
+
+```bash
+curl -X POST http://127.0.0.1:8765/api/v1/cameras \
+  -d '{"host": "192.168.1.20", "stream_name": "front"}'
+```
+
+The sub-stream is at `…/front_sd` (360p, no sound). API reference:
+[bridge.md](../bridge.md#api-http-serve).
+
+## 2. Portainer stack (bridge + Frigate)
+
+Deploy [deployment/go-stack.yaml](../../deployment/go-stack.yaml) with
+`NETVUE_NODE` (the swarm node) and `NETVUE_SOURCE` (its LAN IPv4). Details
+and updates are in [installation.md](../installation.md).
+
+## 3. Home Assistant (HACS)
+
+1. **HACS → Integrations → ⋮ → Custom repositories**: add
+   `https://github.com/mtx26/netvue-bridge`, category **Integration**.
+   Install **Netvue Local**, then restart Home Assistant.
+2. **Settings → Devices & services → Add integration → Netvue Local**. The
+   TURN key is optional: it is needed only for the microphone and video away
+   from home.
+3. **Add a camera**: pick one found on the LAN, or type its IPv4.
+
+Home Assistant on another machine:
+
+1. Give the bridge a random token file:
+   - `openssl rand -hex 32`, stored as a Docker secret;
+   - point `NETVUE_API_TOKEN_FILE` to it;
+   - add `--listen 0.0.0.0:8765 --rtsp-listen 0.0.0.0:8554`.
+2. In Home Assistant, enter the bridge URL and the token under
+   **Reconfigure → Connection to the bridge**.
+
+The token travels in clear over HTTP and RTSP is not encrypted, so stay on
+the LAN or use a VPN. Never expose these ports to the Internet.
+
+Another machine (a NAS, VLC) can read the streams at
+`rtsp://netvue:<password>@<bridge IPv4>:8554/<stream>`, where the password
+is:
+
+```bash
+printf 'netvue-bridge rtsp' | openssl dgst -sha256 -hmac "$(tr -d '[:space:]' < /path/to/token)" | awk '{print substr($NF, 1, 32)}'
+```
+
+This password lets a reader play the streams, never administer the bridge.
+
+## 4. Frigate and optional generative AI
+
+Frigate reads the `_sd` stream for detection and the main stream for
+recording. Netvue Local can offer each camera to Frigate once. Generative AI
+is set in Frigate alone: provider, model, prompt and JSON schema. Netvue
+Local 0.22.0 and later never write them. There are three paths:
+
+| Path | What leaves your network | What works |
+|---|---|---|
+| No generative AI | Nothing | Frigate alerts on detected objects |
+| Local model (Ollama) | Nothing | Descriptions; false-alert and delivery verdicts if the model follows the JSON schema (`runtime_options.format`) |
+| Remote provider (Gemini, OpenAI, Azure) | Snapshots of each described object | The same, with `response_json_schema` (Gemini) or `response_format` (OpenAI/Azure) |
+
+The alerts read the fields `description`, one boolean per object label (for
+example `person`) and `delivery`. A plain-text answer is shown as is, with
+no verdict. Examples: [frigate.md](../frigate.md) (French; the YAML blocks
+are the same in any language).
+
+## Troubleshooting
+
+- **Bridge unreachable**: is the bridge running on the same host, and is the
+  token right for a remote bridge?
+- **Camera stays connecting**: is its IPv4 right? Is another app session
+  open? The cameras accept a limited number of sessions.
+- **Logs**: `docker logs <bridge container>`.
+
+The French [troubleshooting page](../depannage.md) goes from symptom to
+cause.
+
+## Updates and rollback
+
+- **Bridge**: pin an image tag, `ghcr.io/mtx26/netvue-bridge-go:<tag>`.
+- **Netvue Local**: HACS can reinstall an earlier release.
+- See [migration.md](../migration.md) for where each setting lives.
+
+## Licence
+
+Netvue Bridge is released under the [MIT licence](../../LICENSE). You may
+reuse it, commercially too, if you keep the copyright and licence notice.
+
+Third-party components keep their own licences:
+
+- Go libraries: gortsplib, mediacommon, pion and astits under MIT; Google
+  uuid, gorilla/websocket and golang.org/x under BSD.
+- The bridge image ships FFmpeg, built without GPL parts, under the LGPL 2.1
+  or later, on a Debian `bookworm-slim` base with its own package licences.
+- Home Assistant, Frigate and go2rtc are separate projects with their own
+  licences.
+
+Compatibility is documented from synthetic tests and a few real cameras. It
+is not a guarantee for every model.

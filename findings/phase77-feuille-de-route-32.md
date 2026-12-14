@@ -117,6 +117,112 @@ sans Frigate ni MQTT ; rechargement, redémarrage du pont, migration relancée).
   fonctionnement n'ouvre pas la réauthentification native de HA ; RTSP non
   chiffré (LAN ou VPN).
 
+## #14 — Lecteurs RTSP sur une autre machine
+
+- Pas de relais go2rtc : l'option `--rtsp-listen` de #13 répond déjà au besoin
+  (lecture authentifiée, sans accès à l'API), sans nouvelle instance.
+- Essai sur un réseau Docker interne : simulateur `netvue-sim -audio`, image
+  du pont avec jeton, lecteurs FFmpeg 8.1.3 de l'image HA 2026.12.2, chacun dans
+  son conteneur.
+  - Sans identifiants ou avec de mauvais : 401.
+  - HD : H.264 + AAC ; SD : H.264.
+  - Deux lecteurs simultanés de 5 s : aucune erreur.
+  - Session de la caméra connectée, aucun panic.
+- Rejouable : `scripts/remote-rtsp-check.sh` (vérifications 401, HD et SD).
+- Le guide d'installation donne les URL HD et SD et le calcul du mot de passe
+  avec `openssl` (même valeur que le pont, espaces et CRLF du fichier ignorés).
+- Limites :
+  - VLC, OBS et un NAS réel n'ont pas été essayés ;
+  - le mot de passe est commun à tous les lecteurs distants (révocation =
+    changement de jeton) ;
+  - la reprise côté lecteur et la matrice #18 restent à faire.
+
+## #26 — IA choisie dans Frigate
+
+- Recherche dans le code de Frigate 0.18.4 : `runtime_options` est transmis
+  à Gemini, Ollama, OpenAI et Azure, mais ignoré par llama.cpp ; Frigate
+  n'impose aucun schéma aux descriptions d'objets et ne bascule pas d'un
+  fournisseur à l'autre.
+- Netvue Local 0.22.0 n'écrit plus l'IA de Frigate (prompt, objets, schéma) :
+  `_ai_updates`, ses constantes et l'écouteur d'options sont supprimés. Les
+  réglages écrits par 0.21 restent dans Frigate et continuent de fonctionner.
+  Les alertes lisent le même JSON quel que soit le fournisseur.
+- `docs/frigate.md` : trois parcours (Ollama local, Gemini, OpenAI/Azure),
+  exemples de schéma, champs lus et mise à jour depuis 0.21.
+- Tests : aucune écriture dans Frigate, ni à la synchronisation ni au
+  changement des objets d'alerte ; le même verdict, compact ou indenté, mène
+  à la même décision.
+- Limite : seul le prompt des personnes a été réglé sur caméras réelles, avec
+  Gemini ; Ollama n'a pas été essayé.
+
+## #25 — Alertes et blueprint SgtBatten
+
+- [Tableau des écarts](../docs/alerts-comparison.md) avec le blueprint
+  0.14.0.2y (`Stable.yaml` lu), avec le niveau de preuve de chaque ligne.
+- Décision :
+  - le blueprint pour les alertes classiques ;
+  - dans Netvue Local : verdict JSON, retrait d'une fausse alerte, attente
+    bornée de l'IA, livraison prioritaire et alertes de perte de flux.
+- Aucune bascule : le rejeu MQTT synthétique du blueprint reste à faire.
+
+## #29 — Guides français et anglais (début)
+
+- `docs/en/README.md` : parcours pont seul, Portainer, HACS, HA et lecteurs
+  distants, trois parcours d'IA, dépannage, mises à jour, licence.
+- Licences tierces relevées dans le cache des modules Go (MIT ou BSD) et la
+  configuration FFmpeg de l'image (sans `--enable-gpl` : LGPL 2.1+).
+- Limites : pages détaillées non traduites ; guide non suivi sur une
+  installation vierge.
+
+## #18, #19, #20 — Compatibilité, commandes, ONVIF
+
+- #18 : [compatibility.md](../docs/compatibility.md), avec une preuve par
+  ligne (réel, CI, synthétique, non testé) et la procédure de reproduction.
+  Les lignes Frigate restent « en production, validation prolongée en cours ».
+- #19 : [netvue-commands.md](../docs/netvue-commands.md), rédigé avec un
+  sous-agent protocole en lecture seule et 5 tests hors ligne relancés.
+  - Corrigé au passage : `netvue-protocol.md` et la spécification
+    annonçaient encore le niveau Wi-Fi retiré en phase 75.
+  - Le sens de `P[5]` (capacité ou état) reste une hypothèse.
+- #20 : pas de serveur ONVIF dans le pont. La sortie `onvif` de go2rtc
+  (documentation lue) couvre les clients qui l'exigent, sans micro ni
+  WS-Discovery.
+
+## #31 — Images précédant le suivi (étude du prototype)
+
+Le prototype a été étudié en lecture seule dans la copie d'origine
+(`deployment/frigate/`, non commité). Il n'est pas repris : aucune image ni
+donnée privée n'est copiée.
+
+- **Fonctionnement :**
+  - une image Frigate 0.18.4 modifie `object_descriptions.py` ; une empreinte
+    SHA-256 bloque la construction si Frigate change ;
+  - seule la description finale d'une personne est concernée, sur les caméras
+    de `NETVUE_PREVIEW_CAMERAS` ;
+  - au plus trois aperçus du cache `preview_frames` de la même caméra sont
+    ajoutés, pris dans les 4 s qui précèdent le suivi et espacés d'au moins
+    1 s ;
+  - ils passent avant les vignettes natives, gardées dans l'ordre, sans
+    dépasser 10 images ;
+  - aucun appel supplémentaire au fournisseur.
+- **Vérifié hors réseau** dans l'image `frigate:stable` locale :
+  - version `0.18.4-e078001` ;
+  - empreinte du fichier modifié identique ;
+  - les 4 tests de sélection passent : même caméra, fenêtre de 4 s, cache
+    absent ou partiel, espacement.
+- **Constat :** les aperçus du cache font 180 px de haut (`PREVIEW_HEIGHT`
+  de Frigate). Un colis vu brièvement y est petit. Le gain dépend du modèle et
+  n'est pas mesuré.
+- **Recommandation :**
+  - ne pas livrer d'image Frigate modifiée (maintenance à chaque version) ;
+  - mesurer d'abord, à prompt et modèle constants, livraisons manquées, faux
+    positifs, latence et coût, sur un lot jour et nuit avec un quota de test
+    séparé. Cette mesure demande des médias réels et un fournisseur d'IA,
+    deux actions externes non autorisées ici ;
+  - si le gain est confirmé, proposer aux mainteneurs de Frigate une option
+    native, désactivée par défaut, avec durée et nombre d'images réglables.
+    Les aperçus en plus quitteraient le réseau avec un fournisseur distant.
+
 ## Limites
 
 Aucune action externe : ni push, ni release, ni HACS réel, ni caméra, ni
