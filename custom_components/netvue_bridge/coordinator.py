@@ -18,7 +18,8 @@ from .bridge_api import (
     parse_camera, stream_url,
 )
 from .const import (
-    BRIDGE_TITLE, CONF_FRIGATE, CONF_FRIGATE_CAMERA, CONF_FRIGATE_OFFERED, CONF_HOST, CONF_QUALITY, CONF_SERIAL, CONF_STREAM_NAME, CONF_TURN_API_TOKEN,
+    BRIDGE_TITLE, CONF_FRIGATE, CONF_FRIGATE_CAMERA, CONF_FRIGATE_OFFERED, CONF_HOST,
+    ISSUE_FRIGATE_CONFLICT, CONF_QUALITY, CONF_SERIAL, CONF_STREAM_NAME, CONF_TURN_API_TOKEN,
     CONF_TURN_KEY_ID, DOMAIN, QUALITY_HD, QUALITY_SD, UPDATE_INTERVAL,
 )
 from .rtsp import async_probe_stream
@@ -191,11 +192,24 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             self.hass.config_entries.async_update_subentry(
                 self.config_entry, subentry, data={
                     **subentry.data, CONF_FRIGATE_OFFERED: True, CONF_FRIGATE_CAMERA: linked["key"]})
+        issue_id = f"{ISSUE_FRIGATE_CONFLICT}_{subentry_id}"
+        if linked.get("state") == "conflict":
+            ir.async_create_issue(
+                self.hass, DOMAIN, issue_id, config_entry_id=self.config_entry.entry_id,
+                is_fixable=False, severity=ir.IssueSeverity.WARNING,
+                translation_key=ISSUE_FRIGATE_CONFLICT,
+                translation_placeholders={"camera": subentry.title,
+                                          "error": linked.get("error", "")})
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
         mode = "" if not subentry.data.get(CONF_FRIGATE, True) else (
-            # Already in Frigate (added by Home Assistant or linked): taken on, never added again.
-            "adopt" if subentry.data.get(CONF_FRIGATE_OFFERED) else "link")
-        wanted = {"name": camera_name(self.hass, self.config_entry, subentry_id, subentry.title),
-                  "frigate": mode}
+            # Already in Frigate (added by Home Assistant, linked, or reading its
+            # stream, as Home Assistant itself takes it): taken on, never added again.
+            "adopt" if subentry.data.get(CONF_FRIGATE_OFFERED)
+            or str(linked.get("error", "")).startswith("stream_in_use:") else "link")
+        name = camera_name(self.hass, self.config_entry, subentry_id, subentry.title)
+        # The bridge takes 64 printable characters at most.
+        wanted = {"name": "".join(c for c in name if c.isprintable())[:64], "frigate": mode}
         if current is not None and current.get("name") == wanted["name"] and linked.get(
                 "mode", "") == mode:
             return None

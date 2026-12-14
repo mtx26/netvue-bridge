@@ -238,19 +238,21 @@ tentatives.
 ## Liaison Frigate
 
 Facultative et désactivée par défaut (#15). `NETVUE_FRIGATE_URL` (par exemple
-`http://127.0.0.1:5000`, le port interne de Frigate sans authentification ;
-le port 8971 n'est pas pris en charge) l'active ; sans elle, le pont n'envoie
+`http://127.0.0.1:5000`, le port interne de Frigate sans authentification,
+déplacé sur 5005 dans la stack de ce dépôt ; le port 8971 n'est pas pris en
+charge) l'active ; sans elle, le pont n'envoie
 jamais rien à Frigate. Une URL invalide empêche le pont de démarrer.
 
 Seules les caméras dont `frigate` vaut `link` ou `adopt` sont concernées :
 
 - `link` : le pont crée la caméra dans Frigate sous la clé égale au nom de
-  flux, comme l'assistant d'ajout de Frigate (détection sur `_sd` en
-  640×360 à 5 i/s, enregistrement du flux principal avec le son ; en `sd`,
-  une seule entrée pour les deux) ;
+  flux, comme l'assistant d'ajout de Frigate (détection activée sur `_sd`
+  en 640×360 à 5 i/s, Frigate 0.18 la laissant sinon éteinte ;
+  enregistrement du flux principal avec le son ; en `sd`, une seule entrée
+  pour les deux) ;
 - `adopt` : le pont reprend la caméra Frigate nommée comme le flux, ou sinon
   celle qui le lit (comme celles que HA a ajoutées sous une clé tirée de leur
-  nom), et garde sa clé.
+  nom), garde sa clé et lui donne une fois son nom affiché.
 
 Ensuite, le pont ne réécrit que `friendly_name` (le nom affiché), appliqué
 sans redémarrer Frigate, et seulement s'il est absent ou égal au dernier nom
@@ -270,18 +272,27 @@ en cas de conflit (`frigate.state: conflict`, `frigate.error`) :
 | `not_applied` | Écriture faite mais absente à la relecture |
 
 Un seul processus écrit : une boucle du pont, réveillée au démarrage, à
-l'ajout et au renommage. Frigate injoignable (`unavailable`) : nouvel essai
-toutes les 60 s ; un refus 4xx devient un conflit, sans nouvel essai. Après
-redémarrage, la boucle relit Frigate et n'écrit rien si tout est à jour. Le
+l'ajout et à un changement de nom ou de mode. Frigate injoignable
+(`unavailable`), ou relecture impossible après une écriture : le passage
+s'arrête et reprend 60 s plus tard ; un refus 4xx devient un conflit, sans
+nouvel essai. Après redémarrage, la boucle relit Frigate et n'écrit rien si
+tout est à jour. Le
 lien (mode, clé, dernier nom écrit) est gardé dans `NETVUE_CAMERAS_FILE`.
 
 Avec la liaison active, Home Assistant n'écrit plus dans Frigate : il donne
-au pont le nom de chaque caméra et son choix « Ajouter à Frigate » (`link`,
-ou `adopt` pour une caméra qu'il avait déjà ajoutée). Limites : le pont
-n'ajoute pas de flux go2rtc à Frigate (pas de direct WebRTC ni de micro par
-Frigate pour une caméra qu'il crée) ; un changement de nom de flux crée une
-nouvelle caméra Frigate et laisse l'ancienne ; un conflit n'est réexaminé
-qu'au prochain ajout, renommage ou redémarrage.
+au pont le nom de chaque caméra (64 caractères au plus) et son choix
+« Ajouter à Frigate », coché par défaut, y compris pour les caméras d'avant
+ce choix : `link`, ou `adopt` pour une caméra qu'il avait déjà ajoutée ou
+dont Frigate lit déjà le flux. Un conflit devient la réparation **_Caméra_
+non liée à Frigate**.
+
+Limites : le pont n'ajoute pas de flux go2rtc à Frigate (pas de direct
+WebRTC ni de micro par Frigate pour une caméra qu'il crée) ; changer la
+qualité ou le nom de flux depuis l'interface retire puis rajoute la caméra :
+le lien est oublié (une qualité changée donne `key_exists`, à passer en
+`adopt` ; un nouveau nom de flux crée une nouvelle caméra Frigate et laisse
+l'ancienne) ; un conflit n'est réexaminé qu'à un changement de nom ou de
+mode, ou au redémarrage du pont.
 
 ## Serveur RTSP
 

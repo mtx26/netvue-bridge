@@ -30,3 +30,5 @@ CONF_ALERT_OBJECTS = "alert_objects"
 CONF_FRIGATE = "frigate"
 CONF_FRIGATE_OFFERED = "frigate_offered"
 CONF_FRIGATE_CAMERA = "frigate_camera"
+# Repair of a camera the bridge's Frigate link left out (frigate.state conflict).
+ISSUE_FRIGATE_CONFLICT = "frigate_conflict"

@@ -62,7 +62,7 @@ func frigateFromEnv() (*frigateClient, error) {
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return nil, fmt.Errorf("%s must be Frigate's URL, such as http://127.0.0.1:5000", frigateURLEnv)
+		return nil, fmt.Errorf("%s must be the URL of Frigate's internal API, such as http://127.0.0.1:5000", frigateURLEnv)
 	}
 	// shortcut: Frigate's internal port (5000) only, which needs no login; its
 	// authenticated port (8971) answers 401. Add a login if Frigate must be
@@ -213,7 +213,8 @@ func frigateCamera(name, stream, quality string, subStream bool) map[string]any 
 			"inputs":      inputs,
 			"output_args": map[string]string{"record": "preset-record-generic-audio-copy"},
 		},
-		"detect":  map[string]int{"width": 640, "height": 360, "fps": 5},
+		// Frigate 0.18 leaves detection off unless asked.
+		"detect":  map[string]any{"enabled": true, "width": 640, "height": 360, "fps": 5},
 		"objects": map[string]any{"track": frigateObjects},
 		"motion":  map[string]any{"mask": frigateMotionMasks},
 	}
@@ -267,7 +268,9 @@ func (target *frigateTarget) plan(config *frigateConfig) (state, problem string,
 		return frigateConflict, "key_exists", nil
 	case camera.FriendlyName == target.name:
 		return frigateLinked, "", nil
-	case camera.FriendlyName != "" && camera.FriendlyName != target.written:
+	case camera.FriendlyName != "" && camera.FriendlyName != target.written &&
+		(target.mode != frigateAdopt || target.written != ""):
+		// Adopting, the user chose to give the camera its name once.
 		return frigateConflict, "renamed_in_frigate", nil
 	}
 	// friendly_name alone applies at once, without a restart; on an absent
@@ -326,6 +329,7 @@ func (manager *Manager) syncFrigate(ctx context.Context) bool {
 	if len(targets) == 0 {
 		return true
 	}
+	slices.SortFunc(targets, func(a, b frigateTarget) int { return strings.Compare(a.session.Host, b.session.Host) })
 	client := manager.frigate
 	var config frigateConfig
 	if err := client.call(ctx, http.MethodGet, "config", nil, &config); err != nil {
@@ -335,9 +339,10 @@ func (manager *Manager) syncFrigate(ctx context.Context) bool {
 		return false
 	}
 	answered := true
-	for _, target := range targets {
+	for i, target := range targets {
+		key := target.key // as copied under manager.mu
 		state, problem, write := target.plan(&config)
-		if target.key != "" && target.key != target.session.Frigate.Key {
+		if target.key != key {
 			manager.setFrigateKey(target)
 		}
 		written := ""
@@ -357,9 +362,13 @@ func (manager *Manager) syncFrigate(ctx context.Context) bool {
 			// Read back: the next cameras start from it too.
 			config = frigateConfig{}
 			if err := client.call(ctx, http.MethodGet, "config", nil, &config); err != nil {
+				// Without it, the next cameras' collision checks would see nothing:
+				// the pass stops.
 				manager.setFrigateState(target, frigateUnavailable, err.Error(), written)
-				answered = false
-				continue
+				for _, rest := range targets[i+1:] {
+					manager.setFrigateState(rest, frigateUnavailable, err.Error(), "")
+				}
+				return false
 			}
 			if state, problem, write = target.plan(&config); write != nil {
 				state, problem = frigateConflict, "not_applied"
@@ -379,20 +388,20 @@ func (manager *Manager) setFrigateState(target frigateTarget, state, problem, wr
 	manager.mu.Lock()
 	session := target.session
 	current := manager.cameras[session.Host] == session && session.Frigate.Mode != "" && !manager.closed
-	if current {
-		if written != "" {
-			session.frigateWritten = written
-		}
-		// Changed meanwhile, the camera waits for the next pass.
-		if session.Frigate.Mode == target.mode && session.frigateName() == target.name {
-			session.Frigate.State, session.Frigate.Error = state, problem
-		}
+	// Changed meanwhile, the camera waits for the next pass.
+	unchanged := current && session.Frigate.Mode == target.mode && session.Frigate.Key == target.key
+	if unchanged && written != "" {
+		session.frigateWritten = written
+	}
+	reported := session.Frigate.State == state && session.Frigate.Error == problem
+	if unchanged && session.frigateName() == target.name {
+		session.Frigate.State, session.Frigate.Error = state, problem
 	}
 	manager.mu.Unlock()
-	if current && written != "" {
+	if unchanged && written != "" {
 		manager.saveCameras()
 	}
-	if current && state != frigateLinked {
+	if current && state != frigateLinked && !reported {
 		slog.Warn("Camera not linked to Frigate", "camera", session.Host, "key", target.key,
 			"state", state, "error", problem)
 	}

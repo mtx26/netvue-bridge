@@ -85,7 +85,8 @@ def frigate_camera(title: str, name: str, stream_url: str) -> dict:
             ],
             "output_args": {"record": "preset-record-generic-audio-copy"},
         },
-        "detect": {"width": 640, "height": 360, "fps": 5},
+        # Frigate 0.18 leaves detection off unless asked.
+        "detect": {"enabled": True, "width": 640, "height": 360, "fps": 5},
         "objects": {"track": TRACKED_OBJECTS},
         "motion": {"mask": MOTION_MASKS},
     }
@@ -135,8 +136,10 @@ async def async_add_to_frigate(
     """Add to Frigate, if installed, the cameras not offered yet, one at a time."""
     cameras = [camera for camera in cameras if not camera.data.get(CONF_FRIGATE_OFFERED)
                and camera.data.get(CONF_FRIGATE, True)]
-    if entry.data.get(CONF_URL) or entry.runtime_data.frigate_link:
-        # The bridge's Frigate link adds them: one writer.
+    if _bridge_links(entry):
+        # The bridge's Frigate link adds them: one writer, which reports its conflicts.
+        return
+    if entry.data.get(CONF_URL):
         # A Frigate next to HA cannot read 127.0.0.1 of a bridge on another host:
         # the user adds the camera to the Frigate of the bridge's host.
         cameras = []
@@ -223,7 +226,7 @@ async def _async_add_camera(
 async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Find each camera offered to Frigate again by its bridge stream, under a new name
     or one not stored yet, then show it in Frigate under its name in Home Assistant."""
-    if entry.runtime_data.frigate_link:
+    if _bridge_links(entry):
         # The bridge renames them: it gets the names at its next update.
         await entry.runtime_data.async_request_refresh()
         return
@@ -294,6 +297,12 @@ def async_listen_renames(hass: HomeAssistant, entry: ConfigEntry) -> CALLBACK_TY
                 hass, async_sync_frigate(hass, entry), f"{DOMAIN}_frigate_sync")
 
     return hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, device_updated)
+
+
+def _bridge_links(entry: ConfigEntry) -> bool:
+    """The bridge adds and renames the cameras in Frigate (NETVUE_FRIGATE_URL)."""
+    coordinator = getattr(entry, "runtime_data", None)  # absent while (re)loading
+    return bool(coordinator and coordinator.frigate_link)
 
 
 def _frigate_entry(hass: HomeAssistant) -> ConfigEntry | None:

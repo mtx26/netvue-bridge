@@ -348,7 +348,7 @@ function card(camera) {
     const [code, ...detail] = (frigate.error || "").split(":");
     const known = t.frigateErrors[code];
     const problem = !frigate.error ? "" : " · " + (known ? known + (detail.length ? " (" + detail.join(":") + ")" : "") : frigate.error);
-    box.append(element("div", "Frigate (" + frigate.key + ")" + (lang === "fr" ? " : " : ": ") + (t.frigateStates[frigate.state] || frigate.state) + problem,
+    box.append(element("div", "Frigate" + (frigate.key ? " (" + frigate.key + ")" : "") + (lang === "fr" ? " : " : ": ") + (t.frigateStates[frigate.state] || frigate.state) + problem,
       frigate.state === "linked" ? "state-ok" : frigate.mode ? "state-bad" : "muted"));
   }
   const local = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);

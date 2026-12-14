@@ -25,6 +25,8 @@ type fakeFrigate struct {
 	writes   []map[string]any // every request but GET /api/config
 	requests int
 	down     bool
+	// failRead, if positive, is the GET /api/config that fails (1 for the first).
+	failRead, reads int
 }
 
 func newFakeFrigate(t *testing.T, config string) (*fakeFrigate, string) {
@@ -47,6 +49,10 @@ func (frigate *fakeFrigate) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet && r.URL.Path == "/api/config" {
+		if frigate.reads++; frigate.reads == frigate.failRead {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
 		writeJSON(w, http.StatusOK, frigate.config)
 		return
 	}
@@ -218,7 +224,7 @@ func TestFrigateLinkCreatesTheCameraOnce(t *testing.T) {
 			if body["update_topic"] != "config/cameras/garage/add" || body["requires_restart"] != 1.0 ||
 				string(inputs) != test.inputs || camera["friendly_name"] != "Garage" ||
 				camera["ffmpeg"].(map[string]any)["output_args"].(map[string]any)["record"] != "preset-record-generic-audio-copy" ||
-				!reflect.DeepEqual(camera["detect"], map[string]any{"width": 640.0, "height": 360.0, "fps": 5.0}) ||
+				!reflect.DeepEqual(camera["detect"], map[string]any{"enabled": true, "width": 640.0, "height": 360.0, "fps": 5.0}) ||
 				!reflect.DeepEqual(camera["objects"], map[string]any{"track": []any{"person", "car", "dog", "cat"}}) ||
 				len(camera["motion"].(map[string]any)["mask"].(map[string]any)) != 2 {
 				t.Fatalf("Frigate camera added = %v", body)
@@ -452,4 +458,64 @@ func TestFrigateLinkRejectsInvalidSettings(t *testing.T) {
 	if _, err := newManager(context.Background(), "192.168.10.2"); err == nil {
 		t.Fatal("newManager() accepted a Frigate URL without scheme")
 	}
+}
+
+// A read-back that fails stops the pass: the next camera's collision check
+// would otherwise see an empty configuration and write over Frigate's camera.
+func TestFrigateFailedReadBackStopsThePass(t *testing.T) {
+	frigate, frigateURL := newFakeFrigate(t, frigateWithPorte)
+	frigate.failRead = 2 // the pass's first read answers, its read-back fails
+	// Both cameras in one pass: the link is set once they are added.
+	manager := newFrigateManager(t, "", "")
+	for _, camera := range []string{`"192.168.10.20","stream_name":"garage"`, `"192.168.10.21","stream_name":"porte"`} {
+		request(t, manager.Handler(), http.MethodPost, "/api/v1/cameras",
+			`{"host":`+camera+`,"frigate":"link"}`, http.StatusAccepted)
+	}
+	t.Setenv(frigateURLEnv, frigateURL)
+	manager.frigate, _ = frigateFromEnv()
+	if manager.syncFrigate(context.Background()) {
+		t.Fatal("pass answered despite the failed read-back")
+	}
+	for _, write := range wantFrigateWrites(t, frigate, 1) {
+		if _, porte := write["body"].(map[string]any)["config_data"].(map[string]any)["cameras"].(map[string]any)["porte"]; porte {
+			t.Fatalf("Frigate's own camera written: %v", write)
+		}
+	}
+	if camera, _ := manager.Camera("192.168.10.21"); camera.Frigate.State != frigateUnavailable {
+		t.Fatalf("Frigate link of porte = %+v", camera.Frigate)
+	}
+}
+
+// Modes changed while the worker runs: no data race (run with -race).
+func TestFrigateModeChangesDuringPasses(t *testing.T) {
+	_, frigateURL := newFakeFrigate(t, frigateWithPorte)
+	manager := newFrigateManager(t, frigateURL, filepath.Join(t.TempDir(), "cameras.json"))
+	modes := []string{frigateLink, frigateAdopt, ""}
+	for i := range 300 {
+		if _, _, err := manager.addCamera(addCameraRequest{Host: "192.168.10.20", StreamName: "garage",
+			Frigate: &modes[i%3]}, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Adopting gives the camera its name once, even if Frigate showed another.
+func TestFrigateAdoptGivesItsNameOnce(t *testing.T) {
+	frigate, frigateURL := newFakeFrigate(t, `{"cameras": {"garage": {"friendly_name": "Garage Frigate",
+		"ffmpeg": {"inputs": [{"path": "rtsp://127.0.0.1:8554/garage", "roles": ["detect", "record"]}]}}}}`)
+	manager := newFrigateManager(t, frigateURL, "")
+	linkGarage(t, manager, "192.168.10.20", frigateAdopt)
+	waitFrigateState(t, manager, "192.168.10.20", frigateLinked)
+	wantFrigateWrites(t, frigate, 1)
+	if name := frigate.camera("garage")["friendly_name"]; name != "Garage" {
+		t.Fatalf("friendly_name = %v", name)
+	}
+	// Renamed in Frigate afterwards, it keeps that name.
+	frigate.setFriendlyName("garage", "Garage Frigate")
+	request(t, manager.Handler(), http.MethodPost, "/api/v1/cameras",
+		`{"host":"192.168.10.20","stream_name":"garage","name":"Garage nord"}`, http.StatusOK)
+	if state := waitFrigateState(t, manager, "192.168.10.20", frigateConflict); state.Error != "renamed_in_frigate" {
+		t.Fatalf("Frigate link = %+v", state)
+	}
+	wantFrigateWrites(t, frigate, 1)
 }

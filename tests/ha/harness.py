@@ -65,6 +65,7 @@ class FakeBridge:
         # once Frigate answers (key: the stream name, or `frigate_key` if adopted).
         self.frigate_link = False
         self.frigate_key: str | None = None
+        self.frigate_conflict: str | None = None  # the error of a link left out
         self.restart()
         self.port = _free_port()
         self._runner: web.AppRunner | None = None
@@ -189,7 +190,9 @@ class FakeBridge:
             camera["name"] = link["name"]
         if (mode := link.get("frigate", (camera.get("frigate") or {}).get("mode", ""))):
             key = self.frigate_key if mode == "adopt" and self.frigate_key else camera["stream_name"]
-            camera["frigate"] = {"mode": mode, "key": key, "state": "linked"}
+            camera["frigate"] = ({"mode": mode, "key": key, "state": "conflict",
+                                  "error": self.frigate_conflict} if self.frigate_conflict
+                                 else {"mode": mode, "key": key, "state": "linked"})
         else:
             camera["frigate"] = {"mode": "", "key": "", "state": "off"}
 

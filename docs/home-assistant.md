@@ -231,6 +231,9 @@ action ; chaque réparation disparaît d'elle-même une fois le problème régl�
 
 - **Pont Netvue à mettre à jour** : le pont est plus ancien que l'intégration.
   Mettre à jour la stack (voir [Installation](./installation.md#mettre-à-jour)).
+- **_Caméra_ non liée à Frigate** : le pont, qui lie Frigate, a laissé la
+  caméra de côté sans rien modifier ; voir
+  [Liaison Frigate](./bridge.md#liaison-frigate).
 - **_Caméra_ non ajoutée à Frigate** : Frigate a refusé la caméra, voir
   [Ajout automatique des caméras](./frigate.md#ajout-automatique-des-caméras).
 - **Entrée Netvue Local restante** : une entrée Netvue Local existe à côté de

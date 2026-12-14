@@ -70,7 +70,7 @@ class FrigateTests(HassTestCase):
                         ],
                         "output_args": {"record": "preset-record-generic-audio-copy"},
                     },
-                    "detect": {"width": 640, "height": 360, "fps": 5},
+                    "detect": {"enabled": True, "width": 640, "height": 360, "fps": 5},
                     "objects": {"track": ["person", "car", "dog", "cat"]},
                     "motion": {"mask": {
                         "timestamp": {"friendly_name": "Timestamp", "coordinates":
@@ -365,6 +365,26 @@ class FrigateTests(HassTestCase):
         self.assertEqual(self.bridge.added[-1]["frigate"], "adopt")
         self.assertEqual(self.bridge.cameras[HOST]["frigate"]["key"], "entree")
         self.assertEqual(len(self.changes()), writes)
+
+    async def test_a_link_conflict_is_a_repair_and_a_read_stream_is_adopted(self):
+        self.bridge.frigate_link = True
+        self.bridge.frigate_conflict = "stream_in_use:garage_cam"
+        cam = await self.create_entry(name="Garage " + "x" * 70)
+        self.assertEqual(len(self.bridge.added[-1]["name"]), 64)
+        await cam.entry.runtime_data.async_refresh()
+        await self.hass.async_block_till_done()
+        issue = ir.async_get(self.hass).async_get_issue("netvue_bridge", f"frigate_conflict_{cam.id}")
+        self.assertEqual(issue.translation_placeholders["error"], "stream_in_use:garage_cam")
+        # Frigate already reads the stream: the camera is adopted, as Home Assistant
+        # itself would take it.
+        self.assertEqual(self.bridge.added[-1]["frigate"], "adopt")
+        self.bridge.frigate_conflict = None
+        self.bridge.cameras[HOST]["frigate"]["state"] = "linked"
+        await cam.entry.runtime_data.async_refresh()
+        await self.hass.async_block_till_done()
+        self.assertIsNone(ir.async_get(self.hass).async_get_issue(
+            "netvue_bridge", f"frigate_conflict_{cam.id}"))
+        self.assertEqual(self.changes(), [])
 
     async def test_a_camera_left_out_of_frigate_is_not_added(self):
         await self.add_frigate_entry()

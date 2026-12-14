@@ -109,7 +109,8 @@ défaut) à Frigate, comme le ferait l'assistant « Add Camera » de Frigate :
 
 - nom tiré de celui de la caméra dans HA (`Entrée` → `entree`, nom affiché
   `Entrée`) ;
-- détection sur le sous-flux `_sd` (640×360, 5 images/s) ;
+- détection activée sur le sous-flux `_sd` (640×360, 5 images/s) ;
+  Frigate 0.18 la laisse éteinte si on ne la demande pas ;
 - enregistrement du flux principal avec le son ;
 - flux go2rtc pour le direct et le micro (voie retour sur une connexion à
   part, son converti en Opus).
