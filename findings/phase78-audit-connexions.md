@@ -51,9 +51,12 @@ Pont, FFmpeg 7.1.6, VLC 3.0.21 (Alpine, live555), go2rtc 1.10.0, MediaMTX
   quand la session précédente a duré moins de 5 min (défaut D1 ci-dessous).
   Après `docker restart`, HD lisible en 5 s, SD en 8 s.
 - **FFmpeg** et **VLC** : lecture, son, authentification ; ni micro ni
-  reconnexion (VLC garde une image figée). Le VLC de Debian 13 n'a pas
+  reconnexion (VLC garde une image figée). VLC enregistre par `--sout`
+  (15 s : 140 images H.264, 115 trames AAC). Le VLC de Debian 13 n'a pas
   live555.
-- **go2rtc** : RTSP, `frame.jpeg`, HLS, MP4 ; MJPEG seulement avec
+- **go2rtc** : RTSP, `frame.jpeg`, HLS (avertissements « non-existing PPS »
+  au début de chaque lecture), MP4 ; après une coupure, ses lecteurs restent
+  connectés et les images reviennent avec le pont ; MJPEG seulement avec
   `ffmpeg:front#video=mjpeg` ; WebRTC sans son tant que l'AAC n'est pas
   transcodé (`#audio=opus`) ; micro poussé par
   `POST /api/streams?dst=front&src=ffmpeg:…#audio=opus` : `talk_frames`
@@ -96,7 +99,8 @@ avec homebridge-camera-ffmpeg 3.1.4.
   pont, hors dépôt) : Scrypted négocie `OPUS/48000/2`, `talk_frames`
   0 → 39. Le backchannel du pont convient tel quel ; seule l'URL manque.
 - **go2rtc, sortie ONVIF** : `GetDeviceInformation`, `GetProfiles`,
-  `GetStreamUri`, `GetSnapshotUri` ; `GetAudioOutputs` non pris en charge ;
+  `GetStreamUri`, `GetSnapshotUri` (profil de `_sd` annoncé en 1920×1080) ;
+  `GetAudioOutputs` non pris en charge ;
   ouverte sans identifiants par défaut ; pas de WS-Discovery.
 - **go2rtc `?backchannel=1` relayé vers le pont** : échec (`wrong response
   on SETUP`) ; une fois sur trois, **boucle de reconnexion** (environ 860
@@ -105,7 +109,8 @@ avec homebridge-camera-ffmpeg 3.1.4.
   non confirmée par une trace. Le chemin de HA (micro poussé dans un flux
   déjà lu) passe : `talk_frames` 0 → 39.
 - **Homebridge** : accessoire publié, capture et transcodage HomeKit
-  produits ; micro impossible (`ANNOUNCE failed: 501`). Affichage dans
+  produits ; micro impossible : FFmpeg ne sait pas ouvrir un backchannel
+  ONVIF et tente de publier (`ANNOUNCE failed: 501`). Affichage dans
   Maison non testé.
 - HomeKit Bridge de HA, Scrypted HomeKit, Google, Alexa, Jeedom, openHAB,
   Node-RED, UniFi Protect : documentation seulement.

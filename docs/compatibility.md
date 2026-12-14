@@ -32,7 +32,8 @@ lecteurs. Une case `isolé` ne prouve ni la compatibilité réelle ni la
 stabilité prolongée. Lire le flux avec FFmpeg ne vaut pas compatibilité
 pour le micro ni la relecture.
 
-Renvois : [73] et [77] rapports de phase 73 et 77, [53] issue #53 ; [R],
+Renvois : [rm] roadmap (déploiement du 08/12, micro réel du 09/12), [77]
+rapport de phase 77, [53] issue #53 ; [R],
 [N], [E], [H] et [A] lots `rtsp`, `nvr`, `écosystèmes`, `ha-frigate` et
 `architecture` du rapport de phase 78 (versions, commandes, mesures) ; les
 autres renvois mènent à la documentation du logiciel.
@@ -41,7 +42,7 @@ autres renvois mènent à la documentation du logiciel.
 
 | Logiciel | HD | SD | Audio | Micro | Enregistrement | Relecture | Reprise | Simultané | Limites |
 |---|---|---|---|---|---|---|---|---|---|
-| Pont 0.25, serveur RTSP | réel [73] | réel [73] | réel [73] | réel [73] | — | — | isolé [R] | réel [73] | Reprise en 3 s après une coupure isolée, 27 à 29 s quand les coupures se suivent à moins de 5 min [R] ; une session caméra par flux, quel que soit le nombre de lecteurs [A] |
+| Pont 0.25, serveur RTSP | réel [rm] | réel [rm] | réel [rm] | réel [rm] | — | — | isolé [R] | réel [rm] | Reprise en 3 s après une coupure isolée, 27 à 29 s quand les coupures se suivent à moins de 5 min [R] ; une session caméra par flux, quel que soit le nombre de lecteurs [A] |
 | Interface web du pont (direct MP4, Chromium) | partiel [77] | partiel [77] | non testé | — | — | — | non testé | isolé [A] | MP4 reçu, image non décodée (Chromium sans H.264) ; Chrome et Safari non testés ; 4 directs au plus |
 
 Accès et droits, sans colonne média :
@@ -54,8 +55,8 @@ Accès et droits, sans colonne média :
   Sur la boucle locale de l'hôte, tout est ouvert sans identifiants (choix
   documenté dans [bridge.md](./bridge.md)).
 - Aucune publication RTSP possible : `auto` (`TestRTSPServerRejectsPublishers`).
-- API : jeton exigé hors boucle locale, `Host` vérifié, CSRF : `isolé` [A],
-  `auto` (`web_test.go`).
+- API : jeton exigé hors boucle locale : `isolé` [A] ; `Host` vérifié et
+  CSRF : `auto` (`web_test.go`).
 - Application HA OS : Supervisor simulé seulement, `partiel`
   ([installation](./installation.md#variante--home-assistant-os-application)).
 
@@ -63,7 +64,7 @@ Accès et droits, sans colonne média :
 
 | Logiciel | HD | SD | Audio | Micro | Enregistrement | Relecture | Reprise | Simultané | Limites |
 |---|---|---|---|---|---|---|---|---|---|
-| FFmpeg, ffprobe 7.1 et 8.1 | isolé [R] | isolé [R] | isolé [R] | incompatible [E] | — | — | incompatible [R] | isolé [R] | Repli seul en TCP après le 461 ; ne se reconnecte pas ; ne sait pas ouvrir le backchannel |
+| FFmpeg, ffprobe 7.1 et 8.1 | isolé [R] | isolé [R] | isolé [R] | incompatible [E] | non testé | — | incompatible [R] | isolé [R] | Repli seul en TCP après le 461 ; ne se reconnecte pas ; ne sait pas ouvrir le backchannel |
 | VLC 3.0.21 (live555) | isolé [R] | isolé [R] | isolé [R] | incompatible [R] | isolé [R] | — | incompatible [R] | non testé | Image figée après une coupure ; le VLC de Debian 13 n'a pas live555 et ne lit pas le RTSP |
 | OBS Studio | non testé | non testé | non testé | — | non testé | — | non testé | non testé | Source média par libavformat, comme FFmpeg (forum seulement) |
 
@@ -78,8 +79,8 @@ Accès et droits, sans colonne média :
 
 | Logiciel | HD | SD | Audio | Micro | Enregistrement | Relecture | Reprise | Simultané | Limites |
 |---|---|---|---|---|---|---|---|---|---|
-| HA 2026.11–12, go2rtc intégré, même machine | réel [73] | auto [H] | réel [73] | réel [73] | — | — | non testé | réel [73] | Micro : lecteur natif (Labs, HTTPS) ; SD = miniatures seulement |
-| HA, pont sur une autre machine (#13) | isolé [77] | isolé [77] | isolé [77] | partiel [H] | — | — | non testé | isolé [77] | Micro prouvé par le go2rtc de Frigate, pas par celui de HA ; aucun essai sur deux machines réelles |
+| HA 2026.11, go2rtc intégré, même machine | réel [rm] | auto [H] | réel [rm] | réel [rm] | — | — | non testé | réel [rm] | Micro : lecteur natif (Labs, HTTPS) ; SD = miniatures, prises par le FFmpeg de HA. HA 2026.12 (go2rtc 1.10) : direct en production [H], micro en isolé seulement [E] |
+| HA, pont sur une autre machine (#13) | auto [H] | auto [H] | non testé | partiel [H] | — | — | non testé | non testé | URL, jeton et sonde testés avec un faux pont ; entre conteneurs, seul le FFmpeg de l'image HA a lu le flux [77] ; micro prouvé par le go2rtc de Frigate, pas par celui de HA |
 | Accès distant 4G, WebRTC, Cloudflare TURN dans HA | partiel [53] | — | non testé | partiel [53] | — | — | non testé | non testé | Direct réel en 0,5 s par le go2rtc de Frigate (`stun:8555`), relais jamais utilisé ; go2rtc de HA non revalidé depuis le retrait du TURN du pont |
 | Advanced Camera Card (fork, #33) | non testé | non testé | non testé | non testé | — | auto [H] | non testé | non testé | Une vidéo par revue Frigate, testée dans le fork seulement |
 
@@ -87,7 +88,7 @@ Accès et droits, sans colonne média :
 
 | Logiciel | HD | SD | Audio | Micro | Enregistrement | Relecture | Reprise | Simultané | Limites |
 |---|---|---|---|---|---|---|---|---|---|
-| Frigate 0.18.4, même machine | réel [H] | réel [H] | réel [H] | réel [53] | réel [H] | partiel [H] | isolé [H] | réel [H] | Relecture : revues exploitées en réel, lecture vidéo seulement en isolé ; micro par la page Caméras (go2rtc 1.9.14) |
+| Frigate 0.18.4, même machine | réel [H] | réel [H] | réel [H] | réel [53] | réel [H] | partiel [H] | isolé [H] | réel [H] | Relecture : revues exploitées en réel, lecture vidéo seulement en isolé ; reprise mesurée avec Frigate sur une autre machine ; micro par la page Caméras (go2rtc 1.9.14) |
 | Frigate 0.18.4, autre machine | isolé [H] | isolé [H] | isolé [H] | isolé [H] | isolé [H] | isolé [H] | isolé [H] | isolé [H] | Environ 6 s perdues à l'enregistrement pendant une coupure ; ajout par HA testé hors ligne seulement |
 
 ## NVR et NAS
@@ -98,14 +99,14 @@ Accès et droits, sans colonne média :
 | ZoneMinder 1.38.6 | isolé [N] | isolé [N] | isolé [N] | incompatible [N] | isolé [N] | isolé [N] | isolé [N] | isolé [N] | MP4 et son seulement avec `VideoWriter` en passthrough et `RecordAudio` ; pas de micro dans ZM |
 | Shinobi (dev, 2026-12) | isolé [N] | isolé [N] | isolé [N] | incompatible [N] | isolé [N] | isolé [N] | partiel [N] | isolé [N] | Reprise jusqu'à 10 min après 3 échecs (Shinobi) ; micro G.711 seulement, branche non publiée |
 | motionEye edge (motion 4.7.1) | isolé [N] | isolé [N] | incompatible [N] | incompatible [N] | isolé [N] | isolé [N] | isolé [N] | isolé [N] | motion n'enregistre pas le son |
-| Synology Surveillance Station 9 | doc [syno] | doc [syno] | non testé | incompatible [N] | doc [syno] | non testé | non testé | non testé | « User Define » ; AAC absent des codecs listés ; micro par intégration constructeur seulement |
+| Synology Surveillance Station 9 | doc [syno] | doc [syno] | non testé | incompatible [N] | doc [syno] | non testé | non testé | non testé | « User Define » ; AAC absent des codecs listés ; micro par intégration constructeur seulement (doc) |
 | QNAP QVR Pro, Elite | doc [qnap] | doc [qnap] | non testé | non testé | non testé | non testé | non testé | non testé | « Generic RTSP » ; l'audio pourrait dépendre d'ONVIF |
-| Blue Iris 5 et 6 | doc [bi] | doc [bi] | doc [bi] | non testé | non testé | non testé | non testé | non testé | Micro probablement en PCMU seulement (forum) |
-| Nx Witness | doc [N] | doc [N] | non testé | incompatible [N] | non testé | non testé | non testé | non testé | Micro par ONVIF seulement |
-| Milestone XProtect | non testé | non testé | non testé | incompatible [ms] | non testé | non testé | non testé | non testé | Audio entrée et sortie par le driver ONVIF |
-| UniFi Protect | incompatible [unifi] | incompatible [unifi] | non testé | non testé | non testé | non testé | non testé | non testé | Caméras tierces par ONVIF seulement ; par l'ONVIF de go2rtc : non testé |
+| Blue Iris 5 et 6 | doc [bi] | doc [bi] | doc [bi] | non testé | non testé | non testé | non testé | non testé | AAC parfois muet sans le décodeur « alternate AAC » (forum) ; micro probablement en PCMU seulement (forum) |
+| Nx Witness | doc [N] | doc [N] | non testé | incompatible [N] | non testé | non testé | non testé | non testé | Micro par ONVIF seulement (doc) |
+| Milestone XProtect | non testé | non testé | non testé | incompatible [ms] | non testé | non testé | non testé | non testé | Audio entrée et sortie par le driver ONVIF (doc) |
+| UniFi Protect | incompatible [unifi] | incompatible [unifi] | non testé | non testé | non testé | non testé | non testé | non testé | Caméras tierces par ONVIF seulement (doc) ; par l'ONVIF de go2rtc : non testé |
 | Viseron | doc [viseron] | doc [viseron] | doc [viseron] | — | doc [viseron] | non testé | non testé | non testé | Configuration YAML |
-| Kerberos Agent | doc [kerberos] | doc [kerberos] | doc [kerberos] | incompatible [kerberos] | doc [kerberos] | non testé | non testé | non testé | Micro en PCMU seulement |
+| Kerberos Agent | doc [kerberos] | doc [kerberos] | doc [kerberos] | incompatible [kerberos] | doc [kerberos] | non testé | non testé | non testé | Micro en PCMU seulement (doc) |
 | Moonfire NVR | doc [moonfire] | doc [moonfire] | non testé | — | doc [moonfire] | non testé | non testé | non testé | Audio non documenté |
 
 ## Écosystèmes
@@ -113,14 +114,14 @@ Accès et droits, sans colonne média :
 | Logiciel | HD | SD | Audio | Micro | Enregistrement | Relecture | Reprise | Simultané | Limites |
 |---|---|---|---|---|---|---|---|---|---|
 | Scrypted 0.150 (plugins RTSP, Rebroadcast, Snapshot) | isolé [E] | isolé [E] | isolé [E] | incompatible [E] | non testé | non testé | isolé [E] | isolé [E] | Le plugin RTSP n'a pas d'interphone ; le plugin ONVIF refuse le pont ; micro prouvé seulement par une façade ONVIF jetable [E] |
-| HomeKit par le HomeKit Bridge de HA | doc [hk] | — | doc [hk] | incompatible [hk] | doc [hk] | doc [hk] | non testé | non testé | HKSV en mode accessoire ; GOP du flux HD à mesurer (4 s au plus) |
+| HomeKit par le HomeKit Bridge de HA | doc [hk] | — | doc [hk] | incompatible [hk] | doc [hk] | doc [hk] | non testé | non testé | Pas de micro (doc) ; HKSV en mode accessoire ; GOP du flux HD à mesurer (4 s au plus) |
 | HomeKit et HKSV par Scrypted | doc [scry-hk] | — | doc [scry-hk] | incompatible [E] | doc [scry-hk] | doc [scry-hk] | non testé | non testé | HomePod ou Apple TV ; Docker en réseau `host` ; micro faute d'interphone |
 | Homebridge 2.5.1, camera-ffmpeg 3.1.4 | partiel [E] | partiel [E] | partiel [E] | incompatible [E] | — | — | non testé | non testé | Accessoire publié, flux et capture produits ; affichage dans Maison non testé ; `returnAudioTarget` : 501 |
-| Google Home, Nest Hub, Cast par HA | doc [google] | — | doc [google] | incompatible [google] | — | — | non testé | non testé | HA joignable de l'extérieur ; par Scrypted : compte Scrypted Cloud |
-| Alexa, Echo Show par HA | doc [alexa] | — | non testé | incompatible [alexa] | — | — | non testé | non testé | HTTPS public sur 443, ou WebRTC par go2rtc ; par Scrypted : compte Scrypted Cloud |
-| Jeedom (plugin `camera`) | doc [jeedom] | doc [jeedom] | non testé | incompatible [jeedom] | non testé | non testé | non testé | non testé | Capture par FFmpeg |
-| openHAB (`ipcamera`, `generic`) | doc [openhab] | doc [openhab] | non testé | incompatible [openhab] | non testé | non testé | non testé | non testé | HLS et capture par FFmpeg |
-| Node-RED | doc [nodered] | doc [nodered] | non testé | incompatible [nodered] | non testé | non testé | non testé | non testé | Pas de nœud natif : FFmpeg (exec) ou `node-red-mp4frag` |
+| Google Home, Nest Hub, Cast par HA | doc [google] | — | doc [google] | incompatible [google] | — | — | non testé | non testé | Pas de micro (doc) ; HA joignable de l'extérieur ; par Scrypted : compte Scrypted Cloud |
+| Alexa, Echo Show par HA | doc [alexa] | — | non testé | incompatible [alexa] | — | — | non testé | non testé | Pas de micro (doc) ; HTTPS public sur 443, ou WebRTC par go2rtc ; par Scrypted : compte Scrypted Cloud |
+| Jeedom (plugin `camera`) | doc [jeedom] | doc [jeedom] | non testé | incompatible [jeedom] | non testé | non testé | non testé | non testé | Pas de micro (doc) ; capture par FFmpeg |
+| openHAB (`ipcamera`, `generic`) | doc [openhab] | doc [openhab] | non testé | incompatible [openhab] | non testé | non testé | non testé | non testé | Pas de micro (doc) ; HLS et capture par FFmpeg |
+| Node-RED | doc [nodered] | doc [nodered] | non testé | incompatible [nodered] | non testé | non testé | non testé | non testé | Pas de micro (doc) ; pas de nœud natif : FFmpeg (exec) ou `node-red-mp4frag` |
 
 ## Protocoles
 
@@ -131,7 +132,7 @@ Accès et droits, sans colonne média :
 | HLS (go2rtc, MediaMTX) | isolé [R] | non testé | isolé [R] | — | — | — | non testé | non testé | Avertissements « non-existing PPS » au début de chaque lecture par go2rtc |
 | MJPEG (go2rtc) | partiel [R] | non testé | — | — | — | — | non testé | non testé | Seulement avec un transcodage `#video=mjpeg` |
 | Captures JPEG (go2rtc, Scrypted, HA) | isolé [R] | auto [H] | — | — | — | — | non testé | non testé | Le pont n'en produit pas ; HA prend les miniatures sur `_sd` |
-| WebRTC (go2rtc de HA ou de Frigate) | réel [73] | — | réel [73] | réel [73] | — | — | non testé | non testé | L'AAC n'existe pas en WebRTC : go2rtc le transcode en Opus (`#audio=opus` en autonome) |
+| WebRTC (go2rtc de HA ou de Frigate) | réel [rm] | — | réel [rm] | réel [rm] | — | — | non testé | non testé | L'AAC n'existe pas en WebRTC : go2rtc le transcode en Opus (`#audio=opus` en autonome) |
 
 MQTT : le pont n'en publie pas. Les événements viennent de Frigate (réel,
 [frigate.md](./frigate.md)).
@@ -193,7 +194,7 @@ un autre logiciel, suivre le banc du [rapport de phase 78](../findings/phase78-a
 vérifie par le compteur `talk_frames` du simulateur (`GET :5556/status`).
 Noter la version, la fonction, la commande et le résultat.
 
-[73]: ../findings/phase73-nouvelle-architecture.md
+[rm]: ./roadmap.md
 [77]: ../findings/phase77-feuille-de-route-32.md
 [53]: https://github.com/mtx26/netvue-bridge/issues/53
 [R]: ../findings/phase78-audit-connexions.md#lot-rtsp

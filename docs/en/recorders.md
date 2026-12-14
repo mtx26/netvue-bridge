@@ -9,7 +9,8 @@ player, outside Home Assistant and Frigate. Evidence level of each function:
 ## Common to all
 
 For a camera whose stream is `front`, with the bridge started with
-`--rtsp-listen 0.0.0.0:8554` and a token ([guide](./README.md)):
+`--rtsp-listen 0.0.0.0:8554` and a token
+([guide](./README.md#3-home-assistant-hacs)):
 
 | Stream | URL |
 |---|---|
@@ -30,8 +31,8 @@ For a camera whose stream is `front`, with the bridge started with
 
 ## Agent DVR
 
-Tried with 7.0 and 8.4.2. Add the camera in the UI (main URL = HD, secondary
-URL = SD, user `netvue`), or through the API, with encoded URLs:
+Tried with 7.0 and 8.4.2, added through the API (encoded URLs).
+`mainstream` is recorded, `substream` is the live view:
 
 ```bash
 curl "http://<agent>/command/addCamera?name=Front&raw=1\
@@ -40,9 +41,10 @@ curl "http://<agent>/command/addCamera?name=Front&raw=1\
 ```
 
 - Recording, playback and recovery (9 s) work; TCP is chosen by itself.
-- **Microphone (8.4.2)**: *Edit camera → Talk*, model **go2rtc**, with live
-  on `/front`: on `/front_sd`, Agent reports "SDP contains no audio tracks".
-  The "ONVIF" model fails without an ONVIF service.
+- **Microphone (8.4.2)**: the live view must be on `/front`, so
+  `substream=rtsp://<bridge>:8554/front`, then *Edit camera → Talk*, model
+  **go2rtc**. With `substream` on `/front_sd`, Agent reports "SDP contains
+  no audio tracks". The "ONVIF" model fails without an ONVIF service.
 - **Sound in 8.x**: a camera added through the API gets no paired
   microphone (`micpair`), so recordings have no audio track. Adding it in the
   UI was not tried. 7.0 records the sound.
@@ -69,14 +71,16 @@ recording in copy mode: one-minute MP4 segments, sound included on HD.
 
 - **Slow recovery**: Shinobi retries after 5 s, then every **10 min** from
   the third failure. After a long outage, restart the monitor instead of
-  waiting.
+  waiting (advice, not tried).
 - No microphone: its talkback, on an unreleased branch, takes G.711 only.
 
 ## motionEye
 
-Tried with `edge` (motion 4.7.1). *Add Camera → Network Camera*, URL
-`rtsp://<bridge>:8554/front`, user `netvue`, TCP transport; continuous
-recording with *passthrough* to avoid re-encoding.
+Tried with `edge` (motion 4.7.1), through the API: `POST /config/add/` with
+`"proto": "netcam"`, `"scheme": "rtsp"`, the host, port 8554, path `/front`,
+user `netvue` and TCP transport; continuous recording with *passthrough* to
+avoid re-encoding. In the UI, the equivalent is an RTSP network camera (not
+tried).
 
 - **No sound**: motion records video only, even when the stream has AAC.
   No microphone.
@@ -92,32 +96,33 @@ Tried with server 0.150. **RTSP Camera** plugin: two URLs (HD then SD), user
 - Install the **Snapshot** plugin: the RTSP plugin alone refuses snapshots.
 - Recovery: Rebroadcast restarts the session 5 s after the outage.
 - **No microphone**: the RTSP plugin has no intercom, and the ONVIF plugin
-  rejects the bridge (it has no ONVIF service).
+  rejects the bridge (it has no ONVIF service). See
+  [ONVIF](../compatibility.md#onvif-20).
 - HomeKit through Scrypted needs Docker in `host` network mode (Scrypted
   documentation).
 
 ## go2rtc
 
-Tried with 1.10.0, the version in Home Assistant 2026.12. The multiple
-sources follow what the integration writes into Frigate's go2rtc:
+Tried with 1.10.0, the version in Home Assistant 2026.12, one stream per
+line:
 
 ```yaml
-api:
-  username: <user>   # also protects the ONVIF output
-  password: <password>
-rtsp:
-  username: <user>
-  password: <password>
 streams:
-  front:
-    - rtsp://netvue:<password>@<bridge>:8554/front
-    - ffmpeg:front#audio=opus      # WebRTC sound: WebRTC has no AAC
+  front: rtsp://netvue:<password>@<bridge>:8554/front
   front_sd: rtsp://netvue:<password>@<bridge>:8554/front_sd
+  front_opus: ffmpeg:front#audio=opus     # WebRTC sound: WebRTC has no AAC
   front_mjpeg: ffmpeg:front#video=mjpeg   # MJPEG, at the cost of transcoding
 ```
 
+For a single stream with live view, WebRTC sound and microphone, the
+integration writes three sources into Frigate's go2rtc 1.9.14 (validated on
+real cameras): `rtsp://…/front#backchannel=0`, `rtsp://…/front` and
+`ffmpeg:front#audio=opus`; that go2rtc cannot add the backchannel to a
+connection already open.
+
 - Outputs measured: RTSP (`rtsp://<go2rtc>:8554/front`, TCP only),
-  `api/frame.jpeg?src=front`, `api/stream.m3u8`, `api/stream.mp4`,
+  `api/frame.jpeg?src=front`, `api/stream.m3u8?src=front`,
+  `api/stream.mp4?src=front`,
   `api/stream.mjpeg?src=front_mjpeg`, WebRTC.
 - **Microphone**: pushing sound into a stream already playing works, as
   Home Assistant does:
@@ -127,7 +132,8 @@ streams:
 - Recovery: readers stay connected and frames come back when the bridge
   serves the stream again.
 - The `onvif` output serves one profile per stream, without microphone or
-  discovery.
+  discovery. It stays open until go2rtc has `api` and `rtsp` credentials
+  (from its code; protection not tried).
 
 ## MediaMTX
 
@@ -166,3 +172,9 @@ vlc --rtsp-tcp "rtsp://netvue:<password>@<bridge>:8554/front"
 - Debian 13's VLC lacks the live555 module and cannot play RTSP.
 - No microphone. After an outage the picture stays frozen: start playback
   again.
+
+## See also
+
+- [Compatibility matrix](../compatibility.md) (French)
+- [English guide](./README.md): Home Assistant, Frigate, remote readers
+- [Version française](../enregistreurs.md)

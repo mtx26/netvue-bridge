@@ -57,12 +57,14 @@ end
 
 == Liaison Frigate (facultative, frigate.py) ==
 opt instance Frigate choisie dans les réglages (une seule : choisie d'office)
-  loop en tâche de fond, chaque caméra jamais proposée, l'une après l'autre
+  loop en tâche de fond, chaque caméra cochée « Ajouter à Frigate »\net jamais proposée, l'une après l'autre
     Entry -> Frigate : GET config (flux déjà lu ? nom pris ?)
     alt flux déjà lu par Frigate
       Entry -> Entry : caméra notée « proposée », rien n'est écrit
     else nom pris ou Frigate refuse (401…)
       Entry --> Utilisateur : réparation
+    else Frigate injoignable
+      Entry -> Entry : nouvel essai au chargement suivant
     else
       Entry -> Frigate : PUT config/set : caméra (_sd détection,\n/<flux> enregistrement), puis flux go2rtc\n(URL du pont telle que HA la lit)
     end

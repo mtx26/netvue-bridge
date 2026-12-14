@@ -31,8 +31,8 @@ Pour une caméra dont le flux s'appelle `front`, le pont lancé avec
 
 ## Agent DVR
 
-Essayé en 7.0 et 8.4.2. Ajout par l'interface (URL principale = HD, URL
-secondaire = SD, utilisateur `netvue`), ou par l'API, URL encodées :
+Essayé en 7.0 et 8.4.2, ajout par l'API (URL encodées). `mainstream` sert
+à l'enregistrement, `substream` au live :
 
 ```bash
 curl "http://<agent>/command/addCamera?name=Entree&raw=1\
@@ -41,9 +41,10 @@ curl "http://<agent>/command/addCamera?name=Entree&raw=1\
 ```
 
 - Enregistrement, relecture et reprise (9 s) fonctionnent ; TCP choisi seul.
-- **Micro (8.4.2)** : *Edit camera → Talk*, modèle **go2rtc**, et le live
-  sur `/front` : sur `/front_sd`, Agent répond « SDP contains no audio
-  tracks ». Le modèle « ONVIF » échoue faute de service ONVIF.
+- **Micro (8.4.2)** : le live doit être sur `/front`, donc
+  `substream=rtsp://<pont>:8554/front`, puis *Edit camera → Talk*, modèle
+  **go2rtc**. Avec `substream` sur `/front_sd`, Agent répond « SDP contains
+  no audio tracks ». Le modèle « ONVIF » échoue faute de service ONVIF.
 - **Son en 8.x** : un ajout par l'API ne crée pas de micro associé
   (`micpair`), donc l'enregistrement n'a pas de piste audio. L'ajout par
   l'interface n'a pas été essayé. En 7.0, le son est enregistré.
@@ -69,16 +70,18 @@ Essayé sur l'image `dev` (décembre 2026). Moniteur RTSP, transport **TCP**,
 enregistrement en copie : segments MP4 d'une minute, son compris sur la HD.
 
 - **Reprise lente** : Shinobi réessaie à 5 s, puis toutes les **10 min** dès
-  le troisième échec. Après une longue coupure, relancer le moniteur
-  (*Restart*) au lieu d'attendre.
+  le troisième échec. Après une longue coupure, relancer le moniteur au lieu
+  d'attendre (conseil, non essayé).
 - Pas de micro : sa voie retour, sur une branche non publiée, n'accepte que
   le G.711.
 
 ## motionEye
 
-Essayé en `edge` (motion 4.7.1). *Add Camera → Network Camera*, URL
-`rtsp://<pont>:8554/front`, utilisateur `netvue`, transport TCP ; mode
-d'enregistrement continu avec *passthrough* pour ne pas réencoder.
+Essayé en `edge` (motion 4.7.1), par l'API : `POST /config/add/` avec
+`"proto": "netcam"`, `"scheme": "rtsp"`, l'hôte, le port 8554, le chemin
+`/front`, l'utilisateur `netvue` et le transport TCP ; mode d'enregistrement
+continu avec *passthrough* pour ne pas réencoder. Dans l'interface,
+l'équivalent est une caméra réseau RTSP (non essayé).
 
 - **Pas de son** : motion n'enregistre que la vidéo, même si le flux a de
   l'AAC. Pas de micro.
@@ -102,27 +105,26 @@ SD), utilisateur `netvue` et mot de passe.
 
 ## go2rtc
 
-Essayé en 1.10.0, la version de Home Assistant 2026.12. Les sources multiples
-reprennent la configuration que l'intégration écrit dans le go2rtc de
-Frigate :
+Essayé en 1.10.0, la version de Home Assistant 2026.12, avec un flux par
+ligne :
 
 ```yaml
-api:
-  username: <utilisateur>   # protège aussi la sortie ONVIF
-  password: <mot de passe>
-rtsp:
-  username: <utilisateur>
-  password: <mot de passe>
 streams:
-  front:
-    - rtsp://netvue:<mot de passe>@<pont>:8554/front
-    - ffmpeg:front#audio=opus      # son en WebRTC : l'AAC n'y existe pas
+  front: rtsp://netvue:<mot de passe>@<pont>:8554/front
   front_sd: rtsp://netvue:<mot de passe>@<pont>:8554/front_sd
+  front_opus: ffmpeg:front#audio=opus     # son en WebRTC : l'AAC n'y existe pas
   front_mjpeg: ffmpeg:front#video=mjpeg   # MJPEG, au prix d'un transcodage
 ```
 
+Pour un flux unique avec direct, son WebRTC et micro, l'intégration écrit
+dans le go2rtc 1.9.14 de Frigate trois sources (validé en réel) :
+`rtsp://…/front#backchannel=0`, `rtsp://…/front` et
+`ffmpeg:front#audio=opus` ; ce go2rtc n'ajoute pas la voie retour à une
+connexion déjà ouverte.
+
 - Sorties mesurées : RTSP (`rtsp://<go2rtc>:8554/front`, TCP seulement),
-  `api/frame.jpeg?src=front`, `api/stream.m3u8`, `api/stream.mp4`,
+  `api/frame.jpeg?src=front`, `api/stream.m3u8?src=front`,
+  `api/stream.mp4?src=front`,
   `api/stream.mjpeg?src=front_mjpeg`, WebRTC.
 - **Micro** : pousser le son dans un flux déjà lu passe, comme le fait HA :
   `POST /api/streams?dst=front&src=ffmpeg:/chemin/son.wav#input=file#audio=opus`.
@@ -130,7 +132,9 @@ streams:
   échoué, et une fois provoqué une boucle de reconnexion.
 - Reprise : les lecteurs restent connectés et les images reviennent quand le
   pont republie.
-- La sortie `onvif` sert un profil par flux, sans micro ni découverte.
+- La sortie `onvif` sert un profil par flux, sans micro ni découverte. Elle
+  est ouverte tant que go2rtc n'a pas d'identifiants `api` et `rtsp`
+  (d'après son code ; protection non essayée).
 
 ## MediaMTX
 

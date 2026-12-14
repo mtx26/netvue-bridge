@@ -40,8 +40,10 @@ package "Relais (facultatifs)" as Relays {
 }
 
 package "Lecteurs RTSP" as Players {
-  component "FFmpeg, VLC, OBS" as Readers
-  component "NVR et NAS\nAgent DVR, ZoneMinder, Shinobi,\nmotionEye, Synology, QNAP…" as NVR
+  component "FFmpeg, VLC" as Readers
+  component "OBS\n(non testé)" as OBS
+  component "NVR\nAgent DVR, ZoneMinder,\nShinobi, motionEye" as NVR
+  component "NAS et NVR ONVIF\nSynology, QNAP, Blue Iris,\nUniFi, Nx Witness…" as NAS
   component "Scrypted\n(plugin RTSP)" as Scrypted
   component "Homebridge, Jeedom,\nopenHAB, Node-RED" as Domotics
 }
@@ -63,13 +65,14 @@ RTSP --> Talk : paquets Opus du micro
 Talk --> Netvue : talkback sur la session active
 
 ' Home Assistant
-Integration --> RTSP : DESCRIBE (sonde, 30 s)
-Go2RTC --> RTSP : /<flux> + backchannel\n(/<flux>_sd pour les miniatures)
+Integration --> RTSP : DESCRIBE (sonde, 30 s) ;\n/<flux>_sd par FFmpeg (miniatures)
+Go2RTC --> RTSP : /<flux> + backchannel
 Viewer <--> Go2RTC : WebRTC : vidéo, son Opus, micro
 TURN ..> Go2RTC : relais distant\n(serveurs ICE)
-Voice ..> Go2RTC : direct par HA\n(documentation seulement)
+Voice ..> RTSP : direct par stream_source de HA\n(documentation seulement)
 FrigateLink --> Frigate : PUT config/set\n(ajout, nom affiché)
-FrigateHA <-- MQTT : événements, frigate/available
+FrigateHA <-- MQTT : événements
+FrigateLink <-- MQTT : frigate/available\n(noms à revérifier)
 
 ' Frigate
 Frigate --> RTSP : /<flux>_sd (détection)\n/<flux> (enregistrement, son)
@@ -84,8 +87,10 @@ Readers --> RTSP : lecture, identifiants\nhors boucle locale
 NVR --> RTSP : enregistrement\n(micro : Agent DVR seul)
 Scrypted --> RTSP : HD et SD, sans micro
 Domotics ..> RTSP : direct, captures\n(Homebridge isolé, autres doc)
-NVR ..> Go2RTCAlone : ONVIF (UniFi, Nx…)\nsans micro ni découverte
-NVR ..> MediaMTX : RTSP en UDP
+OBS ..> RTSP : source média
+NAS ..> RTSP : RTSP générique\n(documentation seulement)
+NAS ..> Go2RTCAlone : ONVIF (UniFi, Nx…)\nsans micro ni découverte
+Readers ..> MediaMTX : RTSP en UDP\n(le pont répond 461)
 
 note bottom of Camera
 Seul le client Go parle le protocole de la caméra.
@@ -107,7 +112,7 @@ end note
 
 legend right
 Trait plein : connexion éprouvée (réel, isolé ou test automatique).
-Pointillé : d'après la documentation du logiciel, ou chemin de repli.
+Pointillé : documentation seulement, non testé, ou chemin de repli.
 Niveaux de preuve détaillés : docs/compatibility.md
 endlegend
 @enduml
