@@ -9,7 +9,7 @@ Frigate 5.7+).
 
 Depuis le nouveau découpage de #32, la cible est **Frigate Smart
 Notifications** (BP2, #25), seul ou avec le marquage des faux positifs (BP1,
-#34), tous deux dans le dépôt [`mtx26-home-assistant/ha-blueprints`](https://github.com/mtx26-home-assistant/ha-blueprints). SgtBatten reste une référence
+#34), tous deux dans le dépôt [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints). SgtBatten reste une référence
 de comparaison : ses écarts et le rejeu ci-dessous servent à définir et à
 valider BP2.
 

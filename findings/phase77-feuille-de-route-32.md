@@ -24,7 +24,8 @@ chantier.
 - 14/12 : dépôt transféré vers `mtx26-home-assistant/netvue-bridge` puis,
   à la demande de l'utilisateur, rendu à `mtx26/netvue-bridge` (même
   identifiant GitHub ; issues, workflows et image
-  `ghcr.io/mtx26/netvue-bridge-go` inchangés).
+  `ghcr.io/mtx26/netvue-bridge-go` inchangés). `ha-blueprints` et `advanced-camera-card` rendus aussi à
+  `mtx26` ; l'organisation ne garde que le dépôt privé `infrastructure`.
 - Tests : contrôles Go, HA et stack locaux réussis. Reste : installation HACS
   neuve et mise à jour depuis l'ancienne adresse après publication.
 
@@ -44,7 +45,7 @@ MAC, chemins, identifiants, zones, prompts ; rapport détaillé hors dépôt).
 
 Frontière retenue :
 
-| Public (`netvue-bridge` ; blueprints dans `mtx26-home-assistant/ha-blueprints`) | Privé (`mtx26-home-assistant/infrastructure`, sans secret) | Hors Git |
+| Public (`netvue-bridge` ; blueprints dans `mtx26/ha-blueprints`) | Privé (`mtx26-home-assistant/infrastructure`, sans secret) | Hors Git |
 |---|---|---|
 | Pont, intégration Netvue Bridge, tests, guides, `deployment/go-stack.yaml` et `.env.example` génériques, preuves anonymisées | Valeurs réelles de la stack (nœud, IPv4 source, digest épinglé), configuration Frigate (caméras, zones, masques, prompts, modèle), automatisations et tableaux de bord HA, procédure d'exploitation du serveur | Jetons TURN, clés IA, mots de passe : secrets Docker ou stockage HA |
 
