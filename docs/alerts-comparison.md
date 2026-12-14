@@ -5,8 +5,13 @@ compare les alertes de Netvue Local (`custom_components/netvue_local/alerts.py`,
 options de l'entrée **Netvue Bridge**) au blueprint
 [Frigate Notifications de SgtBatten](https://github.com/SgtBatten/HA_blueprints/tree/main/Frigate_Camera_Notifications),
 fichier `Stable.yaml`, version **0.14.0.2y** (Frigate 0.14+, intégration
-Frigate 5.7+). Elle doit décider ce qui peut passer à la configuration
-standard.
+Frigate 5.7+).
+
+Depuis le nouveau découpage de #32, la cible est **Frigate Smart
+Notifications** (BP2, #25), seul ou avec le marquage des faux positifs (BP1,
+#34), tous deux dans le dépôt `ha-blueprints`. SgtBatten reste une référence
+de comparaison : ses écarts et le rejeu ci-dessous servent à définir et à
+valider BP2.
 
 Niveaux de preuve :
 
@@ -41,10 +46,11 @@ Niveaux de preuve :
 
 ## Décision
 
-1. **Alertes classiques, sans IA** : le blueprint couvre le besoin et va plus
-   loin (zones, pièces jointes, boutons, Telegram, TV). La documentation le
-   proposera comme voie standard, une fois les rejeux faits. Les alertes de
-   Netvue Local restent actives tant que la bascule n'est pas validée (#24).
+1. **Alertes classiques, sans IA** : SgtBatten couvre le besoin et va plus
+   loin (zones, pièces jointes, boutons, Telegram, TV). Ses mécanismes
+   éprouvés sont à réutiliser dans BP2 (#25), pas à installer à sa place. Les
+   alertes de Netvue Local restent actives tant que la bascule n'est pas
+   validée (#24) ; `alerts.py` n'est pas retiré en bloc.
 2. **Alertes décidées par l'IA** : ni le blueprint ni une automatisation
    simple ne gèrent ces fonctions :
    - le verdict JSON par objet ;
@@ -52,7 +58,9 @@ Niveaux de preuve :
    - l'attente bornée de l'IA ;
    - la livraison prioritaire.
 
-   Elles restent dans Netvue Local. Elles ne dépendent d'aucun fournisseur :
+   Elles restent dans Netvue Local jusqu'à leur remplacement validé : marque
+   écrite et confirmée par BP1 (#34), notification, priorité et retrait par
+   BP2 (#25). Elles ne dépendent d'aucun fournisseur :
    l'intégration lit le JSON publié par Frigate, quel que soit le modèle (#26).
    Le même verdict, compact ou indenté, mène à la même décision (testé).
 3. **Perte et retour du flux** : ces alertes restent dans Netvue Local, qui
@@ -98,5 +106,4 @@ livraison prioritaire n'ont pas d'équivalent à rejouer.
 
 - Rejouer `frigate/tracked_object_update` (descriptions d'objets), que le
   blueprint 0.14.0.2y n'écoute pas dans les déclencheurs lus.
-- Bascule des alertes classiques vers le blueprint : après validation réelle
-  (#24).
+- Bascule vers BP1 et BP2 : après leur validation et celle de #24.

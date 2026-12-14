@@ -9,8 +9,9 @@ chantier.
 
 - Module Go, imports, symbole `-X …/internal/manager.Version`, label OCI,
   manifeste HA, lien du guide TURN et guides pointent vers
-  `mtx26/netvue-bridge`. Domaine `netvue_local`, identifiants et image
-  `ghcr.io/mtx26/netvue-bridge-go` inchangés. `findings/` et `archive/`
+  `mtx26/netvue-bridge`. Image `ghcr.io/mtx26/netvue-bridge-go` inchangée.
+  Le domaine reste `netvue_local` sur cette branche : la cible définitive
+  `netvue_bridge` (dossier, manifeste, `DOMAIN`) dépend de la migration #24. `findings/` et `archive/`
   gardent les anciens noms comme historique ; l'image locale de test
   `netvue-ha-test` garde son nom.
 - L'ancienne adresse GitHub redirige (301) ; la page de wiki du guide TURN
@@ -45,9 +46,14 @@ Frontière retenue :
 Le dépôt privé référence une version publiée (tag ou digest), jamais une copie
 du code.
 
-## #24 — Migration réversible
+## #24 — Migration définitive
 
-Inventaire, destinations et retours arrière : [migration.md](../docs/migration.md).
+Nouveau découpage de #32 (14/12) : migration à sens unique `netvue_local` →
+`netvue_bridge` (#21), avec sauvegarde et reprise, sans domaine parallèle.
+Non implémentée, rien n'a basculé. La première version de cette section
+prévoyait des retours arrière et un domaine fixe : remplacé.
+
+Inventaire, destinations et reprise : [migration.md](../docs/migration.md).
 Nouveau test : mise à niveau multicaméra rejouée (TURN, options d'alertes,
 sans Frigate ni MQTT ; rechargement, redémarrage du pont, migration relancée).
 
@@ -156,6 +162,11 @@ sans Frigate ni MQTT ; rechargement, redémarrage du pont, migration relancée).
   Gemini ; Ollama n'a pas été essayé.
 
 ## #25 — Alertes et blueprint SgtBatten
+
+Nouveau découpage (14/12) : #25 devient BP2 Frigate Smart Notifications (37
+champs) et #34 BP1 (marquage et confirmation MQTT), dans `ha-blueprints`.
+SgtBatten reste la référence de comparaison ; les résultats ci-dessous sont
+conservés.
 
 - [Tableau des écarts](../docs/alerts-comparison.md) avec le blueprint
   0.14.0.2y (`Stable.yaml` lu), avec le niveau de preuve de chaque ligne.
