@@ -5,8 +5,9 @@ skinparam componentStyle rectangle
 
 actor "Utilisateur" as User
 actor "Navigateur" as Viewer
+actor "Autres lecteurs RTSP\nVLC, NVR, go2rtc…" as Players
 
-package "Home Assistant" as HA {
+package "Home Assistant (facultatif)" as HA {
   component "Config flow\net options" as Config
   component "Client API + Coordinator\nentités et diagnostics" as Coordinator
   component "go2rtc intégré\nWebRTC, micro bidirectionnel" as Go2RTC
@@ -17,7 +18,9 @@ package "Home Assistant" as HA {
 package "Netvue Bridge\nGo" as Bridge {
   component "CLI\ntest / run / serve" as CLI
   component "API HTTP loopback\n127.0.0.1:8765" as API
+  component "Page web\ncaméras, direct" as Web
   component "Manager\ndeux sessions par caméra" as Manager
+  database "NETVUE_CAMERAS_FILE\nliste des caméras (référence)\n+ bridge_id" as List
   component "Client Netvue\ninternal/netvue" as Netvue
   component "Serveur RTSP\n127.0.0.1:8554\nbackchannel ONVIF" as RTSP
   component "Talkback\nOpus → AAC" as Talk
@@ -31,10 +34,13 @@ package "Services locaux" as Local {
 
 component "Caméra Netvue\nLAN" as Camera
 
-User --> Config : ajouter une caméra
-Config --> Coordinator : entrée HA persistée
-Coordinator --> API : HTTP JSON\nréconciliation / état / actions
+User --> Web : ajouter, modifier,\nsupprimer une caméra
+User --> Config : ajouter, reconfigurer,\nsupprimer une caméra
+Web --> API : POST / PATCH / DELETE
+Config --> API : POST / PATCH / DELETE
+Coordinator --> API : GET /status : suit la liste\n(sous-entrées créées, modifiées, retirées)
 API --> Manager : valider et piloter
+Manager --> List : enregistrer, relire au démarrage
 CLI --> Netvue : test / run
 Manager --> Netvue : flux principal (1080p, son)\net sous-flux _sd (360p)
 Netvue <--> Camera : découverte UDP,\nprotocole LIVE sur TCP
@@ -46,6 +52,7 @@ Frontend --> Go2RTC : camera/webrtc/*\n(signalisation HA)
 Go2RTC --> Viewer : vidéo et son WebRTC
 Viewer --> Go2RTC : micro Opus pendant l'appui
 Frigate --> RTSP : /<flux>_sd (détection)\n/<flux> (enregistrement)
+Players --> RTSP : /<flux>, /<flux>_sd
 Frigate --> MQTT : événements
 MQTT --> FrigateHA
 Frigate --> Files : enregistrements, clips et captures
@@ -62,7 +69,8 @@ il sert ses flux et accepte le micro par backchannel
 end note
 
 note bottom of Manager
-Le registre Go est volatil ; les entrées sont persistées par HA.
+Le pont tient la liste des caméras ; HA la suit et la modifie par l'API.
+Le nom de flux, fixé à l'ajout, ne change jamais.
 L'état de session et la disponibilité RTSP sont distincts.
 end note
 @enduml

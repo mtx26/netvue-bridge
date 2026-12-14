@@ -2,34 +2,46 @@
 
 *English: [guide](docs/en/README.md).*
 
-Utiliser des caméras **Netvue** (Vigil) en local, sans cloud, dans **Home
-Assistant** et **Frigate** : direct, son, micro, détection et enregistrement.
+Utiliser des caméras **Netvue** (Vigil) en local, sans cloud : direct, son,
+micro, détection et enregistrement.
 
 ```text
 Caméras Netvue ──(LAN, protocole Netvue)──► Pont Go netvue-bridge
-                                             │ RTSP 127.0.0.1:8554 (1080p + son + micro, 360p _sd)
-                                             │ API  127.0.0.1:8765 (pilotée par HA)
-                       ┌─────────────────────┴──────────────────────┐
-                       ▼                                            ▼
-     Home Assistant (intégration Netvue Bridge,            Frigate (détection,
-     lecteur natif via son go2rtc, micro)                 enregistrement, relecture)
+                                             │ liste des caméras (référence), page web
+                                             │ API  127.0.0.1:8765 ◄──► intégration HA (facultative)
+                                             │ RTSP 127.0.0.1:8554 /<flux> (1080p + son + micro), /<flux>_sd (360p)
+                  ┌──────────────────────────┼──────────────────────────┐
+                  ▼                          ▼                          ▼
+     Frigate (détection,        Home Assistant via son go2rtc     Autres lecteurs RTSP
+     enregistrement, relecture)  (direct, micro)                  (VLC, NVR, go2rtc…)
 ```
 
-Le pont se comporte comme une caméra IP RTSP standard ; l'intégration
-**Netvue Bridge** ajoute les caméras, expose leur état et fournit le relais
-TURN pour l'accès distant. Les alertes sur les téléphones viennent du
-blueprint BP2 de [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
+**Le pont suffit seul.** On y ajoute les caméras dans sa page web, puis on
+lit leurs flux `rtsp://<hôte>:8554/<flux>` et `…/<flux>_sd` dans Frigate,
+go2rtc, VLC, un NVR ou tout autre lecteur RTSP. Home Assistant n'est pas
+obligatoire.
+
+**L'intégration Home Assistant est facultative.** Elle ajoute les caméras dans
+HA (direct, micro, diagnostics, relais TURN pour l'accès distant) et pilote le
+pont par-dessus : la liste est synchronisée dans les deux sens, avec un seul
+nom par caméra. Les alertes sur les téléphones viennent du blueprint BP2 de
+[`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
 
 ## Démarrage rapide
 
 1. Dans Portainer, déployer [deployment/go-stack.yaml](deployment/go-stack.yaml)
    avec `NETVUE_NODE` (nœud de HA) et `NETVUE_SOURCE` (IPv4 LAN du nœud).
-2. Dans HACS, ajouter le dépôt `https://github.com/mtx26/netvue-bridge`
-   (catégorie Intégration), installer **Netvue Bridge**, redémarrer HA.
-3. **Paramètres → Appareils et services → Ajouter une intégration → Netvue
-   Bridge** (clé TURN facultative).
-4. Sur la page de l'intégration, **Ajouter une caméra** : choisir une caméra
-   trouvée sur le LAN ou saisir son IPv4.
+2. Ouvrir la page web du pont, `http://127.0.0.1:8765/` sur son hôte, et
+   ajouter les caméras ([pont seul](docs/bridge.md#interface-web)).
+3. Avec Home Assistant : dans HACS, ajouter le dépôt
+   `https://github.com/mtx26/netvue-bridge` (catégorie Intégration), installer
+   **Netvue Bridge**, redémarrer HA, puis ajouter l'intégration (clé TURN
+   facultative) :
+
+   [![Ajouter l'intégration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=netvue_bridge)
+
+   Les caméras du pont y apparaissent seules ; **Ajouter une caméra** en
+   ajoute d'autres, au pont aussi.
 
 Guide détaillé : [Installation](docs/installation.md).
 

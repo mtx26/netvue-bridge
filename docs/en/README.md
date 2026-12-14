@@ -7,15 +7,19 @@ microphone, detection and recording. The full documentation is in French
 
 ```text
 Netvue cameras ──(LAN, Netvue protocol)──► netvue-bridge (Go)
+                                            │ camera list (the reference), web page
+                                            │ API  :8765 ◄──► Home Assistant integration (optional)
                                             │ RTSP :8554 (1080p + sound + mic, 360p _sd)
-                                            │ API  :8765 (driven by Home Assistant)
-                      ┌─────────────────────┴──────────────────────┐
-                      ▼                                            ▼
-    Home Assistant (Netvue Bridge integration,            Frigate (detection,
-    native player through its go2rtc, microphone)        recording, playback)
+                 ┌──────────────────────────┼──────────────────────────┐
+                 ▼                          ▼                          ▼
+    Frigate (detection,        Home Assistant through its go2rtc   Other RTSP players
+    recording, playback)       (live view, microphone)             (VLC, NVR, go2rtc…)
 ```
 
-The bridge acts like a standard RTSP IP camera. By default its API and RTSP
+The bridge holds the cameras and works alone; the optional Home Assistant
+integration follows its list both ways (a camera added, changed or removed in
+the bridge is in Home Assistant too, and the other way round), with one name
+per camera. The bridge acts like a standard RTSP IP camera. By default its API and RTSP
 server listen on `127.0.0.1` only, without authentication. The Netvue
 protocol it speaks is not encrypted, so use it on a trusted LAN only.
 

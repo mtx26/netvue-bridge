@@ -1,5 +1,5 @@
 @startuml
-title Home Assistant — configuration native (0.6), réconciliation et suivi
+title Home Assistant — configuration native, suivi de la liste du pont dans les deux sens
 autonumber
 
 actor Utilisateur
@@ -19,14 +19,21 @@ opt TURN renseigné
 end
 Flow --> Utilisateur : erreur de formulaire ou entrée créée\n(TURN dans entry.data)
 
-== Ajout d'une caméra : sous-entrée ==
+== Ajout d'une caméra dans HA : sous-entrée ==
 Utilisateur -> Flow : Ajouter une caméra
 Flow -> API : POST /discovery (aucune session démarrée)
 API --> Flow : adresses trouvées
 Utilisateur -> Flow : choisir ou taper une IPv4, donner un nom
-Flow --> Entry : sous-entrée {host} ; l'entrée se recharge
+Flow -> API : POST /cameras {host, stream_name, quality, name}
+API -> Manager : ajouter, enregistrer cameras.json
+alt refus du pont (409 : adresse ou flux pris)
+  Flow --> Utilisateur : erreur de formulaire
+else accepté
+  Flow --> Entry : sous-entrée {host, stream_name}\n(unique_id = nom de flux) ; l'entrée se recharge
+end
 
 == Chargement de l'entrée ==
+Entry -> Entry : unique_id des sous-entrées d'avant 0.24\n= nom de flux
 Entry -> API : PUT /webrtc/config (TURN de HA)
 alt pont injoignable
   Entry --> Utilisateur : ConfigEntryNotReady, nouvel essai automatique
@@ -35,14 +42,18 @@ Entry -> Coordinator : première mise à jour
 
 == Mise à jour (toutes les 30 s) ==
 loop
-  Coordinator -> API : GET /status (toutes les caméras)
-  Coordinator -> API : DELETE /cameras/{host}\npour chaque session non configurée
-  alt caméra configurée absente du pont (pont neuf ou redémarré)
-    Coordinator -> API : POST /cameras {host, stream_name}
-    API -> Manager : démarrer la session (idempotent)
-    Coordinator -> API : PUT /webrtc/config (le pont a perdu TURN)
-  else session présente, même arrêtée ou en échec
-    Coordinator -> Coordinator : lire l'état, sans relancer
+  Coordinator -> API : GET /status (caméras, instance_id, révision)
+  alt pont trop ancien (révision)
+    Coordinator --> Utilisateur : réparation « Pont Netvue à mettre à jour » ;\nliste lue seulement
+  else instance_id différent de celui suivi (autre pont, volume perdu, 0.23)
+    Coordinator -> API : POST /cameras des caméras de HA absentes\nPATCH {name} de celles sans nom
+    Coordinator -> Entry : instance_id suivi, une fois le pont complet\n(rien n'est supprimé ni ajouté avant)
+  else pont suivi
+    Coordinator -> Entry : sous-entrée créée pour une caméra nouvelle du pont,\nretirée (appareil, entités) pour une caméra disparue,\ntitre, adresse, qualité recopiés (rien n'est renvoyé au pont)
+  end
+  Coordinator -> API : PUT /webrtc/config (si le pont a perdu TURN)
+  opt caméra perdue (numéro de série ailleurs)
+    Coordinator -> API : POST /discovery, puis PATCH /cameras/{host} {host}
   end
   Coordinator -> API : GET /webrtc/ice (identifiants TURN temporaires)
   Coordinator -> RTSP : DESCRIBE de chaque flux (H.264 ?)
@@ -53,17 +64,19 @@ end
 opt Relancer la session du pont
   Utilisateur -> API : POST /cameras/{host}/start
 end
-opt reconfigurer ou supprimer une caméra
-  Utilisateur -> Entry : sous-entrée modifiée ou retirée ; rechargement
-  Coordinator -> API : DELETE de l'ancienne adresse, POST de la nouvelle
+opt reconfigurer ou renommer une caméra dans HA
+  Flow -> API : PATCH /cameras/{host} {host, quality, name}\n(sur place : même flux, même lien Frigate)
 end
-opt supprimer l'intégration
-  Entry -> API : DELETE /cameras/{host} pour chaque caméra
+opt supprimer une caméra dans HA
+  Entry -> API : DELETE /cameras/{host}, puis rechargement
+end
+opt modifier ou supprimer une caméra dans la page du pont
+  Utilisateur -> API : PATCH ou DELETE ; HA suit à la mise à jour suivante
 end
 
 note over Coordinator,Manager
-Home Assistant est la source de vérité ; le registre Go est volatil.
-Décharger ou recharger l'entrée ne coupe pas les sessions du pont
-(Frigate continue de les lire) ; seule une suppression les arrête.
+Le pont est la référence des caméras ; HA, facultatif, la suit et la modifie.
+Décharger, recharger ou supprimer l'entrée ne coupe pas les sessions du pont
+(Frigate continue de les lire).
 end note
 @enduml

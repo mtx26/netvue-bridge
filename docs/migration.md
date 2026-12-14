@@ -61,7 +61,7 @@ reste la seule source.
 | Réglage | Emplacement actuel (source) | Copie ou lecteur | Destination prévue | Reprise |
 |---|---|---|---|---|
 | Entrée « Netvue Bridge » | Entrée HA, version 2.2 (`config_flow.py`) | — | Inchangée | Sauvegarde HA |
-| Caméras : adresse, qualité HD/SD, nom affiché | Sous-entrées `camera` de HA (`unique_id` = IPv4) | Fichier du pont `NETVUE_CAMERAS_FILE` (`/data/cameras.json`), tenu d'après les caméras que HA lui envoie | #23 : le pont autonome ou HA, un seul pilote déclaré | HA renvoie ses caméras au pont ; garder le volume `/data` |
+| Caméras : adresse, qualité HD/SD, nom affiché | Sous-entrées `camera` de HA (`unique_id` = IPv4) jusqu'à 0.23.0 | Fichier du pont `NETVUE_CAMERAS_FILE` (`/data/cameras.json`) | #52 fait (0.24.0) : le pont tient la liste, HA la suit dans les deux sens (`unique_id` = nom de flux) | À la mise à jour, HA donne au pont le titre (ou le nom de l'appareil) de chaque caméra sans nom, sans action ; garder le volume `/data` (avec `bridge_id`) : un pont vidé reçoit les caméras de HA |
 | Numéro de série | Sous-entrée (`serial_number`), appris du pont | Pont (métadonnées LAN) | Inchangé | Réappris au rafraîchissement |
 | Nom de flux RTSP (`stream_name`, `_sd`) | Sous-entrée, fixé à l'ajout (migration 2.2 pour les anciennes) | Fichier du pont ; Frigate et go2rtc le lisent | Inchangé, jamais renommé | — |
 | Identifiants appareils et entités | `(netvue_local, <subentry_id>)`, `<subentry_id><suffixe>` | Registres HA, automatisations | Réassociés à `netvue_bridge` (#21), `entity_id` et identifiants préservés | Sauvegarde HA ; migration relancée |

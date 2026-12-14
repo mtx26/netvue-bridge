@@ -12,25 +12,39 @@ entités ; ces appareils sont rattachés à celui du pont, **Netvue Bridge**.
 Home Assistant ne parle jamais le protocole Netvue : il pilote l'API locale du
 pont, qui fait la découverte, l'authentification et la réception vidéo.
 
-Home Assistant pilote ses caméras : à chaque démarrage, et après un
-redémarrage du pont, il renvoie au pont la configuration TURN et la liste de
-ses caméras. Une session présente sur le pont mais absente de HA est arrêtée,
-sauf une caméra ajoutée dans l'[interface web](./bridge.md#interface-web) du
-pont, laissée en place ; HA en prend la gestion s'il configure la même
-caméra. Un seul coordinateur interroge le pont toutes les 30 s
-(`GET /api/v1/status`) pour toutes les caméras, puis sonde le flux RTSP de
-chacune.
+**Le pont tient la liste des caméras ; Home Assistant la suit et la pilote.**
+Un seul coordinateur interroge le pont toutes les 30 s (`GET /api/v1/status`),
+puis sonde le flux RTSP de chaque caméra :
+
+- une caméra ajoutée au pont (dans son [interface web](./bridge.md#interface-web)
+  ou par l'API) devient une sous-entrée de HA, nommée comme dans le pont
+  (sinon d'après son nom de flux), avec ses entités ;
+- une caméra retirée du pont disparaît de HA, avec son appareil et ses
+  entités ;
+- une nouvelle adresse, qualité ou un nouveau nom dans le pont est recopié
+  dans HA, sans rien renvoyer au pont.
+
+Une caméra est reconnue par son nom de flux, qui ne change jamais : ses
+entités et leurs `entity_id` restent. Ajouter, reconfigurer ou supprimer une
+caméra dans HA modifie le pont, sur place ; la dernière écriture l'emporte.
+HA renvoie seulement la configuration TURN, que le pont garde en mémoire.
+
+Un pont d'une autre identité (`instance_id` : autre pont, ou volume `/data`
+perdu) reçoit d'abord les caméras de HA, avec leurs noms ; HA ne supprime ni
+n'ajoute rien tant que le pont ne les a pas toutes (un conflit d'adresse est
+signalé dans le journal). Un pont plus ancien que l'intégration est seulement
+lu : réparation **Pont Netvue à mettre à jour**.
 
 ## Gérer les caméras
 
 | Action | Où | Effet |
 |---|---|---|
-| Ajouter | Page de l'intégration → **Ajouter une caméra** | Recherche LAN par le pont, liste des caméras trouvées non configurées ; saisie libre d'une IPv4 privée possible ; un nom. La session démarre aussitôt |
-| Renommer, changer l'IPv4 ou la qualité | ⋮ de la caméra → **Reconfigurer** (renommer aussi depuis la page de l'appareil, dont le nom l'emporte alors) | Le nouveau nom va au nom affiché dans Frigate. Changer l'IPv4 arrête l'ancienne session et démarre la nouvelle, sous le même nom de flux : Frigate n'a rien à changer. Changer la qualité redémarre la session (voir ci-dessous) |
-| Supprimer | ⋮ de la caméra → **Supprimer** | Entités et appareil retirés, session du pont arrêtée |
+| Ajouter | Page de l'intégration → **Ajouter une caméra**, ou l'interface web du pont | Recherche LAN par le pont, liste des caméras trouvées non configurées ; saisie libre d'une IPv4 privée possible ; un nom. Le pont l'ajoute et démarre la session ; un refus du pont (adresse prise) s'affiche dans le formulaire |
+| Renommer, changer l'IPv4 ou la qualité | ⋮ de la caméra → **Reconfigurer**, page de l'appareil (nom seul) ou interface web du pont | Le pont change la caméra sur place : même nom de flux, même lien Frigate. Le nom est le même dans le pont, HA et Frigate ; un nom changé dans le pont remplace celui de la page de l'appareil. Changer l'IPv4 ou la qualité redémarre la session (voir ci-dessous) |
+| Supprimer | ⋮ de la caméra → **Supprimer**, ou l'interface web du pont | Caméra retirée du pont, entités et appareil retirés de HA |
 | Modifier ou désactiver TURN | ⋮ de l'entrée Netvue Bridge → **Reconfigurer** | ID de clé vide = TURN désactivé ; jeton vide = jeton enregistré conservé, pour le même pont seulement |
-| Changer de pont | ⋮ de l'entrée Netvue Bridge → **Reconfigurer → Connexion au pont** | Caméras, entités et noms de flux gardés ; sessions arrêtées sur l'ancien pont ; jetons API et TURN à ressaisir ([installation](./installation.md#variante--home-assistant-sur-une-autre-machine)) |
-| Supprimer l'intégration | ⋮ de l'entrée Netvue Bridge → **Supprimer** | Toutes les sessions du pont sont arrêtées |
+| Changer de pont | ⋮ de l'entrée Netvue Bridge → **Reconfigurer → Connexion au pont** | Le nouveau pont reçoit les caméras de HA (entités et noms de flux gardés), puis HA suit sa liste ; l'ancien pont garde les siennes ; jetons API et TURN à ressaisir ([installation](./installation.md#variante--home-assistant-sur-une-autre-machine)) |
+| Supprimer l'intégration | ⋮ de l'entrée Netvue Bridge → **Supprimer** | Le pont garde ses caméras et leurs sessions |
 
 Désactiver ou recharger l'intégration **ne coupe pas** les sessions du pont :
 Frigate continue de lire les flux.
@@ -48,15 +62,17 @@ série, ne peut être configuré qu'une fois ; un nom déjà pris reçoit `…_2
 pont lit sur chaque caméra. Une caméra qui ne répond plus à son adresse (session
 « indisponible »), ou à l'adresse de laquelle répond une autre caméra, est
 recherchée sur le réseau local par le pont, au plus une fois toutes les
-5 minutes. Trouvée ailleurs, elle y est suivie, comme avec **Reconfigurer** :
-même flux, mêmes entités, Frigate n'a rien à changer. Deux caméras qui ont
-échangé leurs adresses sont suivies ensemble. Une adresse encore configurée
+5 minutes. Trouvée ailleurs, HA change son adresse dans le pont, comme avec
+**Reconfigurer** : même flux, même lien Frigate, mêmes entités. Deux caméras
+qui ont échangé leurs adresses sont retirées du pont puis rajoutées chacune à
+sa nouvelle adresse, avec leur nom et leur qualité (un lien Frigate repasse
+en `adopt`). Une adresse encore configurée
 pour une caméra qui ne bouge pas n'est jamais prise. Le journal de HA
 l'indique (avertissement « found at a new address »). Une caméra connue,
 trouvée à une nouvelle adresse, n'est pas proposée par **Ajouter une caméra**.
-**Reconfigurer** fait réapprendre le numéro de série à l'adresse donnée (autre
-caméra, ou caméra remplacée). Le suivi passe par HA : HA arrêté, le pont
-continue d'appeler l'ancienne adresse. Un bail DHCP fixe pour chaque caméra
+**Reconfigurer**, ou une adresse changée dans le pont, fait réapprendre le
+numéro de série à l'adresse donnée (autre caméra, ou caméra remplacée). Le
+suivi passe par HA : sans HA, le pont continue d'appeler l'ancienne adresse. Un bail DHCP fixe pour chaque caméra
 reste conseillé.
 
 **Qualité vidéo** (ajout ou **Reconfigurer**) :

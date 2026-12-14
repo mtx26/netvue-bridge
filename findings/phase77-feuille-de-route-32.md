@@ -249,7 +249,7 @@ Frigate) ; à faire : régler BP2 en production après la mise à jour.
     `SameSite=Strict` et la page a une CSP ;
   - sans jeton, l'API de la boucle locale reste ouverte (HA, Frigate) : le
     compte protège l'interface et le direct seulement.
-- Pilotage :
+- Pilotage (remplacé en 0.24.0 par #52, ci-dessous) :
   - une caméra porte `managed_by: web` quand elle vient de l'interface. HA
     ne la supprime pas ;
   - l'interface refuse d'arrêter ou de supprimer une caméra de HA (409) ;
@@ -524,6 +524,40 @@ donnée privée n'est copiée.
   - si le gain est confirmé, proposer aux mainteneurs de Frigate une option
     native, désactivée par défaut, avec durée et nombre d'images réglables.
     Les aperçus en plus quitteraient le réseau avec un fournisseur distant.
+
+## #52 — Le pont, référence des caméras (0.24.0)
+
+- Décisions du propriétaire (14/12) : une seule liste, celle du pont ; HA
+  la suit dans les deux sens ; un seul nom par caméra ; migration sans
+  action ; un pont vidé ou autre reçoit les caméras de HA sans suppression ;
+  supprimer l'intégration laisse les caméras ; nom de flux fixe ; pont mis à
+  jour avant HA.
+- Pont : `managed_by` et le 409 de l'interface retirés ; `PATCH
+  /api/v1/cameras/{host}` modifie sur place (adresse, qualité, nom, lien
+  Frigate), sans retrait-ajout, donc sans `key_exists` ; `instance_id` dans
+  le statut (`bridge_id` à côté de `cameras.json`) ; un `cameras.json`
+  illisible empêche le démarrage (un pont vide ferait retirer les caméras
+  de HA). Révision 3.
+- HA : le coordinateur lit la liste et crée, met à jour ou retire les
+  sous-entrées (connues par le nom de flux) ; seuls les flux, le renommage
+  d'appareil et la suppression d'une sous-entrée écrivent dans le pont.
+  Aucune boucle : ce qui est recopié du pont n'est jamais renvoyé (testé),
+  et une caméra en cours de suppression n'est pas recréée. Un pont d'une
+  autre identité (autre pont, volume perdu, entrée 0.23) reçoit les caméras
+  de HA et les noms manquants ; il n'est suivi qu'une fois complet. Pont
+  trop ancien : lu seulement, avec réparation.
+- Suivi d'adresse par numéro de série gardé dans HA (le plus simple : code
+  et tests existants), qui écrit l'adresse dans le pont ; deux caméras qui
+  échangent leurs adresses sont retirées puis rajoutées (lien Frigate en
+  `adopt`). Limite : sans HA, le pont ne suit pas une caméra qui change
+  d'adresse.
+- Tests : Go (`PATCH`, lien Frigate gardé, ancien `cameras.json`, fichier
+  illisible, identité) ; HA avec le faux pont (ajout, retrait, modification
+  et renommage des deux côtés, refus du pont, migration 0.23 simulée, pont
+  vidé, pont ancien, suivi d'adresse et échange). Écrits avant le code :
+  rouges sur `origin/main`, verts ensuite.
+- Reste : mise à jour réelle (trois caméras, noms poussés, `entity_id` et
+  flux inchangés), page web en navigateur, `scripts/restore-check.sh`.
 
 ## Limites
 

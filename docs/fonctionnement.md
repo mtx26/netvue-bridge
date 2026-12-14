@@ -11,17 +11,20 @@ Caméras Netvue (LAN, protocole Netvue UDP/TCP)
         │  découverte, login, LIVE ; micro en AAC
         ▼
 Pont Go `netvue-bridge serve`  ── une session + un superviseur par flux
-        │  API  127.0.0.1:8765 (HTTP, pilotée par HA)
+        │  liste des caméras (référence) : NETVUE_CAMERAS_FILE
+        │  page web et API 127.0.0.1:8765 ◄──► intégration HA (facultative) :
+        │                                     suit la liste, la modifie
         │  RTSP 127.0.0.1:8554 /<flux> (1080p, son, backchannel micro)
         │                      /<flux>_sd (360p, vidéo seule)
+        ├──────────────► Frigate → détection, enregistrement, relecture
         ├──────────────► go2rtc intégré à Home Assistant → navigateur (WebRTC)
-        └──────────────► Frigate → détection, enregistrement, relecture
+        └──────────────► autres lecteurs RTSP (VLC, NVR, go2rtc…)
 ```
 
 | Composant | Dossier | Rôle |
 |---|---|---|
 | Pont Go | `cmd/netvue-bridge/`, `internal/` | Seul à parler le protocole Netvue ; sert chaque caméra comme une caméra IP RTSP |
-| Intégration HA | `custom_components/netvue_bridge/` | Configuration, entités, pilotage de l'API du pont |
+| Intégration HA | `custom_components/netvue_bridge/` | Facultative : suit la liste du pont dans les deux sens, entités, direct et micro |
 | Stack | `deployment/go-stack.yaml` | Lance le pont et Frigate sur le réseau host du nœud |
 | Frigate | image officielle | Détection, enregistrement, relecture |
 
@@ -31,10 +34,12 @@ l'API HTTP, le serveur RTSP, TURN et le micro.
 
 ## Cycle de vie d'une caméra
 
-1. L'utilisateur ajoute la caméra dans HA (sous-entrée de **Netvue Bridge**).
-2. Le coordinateur HA, qui interroge le pont toutes les 30 s
-   (`GET /api/v1/status`), constate qu'elle manque et l'ajoute
+1. L'utilisateur ajoute la caméra dans l'interface web du pont, ou dans HA
+   (sous-entrée de **Netvue Bridge**), qui l'envoie au pont
    (`POST /api/v1/cameras`).
+2. Le pont l'enregistre dans `NETVUE_CAMERAS_FILE`. Le coordinateur HA, qui
+   interroge le pont toutes les 30 s (`GET /api/v1/status`), crée la
+   sous-entrée d'une caméra ajoutée dans le pont.
 3. Le pont démarre **deux sessions** : le flux principal en 1080p fixe (son,
    micro) et le sous-flux 360p fixe `_sd` (vidéo seule, pour la détection
    Frigate). Leurs encodeurs sont indépendants ; l'arrêt du sous-flux n'affecte
@@ -46,13 +51,18 @@ l'API HTTP, le serveur RTSP, TURN et le micro.
    IDR, puis sert le flux en RTSP. Personne ne peut publier sur ce serveur.
 6. HA sonde le flux RTSP (`DESCRIBE`, H.264 attendu) pour ses capteurs.
 
-**HA est la source de vérité.** Le pont garde la liste de ses caméras (adresse
-et nom de flux, sans secret) dans `NETVUE_CAMERAS_FILE` : après un redémarrage,
-il les relance tout seul, et Frigate retrouve ses flux même si HA n'est pas
-encore démarré. HA réajoute ensuite les caméras manquantes et renvoie la
-configuration TURN ; une session présente sur le pont mais absente de HA est
-arrêtée. HA ne relance jamais seul une session arrêtée : c'est le rôle du
-bouton **Relancer la session du pont**.
+**Le pont est la référence des caméras.** Il garde leur liste (adresse,
+qualité, nom, nom de flux, lien Frigate, sans secret) dans
+`NETVUE_CAMERAS_FILE`, avec son identité : après un redémarrage, il les
+relance tout seul, et Frigate retrouve ses flux même sans HA. On les ajoute,
+modifie ou supprime dans son interface web, par son API, ou depuis HA, qui
+appelle cette même API. L'intégration HA, facultative, suit la liste à chaque
+mise à jour : caméra ajoutée, modifiée ou retirée du pont, de même dans HA
+([détails](./home-assistant.md#organisation)). HA renvoie seulement au pont
+la configuration TURN, gardée en mémoire, et ses caméras à un pont d'une
+autre identité (volume perdu, autre pont), sans rien supprimer. HA ne relance
+jamais seul une session arrêtée : c'est le rôle du bouton **Relancer la
+session du pont**.
 
 ## Supervision et reconnexions
 
@@ -93,8 +103,10 @@ Le pont n'écrit ni vidéo ni clé sur disque.
 ## Sécurité
 
 - L'API (`8765`) et le RTSP (`8554`) écoutent sur `127.0.0.1`, sans
-  authentification : tout processus du réseau host du nœud peut les appeler.
-  Ne jamais les publier.
+  authentification (avec un jeton hors de la boucle locale) : tout processus
+  du réseau host du nœud peut les appeler, et une caméra qu'il supprime du
+  pont disparaît aussi de HA, avec son appareil et ses entités. Ne jamais les
+  publier.
 - Le protocole Netvue observé n'est pas chiffré : la clé locale envoyée au
   login peut être vue sur le LAN. Utiliser un réseau de confiance.
 - Le jeton TURN reste côté serveur (entrée HA, mémoire du pont) ; le
