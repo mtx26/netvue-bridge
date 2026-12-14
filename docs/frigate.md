@@ -440,6 +440,14 @@ type `description`). Frigate n'a pas de bascule automatique d'un fournisseur à
 l'autre : si l'IA locale est en panne, rien ne part vers un service distant
 (un seul fournisseur par rôle, code de Frigate 0.18.4).
 
+Le message porte `{"type": "description", "id", "description", "camera"}`,
+sans le label de l'objet (code de Frigate 0.18.4) : le label vient de
+l'événement. Les deux blueprints (#34, #25) rejouent un même jeu de réponses
+synthétiques, valides, incomplètes, invalides, tardives, en JSON compact ou
+indenté, et une chaîne `"true"` n'y vaut jamais le booléen `true` :
+`tests/fixtures/contract-26.json` de
+[`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
+
 #### Trois parcours
 
 | Parcours | Images | Ce qu'il faut régler |
