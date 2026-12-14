@@ -116,9 +116,9 @@ const texts = {
     conflict: "Caméra ou nom de flux déjà présent.", wrongPassword: "Mot de passe incorrect.", wrongToken: "Jeton d'API incorrect.",
     live: "Direct", close: "Fermer", edit: "Modifier", editTitle: "Modifier la caméra", liveLost: "Flux interrompu, nouvelle tentative…",
     displayName: "Nom affiché (facultatif, repris dans Frigate)",
-    frigateNone: "Aucun lien", frigateLink: "Ajouter à Frigate", frigateAdopt: "Associer la caméra Frigate existante (même nom de flux)",
+    frigateNone: "Aucun lien", frigateLink: "Ajouter à Frigate", frigateAdopt: "Associer la caméra Frigate existante (qui lit ce flux ; prend ce nom affiché)",
     frigateStates: { off: "sans lien", pending: "en attente", linked: "liée", conflict: "conflit", unavailable: "Frigate injoignable" },
-    frigateErrors: { key_exists: "une caméra Frigate porte déjà ce nom de flux : choisir « Associer »", stream_in_use: "Frigate lit déjà ce flux sous un autre nom",
+    frigateErrors: { key_exists: "une caméra Frigate porte déjà ce nom de flux : choisir « Associer »", stream_in_use: "Frigate lit déjà ce flux sous un autre nom : choisir « Associer » pour la reprendre",
       renamed_in_frigate: "renommée dans Frigate : le pont ne l'écrase pas", not_in_frigate: "absente de Frigate", not_applied: "Frigate n'a pas appliqué la modification" },
   },
   en: {
@@ -140,9 +140,9 @@ const texts = {
     conflict: "Camera or stream name already present.", wrongPassword: "Wrong password.", wrongToken: "Wrong API token.",
     live: "Live", close: "Close", edit: "Edit", editTitle: "Edit the camera", liveLost: "Stream lost, retrying…",
     displayName: "Display name (optional, used in Frigate)",
-    frigateNone: "No link", frigateLink: "Add to Frigate", frigateAdopt: "Link the existing Frigate camera (same stream name)",
+    frigateNone: "No link", frigateLink: "Add to Frigate", frigateAdopt: "Link the existing Frigate camera (reading this stream; takes this display name)",
     frigateStates: { off: "not linked", pending: "pending", linked: "linked", conflict: "conflict", unavailable: "Frigate unreachable" },
-    frigateErrors: { key_exists: "a Frigate camera already has this stream name: choose “Link the existing”", stream_in_use: "Frigate already reads this stream under another name",
+    frigateErrors: { key_exists: "a Frigate camera already has this stream name: choose “Link the existing”", stream_in_use: "Frigate already reads this stream under another name: choose “Link the existing” to take it on",
       renamed_in_frigate: "renamed in Frigate: the bridge does not overwrite it", not_in_frigate: "not in Frigate", not_applied: "Frigate did not apply the change" },
   },
 };

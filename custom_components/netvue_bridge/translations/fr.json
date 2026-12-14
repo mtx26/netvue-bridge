@@ -213,7 +213,7 @@
     },
     "frigate_conflict": {
       "title": "{camera} non liée à Frigate",
-      "description": "Le pont Netvue a laissé la caméra {camera} hors de Frigate ({error}) ; rien n'a été modifié dans Frigate.\n\n- key_exists : une caméra ou un flux go2rtc de Frigate porte déjà ce nom : le renommer ou le retirer dans Frigate.\n- stream_in_use : une autre caméra de Frigate lit le flux de cette caméra : Netvue Bridge la reprend à sa prochaine mise à jour.\n- renamed_in_frigate : le nom de la caméra a été changé dans Frigate : il est gardé ; lui redonner dans Frigate le nom de Home Assistant pour suivre de nouveau les renommages.\n- not_in_frigate : la caméra a été retirée de Frigate : elle n'y est pas remise.\n\nCette réparation disparaît une fois la caméra liée par le pont."
+      "description": "Le pont Netvue a laissé la caméra {camera} hors de Frigate ({error}) ; rien n'a été modifié dans Frigate.\n\n- key_exists : une caméra ou un flux go2rtc de Frigate porte déjà ce nom : le renommer ou le retirer dans Frigate.\n- renamed_in_frigate : le nom de la caméra a été changé dans Frigate : il est gardé ; lui redonner dans Frigate le nom de Home Assistant pour suivre de nouveau les renommages.\n- not_in_frigate : la caméra a été retirée de Frigate : elle n'y est pas remise.\n\nCette réparation disparaît une fois la caméra liée par le pont."
     }
   },
   "options": {

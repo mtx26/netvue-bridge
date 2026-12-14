@@ -193,7 +193,10 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 self.config_entry, subentry, data={
                     **subentry.data, CONF_FRIGATE_OFFERED: True, CONF_FRIGATE_CAMERA: linked["key"]})
         issue_id = f"{ISSUE_FRIGATE_CONFLICT}_{subentry_id}"
-        if linked.get("state") == "conflict":
+        # Frigate reading the stream under a camera of its own is left alone, as
+        # Home Assistant never takes on a Frigate camera it did not add.
+        if linked.get("state") == "conflict" and not str(
+                linked.get("error", "")).startswith("stream_in_use:"):
             ir.async_create_issue(
                 self.hass, DOMAIN, issue_id, config_entry_id=self.config_entry.entry_id,
                 is_fixable=False, severity=ir.IssueSeverity.WARNING,
@@ -203,10 +206,9 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         else:
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
         mode = "" if not subentry.data.get(CONF_FRIGATE, True) else (
-            # Already in Frigate (added by Home Assistant, linked, or reading its
-            # stream, as Home Assistant itself takes it): taken on, never added again.
-            "adopt" if subentry.data.get(CONF_FRIGATE_OFFERED)
-            or str(linked.get("error", "")).startswith("stream_in_use:") else "link")
+            # Already in Frigate (added by Home Assistant, or linked): taken on,
+            # never added again.
+            "adopt" if subentry.data.get(CONF_FRIGATE_OFFERED) else "link")
         name = camera_name(self.hass, self.config_entry, subentry_id, subentry.title)
         # The bridge takes 64 printable characters at most.
         wanted = {"name": "".join(c for c in name if c.isprintable())[:64], "frigate": mode}

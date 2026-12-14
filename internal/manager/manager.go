@@ -430,13 +430,13 @@ func (manager *Manager) addCamera(request addCameraRequest, managedBy string) (C
 		return Camera{}, false, ErrManagerClosed
 	}
 	if existing := manager.cameras[host]; existing != nil {
-		if existing.StreamName != streamName || existing.Quality != quality {
-			return Camera{}, false, ErrCameraConflict
-		}
 		// The web interface changes only its cameras: Home Assistant would undo it.
 		if managedBy == managedByWeb && existing.ManagedBy != managedByWeb {
 			return Camera{}, false, fmt.Errorf("%w: camera managed by Home Assistant: change it there",
 				ErrCameraConflict)
+		}
+		if existing.StreamName != streamName || existing.Quality != quality {
+			return Camera{}, false, ErrCameraConflict
 		}
 		existing.ManagedBy = managedBy
 		if request.Name != nil && *request.Name != existing.Name {
