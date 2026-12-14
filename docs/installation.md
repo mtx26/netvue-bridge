@@ -208,7 +208,9 @@ streams:
    Bridge**. Une seule entrée **Netvue Bridge** peut exister.
 2. Validez : l'intégration vérifie que le pont répond (sinon : « Pont Netvue
    injoignable »). La section **Connexion au pont** ne sert qu'à un pont sur
-   une autre machine. Les caméras déjà dans le pont apparaissent seules.
+   une autre machine ; la section **Frigate** choisit l'instance Frigate qui
+   reçoit les caméras (à faire après l'étape 6 si Frigate n'est pas encore
+   installé). Les caméras déjà dans le pont apparaissent seules.
 3. Pour le micro et la vidéo hors du domicile, voir
    [Accès distant](./acces-distant.md) : le relais se règle dans Home
    Assistant, pas dans Netvue.
@@ -229,8 +231,10 @@ Vérifier ensuite l'image de l'entité caméra, le capteur **Caméra indisponibl
 
 Frigate démarre sans caméra ni MQTT. Suivre sa
 [mise en route](./frigate.md#mise-en-route) : broker MQTT, intégration MQTT de
-HA, intégration Frigate puis, au choix, alertes sur les téléphones avec le
-blueprint BP2 de [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
+HA, intégration Frigate, choix de cette instance dans Netvue Bridge (⋮ →
+**Reconfigurer**, section **Frigate**) puis, au choix, alertes sur les
+téléphones avec le blueprint BP2 de
+[`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
 
 ## Mettre à jour
 

@@ -33,8 +33,8 @@ Déroulement :
    toutes les caméras de l'ancienne n'en reçoit rien (réparation
    `old_entry_left`).
 
-Les chantiers #23 (pont qui gère ses caméras), #15 (liaison Frigate par le
-pont), #26 (IA réglée dans Frigate), #34 (marquage des faux positifs, BP1) et
+Les chantiers #23 (pont qui gère ses caméras), #15 (instance Frigate choisie
+dans l'intégration), #26 (IA réglée dans Frigate), #34 (marquage des faux positifs, BP1) et
 #25 (notifications, BP2, fait en 0.23.0) déplacent aussi des réglages. Chaque bascule se fait
 seule, après validation de son remplacement ; jusque-là l'emplacement actuel
 reste la seule source.
@@ -66,7 +66,7 @@ reste la seule source.
 | Nom de flux RTSP (`stream_name`, `_sd`) | Sous-entrée, fixé à l'ajout (migration 2.2 pour les anciennes) | Fichier du pont ; Frigate et go2rtc le lisent | Inchangé, jamais renommé | — |
 | Identifiants appareils et entités | `(netvue_local, <subentry_id>)`, `<subentry_id><suffixe>` | Registres HA, automatisations | Réassociés à `netvue_bridge` (#21), `entity_id` et identifiants préservés | Sauvegarde HA ; migration relancée |
 | TURN Cloudflare | `data` de l'entrée (`turn_key_id`, `turn_api_token`), ou variables `NETVUE_CLOUDFLARE_TURN_*` de la stack, jusqu'à 0.23.0 | Pont, en mémoire seulement | #53 fait (0.24.0) : retiré de Netvue ; relais distant réglé dans HA ([Accès distant](./acces-distant.md)) | Clés `turn_*` retirées au premier chargement, sans action |
-| Liaison Frigate | Sous-entrée (`frigate_offered`, `frigate_camera`) ; caméra et flux go2rtc écrits dans Frigate à l'ajout, `friendly_name` suivi | Configuration de Frigate | #15 : pont Go, liaison facultative et désactivée par défaut | Désactiver la liaison ne supprime rien dans Frigate |
+| Liaison Frigate | Sous-entrée (`frigate_offered`, `frigate_camera`) ; caméra et flux go2rtc écrits dans Frigate à l'ajout, `friendly_name` suivi ; jusqu'à 0.24, première entrée Frigate de HA | Configuration de Frigate | #15 fait (0.25.0) : instance choisie dans l'entrée (`frigate_entry`), seule écrivaine ; la liaison du pont (0.24, `NETVUE_FRIGATE_URL`) est retirée | Au premier chargement de 0.25.0, la seule entrée Frigate est choisie ; avec plusieurs, réparation pour choisir. Rien n'est supprimé dans Frigate |
 | IA de Frigate : objets, prompt, schéma JSON | Configuration de Frigate (écrite par Netvue Local jusqu'à 0.21 ; depuis 0.22.0, réglée par l'utilisateur) | Fournisseur choisi dans Frigate | #26 fait : l'intégration n'écrit plus, les réglages déjà écrits restent dans Frigate | Sauvegarder la configuration de Frigate avant la mise à jour |
 | Alertes : téléphones, caméras, objets, heures, absence, délai, attente IA, page | `options` de l'entrée (`alert_*`) jusqu'à 0.22.0 | MQTT de Frigate, services `notify` | #25 fait (0.23.0) : BP2 « Frigate Smart Notifications » de [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints), seul ou avec BP1 (#34). L'intégration n'envoie plus rien | Options `alert_*` supprimées au premier chargement de 0.23.0 et non reprises de Netvue Local : régler BP2 |
 | « Fausse alerte » en sous-étiquette | Écrite dans l'objet Frigate par les alertes jusqu'à 0.22.0 | Frigate, galerie (#33) | BP1 (#34), seul à écrire la marque | Marques déjà écrites gardées dans Frigate |

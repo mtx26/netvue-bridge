@@ -153,11 +153,11 @@ app (APK), the camera is half-duplex; only Vigil cameras are confirmed.
 ## 4. Frigate and optional generative AI
 
 Frigate reads the `_sd` stream for detection and the main stream for
-recording. Netvue Bridge can offer each camera to Frigate once ("Add to
-Frigate" in the camera form, on by default). With `NETVUE_FRIGATE_URL`, the
-bridge itself adds and renames the chosen cameras in Frigate instead, and
-Home Assistant no longer writes to Frigate; it never removes anything nor
-touches zones, AI or recording ([details](../bridge.md#liaison-frigate)). Generative AI
+recording. Netvue Bridge can offer each camera once to the Frigate instance chosen in
+its settings (Frigate section; "Add to Frigate" in the camera form, on by
+default), then keeps its name there; it never removes anything nor touches
+zones, AI or recording ([details](../frigate.md#ajout-automatique-des-caméras)).
+The bridge itself knows nothing of Frigate. Generative AI
 is set in Frigate alone: provider, model, prompt and JSON schema. Netvue
 Bridge never writes them. There are three paths:
 

@@ -448,6 +448,40 @@ Implémentation (Q6 levée pour le développement isolé) :
 - Non fait : flux go2rtc créé par le pont, bascule de l'installation réelle
   (#24).
 
+Décision du propriétaire (0.25.0) : deux liaisons Frigate faisaient la même
+chose ; seule celle de l'intégration reste, le pont redevient générique.
+
+- Retiré : `internal/manager/frigate.go` et ses tests, `NETVUE_FRIGATE_URL`
+  (stack, Compose, `.env.example`, certificats CA de l'image, devenus
+  inutiles), champ `frigate` des caméras (API, `cameras.json`, `POST` et
+  `PATCH`, qui le refusent désormais comme tout champ inconnu),
+  `frigate_link` du statut, champ et étiquettes Frigate de la page web ;
+  côté HA, `bridge_links`, le mode envoyé au pont, la réparation
+  `frigate_conflict` et l'identité `+frigate`. Révision du pont : 4.
+- Chargement tolérant : un `cameras.json` de 0.24 (`frigate` en chaîne ou en
+  objet, `frigate_name`, `frigate_key`) se charge, les champs sont ignorés
+  puis effacés au prochain enregistrement (test Go). Rien n'est retiré de
+  Frigate.
+- Ajouté : section repliable « Frigate » des réglages du pont (ajout et
+  Reconfigurer), sélecteur `config_entry` de l'intégration `frigate`, comme
+  BP1 et BP2 ; donnée `frigate_entry` (`""` : aucune). Vide, rien n'est
+  ajouté ni renommé et « Ajouter à Frigate » disparaît du formulaire de
+  caméra ; choisie, `frigate.py` utilise son URL. La seule instance est
+  proposée à l'ajout.
+- Migration : au chargement, une entrée sans `frigate_entry` (0.24 ou avant,
+  ou reprise de Netvue Local) prend la seule entrée Frigate active avec URL ;
+  avec plusieurs, aucune et une réparation persistante « Choisir l'instance
+  Frigate », retirée à l'enregistrement des réglages.
+- Corrigé : la description de Reconfigurer affichait « Jeton … enregistré :
+  — » ; reformulée, sans valeur non traduite.
+- Tests rouges puis verts : Go (`cameras.json` hérité, statut sans Frigate,
+  `PATCH {"frigate"}` refusé) ; HA (formulaire, sélecteur vide, instance
+  choisie parmi deux faux Frigate, migration à une et à deux instances,
+  réparation puis choix, faux pont qui refuse tout champ inconnu).
+- Reste à vérifier en production : chargement du `cameras.json` réel par le
+  pont 0.25, instance choisie d'office, aucune caméra rajoutée ni renommée à
+  tort dans Frigate.
+
 ## #28 — Canaux stable et développement
 
 - Contre-analyse indépendante :

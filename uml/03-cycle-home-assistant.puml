@@ -59,7 +59,7 @@ opt Relancer la session du pont
   Utilisateur -> API : POST /cameras/{host}/start
 end
 opt reconfigurer ou renommer une caméra dans HA
-  Flow -> API : PATCH /cameras/{host} {host, quality, name}\n(sur place : même flux, même lien Frigate)
+  Flow -> API : PATCH /cameras/{host} {host, quality, name}\n(sur place : même flux)
 end
 opt supprimer une caméra dans HA
   Entry -> API : DELETE /cameras/{host}, puis rechargement

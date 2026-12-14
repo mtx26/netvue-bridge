@@ -43,6 +43,9 @@ interroger le port 5005, sans quoi Swarm l'arrêterait toutes les cinq minutes.
 3. Installer l'intégration **Frigate** par HACS avec l'URL
    `http://127.0.0.1:5005` (port interne ; HA partage le réseau host). Elle
    crée les entités caméra, les capteurs d'objets et les événements.
+   Choisir ensuite cette instance dans Netvue Bridge (⋮ → **Reconfigurer**,
+   section **Frigate**) : voir
+   [Ajout automatique des caméras](#ajout-automatique-des-caméras).
 4. Régler zones et objets suivis dans Frigate ; pour les alertes sur les
    téléphones, voir [Alertes sur les téléphones](#alertes-sur-les-téléphones).
 
@@ -103,9 +106,9 @@ un broker déjà en place, passer à l'étape 2.
 
 ## Ajout automatique des caméras
 
-Quand l'intégration Frigate est installée avec son URL interne, Netvue Bridge
-propose **une seule fois** chaque caméra cochée **Ajouter à Frigate** (par
-défaut) à Frigate, comme le ferait l'assistant « Add Camera » de Frigate :
+Netvue Bridge propose **une seule fois** chaque caméra cochée **Ajouter à
+Frigate** (par défaut) à l'instance Frigate choisie dans ses réglages, comme
+le ferait l'assistant « Add Camera » de Frigate :
 
 - nom tiré de celui de la caméra dans HA (`Entrée` → `entree`, nom affiché
   `Entrée`) ;
@@ -115,11 +118,18 @@ défaut) à Frigate, comme le ferait l'assistant « Add Camera » de Frigate :
 - flux go2rtc pour le direct et le micro (voie retour sur une connexion à
   part, son converti en Opus).
 
-Si le pont a la [liaison Frigate](bridge.md#liaison-frigate)
-(`NETVUE_FRIGATE_URL`), c'est lui qui ajoute et renomme les caméras, avec les
-mêmes règles, et Home Assistant n'écrit plus dans Frigate : un seul écrivain.
-Une caméra déjà ajoutée par HA est reprise par le pont sous sa clé. Le pont
-n'ajoute pas de flux go2rtc (direct WebRTC et micro dans Frigate).
+**Instance Frigate** : dans l'entrée Netvue Bridge (à l'ajout, ou ⋮ →
+**Reconfigurer**, « Réglages du pont Netvue »), la section repliable
+**Frigate** choisit une entrée de l'intégration Frigate, installée avec son
+URL interne. Proposée d'office quand il n'y en a qu'une. Vide : rien n'est
+jamais ajouté ni renommé dans Frigate, et le choix **Ajouter à Frigate**
+disparaît du formulaire de caméra. Choisir une instance recharge Netvue
+Bridge, qui lui propose alors les caméras cochées. À la mise à jour depuis
+0.24 ou avant, une entrée prend d'elle-même la seule instance Frigate ; s'il
+y en a plusieurs, rien n'est choisi et la réparation **Choisir l'instance
+Frigate de Netvue Bridge** invite à le faire. Le pont lui-même ne connaît pas
+Frigate (sa liaison Frigate de 0.24 est retirée, voir
+[bridge.md](bridge.md#frigate)).
 
 Règles :
 
@@ -153,7 +163,7 @@ Règles :
   l'entrée de détection dans Frigate.
 
 Pour des caméras déjà présentes dans HA avant l'installation de Frigate,
-recharger Netvue Bridge.
+choisir l'instance dans les réglages de Netvue Bridge.
 
 À chaque démarrage de Frigate (message MQTT `frigate/available`, aussi reçu à
 chaque chargement de Netvue Bridge ; il faut l'intégration MQTT de HA, voir

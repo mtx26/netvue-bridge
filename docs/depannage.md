@@ -167,8 +167,9 @@ Le relais distant se règle dans Home Assistant, pas dans Netvue : voir
 Voir les règles d'ajout automatique dans [Frigate](./frigate.md#ajout-automatique-des-caméras) :
 nom déjà pris ou URL Frigate authentifiée (port 8971), signalés par la
 réparation **_Caméra_ non ajoutée à Frigate**, caméra retirée volontairement
-de Frigate, ou intégration Frigate absente. Recharger Netvue Bridge après
-avoir installé l'intégration Frigate.
+de Frigate, intégration Frigate absente, ou instance Frigate non choisie
+dans Netvue Bridge (⋮ → **Reconfigurer**, section **Frigate** ; réparation
+**Choisir l'instance Frigate de Netvue Bridge** s'il y en a plusieurs).
 
 ### L'alerte affiche seulement « person » au lieu de la phrase de l'IA
 
