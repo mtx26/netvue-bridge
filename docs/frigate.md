@@ -120,7 +120,7 @@ le ferait l'assistant « Add Camera » de Frigate :
   machine de HA, lisible seulement par un Frigate sur le réseau de la machine
   du pont ; pour un pont réglé dans **Connexion au pont**, son adresse avec
   les identifiants dérivés du jeton (voir
-  [Installation](reseau-et-securite.md#pont-sur-une-autre-machine-que-home-assistant)) ;
+  [Réseau et sécurité](reseau-et-securite.md#pont-sur-une-autre-machine-que-home-assistant)) ;
 - flux go2rtc pour le direct et le micro (voie retour sur une connexion à
   part, son converti en Opus).
 

@@ -94,7 +94,7 @@
           "data_description": {
             "name": "Name of the camera, the same in the bridge, Home Assistant and Frigate (64 characters at most).",
             "host": "Private IPv4 address (192.168.x.y, 10.x.y.z or 172.16–31.x.y). A fixed DHCP lease is recommended.",
-            "quality": "HD: 1080p. SD only: 360p for every stream (live, recording, detection), about six times less data, for a camera whose Wi-Fi drops in HD.",
+            "quality": "HD: 1080p. SD only: 360p for every stream (live, recording, detection), about 0.3 Mbit/s instead of 2.3, for a camera whose Wi-Fi drops in HD.",
             "frigate": "Frigate detects and records this camera: Netvue Bridge adds it once to the Frigate instance chosen in the bridge settings. Unchecked, nothing is added; nothing is ever removed from Frigate."
           }
         },
@@ -110,7 +110,7 @@
           "data_description": {
             "name": "Name of the camera, the same in the bridge, Home Assistant and Frigate (64 characters at most).",
             "host": "Private IPv4 address (192.168.x.y, 10.x.y.z or 172.16–31.x.y). A fixed DHCP lease is recommended.",
-            "quality": "HD: 1080p. SD only: 360p for every stream (live, recording, detection), about six times less data, for a camera whose Wi-Fi drops in HD.",
+            "quality": "HD: 1080p. SD only: 360p for every stream (live, recording, detection), about 0.3 Mbit/s instead of 2.3, for a camera whose Wi-Fi drops in HD.",
             "frigate": "Frigate detects and records this camera: Netvue Bridge adds it once to the Frigate instance chosen in the bridge settings. Unchecked, nothing is added; nothing is ever removed from Frigate."
           }
         }

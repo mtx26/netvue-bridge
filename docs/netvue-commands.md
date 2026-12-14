@@ -20,10 +20,10 @@ preuves sont dans les tableaux ci-dessous.
 | `Q=6` | — | Lecture des plugins | Non |
 | `Q=7` | — | Réglage des plugins (dont `audioOn`) | Non |
 | `Q=8` | — | Découverte UDP | Oui |
-| `Q=9`, `Q=12` | — | Configuration Wi-Fi | Non |
-| `Q=10` | — | Téléchargement (tâche `DOWNLOAD`) | Non |
+| `Q=9`, `Q=12` | — | Configuration Wi-Fi (indice) | Non |
+| `Q=10` | — | Téléchargement, tâche `DOWNLOAD` (indice) | Non |
 | `Q=13` | `CloseChannel` | Fermeture | Non : le pont ferme la socket |
-| `Q=14` | `FaceDetect` | Détection de visage | Non |
+| `Q=14` | `FaceDetect` | Détection de visage (indice) | Non |
 | `Q=15` | — | Heartbeat émis par la caméra | Reçu, sans réponse |
 | `A=11` | `ENvCameraCMDError` | Erreur de la caméra, code dans `P[0]` | Oui : fin de session avant l'ACK LIVE |
 

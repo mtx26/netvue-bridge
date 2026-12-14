@@ -43,7 +43,7 @@ lu : réparation **Pont Netvue à mettre à jour**.
 | Renommer, changer l'IPv4 ou la qualité | ⋮ de la caméra → **Reconfigurer**, page de l'appareil (nom seul) ou interface web du pont | Le pont change la caméra sur place : même nom de flux, que Frigate continue de lire. Le nom est le même dans le pont, HA et Frigate ; un nom changé dans le pont remplace celui de la page de l'appareil. Changer l'IPv4 ou la qualité redémarre la session (voir ci-dessous) |
 | Supprimer | ⋮ de la caméra → **Supprimer**, ou l'interface web du pont | Caméra retirée du pont, entités et appareil retirés de HA |
 | Choisir l'instance Frigate | ⋮ de l'entrée Netvue Bridge → **Reconfigurer → Frigate** | Entrée de l'intégration Frigate qui reçoit les caméras ; vide, rien n'est ajouté ni renommé dans Frigate (voir [Frigate](./frigate.md#ajout-automatique-des-caméras)) |
-| Changer de pont | ⋮ de l'entrée Netvue Bridge → **Reconfigurer → Connexion au pont** | Le nouveau pont reçoit les caméras de HA (entités et noms de flux gardés), puis HA suit sa liste ; l'ancien pont garde les siennes ; jeton d'API à ressaisir ([installation](./reseau-et-securite.md#pont-sur-une-autre-machine-que-home-assistant)) |
+| Changer de pont | ⋮ de l'entrée Netvue Bridge → **Reconfigurer → Connexion au pont** | Le nouveau pont reçoit les caméras de HA (entités et noms de flux gardés), puis HA suit sa liste ; l'ancien pont garde les siennes ; jeton d'API à ressaisir ([réseau et sécurité](./reseau-et-securite.md#pont-sur-une-autre-machine-que-home-assistant)) |
 | Supprimer l'intégration | ⋮ de l'entrée Netvue Bridge → **Supprimer** | Le pont garde ses caméras et leurs sessions |
 
 Désactiver ou recharger l'intégration **ne coupe pas** les sessions du pont :

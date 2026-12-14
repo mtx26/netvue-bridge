@@ -94,7 +94,7 @@
           "data_description": {
             "name": "Nom de la caméra, le même dans le pont, Home Assistant et Frigate (64 caractères au plus).",
             "host": "Adresse IPv4 privée (192.168.x.y, 10.x.y.z ou 172.16–31.x.y). Un bail DHCP fixe est conseillé.",
-            "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ six fois moins de données, pour une caméra dont le Wi-Fi décroche en HD.",
+            "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ 0,3 Mbit/s au lieu de 2,3, pour une caméra dont le Wi-Fi décroche en HD.",
             "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à l'instance Frigate choisie dans les réglages du pont. Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
           }
         },
@@ -110,7 +110,7 @@
           "data_description": {
             "name": "Nom de la caméra, le même dans le pont, Home Assistant et Frigate (64 caractères au plus).",
             "host": "Adresse IPv4 privée (192.168.x.y, 10.x.y.z ou 172.16–31.x.y). Un bail DHCP fixe est conseillé.",
-            "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ six fois moins de données, pour une caméra dont le Wi-Fi décroche en HD.",
+            "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ 0,3 Mbit/s au lieu de 2,3, pour une caméra dont le Wi-Fi décroche en HD.",
             "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à l'instance Frigate choisie dans les réglages du pont. Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
           }
         }

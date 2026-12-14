@@ -56,7 +56,7 @@ répond pas. Une panne de l'API ne masque pas un flux RTSP encore actif.
   donner un jeton au pont pour l'ouvrir au réseau.
 - **RTSP, 401** : un lecteur hors de la machine du pont doit donner
   l'utilisateur `netvue` et le mot de passe dérivé du jeton
-  ([installation](./reseau-et-securite.md#lecteurs-et-enregistreurs-sur-une-autre-machine)).
+  ([réseau et sécurité](./reseau-et-securite.md#lecteurs-et-enregistreurs-sur-une-autre-machine)).
 
 ### L'interface web du pont répond 404, 401 ou 503
 
@@ -64,7 +64,8 @@ répond pas. Une panne de l'API ne masque pas un flux RTSP encore actif.
   et l'exemple Compose) ; sans liste de caméras gardée, pas de page web.
 - **401** : session expirée (sept jours) ou fermée (redémarrage du pont,
   mot de passe changé depuis une autre session) ; se reconnecter.
-- **503 sur un direct** : quatre directs sont déjà ouverts ; en fermer un.
+- **503 sur un direct** : quatre directs sont déjà ouverts (en fermer un),
+  FFmpeg est introuvable dans l'image, ou le pont s'arrête.
 - **502 sur un direct** : le flux RTSP de la caméra n'est pas publié (voir
   le Diagnostic ou le journal du pont).
 

@@ -48,7 +48,7 @@ netvue-bridge run --source 192.168.1.10 --camera 192.168.1.20 \
 
 | Option | Commandes | Défaut | Rôle |
 |---|---|---|---|
-| `--source` | toutes | obligatoire | IPv4 locale sur le réseau des caméras : interface de découverte |
+| `--source` | `serve`, `run`, `test` | obligatoire | IPv4 locale sur le réseau des caméras : interface de découverte |
 | `--listen` | `serve` | `127.0.0.1:8765` | API et page web ; `127.0.0.1` ou toutes les interfaces (`0.0.0.0`, `::`), ces dernières seulement avec le jeton. Le contrôle de santé de l'image interroge `127.0.0.1:8765` |
 | `--rtsp-listen` | `serve` | `127.0.0.1:8554` | RTSP ; `127.0.0.1` ou toutes les interfaces, port 8554 imposé ; toutes les interfaces seulement avec le jeton |
 | `--camera` | `run`, `test` | obligatoire | IPv4 de la caméra |

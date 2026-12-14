@@ -196,7 +196,8 @@ stack sans déploiement est décrit dans
 [ci.yml](../.github/workflows/ci.yml), jobs parallèles : `bridge_revision`
 (code du pont modifié → `revision` augmentée, `BRIDGE_REVISION` de
 l'intégration égale ; [script](../scripts/ci/bridge_revision.sh), aussi lancé
-localement par le hook `pre-commit`, qui augmente la révision), `go` (test, race, vet,
+localement par `.claude/skills/verify/check.sh` et, pour augmenter la
+révision, par le hook `pre-commit`), `go` (test, race, vet,
 build, fuzz 10 000 exécutions par cible, actionlint, `govulncheck`), `ha`
 (ruff + pytest, sous HA 2026.11 et 2026.12), `build` + `integration`
 (binaires compilés une fois ; RTSP/FFmpeg, backchannel/audio, E2E ; aucun `SKIP`
