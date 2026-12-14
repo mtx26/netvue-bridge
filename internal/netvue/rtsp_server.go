@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"sync"
+	"time"
 
 	"github.com/bluenviron/gortsplib/v5"
 	"github.com/bluenviron/gortsplib/v5/pkg/base"
@@ -14,6 +15,10 @@ import (
 	"github.com/bluenviron/gortsplib/v5/pkg/liberrors"
 	"github.com/pion/rtp"
 )
+
+// rtspBadRequestDelay holds each 400 response (see OnResponse); a variable
+// for tests.
+var rtspBadRequestDelay = time.Second
 
 // RTSPServer serves the bridge streams in RTSP over TCP, like an IP camera.
 // A camera session publishes each path; an unpublished path answers 404.
@@ -217,4 +222,16 @@ func (server *RTSPServer) OnPacketsLost(ctx *gortsplib.ServerHandlerOnPacketsLos
 
 func (server *RTSPServer) OnDecodeError(ctx *gortsplib.ServerHandlerOnDecodeErrorCtx) {
 	slog.Debug("RTSP backchannel decode error", "error", ctx.Error)
+}
+
+// OnResponse holds a 400 before it is sent, in the goroutine of its
+// connection only: gortsplib closes the connection after a 400, a protocol
+// error. go2rtc 1.10 sets up its backchannel twice in one session once
+// backchannel clients of its own came and went (fixed in go2rtc after
+// 1.10.0), then reconnects at once, forever: hundreds of times a second
+// without this delay, once a second with it.
+func (server *RTSPServer) OnResponse(_ *gortsplib.ServerConn, response *base.Response) {
+	if response.StatusCode == base.StatusBadRequest {
+		time.Sleep(rtspBadRequestDelay)
+	}
 }
