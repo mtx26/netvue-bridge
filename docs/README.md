@@ -12,6 +12,7 @@ localement, sans cloud, dans Home Assistant et Frigate.
 | [Utilisation dans Home Assistant](./home-assistant.md) | Gérer les caméras, comprendre les entités et le diagnostic, regarder et parler, créer une alerte |
 | [Accès distant](./acces-distant.md) | Micro et vidéo hors du domicile : relais réglé dans Home Assistant |
 | [Frigate](./frigate.md) | Détection d'objets, enregistrement et relecture ; alertes sur les téléphones avec le blueprint BP2 de [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints) |
+| [Enregistreurs et autres logiciels](./enregistreurs.md) | Agent DVR, ZoneMinder, Shinobi, motionEye, Scrypted, go2rtc, MediaMTX, VLC : réglages éprouvés et limites |
 | [Dépannage](./depannage.md) | Trouver la cause d'un problème à partir du symptôme, lire les journaux |
 | [English guide](./en/README.md) | Installation paths, generative AI choices and licence, in English |
 

@@ -137,12 +137,9 @@ cameras:
           coordinates: 0.8,0.02,0.98,0.02,0.98,0.13,0.8,0.13
 ```
 
-Standalone go2rtc (from go2rtc's documentation, not tried with the bridge):
-
-```yaml
-streams:
-  front: rtsp://127.0.0.1:8554/front
-```
+go2rtc, MediaMTX, VLC and recorders (Agent DVR, ZoneMinder, Shinobi,
+motionEye, Scrypted): tried settings and limits in
+[Recorders and other software](./recorders.md).
 
 **Quality**: each camera has an HD stream (the camera's resolution, with sound) and an SD
 sub-stream `_sd` (360p, no sound) for detection. On a weak Wi-Fi link, add

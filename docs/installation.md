@@ -191,12 +191,9 @@ cameras:
           coordinates: 0.8,0.02,0.98,0.02,0.98,0.13,0.8,0.13
 ```
 
-go2rtc autonome (documentation de go2rtc, non essayé avec le pont) :
-
-```yaml
-streams:
-  front: rtsp://127.0.0.1:8554/front
-```
+go2rtc, MediaMTX, VLC et les enregistreurs (Agent DVR, ZoneMinder, Shinobi,
+motionEye, Scrypted) : réglages éprouvés et limites dans
+[Enregistreurs et autres logiciels](./enregistreurs.md).
 
 ## 3. Installer Netvue Bridge avec HACS
 
