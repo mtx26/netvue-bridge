@@ -245,16 +245,20 @@ includes the HA OS app.
 - **Netvue Bridge**: in HACS, **Redownload** and pick the version, then
   restart Home Assistant. Going back below 0.22.0 is not possible once
   migrated.
-- **From Netvue Local (0.21.0 and earlier)**: back up Home Assistant, update
-  in HACS, restart, then **Add integration → Netvue Bridge**. The wizard
+- **From Netvue Local (0.21.0 and earlier)**: back up Home Assistant. The
+  Home Assistant 2026.12 Marketplace refuses the update (domain changed):
+  uninstall the old version, install Netvue Bridge, restart, then **Add
+  integration → Netvue Bridge**. Uninstalling removes the code, not the
+  entry: never delete the Netvue Local entry, its devices or entities (in the
+  real run of #24 it vanished during this step, cause unknown: restore the
+  backup if it is gone). The wizard
   migrates the Netvue Local entry for good: cameras, devices, entity ids,
   names are kept (not the TURN key, removed in 0.24.0, nor the alert options:
   set up BP2), and so are automations and dashboards. A copy of the old entry,
   which may hold an old TURN key, stays in
   `.storage/netvue_bridge.migration`: delete it once the migration is done. An interrupted migration resumes at the next
   start. Then delete the old `custom_components/netvue_local` folder.
-  Do not uninstall the old version in HACS before the migration. Before the
-  migration, never use the "integration not found" repair's
+  Before the migration, never use the "integration not found" repair's
   button that removes old configurations: it deletes the entry, its devices
   and entities. Entries from before 0.6 need Netvue Local 0.21.0 first.
 - Details: [installation.md](../installation.md#versions-et-vérification).

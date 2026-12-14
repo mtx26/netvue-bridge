@@ -478,6 +478,24 @@ chose ; seule celle de l'intégration reste, le pont redevient générique.
   `PATCH {"frigate"}` refusé) ; HA (formulaire, sélecteur vide, instance
   choisie parmi deux faux Frigate, migration à une et à deux instances,
   réparation puis choix, faux pont qui refuse tout champ inconnu).
+- Audit (même version) :
+  - D1 : l'intégration écrivait toujours `rtsp://127.0.0.1:8554/…` dans
+    Frigate. Elle écrit désormais l'URL où HA lit le flux : l'hôte du pont de
+    **Connexion au pont** avec `netvue:<mot de passe dérivé>` (utilisateur
+    gardé pour le micro du go2rtc de Frigate), `127.0.0.1` pour le pont de la
+    machine de HA. Ce dernier cas reste lisible par un Frigate sur le réseau de
+    la machine du pont seulement (choix le plus simple, documenté) ; la
+    production (pont et Frigate sur la même machine) ne change pas, et les
+    caméras déjà proposées ne sont pas réécrites. Un pont distant n'empêche
+    plus l'ajout. Test rouge puis vert.
+  - Démarrage : l'ajout à Frigate tournait en tâche suivie, que HA attend
+    avant d'avoir démarré ; un Frigate lent le retardait (test rouge avec un
+    faux Frigate bloqué). Il tourne en tâche de fond.
+  - D4 : candidat `stun:8555` dans la configuration de départ de Frigate
+    (stack, test), documenté ; il n'ouvre aucun port.
+  - D5 et D3 : micro par le go2rtc de Frigate constaté en réel, qualité SD en
+    production, parcours du Marketplace de HA 2026.12 (désinstaller puis
+    installer, sans jamais supprimer l'entrée) corrigés dans la doc.
 - Reste à vérifier en production : chargement du `cameras.json` réel par le
   pont 0.25, instance choisie d'office, aucune caméra rajoutée ni renommée à
   tort dans Frigate.

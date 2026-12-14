@@ -26,6 +26,7 @@ l'éditeur de Frigate) :
 | API go2rtc de Frigate | `127.0.0.1:1984` |
 | RTSP du go2rtc de Frigate | `127.0.0.1:8564` (8554 est le pont) |
 | Joignables depuis le LAN | `8971` (HTTPS avec identifiants) et `8555` (média WebRTC) seulement |
+| Candidat WebRTC | `stun:8555` : adresse publique trouvée par STUN, annoncée sur 8555 ; démarrage du direct en 4G en environ 0,5 s (#53). N'ouvre aucun port |
 | Détecteur | OpenVINO sur le processeur, sans accélérateur |
 | Conservation | Pas d'enregistrement continu ; mouvements 3 jours ; alertes, détections et captures 10 jours |
 | MQTT | Désactivé |
@@ -115,6 +116,11 @@ le ferait l'assistant « Add Camera » de Frigate :
 - détection activée sur le sous-flux `_sd` (640×360, 5 images/s) ;
   Frigate 0.18 la laisse éteinte si on ne la demande pas ;
 - enregistrement du flux principal avec le son ;
+- flux lus là où HA les lit : `rtsp://127.0.0.1:8554/…` pour le pont de la
+  machine de HA, lisible seulement par un Frigate sur le réseau de la machine
+  du pont ; pour un pont réglé dans **Connexion au pont**, son adresse avec
+  les identifiants dérivés du jeton (voir
+  [Installation](installation.md#variante--home-assistant-sur-une-autre-machine)) ;
 - flux go2rtc pour le direct et le micro (voie retour sur une connexion à
   part, son converti en Opus).
 
@@ -124,10 +130,7 @@ le ferait l'assistant « Add Camera » de Frigate :
 URL interne. Proposée d'office quand il n'y en a qu'une. Vide : rien n'est
 jamais ajouté ni renommé dans Frigate, et le choix **Ajouter à Frigate**
 disparaît du formulaire de caméra. Choisir une instance recharge Netvue
-Bridge, qui lui propose alors les caméras cochées ; avec un pont sur une
-autre machine, aucune caméra n'est ajoutée (un Frigate à côté de HA ne lirait
-pas `127.0.0.1`, voir [Installation](installation.md)), seuls les noms sont
-tenus à jour. À la mise à jour depuis
+Bridge, qui lui propose alors les caméras cochées. À la mise à jour depuis
 0.24 ou avant, une entrée prend d'elle-même la seule instance Frigate ; s'il
 y en a plusieurs, rien n'est choisi et la réparation **Choisir l'instance
 Frigate de Netvue Bridge** invite à le faire. Le pont lui-même ne connaît pas
@@ -478,7 +481,8 @@ volume `frigate-media` ; régler leur conservation selon le disque.
 
 Déployé en production depuis le 8 décembre 2026. Restent à valider en réel :
 détection d'un objet réel et enregistrement observés, ajout automatique des
-caméras en production, micro par le go2rtc de Frigate. Si la caméra refuse la
+caméras en production. Le micro par le go2rtc de Frigate est constaté en réel
+(page Caméras de Frigate, en 4G, #53) et dans un essai isolé. Si la caméra refuse la
 seconde session (sous-flux), le pont la retente chaque minute et Frigate n'a
 pas de flux de détection entre-temps.
 
