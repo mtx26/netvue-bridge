@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -89,6 +90,9 @@ func (auth *webAuth) Handler(api http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", auth.guardAPI(api))
 	handler := http.NewCrossOriginProtection().Handler(mux)
+	if auth.apiToken == "" {
+		handler = loopbackHost(handler)
+	}
 	if auth.file == "" {
 		return handler
 	}
@@ -105,6 +109,24 @@ func (auth *webAuth) Handler(api http.Handler) http.Handler {
 	mux.HandleFunc("POST /ui/logout", auth.handleLogout)
 	mux.HandleFunc("POST /ui/password", auth.handlePassword)
 	return handler
+}
+
+// loopbackHost refuses, without a token, a Host other than the loopback's: a
+// site whose name an attacker points at 127.0.0.1 (DNS rebinding) would
+// otherwise reach the open API from the browser of the bridge's machine.
+func loopbackHost(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if name, _, err := net.SplitHostPort(host); err == nil {
+			host = name
+		}
+		host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+		if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+			writeAPIError(w, http.StatusMisdirectedRequest, "without an API token, use the bridge at 127.0.0.1")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (auth *webAuth) guardAPI(api http.Handler) http.Handler {

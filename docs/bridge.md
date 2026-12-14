@@ -60,7 +60,10 @@ dans HA.
 de la caméra.
 
 Sans `NETVUE_API_TOKEN_FILE`, l'API n'a pas d'authentification et `--listen`
-n'accepte qu'une adresse de boucle locale. Avec ce fichier (un secret Docker,
+n'accepte qu'une adresse de boucle locale. Les requêtes doivent alors viser
+`127.0.0.1`, `localhost` ou `[::1]` (en-tête `Host`, 421 sinon) : une page
+web dont le nom pointerait vers la boucle locale (DNS rebinding) ne peut pas
+l'utiliser. Avec ce fichier (un secret Docker,
 au moins 16 caractères), chaque requête doit porter
 `Authorization: Bearer <jeton>` (401 sinon, boucle locale comprise) et
 `--listen` peut viser une autre interface : `0.0.0.0:8765` pour un Home

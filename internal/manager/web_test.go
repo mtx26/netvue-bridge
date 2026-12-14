@@ -25,6 +25,7 @@ type webClient struct {
 func (client *webClient) do(method, path, body string, crossSite bool) *httptest.ResponseRecorder {
 	client.t.Helper()
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	request.Host = "127.0.0.1:8765"
 	if crossSite {
 		request.Header.Set("Sec-Fetch-Site", "cross-site")
 	}
@@ -261,4 +262,18 @@ func TestWebAccountWithoutATokenGuardsTheLiveViewOnly(t *testing.T) {
 	client.want("GET", "/api/v1/cameras/192.168.10.3/live.mp4", "", false, http.StatusUnauthorized)
 	client.want("POST", "/ui/login", `{"password":"long enough"}`, false, http.StatusNoContent)
 	client.want("GET", "/api/v1/cameras/192.168.10.3/live.mp4", "", false, http.StatusOK)
+	// Only the loopback's names: another one may be DNS rebinding.
+	for host, want := range map[string]int{
+		"127.0.0.1:8765": http.StatusOK, "localhost:8765": http.StatusOK, "[::1]:8765": http.StatusOK,
+		"localhost": http.StatusOK, "attacker.example:8765": http.StatusMisdirectedRequest,
+		"192.168.10.2:8765": http.StatusMisdirectedRequest, "": http.StatusMisdirectedRequest,
+	} {
+		request := httptest.NewRequest("GET", "/api/v1/status", nil)
+		request.Host = host
+		response := httptest.NewRecorder()
+		client.handler.ServeHTTP(response, request)
+		if response.Code != want {
+			t.Errorf("Host %q: status %d, want %d", host, response.Code, want)
+		}
+	}
 }
