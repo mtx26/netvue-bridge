@@ -241,6 +241,43 @@ sans Frigate ni MQTT ; rechargement, redémarrage du pont, migration relancée).
   - le script Playwright n'est pas versionné (paquet non disponible hors
     ligne).
 
+## #30 — Diagnostics par caméra
+
+Contre-analyse indépendante (HA 2026.11.2 lu dans l'image de test) : elle
+corrige le plan initial.
+
+| Donnée | Source | Décision |
+|---|---|---|
+| Cadence (Images par seconde) | `health.frame_rate` | Gardée active : seul signal des « images-clés seules », cité par le dépannage |
+| Débit, résolution | `health` | Diagnostic, désactivés par défaut |
+| État de la session | `state` | Désactivé par défaut : le Diagnostic caméra montre ces états |
+| Sous-flux SD | `sub_stream.state` | Déjà « Détection Frigate indisponible » dans HA ; l'interface web explique ce qui reste utilisable, seulement quand le flux principal tourne |
+| Dernière image, durée de coupure | `health` | Pas d'entité (historique écrit à chaque interrogation) ; déjà dans les diagnostics téléchargeables |
+| Reconnexions, dernière erreur | `health` | Déjà attributs du Diagnostic |
+| Durée de session, lecteurs RTSP | — | Non ajoutés : utilité faible (les lecteurs ne chargent pas la caméra) |
+
+- `entity_registry_enabled_default` ne touche que les nouvelles entités :
+  - les entités existantes restent actives ;
+  - elles changent seulement de section (Diagnostic) ;
+  - un test le vérifie.
+- Le bouton s'appelle désormais « Relancer la session du pont ».
+  - L'`unique_id` est inchangé.
+  - Sur une nouvelle installation, l'`entity_id` suit le nom anglais
+    (`…_restart_bridge_session`), et aucune carte ni blueprint du dépôt ne
+    s'y réfère.
+  - « Gestionnaire Netvue indisponible » devient « Pont Netvue indisponible ».
+- Le test E2E HA↔Go de la CI lisait le capteur de session : il lit
+  désormais le Diagnostic. La revue a reproduit l'échec hors CI, puis le
+  succès après correction.
+- Commandes matérielles : aucune n'est exposée.
+  - Le micro est proposé à toute caméra (`two_way_audio`), mais n'est
+    confirmé que sur des Vigil, en alternat (preuves 1 + 2).
+  - Ne pas conditionner le micro sur `P[5]`, dont le sens n'est pas établi.
+- Limites :
+  - pas d'essai réel ;
+  - la perte du sous-flux dans l'interface n'est testée que par lecture du
+    code (le simulateur ne coupe pas le sous-flux seul).
+
 ## #15 — Liaison Frigate depuis le pont : étude de l'API
 
 Essai sur un Frigate 0.18.4-e078001 jetable (image `stable`, `--network none`,

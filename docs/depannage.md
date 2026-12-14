@@ -31,7 +31,7 @@ préférer le fichier de diagnostics HA (secrets déjà masqués).
 
 ### L'intégration affiche « Pont Netvue injoignable » ou l'entrée réessaie sans fin
 
-Diagnostic : **Gestionnaire Netvue indisponible**.
+Diagnostic : **Pont Netvue indisponible**.
 
 - Vérifier que le service `netvue-bridge` est à `1/1` dans Portainer et lire
   son journal.
@@ -62,7 +62,7 @@ attend 30 s qu'il se libère puis échoue. Supprimer les anciens services (voir
 
 La caméra a refusé le login local. Le pont réessaie toutes les minutes.
 Vérifier qu'il s'agit bien d'une caméra Netvue compatible à cette adresse (une
-autre machine a pu reprendre l'IPv4), puis **Redémarrer la session** pour ne
+autre machine a pu reprendre l'IPv4), puis **Relancer la session du pont** pour ne
 pas attendre. Fixer l'IPv4 des caméras dans le routeur évite ce cas.
 
 ### Connexion impossible, reconnexions en boucle
@@ -96,7 +96,8 @@ l'autre client ; le pont réessaie seul.
 - **Flux vidéo ralenti ou interrompu** : plus de 10 s sans image. Au-delà de
   30 s, le pont ferme et reconnecte la session.
 - Rapprocher la caméra du point d'accès améliore le débit (capteur **Débit
-  vidéo**).
+  vidéo**, désactivé par défaut : l'activer dans la section **Diagnostic** de
+  l'appareil).
 
 ### Flux vidéo indisponible alors que la session tourne
 
@@ -104,7 +105,7 @@ La session est `supervising` mais le flux RTSP n'annonce pas de vidéo H.264 :
 démarrage en cours (moins de 15 s), ou caméra qui n'envoie pas de vidéo.
 Lire le journal du pont. Si la session passe en échec (**Flux vidéo
 interrompu ou pas prêt**), le pont la relance chaque minute ; corriger puis
-**Redémarrer la session** pour ne pas attendre.
+**Relancer la session du pont** pour ne pas attendre.
 
 ### Caméra qui décroche du Wi-Fi
 

@@ -234,7 +234,8 @@ async def main():
 
             def entity_id(domain):
                 suffix = {
-                    "sensor": "session",
+                    # The session sensor is disabled by default (#30).
+                    "sensor": "diagnostic",
                     "binary_sensor": "unavailable",
                     "button": "restart",
                 }.get(domain)
@@ -246,24 +247,24 @@ async def main():
                     raise RuntimeError(f"Expected one {domain} entity, got {entities}")
                 return entities[0]
 
-            session_sensor = entity_id("sensor")
+            diagnostic_sensor = entity_id("sensor")
             restart = entity_id("button")
             unavailable_sensor = entity_id("binary_sensor")
             camera_entity = entity_id("camera")
 
-            async def wait_state(entity, wanted):
+            async def wait_state(entity, *wanted):
                 for _ in range(100):
                     await entry.runtime_data.async_refresh()
                     await hass.async_block_till_done()
                     state = hass.states.get(entity)
-                    if state is not None and state.state == wanted:
+                    if state is not None and state.state in wanted:
                         return state
                     await asyncio.sleep(0.1)
-                raise RuntimeError(f"{entity} did not become {wanted}")
+                raise RuntimeError(f"{entity} did not become {' or '.join(wanted)}")
 
-            failed = await wait_state(session_sensor, "failed")
+            failed = await wait_state(diagnostic_sensor, "authentication_failed")
             expected_error = "Camera authentication rejected [authentication]"
-            actual_error = failed.attributes.get("error")
+            actual_error = failed.attributes.get("details")
             if actual_error != expected_error:
                 raise RuntimeError(
                     f"Home Assistant diagnostic: expected {expected_error!r}, got {actual_error!r}"
@@ -271,7 +272,7 @@ async def main():
             if await camera_login_count(camera_host) != 1:
                 raise RuntimeError("A failed session was retried without an explicit request")
             await hass.services.async_call("button", "press", {"entity_id": restart}, blocking=True)
-            await wait_state(session_sensor, "supervising")
+            await wait_state(diagnostic_sensor, "healthy", "recovered")
             await wait_state(unavailable_sensor, "off")
             if await camera_login_count(camera_host) != 2:
                 raise RuntimeError("Explicit restart did not open exactly one new session")

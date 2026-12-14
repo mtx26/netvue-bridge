@@ -51,9 +51,11 @@ async def async_setup_entry(
 
 
 class NetvueSessionSensor(NetvueEntity, SensorEntity):
+    # Disabled by default (#30): the Diagnostic sensor shows these states too.
     _attr_translation_key = "session"
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
     _attr_options = ["supervising", "stopping", "stopped", "failed"]
 
     @property
@@ -144,7 +146,10 @@ class NetvueFrameRateSensor(_VideoSensor):
 
 
 class NetvueBitrateSensor(_VideoSensor):
+    # Secondary diagnostics, disabled by default (#30); the frame rate stays on.
     _attr_translation_key = "bitrate"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
     _attr_device_class = SensorDeviceClass.DATA_RATE
     _attr_native_unit_of_measurement = UnitOfDataRate.KILOBITS_PER_SECOND
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -161,6 +166,8 @@ class NetvueBitrateSensor(_VideoSensor):
 
 class NetvueResolutionSensor(_VideoSensor):
     _attr_translation_key = "resolution"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
 
     @property
     def available(self) -> bool:

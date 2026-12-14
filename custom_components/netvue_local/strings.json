@@ -146,7 +146,7 @@
           "camera_refused": "Live stream refused by the camera",
           "recovered": "Video restored",
           "stream_unavailable": "Video stream unavailable",
-          "bridge_unavailable": "Netvue manager unavailable",
+          "bridge_unavailable": "Netvue bridge unavailable",
           "authentication_failed": "Authentication rejected",
           "connection_failed": "Unable to connect to camera",
           "publication_failed": "Unable to publish RTSP stream",
@@ -170,7 +170,7 @@
     },
     "button": {
       "restart_session": {
-        "name": "Restart session"
+        "name": "Restart bridge session"
       }
     }
   },
@@ -179,7 +179,7 @@
       "message": "Netvue bridge unavailable: {error}"
     },
     "restart_failed": {
-      "message": "Unable to restart the camera session: {error}"
+      "message": "Unable to restart the camera's bridge session: {error}"
     }
   },
   "issues": {

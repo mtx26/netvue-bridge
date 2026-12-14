@@ -50,7 +50,7 @@ loop
 end
 
 == Actions utilisateur ==
-opt Redémarrer la session
+opt Relancer la session du pont
   Utilisateur -> API : POST /cameras/{host}/start
 end
 opt reconfigurer ou supprimer une caméra

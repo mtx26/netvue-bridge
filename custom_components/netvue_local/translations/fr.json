@@ -146,7 +146,7 @@
           "camera_refused": "Direct refusé par la caméra",
           "recovered": "Flux vidéo rétabli",
           "stream_unavailable": "Flux vidéo indisponible",
-          "bridge_unavailable": "Gestionnaire Netvue indisponible",
+          "bridge_unavailable": "Pont Netvue indisponible",
           "authentication_failed": "Authentification refusée",
           "connection_failed": "Connexion à la caméra impossible",
           "publication_failed": "Publication RTSP impossible",
@@ -170,7 +170,7 @@
     },
     "button": {
       "restart_session": {
-        "name": "Redémarrer la session"
+        "name": "Relancer la session du pont"
       }
     }
   },
@@ -179,7 +179,7 @@
       "message": "Pont Netvue indisponible : {error}"
     },
     "restart_failed": {
-      "message": "Impossible de redémarrer la session de la caméra : {error}"
+      "message": "Impossible de relancer la session du pont pour la caméra : {error}"
     }
   },
   "issues": {

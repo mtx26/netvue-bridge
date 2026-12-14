@@ -13,6 +13,7 @@ from homeassistant.components import camera, websocket_api
 from homeassistant.components.camera.webrtc import DATA_WEBRTC_PROVIDERS
 from homeassistant.config_entries import ConfigEntry, ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import callback
+from homeassistant.const import EntityCategory
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -23,7 +24,7 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
 from webrtc_models import RTCIceServer
 
-from custom_components.netvue_local import async_migrate_entry
+from custom_components.netvue_local import async_migrate_entry, sensor
 from custom_components.netvue_local.bridge_api import BRIDGE_REVISION
 from custom_components.netvue_local.const import DOMAIN
 from custom_components.netvue_local.diagnostics import async_get_config_entry_diagnostics
@@ -420,6 +421,30 @@ class CameraFlowTests(HassTestCase):
         cam = await self.create_entry()
         self.assertNotIn("managed_by", self.bridge.cameras[HOST])
         self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+
+
+class DefaultEntitiesTests(HassTestCase):
+    enable_session_sensor = False
+
+    async def test_secondary_diagnostics_are_disabled_on_new_installs_only(self):
+        registry = er.async_get(self.hass)
+        cam = await self.create_entry()
+        disabled = {e.unique_id.removeprefix(cam.id) for e in er.async_entries_for_config_entry(
+            registry, cam.entry.entry_id) if e.disabled_by is er.RegistryEntryDisabler.INTEGRATION}
+        self.assertEqual(disabled, {"_bitrate", "_resolution", "_session"})
+        self.assertIsNotNone(self.state(cam, "sensor", "frame_rate"))  # still on
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "healthy")
+
+    async def test_an_upgrade_keeps_the_sensors_the_user_had(self):
+        # As created by 0.21, when the bitrate sensor was on by default.
+        with patch.object(sensor.NetvueBitrateSensor, "_attr_entity_registry_enabled_default", True):
+            cam = await self.create_entry()
+        self.assertTrue(await self.hass.config_entries.async_reload(cam.entry.entry_id))
+        await self.hass.async_block_till_done()
+        entry = er.async_get(self.hass).async_get(self.entity_id(cam, "sensor", "bitrate"))
+        self.assertIsNone(entry.disabled_by)
+        self.assertEqual(entry.entity_category, EntityCategory.DIAGNOSTIC)
+        self.assertIsNotNone(self.state(cam, "sensor", "bitrate"))
 
 
 class EntityTests(HassTestCase):

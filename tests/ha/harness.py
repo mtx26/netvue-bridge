@@ -22,7 +22,7 @@ from homeassistant import bootstrap, config_entries, core, loader
 from homeassistant.auth import auth_manager_from_config
 from homeassistant.helpers import entity_registry as er
 
-from custom_components.netvue_local import bridge_api
+from custom_components.netvue_local import bridge_api, sensor
 from custom_components.netvue_local.const import DOMAIN, SUBENTRY_CAMERA
 
 HOST = "192.168.10.2"
@@ -260,6 +260,9 @@ class FakeFrigate:
 class HassTestCase(unittest.IsolatedAsyncioTestCase):
     """Fresh real HomeAssistant per test; assert on states, registries and the bridge."""
 
+    # The tests read the session sensor, disabled by default (#30).
+    enable_session_sensor = True
+
     async def asyncSetUp(self) -> None:
         self.bridge = FakeBridge()
         await self.bridge.start()
@@ -280,6 +283,9 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
             patch("homeassistant.helpers.aiohttp_client._async_make_resolver",
                   side_effect=lambda _hass: _Resolver()),
         ]
+        if self.enable_session_sensor:
+            patches.append(patch.object(sensor.NetvueSessionSensor,
+                                        "_attr_entity_registry_enabled_default", True))
         for item in patches:
             item.start()
             self.addCleanup(item.stop)
