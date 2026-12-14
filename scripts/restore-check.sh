@@ -95,6 +95,7 @@ api -o /dev/null -H 'Content-Type: application/json' -d '{"password":"restore ch
   http://127.0.0.1:8765/ui/setup || true)" = 409 ] || fail "setup offered again after the restore"
 # The restored volume takes changes again: a camera removed then read back.
 api -o /dev/null -X DELETE "http://127.0.0.1:8765/api/v1/cameras/$garden"
-docker run --rm -v "$n-restored:/data:ro" busybox cat /data/cameras.json | grep -q "$garden" &&
-  fail "change not saved after the restore"
+saved=$(docker run --rm -v "$n-restored:/data:ro" busybox cat /data/cameras.json)
+case $saved in *"$front"*) ;; *) fail "cameras.json lost after the restore" ;; esac
+case $saved in *"$garden"*) fail "change not saved after the restore" ;; esac
 echo "ok: public example, backup, isolated restore: $(cat "$work/after.json"), administrator kept"

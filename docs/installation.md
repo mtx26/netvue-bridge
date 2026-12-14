@@ -255,6 +255,10 @@ Docker Compose, `<stack>_netvue-bridge-data` dans une stack Portainer
 s'il est utilisé (pont sur une autre machine), est un secret Docker à
 sauvegarder à part, hors Git.
 
+Sauvegarde (étapes 1, 2 et 4) et restauration (étapes 1, 3 et 4) se font
+séparément ; dans une stack, sur le nœud du pont (`NETVUE_NODE`), où se
+trouve le volume.
+
 1. Arrêter le pont : `docker compose stop`, ou dans une stack le service à
    0 (`docker service scale <stack>_netvue-bridge=0`), Swarm le relançant
    sinon.

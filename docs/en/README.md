@@ -190,6 +190,9 @@ the bridge's volume: `netvue-bridge-data` with Docker Compose,
 keys live in Home Assistant; the API token, if used (bridge on another
 machine), is a Docker secret to back up apart, outside Git.
 
+Backup (steps 1, 2 and 4) and restore (steps 1, 3 and 4) are separate; in a
+stack, run them on the bridge's node (`NETVUE_NODE`), which holds the volume.
+
 1. Stop the bridge: `docker compose stop`, or scale a stack's service to 0
    (`docker service scale <stack>_netvue-bridge=0`), as Swarm restarts it
    otherwise.
