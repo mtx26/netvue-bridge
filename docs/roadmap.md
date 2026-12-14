@@ -5,6 +5,20 @@
 Développer une passerelle locale Netvue vers RTSP et Home Assistant,
 fiable, performante, modulaire et simple à installer.
 
+## Suivi des chantiers
+
+La [feuille de route GitHub #32](https://github.com/mtx26/netvue-bridge/issues/32)
+regroupe les priorités, les dépendances et les sous-issues. Ce fichier consigne
+l’état vérifié à la révision consultée. Une décision dans une issue décrit une cible.
+Avant de reprendre un lot, vérifier les changements locaux et le rapport de phase.
+
+| Parcours | Référence fonctionnelle | Preuve à distinguer |
+|---|---|---|
+| Identité et migration HA | [Renommage #21](https://github.com/mtx26/netvue-bridge/issues/21) et [migration #24](https://github.com/mtx26/netvue-bridge/issues/24) | Installation neuve, reprise et conservation des identifiants |
+| Caméras et configuration | [Web #23](https://github.com/mtx26/netvue-bridge/issues/23) et [liaison Frigate #15](https://github.com/mtx26/netvue-bridge/issues/15) | Propriétaire de chaque réglage, absence de double écriture |
+| Description et validation | [JSON #26](https://github.com/mtx26/netvue-bridge/issues/26) et [BP1 #34](https://github.com/mtx26/netvue-bridge/issues/34) | Décision par objet, état sauvegardé et confirmation MQTT |
+| Notification et lecture | [BP2 #25](https://github.com/mtx26/netvue-bridge/issues/25) et [galerie #33](https://github.com/mtx26/netvue-bridge/issues/33) | Envoi par appareil et lecture de la bonne revue, testés séparément |
+
 ## États
 
 - ✅ Terminé et validé

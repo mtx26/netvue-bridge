@@ -130,9 +130,58 @@ un champ, une constante ou une structure. Une chaîne trouvée dans un binaire
 est un indice, pas une communication observée. Si une découverte vérifiée
 contredit la documentation, mettre à jour les documents concernés.
 
+## Reprendre un chantier GitHub
+
+La [feuille de route #32](https://github.com/mtx26/netvue-bridge/issues/32)
+oriente vers les chantiers et leurs sous-issues. Lire le corps actuel de la tâche,
+son parent et ses dépendances. Les [états vérifiés](docs/roadmap.md) et les
+rapports de phase permettent de distinguer les travaux locaux des fonctions livrées.
+
+1. Relever dépôt, branche, révision, `git status -sb`, diff et commits locaux.
+   Conserver ce qui est déjà engagé. Vérifier les PR et les tests existants
+   avant de commencer un autre lot. Signaler les recouvrements.
+2. Choisir une tranche vérifiable. Pour une étude, livrer mesures et décision.
+   Pour une modification, décrire les effets attendus et les non-régressions.
+   Un choix métier encore ouvert reste explicite. Avancer sur la partie indépendante.
+3. Vérifier le dépôt cible avant d’écrire. Les noms ci-dessous décrivent la cible
+   de [#22](https://github.com/mtx26/netvue-bridge/issues/22). Ne pas créer de
+   copie d’un dépôt manquant. Les tests de données synthétiques peuvent avancer.
+
+| Dépôt cible | Responsabilité | Vérification |
+|---|---|---|
+| `netvue-bridge` | Pont Go, web local, intégration HA, installation, guides | [Tests et CI](docs/testing.md), contrôles par zone |
+| `ha-blueprints` | Automatisations Frigate, exemples, prérequis REST, tests | Import HA, rejeu MQTT et API simulées, sans téléphone réel |
+| `advanced-camera-card` | Galerie, filtre et vidéo par revue | Scripts du dépôt de la carte, tests du moteur Frigate et de la pagination |
+| `infrastructure` privé | Paramètres du foyer et références aux versions | Restauration isolée, sans secrets dans Git |
+
+### Contrats à préserver
+
+- [#21](https://github.com/mtx26/netvue-bridge/issues/21) et [#24](https://github.com/mtx26/netvue-bridge/issues/24)
+  définissent la cible HA `netvue_bridge`. Préserver l’identité des entités et
+  tester la reprise à sens unique avant la bascule. Vérifier quel composant gère
+  chaque réglage à la révision travaillée. Un seul écrivain par réglage.
+- [#15](https://github.com/mtx26/netvue-bridge/issues/15) concerne les noms et
+  associations Frigate. [#26](https://github.com/mtx26/netvue-bridge/issues/26)
+  définit le JSON par objet et la configuration IA côté Frigate.
+- [BP1 #34](https://github.com/mtx26/netvue-bridge/issues/34) gère seul la
+  marque cible. Après vérification, il signale le traitement sur
+  `{mqtt_prefix}/blueprints/objects/evaluated`. Le contrat et les cas d’erreur
+  sont dans l’issue. [BP2 #25](https://github.com/mtx26/netvue-bridge/issues/25)
+  traite les revues, les descriptions et, en option, cette confirmation.
+  Le signal invite à relire l’état Frigate via l’API de l’instance associée.
+- [#33](https://github.com/mtx26/netvue-bridge/issues/33) gère la vidéo par
+  revue. Les notifications ne redécoupent aucun média. Lors du transfert des
+  alertes, vérifier séparément journal HA, disponibilité des flux et synchronisation.
+- Si une preuve contredit une décision, documenter la révision, le cas reproductible
+  et ses conséquences dans le suivi avant de modifier le contrat partagé.
+
+Dans la PR, citer la tâche précise, les commandes, les résultats obtenus,
+les cas non testés et les limites. Un test local ou une case cochée ne vaut
+pas autorisation de publier, de déployer ou de modifier une installation réelle.
+
 ## Documentation et roadmap
 
-`docs/roadmap.md` est la feuille de route principale.
+`docs/roadmap.md` est la référence de l’état vérifié. L’ordre des chantiers et les décisions à venir sont suivis dans [#32](https://github.com/mtx26/netvue-bridge/issues/32).
 
 - La consulter avant une tâche importante ; tenir compte des fonctionnalités
   existantes, prévues et de leurs dépendances.
