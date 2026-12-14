@@ -7,37 +7,29 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.components import mqtt
-from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.config_entries import (
-    ConfigEntry, ConfigFlow, ConfigFlowResult, ConfigSubentryFlow, OptionsFlow,
+    ConfigEntry, ConfigFlow, ConfigFlowResult, ConfigSubentryFlow,
     SubentryFlowResult,
 )
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers.selector import (
-    BooleanSelector, NumberSelector, NumberSelectorConfig, NumberSelectorMode, SelectOptionDict, SelectSelector,
-    SelectSelectorConfig, SelectSelectorMode, TextSelector, TextSelectorConfig, TextSelectorType,
-    TimeSelector,
+    BooleanSelector, SelectSelector, SelectSelectorConfig, SelectSelectorMode, TextSelector,
+    TextSelectorConfig, TextSelectorType,
 )
 
 from . import bridge_api, migration
-from .alerts import (
-    CONF_ALERT_AI_WAIT, CONF_ALERT_AWAY, CONF_ALERT_CAMERAS, CONF_ALERT_DELAY, CONF_ALERT_END,
-    ALERT_URL_CLIP, CONF_ALERT_PHONES, CONF_ALERT_START, CONF_ALERT_URL, available_phones,
-)
 from .bridge_api import (
     BridgeAddress, BridgeError, async_discover_cameras, async_get_status, async_set_turn,
     validate_bridge_url,
 )
 from .const import (
-    BRIDGE_TITLE, CONF_ALERT_OBJECTS, CONF_API_TOKEN, CONF_FRIGATE, CONF_HOST, CONF_QUALITY,
+    BRIDGE_TITLE, CONF_API_TOKEN, CONF_FRIGATE, CONF_HOST, CONF_QUALITY,
     CONF_SERIAL,
     CONF_STREAM_NAME, CONF_TURN_API_TOKEN, CONF_TURN_KEY_ID, CONF_URL, DOMAIN, QUALITY_HD,
     QUALITY_SD, SUBENTRY_CAMERA,
 )
-from .frigate import TRACKED_OBJECTS
 from .rtsp import stream_name_for_host, stream_name_for_serial, validate_host
 from .turn import async_get_turn_credentials
 
@@ -137,11 +129,6 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> dict[str, type[ConfigSubentryFlow]]:
         return {SUBENTRY_CAMERA: CameraSubentryFlow}
 
-    @staticmethod
-    @callback
-    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
-        return AlertsOptionsFlow()
-
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if migration.old_entry(self.hass) is not None:
             return await self.async_step_migrate()
@@ -223,66 +210,6 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
                 "token": "✓" if entry.data.get(CONF_TURN_API_TOKEN) else "—",
                 "api_token": "✓" if entry.data.get(CONF_API_TOKEN) else "—"},
         )
-
-
-class AlertsOptionsFlow(OptionsFlow):
-    """Phones that receive the Frigate alerts of the Netvue cameras, and which alerts."""
-
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        errors = {}
-        if user_input is not None:
-            if bool(user_input.get(CONF_ALERT_START)) == bool(user_input.get(CONF_ALERT_END)):
-                return self.async_create_entry(data=user_input)
-            errors[CONF_ALERT_END] = "alert_hours_incomplete"
-        values = self.config_entry.options if user_input is None else user_input
-        chosen = values.get(CONF_ALERT_PHONES, [])
-        # A chosen phone since removed stays listed, so it can be unticked.
-        phones = {service: service for service in chosen} | available_phones(self.hass)
-        # Shown, not blocking: the phones apply once MQTT is set up.
-        if not self.hass.config_entries.async_loaded_entries(mqtt.DOMAIN):
-            errors["base"] = "mqtt_required"
-        return self.async_show_form(
-            step_id="init", errors=errors or None,
-            # Shown as is: "{camera}" is what the page typed in contains.
-            description_placeholders={"camera": "{camera}"},
-            data_schema=self.add_suggested_values_to_schema(vol.Schema({
-                vol.Optional(CONF_ALERT_PHONES): SelectSelector(SelectSelectorConfig(
-                    options=[SelectOptionDict(value=service, label=name)
-                             for service, name in phones.items()],
-                    multiple=True, mode=SelectSelectorMode.LIST)),
-                vol.Optional(CONF_ALERT_CAMERAS): SelectSelector(SelectSelectorConfig(
-                    options=[SelectOptionDict(value=camera_id, label=camera.title)
-                             for camera_id, camera in self.config_entry.subentries.items()],
-                    multiple=True, mode=SelectSelectorMode.LIST)),
-                vol.Optional(CONF_ALERT_OBJECTS): SelectSelector(SelectSelectorConfig(
-                    # Others can be typed in, e.g. Frigate+'s "package".
-                    options=TRACKED_OBJECTS, multiple=True, custom_value=True,
-                    translation_key=CONF_ALERT_OBJECTS)),
-                vol.Optional(CONF_ALERT_START): TimeSelector(),
-                vol.Optional(CONF_ALERT_END): TimeSelector(),
-                vol.Optional(CONF_ALERT_AWAY): BooleanSelector(),
-                vol.Optional(CONF_ALERT_DELAY): NumberSelector(NumberSelectorConfig(
-                    min=0, max=120, step=1, unit_of_measurement="min",
-                    mode=NumberSelectorMode.BOX)),
-                vol.Optional(CONF_ALERT_AI_WAIT): NumberSelector(NumberSelectorConfig(
-                    min=0, max=120, step=1, unit_of_measurement="s",
-                    mode=NumberSelectorMode.BOX)),
-                vol.Optional(CONF_ALERT_URL): SelectSelector(SelectSelectorConfig(
-                    # Another page of Home Assistant can be typed in.
-                    options=_pages(self.hass), custom_value=True,
-                    mode=SelectSelectorMode.DROPDOWN, translation_key=CONF_ALERT_URL)),
-            }), values),
-        )
-
-
-def _pages(hass: HomeAssistant) -> list[SelectOptionDict]:
-    """The alert's clip, then each dashboard, at its first view."""
-    lovelace = hass.data.get(LOVELACE_DATA)
-    dashboards = lovelace.dashboards.values() if lovelace else []
-    return [SelectOptionDict(value=ALERT_URL_CLIP, label=ALERT_URL_CLIP)] + sorted((
-        SelectOptionDict(value=f"/{dashboard.url_path or 'lovelace'}/0",
-                         label=(dashboard.config or {}).get("title") or "Overview")
-        for dashboard in dashboards), key=lambda page: page["label"])
 
 
 _QUALITY = SelectSelector(SelectSelectorConfig(

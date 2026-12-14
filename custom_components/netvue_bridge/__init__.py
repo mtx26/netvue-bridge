@@ -12,12 +12,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 
-from .alerts import async_setup_alerts, setup_offline_alerts
 from .bridge_api import BridgeError, async_delete_camera, bridge_address
 from .const import CONF_HOST, DOMAIN
 from .coordinator import NetvueCoordinator, async_apply_turn, entry_settings
-from .frigate import async_add_to_frigate, async_listen_renames
-from .migration import MigrationConflict, async_finish as async_finish_migration
+from .frigate import async_add_to_frigate, async_listen_frigate_start, async_listen_renames
+from .migration import MigrationConflict, async_finish as async_finish_migration, without_alerts
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -26,6 +25,9 @@ PLATFORMS = [Platform.CAMERA, Platform.BINARY_SENSOR, Platform.SENSOR, Platform.
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    # Options of the phone alerts, removed in 0.23, go at the first setup.
+    if (options := without_alerts(entry.options)) != entry.options:
+        hass.config_entries.async_update_entry(entry, options=options)
     # Before the entities load: they take over those of Netvue Local.
     try:
         await async_finish_migration(hass, entry)
@@ -49,8 +51,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     await coordinator.async_config_entry_first_refresh()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_create_background_task(hass, async_setup_alerts(hass, entry), f"{DOMAIN}_alerts")
-    setup_offline_alerts(hass, entry)
+    entry.async_create_background_task(
+        hass, async_listen_frigate_start(hass, entry), f"{DOMAIN}_frigate_start")
     entry.async_on_unload(async_listen_renames(hass, entry))
     cameras = [entry.subentries[subentry_id] for subentry_id in coordinator.cameras]
     entry.async_create_task(hass, async_add_to_frigate(hass, entry, cameras), f"{DOMAIN}_frigate")

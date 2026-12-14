@@ -57,6 +57,10 @@ class MigrationTests(HassTestCase):
 
     async def migrate(self):
         """Add Netvue Bridge, which finds Netvue Local and migrates it."""
+        # The setup's own clean-up of the alert options left out: the migration drops them.
+        cleanup = patch("custom_components.netvue_bridge.without_alerts", dict)
+        cleanup.start()
+        self.addCleanup(cleanup.stop)
         flow = self.hass.config_entries.flow
         result = await flow.async_init(DOMAIN, context={"source": "user"})
         self.assertEqual((result["step_id"], result["description_placeholders"]),
@@ -85,7 +89,9 @@ class MigrationTests(HassTestCase):
         self.assertEqual(self.hass.config_entries.async_entries(DOMAIN), [entry])
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         self.assertEqual(dict(entry.data), OLD_ENTRY["data"])
-        self.assertEqual(dict(entry.options), OLD_ENTRY["options"])
+        # The options of the phone alerts, removed in 0.23, are not taken over.
+        self.assertTrue(OLD_ENTRY["options"])
+        self.assertEqual(dict(entry.options), {})
         self.assertEqual((entry.version, entry.minor_version), (2, 2))
         self.assertEqual(
             {sid: (s.title, s.unique_id, dict(s.data)) for sid, s in entry.subentries.items()},

@@ -55,7 +55,7 @@
       },
       "migrate": {
         "title": "Migrer Netvue Local",
-        "description": "Netvue Local est installé avec {cameras} caméra(s). Netvue Bridge le remplace définitivement : l'entrée, les caméras, les appareils, les identifiants d'entités, les noms, les réglages des alertes et la clé TURN sont repris ; automatisations et tableaux de bord continuent de fonctionner. Une copie de l'ancienne entrée est gardée dans `.storage/netvue_bridge.migration` ; faites d'abord une sauvegarde de Home Assistant. Aucun retour vers Netvue Local n'est possible. Si la migration s'arrête en route, Netvue Bridge la reprend à son prochain démarrage."
+        "description": "Netvue Local est installé avec {cameras} caméra(s). Netvue Bridge le remplace définitivement : l'entrée, les caméras, les appareils, les identifiants d'entités, les noms et la clé TURN sont repris ; automatisations et tableaux de bord continuent de fonctionner. Une copie de l'ancienne entrée est gardée dans `.storage/netvue_bridge.migration` ; faites d'abord une sauvegarde de Home Assistant. Aucun retour vers Netvue Local n'est possible. Si la migration s'arrête en route, Netvue Bridge la reprend à son prochain démarrage."
       }
     },
     "error": {
@@ -216,54 +216,7 @@
       "description": "Le pont Netvue a laissé la caméra {camera} hors de Frigate ({error}) ; rien n'a été modifié dans Frigate.\n\n- key_exists : une caméra ou un flux go2rtc de Frigate porte déjà ce nom : le renommer ou le retirer dans Frigate.\n- renamed_in_frigate : le nom de la caméra a été changé dans Frigate : il est gardé ; lui redonner dans Frigate le nom de Home Assistant pour suivre de nouveau les renommages.\n- not_in_frigate : la caméra a été retirée de Frigate : elle n'y est pas remise ; pour ne plus la lier, décocher « Ajouter à Frigate » (Reconfigurer la caméra).\n\nCette réparation disparaît une fois la caméra liée par le pont."
     }
   },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Alertes sur les téléphones",
-        "description": "Téléphones qui reçoivent une notification, avec la photo, à chaque alerte Frigate d'une caméra Netvue. Ce sont les téléphones qui ont l'application Home Assistant. Les autres champs limitent les alertes envoyées.",
-        "data": {
-          "alert_phones": "Téléphones",
-          "alert_cameras": "Caméras",
-          "alert_objects": "Objets",
-          "alert_start": "De",
-          "alert_end": "À",
-          "alert_away": "Hors de ces heures, quand la maison est vide",
-          "alert_delay": "Délai entre deux alertes",
-          "alert_ai_wait": "Attente de la description de l'IA",
-          "alert_url": "Page ouverte en touchant une alerte"
-        },
-        "data_description": {
-          "alert_phones": "Laisser vide pour n'envoyer aucune notification.",
-          "alert_cameras": "Laisser vide pour toutes les caméras.",
-          "alert_objects": "Laisser vide pour les alertes de Frigate (une personne ou une voiture par défaut). Les objets choisis sont envoyés même quand Frigate ne les classe qu'en détection, s'il les suit. Un autre nom d'objet Frigate, comme package avec Frigate+, peut être saisi. Les objets que l'IA de Frigate décrit se choisissent dans Frigate.",
-          "alert_start": "Avec l'heure de fin, les alertes sont envoyées dans cette plage, par exemple la nuit (heure locale, elle peut passer minuit). Laisser les deux vides pour toute la journée.",
-          "alert_end": "Fin de la plage, exclue.",
-          "alert_away": "En dehors de la plage, les alertes sont aussi envoyées quand aucune personne de Home Assistant n'est dans la zone Maison (d'après la localisation des téléphones).",
-          "alert_delay": "Minutes sans détection du même objet, toutes caméras confondues, avant une nouvelle alerte : une personne qui passe devant plusieurs caméras ou reste visible donne une seule alerte, une voiture reste notifiée. 0 pour aucun délai.",
-          "alert_ai_wait": "Secondes pendant lesquelles une alerte ne montrant que des personnes attend la description de l'IA de Frigate : elle sonne avec la description, ou pas du tout si l'IA ne voit personne. Sans description à temps, elle part quand même. 0 pour une alerte immédiate.",
-          "alert_url": "La vidéo Frigate de l'alerte, ou un tableau de bord : une carte Advanced Camera Card y ouvre la caméra de l'alerte sur sa dernière revue. Une autre page de Home Assistant peut être saisie, où {camera} est le nom de la caméra dans Frigate."
-        }
-      }
-    },
-    "error": {
-      "mqtt_required": "Les alertes demandent l'intégration MQTT, reliée au broker où Frigate publie. Les téléphones choisis reçoivent les alertes une fois celle-ci configurée et Netvue Bridge rechargé.",
-      "alert_hours_incomplete": "Donner l'heure de début et l'heure de fin, ou aucune des deux."
-    }
-  },
   "selector": {
-    "alert_objects": {
-      "options": {
-        "person": "Personne",
-        "car": "Voiture",
-        "dog": "Chien",
-        "cat": "Chat"
-      }
-    },
-    "alert_url": {
-      "options": {
-        "clip": "Vidéo de l'alerte"
-      }
-    },
     "quality": {
       "options": {
         "hd": "HD (1080p)",

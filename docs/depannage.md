@@ -177,8 +177,8 @@ Frigate n'a pas décrit la personne : l'événement n'a pas de description dans
 Frigate (**Explorer**). Avec `send_triggers.tracked_object_end: false`, une
 personne n'est décrite qu'après 10 images en mouvement ; un passage court
 n'est donc jamais décrit. Mettre `tracked_object_end: true` (configuration
-recommandée dans [Frigate](./frigate.md)) et garder une **Attente de la
-description de l'IA** d'environ 30 s.
+recommandée dans [Frigate](./frigate.md#descriptions-par-ia-facultatif)) et
+laisser BP2 attendre la description (`wait_for_ai`).
 
 ### Frigate redémarre en boucle
 

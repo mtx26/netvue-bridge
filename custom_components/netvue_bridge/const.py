@@ -22,9 +22,6 @@ CONF_TURN_API_TOKEN = "turn_api_token"
 CONF_URL = "url"
 CONF_API_TOKEN = "api_token"
 UPDATE_INTERVAL = 30
-# Bridge option: Frigate labels alerted, of any review severity, and checked by
-# Frigate's AI; empty or absent means no filter.
-CONF_ALERT_OBJECTS = "alert_objects"
 # Camera option: Frigate gets the camera (absent: yes). Frigate's bookkeeping:
 # the camera was offered to Frigate, under this name.
 CONF_FRIGATE = "frigate"

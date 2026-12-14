@@ -160,9 +160,12 @@ Bridge never writes them. There are three paths:
 | Local model (Ollama) | Nothing | Descriptions; false-alert and delivery verdicts if the model follows the JSON schema (`runtime_options.format`) |
 | Remote provider (Gemini, OpenAI, Azure) | Snapshots of each described object | The same, with `response_json_schema` (Gemini) or `response_format` (OpenAI/Azure) |
 
-The alerts read the fields `description`, one boolean per object label (for
-example `person`) and `delivery`. A plain-text answer is shown as is, with
-no verdict. Examples: [frigate.md](../frigate.md) (French; the YAML blocks
+Netvue Bridge sends no notification (since 0.23.0): phone alerts come from
+the BP2 "Frigate Smart Notifications" blueprint of
+[`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints), alone or
+with BP1, which marks false positives. The blueprints read the fields
+`description`, one boolean per object label (for example `person`) and
+`delivery`. Examples: [frigate.md](../frigate.md) (French; the YAML blocks
 are the same in any language).
 
 ## Troubleshooting
@@ -238,8 +241,8 @@ includes TURN and the HA OS app.
 - **From Netvue Local (0.21.0 and earlier)**: back up Home Assistant, update
   in HACS, restart, then **Add integration → Netvue Bridge**. The wizard
   migrates the Netvue Local entry for good: cameras, devices, entity ids,
-  names, alert options and TURN are kept, and so are automations and
-  dashboards. A copy of the old entry, TURN key included, stays in
+  names and TURN are kept (not the alert options: set up BP2), and so are
+  automations and dashboards. A copy of the old entry, TURN key included, stays in
   `.storage/netvue_bridge.migration`: delete it after changing that key. An interrupted migration resumes at the next
   start. Then delete the old `custom_components/netvue_local` folder.
   Do not uninstall the old version in HACS before the migration. Before the

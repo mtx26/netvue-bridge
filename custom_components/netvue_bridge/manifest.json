@@ -3,8 +3,6 @@
   "name": "Netvue Bridge",
   "after_dependencies": [
     "go2rtc",
-    "logbook",
-    "lovelace",
     "mqtt"
   ],
   "codeowners": [
@@ -20,5 +18,5 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/mtx26/netvue-bridge/issues",
   "single_config_entry": true,
-  "version": "0.22.0"
+  "version": "0.23.0"
 }

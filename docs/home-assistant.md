@@ -26,7 +26,7 @@ chacune.
 | Action | Où | Effet |
 |---|---|---|
 | Ajouter | Page de l'intégration → **Ajouter une caméra** | Recherche LAN par le pont, liste des caméras trouvées non configurées ; saisie libre d'une IPv4 privée possible ; un nom. La session démarre aussitôt |
-| Renommer, changer l'IPv4 ou la qualité | ⋮ de la caméra → **Reconfigurer** (renommer aussi depuis la page de l'appareil, dont le nom l'emporte alors) | Le nouveau nom va aux alertes et au nom affiché dans Frigate. Changer l'IPv4 arrête l'ancienne session et démarre la nouvelle, sous le même nom de flux : Frigate n'a rien à changer. Changer la qualité redémarre la session (voir ci-dessous) |
+| Renommer, changer l'IPv4 ou la qualité | ⋮ de la caméra → **Reconfigurer** (renommer aussi depuis la page de l'appareil, dont le nom l'emporte alors) | Le nouveau nom va au nom affiché dans Frigate. Changer l'IPv4 arrête l'ancienne session et démarre la nouvelle, sous le même nom de flux : Frigate n'a rien à changer. Changer la qualité redémarre la session (voir ci-dessous) |
 | Supprimer | ⋮ de la caméra → **Supprimer** | Entités et appareil retirés, session du pont arrêtée |
 | Modifier ou désactiver TURN | ⋮ de l'entrée Netvue Bridge → **Reconfigurer** | ID de clé vide = TURN désactivé ; jeton vide = jeton enregistré conservé, pour le même pont seulement |
 | Changer de pont | ⋮ de l'entrée Netvue Bridge → **Reconfigurer → Connexion au pont** | Caméras, entités et noms de flux gardés ; sessions arrêtées sur l'ancien pont ; jetons API et TURN à ressaisir ([installation](./installation.md#variante--home-assistant-sur-une-autre-machine)) |
@@ -199,11 +199,9 @@ n'est pas démontré et les messages vocaux préenregistrés ne sont pas prévus
 
 ## Exemple : alerte « caméra indisponible »
 
-Netvue Bridge notifie déjà les téléphones choisis pour les alertes Frigate quand le flux
-reste coupé 5 minutes (voir [Frigate](./frigate.md#ordre-des-vérifications)).
-Pour un autre délai ou un autre service, le capteur **Caméra indisponible**
-sert directement de déclencheur. Un délai évite les fausses alertes pendant
-une reconnexion courte :
+Netvue Bridge n'envoie aucune notification (depuis 0.23.0). Le capteur
+**Caméra indisponible** sert directement de déclencheur. Un délai évite les
+fausses alertes pendant une reconnexion courte :
 
 ```yaml
 alias: Alerte caméra Entrée indisponible
@@ -243,7 +241,7 @@ action ; chaque réparation disparaît d'elle-même une fois le problème régl�
 
 Un pont injoignable n'en crée pas : un redémarrage normal du pont dure de 5 à
 40 s, et le capteur **Diagnostic caméra** (**Pont Netvue
-indisponible**) et les alertes « caméra hors ligne » le signalent déjà.
+indisponible**) et le capteur **Caméra indisponible** le signalent déjà.
 
 ## Diagnostics
 
@@ -258,8 +256,10 @@ pont sont gardés tels quels : les relire avant de partager le fichier.
 
 Ni détection d'objets, ni enregistrement, ni relecture : c'est le rôle de
 [Frigate](./frigate.md), à qui chaque caméra est proposée automatiquement.
-Netvue Bridge envoie seulement les alertes de Frigate sur les téléphones
-choisis (voir [Alertes sur les téléphones](./frigate.md#alertes-sur-les-téléphones)).
+Ni notifications : les alertes Frigate sur les téléphones se font avec le
+blueprint BP2 « Frigate Smart Notifications » de
+[`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints) (voir
+[Alertes sur les téléphones](./frigate.md#alertes-sur-les-téléphones)).
 
 ## Voir aussi
 

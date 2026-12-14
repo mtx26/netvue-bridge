@@ -6,23 +6,23 @@ camera is offered only once: one removed from Frigate later does not come back.
 
 A camera's bridge stream, named when the camera is added, never changes,
 whatever its address or name. The camera's name in Frigate, given or found, is
-kept to match Frigate's alerts, and found again by its bridge stream each time
-Frigate starts, in case the camera was renamed there. Frigate shows each camera it reads
-under its name in Home Assistant (its friendly name): the Frigate name, which its
-recordings and entities use, stays. A camera Frigate refuses has a repair until
+kept, and found again by its bridge stream each time Frigate starts, in case the
+camera was renamed there. Frigate shows each camera it reads under its name in
+Home Assistant (its friendly name): the Frigate name, which its recordings and
+entities use, stays. A camera Frigate refuses has a repair until
 it is offered: the user must act.
 
 Frigate's AI (provider, model, prompt, JSON answer) is set in Frigate alone
-(docs/frigate.md). The alerts give Frigate the AI's verdict on an object as its
-sub label. Nothing else is changed in Frigate.
+(docs/frigate.md). Nothing else is changed in Frigate.
 """
 
 import asyncio
 from collections.abc import Awaitable, Callable
 import logging
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 from aiohttp import ClientError
+from homeassistant.components import mqtt
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, issue_registry as ir
@@ -46,6 +46,9 @@ STARTUP_RETRY_DELAY = 10
 # name in Frigate.
 # Repair of a camera Frigate refused, followed by "_" and the camera subentry id.
 ISSUE_FRIGATE_REFUSED = "frigate_refused"
+# shortcut: Frigate's default MQTT topic prefix; read it from the Frigate
+# integration if someone changes it.
+AVAILABLE_TOPIC = "frigate/available"
 
 
 class FrigateError(Exception):
@@ -62,7 +65,7 @@ def frigate_name(camera: ConfigSubentry) -> str:
             or camera.data[CONF_STREAM_NAME])
 
 
-# Objects Frigate tracks on the cameras it gets, offered for the phone alerts.
+# Objects Frigate tracks on the cameras it gets.
 TRACKED_OBJECTS = ["person", "car", "dog", "cat"]
 # The camera's clock (top left) and logo (top right) change the image every
 # second; without masks, Frigate takes them for motion.
@@ -270,17 +273,22 @@ async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
             _LOGGER.warning("Frigate did not take the cameras' new names (%s)", exc)
 
 
-async def async_set_sub_label(hass: HomeAssistant, object_id: str, sub_label: str) -> None:
-    """Set the sub label of a Frigate object, tracked or ended; "" removes it."""
-    if (frigate := _frigate_entry(hass)) is None:
+async def async_listen_frigate_start(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Check the camera names again each time Frigate starts, if MQTT is set up."""
+    if not await mqtt.async_wait_for_mqtt_client(hass):
         return
-    # The id comes from MQTT: kept one path segment, it reaches no other route.
-    path = f"events/{quote(object_id, safe='')}/sub_label"
-    try:
-        async with asyncio.timeout(REQUEST_TIMEOUT):
-            await _requester(hass, frigate)("POST", path, json={"subLabel": sub_label})
-    except (ClientError, TimeoutError, ValueError, FrigateError) as exc:
-        _LOGGER.warning("Frigate did not take the sub label of object %s (%s)", object_id, exc)
+
+    @callback
+    def frigate_available(message: mqtt.ReceiveMessage) -> None:
+        # Renaming a camera in Frigate restarts it; the retained message also
+        # covers a rename while Home Assistant was stopped, and each load of the
+        # entry.
+        if message.payload == "online":
+            # In the background: unloading the entry cancels its retries.
+            entry.async_create_background_task(hass, async_sync_frigate(hass, entry),
+                                               f"{DOMAIN}_frigate_sync")
+
+    entry.async_on_unload(await mqtt.async_subscribe(hass, AVAILABLE_TOPIC, frigate_available))
 
 
 @callback

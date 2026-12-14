@@ -1,18 +1,15 @@
 """Adding Netvue cameras to Frigate, against a fake Frigate API."""
 
-from types import MappingProxyType
-from unittest.mock import patch
+from types import MappingProxyType, SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.helpers import device_registry as dr, issue_registry as ir
 
 from custom_components.netvue_bridge import frigate
-from custom_components.netvue_bridge.alerts import alert_notification
-from custom_components.netvue_bridge.frigate import (
-    async_add_to_frigate, async_set_sub_label, async_sync_frigate)
+from custom_components.netvue_bridge.frigate import async_add_to_frigate, async_sync_frigate
 from harness import HOST, STREAM_NAME, HassTestCase
-from test_alerts import review
 from test_integration import _translated
 
 STREAM_URL = f"rtsp://127.0.0.1:8554/{STREAM_NAME}"
@@ -96,17 +93,16 @@ class FrigateTests(HassTestCase):
         await self.hass.async_block_till_done()
         self.assertEqual(self.frigate.requests, [])
 
-    async def test_alerts_follow_the_frigate_name_after_a_rename_in_home_assistant(self):
+    async def test_a_camera_renamed_in_home_assistant_keeps_its_frigate_name(self):
         await self.add_frigate_entry()
         cam = await self.create_entry(name="Entrée")
         subentry = cam.entry.subentries[cam.id]
         self.assertEqual(subentry.data["frigate_camera"], "entree")
         self.hass.config_entries.async_update_subentry(cam.entry, subentry, title="Porte")
         await self.hass.async_block_till_done()
-        self.assertEqual(alert_notification(self.hass, cam.entry, review("entree"))["title"], "Porte")
-        self.assertIsNone(alert_notification(self.hass, cam.entry, review("porte")))
+        self.assertEqual(cam.entry.subentries[cam.id].data["frigate_camera"], "entree")
 
-    async def test_alerts_follow_a_camera_renamed_in_frigate(self):
+    async def test_a_camera_renamed_in_frigate_is_found_again(self):
         await self.add_frigate_entry()
         cam = await self.create_entry(name="Entrée")
         self.frigate.config = {"cameras": {"porte": {"ffmpeg": {"inputs": [
@@ -116,7 +112,6 @@ class FrigateTests(HassTestCase):
         with patch.object(frigate, "STARTUP_RETRY_DELAY", 0):
             await async_sync_frigate(self.hass, cam.entry)
         self.assertEqual(cam.entry.subentries[cam.id].data["frigate_camera"], "porte")
-        self.assertEqual(alert_notification(self.hass, cam.entry, review("porte"))["title"], "Entrée")
         # A camera Frigate no longer reads keeps its name.
         self.frigate.config = {"cameras": {}, "go2rtc": {}}
         await async_sync_frigate(self.hass, cam.entry)
@@ -169,8 +164,6 @@ class FrigateTests(HassTestCase):
         devices.async_update_device(device.id, name_by_user="Portail")
         await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(self.changes(), [renamed("Portail")])
-        self.assertEqual(
-            alert_notification(self.hass, cam.entry, review("entree"))["title"], "Portail")
         # Another change of the device leaves Frigate alone.
         self.frigate.requests.clear()
         devices.async_update_device(device.id, sw_version="2")
@@ -212,9 +205,6 @@ class FrigateTests(HassTestCase):
                 data = cam.entry.subentries[cam.id].data
                 self.assertEqual((data["frigate_offered"], data["frigate_camera"]),
                                  (True, "porch"))
-                self.assertEqual(alert_notification(self.hass, cam.entry, review("porch"))["title"],
-                                 "Garage")
-                self.assertIsNone(alert_notification(self.hass, cam.entry, review("garage")))
                 await self.remove(cam)
 
     async def test_name_taken_in_frigate_is_not_overwritten(self):
@@ -314,10 +304,39 @@ class FrigateTests(HassTestCase):
         }
         self.frigate.requests.clear()
         await async_sync_frigate(self.hass, cam.entry)
-        # Nor when the alert objects change.
-        self.hass.config_entries.async_update_entry(cam.entry, options={"alert_objects": ["person"]})
-        await self.hass.async_block_till_done()
         self.assertEqual(self.changes(), [])
+
+    async def test_frigate_starting_checks_the_camera_names_again(self):
+        listeners = []
+
+        async def subscribe(_hass, topic, listener):
+            listeners.append((topic, listener))
+            return lambda: listeners.remove((topic, listener))
+
+        with (patch.object(frigate.mqtt, "async_wait_for_mqtt_client", AsyncMock(return_value=True)),
+              patch.object(frigate.mqtt, "async_subscribe", subscribe),
+              patch.object(frigate, "async_sync_frigate", AsyncMock()) as follow):
+            cam = await self.create_entry(name="Garage")
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+            # Only Frigate's start: neither its reviews nor its objects.
+            (topic, listener), = listeners
+            self.assertEqual(topic, "frigate/available")
+            listener(SimpleNamespace(payload="offline"))
+            follow.assert_not_called()
+            listener(SimpleNamespace(payload="online"))
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+            follow.assert_awaited_once_with(self.hass, cam.entry)
+            await self.hass.config_entries.async_unload(cam.entry.entry_id)
+        self.assertEqual(listeners, [])
+
+    async def test_without_mqtt_frigate_starts_are_not_followed(self):
+        subscribe = AsyncMock()
+        with (patch.object(frigate.mqtt, "async_wait_for_mqtt_client", AsyncMock(return_value=False)),
+              patch.object(frigate.mqtt, "async_subscribe", subscribe)):
+            cam = await self.create_entry(name="Garage")
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+        subscribe.assert_not_called()
+        self.assertIs(cam.entry.state, config_entries.ConfigEntryState.LOADED)
 
     async def test_without_enabled_frigate_nothing_is_requested(self):
         frigate = await self.add_frigate_entry()
@@ -405,26 +424,6 @@ class FrigateTests(HassTestCase):
         await self.hass.async_block_till_done()
         self.assertEqual(self.bridge.cameras[HOST]["frigate"]["mode"], "")
 
-    async def test_a_sub_label_frigate_does_not_take_is_only_logged(self):
-        await async_set_sub_label(self.hass, "a", "fausse alerte")  # Frigate not installed
-        await self.add_frigate_entry()
-        self.frigate.status = 404  # an object Frigate no longer has
-        with self.assertLogs(frigate.__name__, "WARNING") as logs:
-            await async_set_sub_label(self.hass, "a", "fausse alerte")
-            await self.frigate.stop()
-            await async_set_sub_label(self.hass, "b", "")
-        self.assertEqual(len(logs.records), 2)
-        self.assertEqual([request[:3] for request in self.frigate.requests],
-                         [("POST", "events/a/sub_label", {"subLabel": "fausse alerte"})])
-
-    async def test_an_object_id_stays_one_segment_of_the_sub_label_path(self):
-        # It comes from MQTT: it must not reach another admin route of Frigate.
-        await self.add_frigate_entry()
-        await async_set_sub_label(self.hass, "../restart?", "fausse alerte")
-        (method, path, body, query), = self.frigate.requests
-        self.assertEqual((method, path, body, query),
-                         ("POST", "events/../restart?/sub_label", {"subLabel": "fausse alerte"}, {}))
-
     async def test_a_camera_moved_to_a_new_address_keeps_its_frigate_stream(self):
         await self.add_frigate_entry()
         cam = await self.create_entry(name="Entrée")
@@ -437,7 +436,7 @@ class FrigateTests(HassTestCase):
         # Frigate reads the same bridge stream, now from the new address.
         self.assertEqual(self.frigate.requests, [])
         self.assertEqual(self.bridge.cameras["192.168.10.9"]["rtsp_url"], STREAM_URL)
-        self.assertEqual(alert_notification(self.hass, cam.entry, review("entree"))["title"], "Entrée")
+        self.assertEqual(cam.entry.subentries[cam.id].data["frigate_camera"], "entree")
 
     async def test_camera_offered_before_names_were_stored_gets_its_name_from_frigate(self):
         await self.add_frigate_entry()
