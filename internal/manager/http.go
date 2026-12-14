@@ -21,7 +21,7 @@ import (
 )
 
 // Version identifies the build; the image sets it with
-// -ldflags "-X github.com/mtx26/netvue-bridge/internal/manager.Version=<commit>".
+// -ldflags "-X github.com/mtx26/netvue-bridge/internal/manager.Version=<X.Y.Z or commit>".
 var Version = "dev"
 
 // revision rises with every change to the bridge's code (checked by CI): Home

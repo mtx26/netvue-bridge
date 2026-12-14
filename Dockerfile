@@ -7,7 +7,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-# The CI passes the commit; GET /api/v1/status reports it.
+# The CI passes X.Y.Z for a release, else the commit; GET /api/v1/status reports it.
 ARG VERSION=dev
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH \
     go build -trimpath -buildvcs=false \

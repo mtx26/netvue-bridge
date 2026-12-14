@@ -141,8 +141,8 @@ HA, intégration Frigate puis, au choix, alertes sur les téléphones.
 
 - **Pont et Frigate** : `latest` ne met pas à jour une stack déjà déployée.
   Dans Portainer, mettre à jour la stack en activant **Re-pull image**. Pour
-  figer une version, utiliser comme `NETVUE_BRIDGE_IMAGE` le digest indiqué
-  dans le résumé du workflow de publication.
+  figer une version, donner à `NETVUE_BRIDGE_IMAGE` un tag `X.Y.Z` (ou le
+  digest du résumé du workflow de publication).
 - **Netvue Local** : mettre à jour dans HACS puis redémarrer Home Assistant.
 - Mettre à jour la stack et l'intégration ensemble quand les notes de version
   le demandent.
@@ -187,9 +187,51 @@ jeton TURN enregistré dans HA. Deux cas demandent une action :
 
 ## Versions et vérification
 
-Le [workflow CI](../.github/workflows/ci.yml) teste le Go et l'intégration HA,
-puis publie sur `main` l'image `latest` et le tag `sha-<commit>`. HACS suit la
-branche par défaut, ou une release GitHub si elle existe.
+Le [workflow CI](../.github/workflows/ci.yml) teste le Go et l'intégration HA
+avant toute publication de `ghcr.io/mtx26/netvue-bridge-go` (amd64 et arm64).
+Il y a deux canaux.
+
+| Canal | Déclencheur | Tags d'image | Version du pont (`/api/v1/status`) | Netvue Local (HACS) |
+|---|---|---|---|---|
+| **Stable** | Tag `vX.Y.Z` sur un commit de `main`, égal à la version du manifeste | `X.Y.Z`, et `latest` s'il n'existe pas de version plus haute | `X.Y.Z` | Release GitHub `vX.Y.Z`, créée par la CI après l'image |
+| **Développement** | Push sur `main` | `edge`, `sha-<commit>` | `<commit>` | Branche par défaut, si HACS est réglé dessus |
+
+Une PR ou un échec des tests ne publient rien. Un tag invalide non plus, et
+son exécution CI échoue.
+
+Pour **livrer** une version :
+
+1. Monter la version du manifeste sur `main`.
+2. Pousser le tag `vX.Y.Z`.
+
+La CI publie alors l'image et la release.
+
+**Compatibilité** : le pont et l'intégration de la même version `X.Y.Z`. Un
+pont plus récent fonctionne aussi. Un pont plus ancien que l'intégration
+déclenche la réparation « pont trop ancien » (révision du pont).
+
+**Transition** : avant le canal stable, `latest` suivait `main`. Une
+installation sur `latest` garde la dernière image de `main` jusqu'à la
+première release, puis suit les versions stables. Pour rester sur le canal
+de développement, donner `…:edge` à `NETVUE_BRIDGE_IMAGE`.
+
+**Revenir à une version** :
+
+- Pont :
+  - `NETVUE_BRIDGE_IMAGE=ghcr.io/mtx26/netvue-bridge-go:X.Y.Z` ;
+  - pour une version antérieure au canal stable : `…:sha-<commit du tag>` ;
+  - puis mettre à jour la stack.
+- Intégration : dans HACS, **Retélécharger** et choisir la version, puis
+  redémarrer HA.
+- Un tag `X.Y.Z` désigne une version, mais seul le digest (`@sha256:…`) fige
+  exactement une image.
+- Avant de déployer, vérifier la version d'une image téléchargée
+  (`docker pull`). Ce label est posé par la CI à partir de la première
+  release stable :
+
+  ```sh
+  docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' <image>
+  ```
 
 Pour vérifier le rendu de la stack sans rien déployer, depuis la racine du
 dépôt :

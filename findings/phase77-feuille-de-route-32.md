@@ -174,6 +174,34 @@ sans Frigate ni MQTT ; rechargement, redémarrage du pont, migration relancée).
 - Limites : pages détaillées non traduites ; guide non suivi sur une
   installation vierge.
 
+## #28 — Canaux stable et développement
+
+- Contre-analyse indépendante :
+  - tout reste dans `ci.yml` ;
+  - `main` ne publie plus `latest` ;
+  - un tag ne publie pas `sha-<commit>`, pour éviter une course avec `main` ;
+  - pas de tag mobile `X.Y` ;
+  - la version vaut `X.Y.Z`, sans `v` ;
+  - la release est créée par la CI après l'image : HACS ne propose jamais une
+    version dont l'image manque.
+- `scripts/ci/image_tags.py` vérifie le tag avant la connexion au registre :
+  semver strict, égal au manifeste, commit ancêtre de `origin/main`.
+- Le job `release` a seul `contents: write`.
+- Tests : `tests/test_image_tags.py` couvre main, un tag valide, des tags
+  invalides, un tag différent du manifeste, un tag hors de main et une PR,
+  ainsi que les dépendances et droits des jobs `publish` et `release`.
+  actionlint passe.
+- Limites :
+  - aucun déclenchement réel ;
+  - il reste deux décisions à l'utilisateur : protéger les tags `v*` et quand
+    taguer `v0.22.0` (Q5) ;
+  - le comportement de HACS face à un tag sans release n'est pas vérifié.
+- Revue indépendante sans point bloquant. Corrections faites :
+  - `latest` n'est jamais rendu à une version plus ancienne (cas d'une
+    relance ou de deux tags) ;
+  - le déclencheur sur tag est testé ;
+  - `AGENTS.md` compte le tag parmi les publications.
+
 ## #18, #19, #20 — Compatibilité, commandes, ONVIF
 
 - #18 : [compatibility.md](../docs/compatibility.md), avec une preuve par
