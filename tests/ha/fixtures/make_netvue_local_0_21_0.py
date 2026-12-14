@@ -1,5 +1,7 @@
 """Registries of a Netvue Local 0.21.0 install (netvue_local_0_21_0.json), made
 by the real 0.21.0 code against the test harness's fake bridge, without network.
+That code sends TURN to the bridge: use the harness of v0.23.0, which answers it
+(git archive v0.23.0 tests/ha/harness.py).
 
 Usage, from the repository root, in the Home Assistant test image:
     mkdir -p /tmp/old && git archive v0.21.0 custom_components/netvue_local | tar -x -C /tmp/old

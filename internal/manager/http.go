@@ -63,8 +63,6 @@ type updateCameraRequest struct {
 func (manager *Manager) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/status", manager.handleStatus)
-	mux.HandleFunc("GET /api/v1/webrtc/config", manager.handleGetWebRTCConfig)
-	mux.HandleFunc("PUT /api/v1/webrtc/config", manager.handlePutWebRTCConfig)
 	mux.HandleFunc("POST /api/v1/discovery", manager.handleDiscovery)
 	mux.HandleFunc("POST /api/v1/cameras", manager.handleAddCamera)
 	mux.HandleFunc("GET /api/v1/cameras/{host}", manager.handleGetCamera)
@@ -73,7 +71,6 @@ func (manager *Manager) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/v1/cameras/{host}", manager.handleUpdateCamera)
 	mux.HandleFunc("DELETE /api/v1/cameras/{host}", manager.handleDeleteCamera)
 	mux.HandleFunc("GET /api/v1/cameras/{host}/live.mp4", manager.handleLive)
-	mux.HandleFunc("GET /api/v1/webrtc/ice", manager.handleWebRTCICE)
 	return mux
 }
 
@@ -127,68 +124,6 @@ func decodeJSONRequest(w http.ResponseWriter, r *http.Request, request any, inva
 		return false
 	}
 	return true
-}
-
-type webRTCConfigResponse struct {
-	Enabled         bool   `json:"enabled"`
-	KeyID           string `json:"key_id"`
-	TokenConfigured bool   `json:"token_configured"`
-}
-
-func turnResponse(settings turnSettings) webRTCConfigResponse {
-	return webRTCConfigResponse{
-		Enabled: settings.Enabled, KeyID: settings.KeyID, TokenConfigured: settings.Token != "",
-	}
-}
-
-func (manager *Manager) handleGetWebRTCConfig(w http.ResponseWriter, _ *http.Request) {
-	turn := manager.turn
-	turn.mu.Lock()
-	settings := turnSettings{Enabled: !turn.disabled, KeyID: turn.keyID, Token: turn.token}
-	turn.mu.Unlock()
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, turnResponse(settings))
-}
-
-func (manager *Manager) handlePutWebRTCConfig(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Enabled *bool   `json:"enabled"`
-		KeyID   *string `json:"key_id"`
-		Token   *string `json:"api_token"`
-	}
-	if !decodeJSONRequest(w, r, &request, "invalid settings request") {
-		return
-	}
-	if request.Enabled == nil && request.KeyID == nil && request.Token == nil {
-		writeAPIError(w, http.StatusBadRequest, "no settings provided")
-		return
-	}
-	// Applied in memory: the environment configuration returns on restart.
-	turn := manager.turn
-	turn.mu.Lock()
-	current := turnSettings{Enabled: !turn.disabled, KeyID: turn.keyID, Token: turn.token}
-	if request.Enabled != nil {
-		current.Enabled = *request.Enabled
-	}
-	if request.KeyID != nil {
-		current.KeyID = *request.KeyID
-	}
-	if request.Token != nil {
-		current.Token = *request.Token
-	}
-	if !validTURNSettings(current) {
-		turn.mu.Unlock()
-		writeAPIError(w, http.StatusBadRequest, "invalid TURN settings")
-		return
-	}
-	// HA re-sends unchanged settings at each start: keep the cached credentials then.
-	if current != (turnSettings{Enabled: !turn.disabled, KeyID: turn.keyID, Token: turn.token}) {
-		turn.disabled, turn.keyID, turn.token = !current.Enabled, current.KeyID, current.Token
-		turn.servers, turn.expires, turn.retry = nil, time.Time{}, time.Time{}
-	}
-	turn.mu.Unlock()
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, turnResponse(current))
 }
 
 func (manager *Manager) handleAddCamera(w http.ResponseWriter, r *http.Request) {

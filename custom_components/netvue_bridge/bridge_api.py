@@ -284,15 +284,6 @@ async def async_delete_camera(
                         address=address, ok=(200, 404))
 
 
-async def async_set_turn(
-    hass: HomeAssistant, key_id: str, api_token: str, address: BridgeAddress | None = None
-) -> None:
-    """Send the TURN settings, which the bridge keeps in memory only."""
-    await async_request(hass, "PUT", "webrtc/config", address=address, json={
-        "enabled": bool(key_id and api_token), "key_id": key_id, "api_token": api_token,
-    })
-
-
 async def async_discover_cameras(hass: HomeAssistant) -> dict[str, str | None]:
     """Serial number (None if not given) of each camera found by a LAN discovery scan
     of the bridge, by address; no session is started."""

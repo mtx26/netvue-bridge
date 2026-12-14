@@ -215,7 +215,7 @@ def _coordinator(data: CameraData | None = None, **attributes) -> SimpleNamespac
     return SimpleNamespace(
         cameras={"cam": CameraSettings("Test", "192.168.10.2", "hd", "netvue_192_168_10_2", True)},
         data={"cam": data} if data else {},
-        last_update_success=True, turn=None, device_info=lambda _id: None,
+        last_update_success=True, device_info=lambda _id: None,
         stream_url=stream_url_from_name, **attributes)
 
 

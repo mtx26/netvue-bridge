@@ -1,7 +1,6 @@
 """Netvue Bridge: Home Assistant side of the local Netvue bridge.
 
-One config entry stands for the bridge (with the optional Cloudflare TURN key);
-each camera of the bridge is one of its config subentries.
+One config entry stands for the bridge; each camera of the bridge is one of its config subentries.
 """
 
 import logging
@@ -12,11 +11,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 
-from .bridge_api import BridgeError, async_delete_camera
+from .bridge_api import BridgeError, async_delete_camera, async_get_status
 from .const import CONF_STREAM_NAME, DOMAIN
-from .coordinator import NetvueCoordinator, async_apply_turn, entry_settings
+from .coordinator import NetvueCoordinator, entry_settings
 from .frigate import async_add_to_frigate, async_listen_frigate_start, async_listen_renames
-from .migration import MigrationConflict, async_finish as async_finish_migration, without_alerts
+from .migration import (
+    MigrationConflict, async_finish as async_finish_migration, without_alerts, without_turn,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -28,6 +29,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Options of the phone alerts, removed in 0.23, go at the first setup.
     if (options := without_alerts(entry.options)) != entry.options:
         hass.config_entries.async_update_entry(entry, options=options)
+    # So does the TURN key, removed in 0.24.
+    if (data := without_turn(entry.data)) != entry.data:
+        hass.config_entries.async_update_entry(entry, data=data)
     # Before the entities load: they take over those of Netvue Local.
     try:
         await async_finish_migration(hass, entry)
@@ -40,7 +44,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             translation_placeholders={"error": str(exc) if conflict else type(exc).__name__},
         ) from exc
     try:
-        await async_apply_turn(hass, entry)
+        await async_get_status(hass)
     except BridgeError as exc:
         raise ConfigEntryNotReady(
             translation_domain=DOMAIN, translation_key="bridge_unavailable",
@@ -78,7 +82,7 @@ async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
             await async_delete_camera(hass, camera.host)
         except BridgeError as exc:
             _LOGGER.warning("Unable to remove camera %s from the bridge: %s", camera.title, exc)
-    # Adding, changing or removing a camera, or changing TURN, reloads the entry.
+    # Adding, changing or removing a camera, or changing the connection, reloads the entry.
     if entry_settings(entry) != coordinator.settings:
         hass.config_entries.async_schedule_reload(entry.entry_id)
 

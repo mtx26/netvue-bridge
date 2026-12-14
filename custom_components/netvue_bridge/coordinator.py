@@ -15,17 +15,15 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpda
 
 from .bridge_api import (
     BRIDGE_REVISION, BridgeError, BridgeStatus, CameraMetadata, SessionStatus, async_add_camera,
-    async_delete_camera, async_discover_cameras, async_get_status, async_set_turn,
-    async_update_camera, bridge_address, parse_camera, stream_url,
+    async_delete_camera, async_discover_cameras, async_get_status, async_update_camera, bridge_address, parse_camera, stream_url,
 )
 from .const import (
     BRIDGE_TITLE, CONF_BRIDGE_ID, CONF_FRIGATE, CONF_FRIGATE_CAMERA, CONF_FRIGATE_OFFERED,
     CONF_HOST, ISSUE_FRIGATE_CONFLICT, CONF_QUALITY, CONF_SERIAL, CONF_STREAM_NAME,
-    CONF_TURN_API_TOKEN, CONF_TURN_KEY_ID, DOMAIN, QUALITY_HD, QUALITY_SD, SUBENTRY_CAMERA,
+    DOMAIN, QUALITY_HD, QUALITY_SD, SUBENTRY_CAMERA,
     UPDATE_INTERVAL,
 )
 from .rtsp import async_probe_stream
-from .turn import UNAVAILABLE, TurnCredentials, async_get_turn_credentials
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -49,7 +47,7 @@ class CameraSettings(NamedTuple):
 
 
 def entry_settings(entry: ConfigEntry) -> tuple[dict, dict[str, CameraSettings]]:
-    """What a reload applies: TURN and the cameras, not Frigate's bookkeeping nor
+    """What a reload applies: the connection and the cameras, not Frigate's bookkeeping nor
     the bridge's instance id."""
     return {key: value for key, value in entry.data.items() if key != CONF_BRIDGE_ID}, {
         subentry_id: CameraSettings(subentry.title, subentry.data[CONF_HOST],
@@ -83,13 +81,8 @@ def bridge_quality(camera: Mapping) -> str:
     return QUALITY_SD if camera.get("quality") == QUALITY_SD else QUALITY_HD
 
 
-async def async_apply_turn(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    await async_set_turn(
-        hass, entry.data.get(CONF_TURN_KEY_ID, ""), entry.data.get(CONF_TURN_API_TOKEN, ""))
-
-
 class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
-    """The bridge holds the cameras; Home Assistant follows it and holds TURN.
+    """The bridge holds the cameras; Home Assistant follows it.
 
     A camera is a subentry, known by its bridge stream, which never changes.
     Each update reads the bridge: a camera added there gets a subentry, one
@@ -100,8 +93,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
     back. A bridge with another instance id (another bridge, or one that lost
     its data) first gets the cameras of Home Assistant back: it is followed
     once it has them all, and nothing is removed or added until then. A bridge
-    older than this list is only read. The update then sends TURN again to a
-    bridge without it and probes every RTSP stream. A failed session is only
+    older than this list is only read. The update then probes every RTSP stream. A failed session is only
     reported: the bridge retries it itself.
 
     A camera is known by the serial number the bridge reads from it. One that
@@ -119,7 +111,6 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         # By camera subentry id, as loaded: a camera removed since stays until the
         # reload its removal schedules.
         self.cameras = self.settings[1]
-        self.turn: TurnCredentials | None = None
         self.bridge_version: str | None = None
         self.frigate_link = False
         self.address = bridge_address(hass, entry.data)
@@ -128,10 +119,6 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         self.bridge_device_id: str | None = None
         self._device_metadata: dict[str, dict[str, str]] = {}
         self._bridge_error: str | None = None
-        self._turn_unavailable = False
-        # TURN sent again since the bridge last had it: a refusing bridge is not
-        # asked again.
-        self._turn_resent = False
         self._next_search = 0.0
         # Streams of the cameras removed since the load, in the bridge or in Home
         # Assistant: not deleted from the bridge again, nor added back to Home
@@ -383,32 +370,6 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         self.hass.config_entries.async_update_subentry(
             self.config_entry, subentry, data={**subentry.data, CONF_HOST: host})
 
-    async def _async_update_turn(self) -> None:
-        try:
-            turn = await async_get_turn_credentials(self.hass)
-            if turn is not None:
-                self._turn_resent = False
-            elif self.config_entry.data.get(CONF_TURN_API_TOKEN) and not self._turn_resent:
-                _LOGGER.info("The Netvue bridge has lost its TURN settings; sending them again")
-                try:
-                    await async_apply_turn(self.hass, self.config_entry)
-                except BridgeError as exc:
-                    # A refusal is not repeated; an unreachable bridge is retried.
-                    self._turn_resent = exc.status is not None and exc.status < 500
-                    raise
-                self._turn_resent = True
-                turn = await async_get_turn_credentials(self.hass)
-        except BridgeError:
-            turn = UNAVAILABLE
-        if turn is None or turn.usable():
-            if self._turn_unavailable and turn is not None:
-                _LOGGER.info("Netvue TURN credentials are available again")
-            self.turn, self._turn_unavailable = turn, False
-        elif not self._turn_unavailable:
-            # Credentials still valid stay offered until they expire.
-            _LOGGER.warning("Netvue TURN credentials are unavailable; only direct WebRTC may work")
-            self._turn_unavailable = True
-
     async def _async_update_data(self) -> dict[str, CameraData]:
         sessions: dict[str, SessionStatus] = {}
         errors: dict[str, str] = {}
@@ -457,7 +418,6 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 except BridgeError as exc:
                     errors[subentry_id] = str(exc)
             lost = self._lost_cameras(sessions)
-            await self._async_update_turn()
             if not outdated:
                 await self._async_follow(lost)
         # The RTSP probe does not need the bridge API: a live stream stays visible.

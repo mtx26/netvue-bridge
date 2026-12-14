@@ -11,7 +11,6 @@ or production Home Assistant is involved.
 import asyncio
 import json
 import os
-import re
 import socket
 import tempfile
 import unittest
@@ -59,9 +58,6 @@ class FakeBridge:
         self.status_override: int | None = None
         # Bearer token the bridge requires, as with NETVUE_API_TOKEN_FILE.
         self.api_token: str | None = None
-        self.turn_response: dict | None = None
-        self.turn_refused = False  # TURN settings answered HTTP 400
-        self.turn_errors = 0  # next TURN settings answered HTTP 503
         # Fields of GET /status naming the bridge; {} for a bridge older than them.
         self.version = {"version": "dev", "revision": bridge_api.BRIDGE_REVISION}
         # NETVUE_FRIGATE_URL set: the bridge links Frigate, as Manager.syncFrigate
@@ -89,8 +85,6 @@ class FakeBridge:
         base = "/api/v1/cameras"
         app.router.add_get("/api/v1/status", self._status)
         app.router.add_post("/api/v1/discovery", self._discovery)
-        app.router.add_get("/api/v1/webrtc/ice", self._ice)
-        app.router.add_route("*", "/api/v1/webrtc/config", self._webrtc_config)
         app.router.add_post(base, self._create)
         app.router.add_get(base + "/{host}", self._get)
         app.router.add_post(base + "/{host}/start", self._start)
@@ -103,14 +97,12 @@ class FakeBridge:
 
     def restart(self) -> None:
         """Simulate a bridge restart: it starts the cameras of its cameras file again
-        (address, stream name, quality, name, Frigate link), but loses TURN, kept in
-        memory only."""
+        (address, stream name, quality, name, Frigate link)."""
         self.cameras = {
             host: {key: camera[key] for key in ("host", "stream_name", "quality", "rtsp_url",
                                                 "name", "frigate") if key in camera}
             | {"state": "supervising"}
             for host, camera in self.cameras.items()}
-        self.webrtc_config = {"enabled": False, "key_id": "", "token_configured": False}
 
     async def stop(self) -> None:
         """Make the manager unreachable (connection refused)."""
@@ -133,40 +125,6 @@ class FakeBridge:
         return self._forced(request) or web.json_response(
             {"cameras": [{"host": host} if isinstance(host, str) else host
                          for host in self.discovered]})
-
-    async def _ice(self, request):
-        if not self.webrtc_config["enabled"]:
-            return web.Response(status=204)
-        if self.turn_response is None:  # Cloudflare gave no credentials
-            return web.json_response({"error": "unavailable"}, status=503)
-        return web.json_response(self.turn_response)
-
-    async def _webrtc_config(self, request):
-        if request.method == "GET":
-            return web.json_response({
-                key: value for key, value in self.webrtc_config.items()
-                if key != "api_token"
-            })
-        if (forced := self._forced(request)) is not None:
-            return forced
-        if self.turn_errors:
-            self.turn_errors -= 1
-            return web.Response(status=503)
-        if self.turn_refused:
-            return web.json_response({"error": "invalid TURN settings"}, status=400)
-        config = {**self.webrtc_config, **await request.json()}
-        if "api_token" in config:
-            config["token_configured"] = bool(config["api_token"])
-        # Like the Go manager (validTURNSettings).
-        if ((config["key_id"] and not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", config["key_id"]))
-                or re.search(r"\s", config.get("api_token", ""))
-                or (config["enabled"] and not (config["key_id"] and config["token_configured"]))):
-            return web.json_response({"error": "invalid TURN settings"}, status=400)
-        self.webrtc_config = config
-        return web.json_response({
-            key: value for key, value in self.webrtc_config.items()
-            if key != "api_token"
-        })
 
     async def _create(self, request):
         if (forced := self._forced(request)) is not None:
@@ -378,12 +336,11 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
         self._tmp.cleanup()
 
     # -- helpers ---------------------------------------------------------
-    async def setup_bridge(self, key_id: str = "", api_token: str = ""):
+    async def setup_bridge(self):
         """Add the bridge entry through the config flow, as a user would."""
         flow = self.hass.config_entries.flow
         result = await flow.async_init(DOMAIN, context={"source": "user"})
-        result = await flow.async_configure(
-            result["flow_id"], {"turn_key_id": key_id, "turn_api_token": api_token})
+        result = await flow.async_configure(result["flow_id"], {})
         assert result["type"] == "create_entry", result
         await self.hass.async_block_till_done()
         return result["result"]

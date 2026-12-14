@@ -14,9 +14,6 @@ CONF_SERIAL = "serial_number"
 CONF_QUALITY = "quality"
 QUALITY_HD = "hd"
 QUALITY_SD = "sd"
-# Bridge entry data; TURN is on when both are set.
-CONF_TURN_KEY_ID = "turn_key_id"
-CONF_TURN_API_TOKEN = "turn_api_token"
 # Bridge entry data: the instance id of the bridge whose camera list the entry
 # follows (a bridge's status "instance_id").
 CONF_BRIDGE_ID = "bridge_id"

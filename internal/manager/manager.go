@@ -261,8 +261,7 @@ type Manager struct {
 	runSession   func(context.Context, string, string, string, string, *netvue.LiveTalkback, func(netvue.SessionEvent)) error
 	runSubStream func(context.Context, string, string, string, func(netvue.SessionEvent)) error
 	ffmpegPath   func() (string, error)
-	liveViewers  chan struct{} // web live views, each an FFmpeg process
-	turn         *cloudflareTURN
+	liveViewers  chan struct{}  // web live views, each an FFmpeg process
 	frigate      *frigateClient // nil without NETVUE_FRIGATE_URL: Frigate is never called
 	discoverLAN  func(context.Context, string) ([]netvue.DiscoveryResult, error)
 	discovered   map[string]netvue.DiscoveryResult
@@ -362,12 +361,7 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 		liveViewers:   make(chan struct{}, maxLiveViewers),
 		instanceID:    randomHex(16),
 	}
-	turn, err := cloudflareTURNFromEnv()
-	if err != nil {
-		cancel()
-		return nil, err
-	}
-	manager.turn = turn
+	var err error
 	if manager.frigate, err = frigateFromEnv(); err != nil {
 		cancel()
 		return nil, err

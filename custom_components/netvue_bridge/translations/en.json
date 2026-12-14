@@ -3,15 +3,7 @@
     "step": {
       "user": {
         "title": "Netvue Bridge",
-        "description": "Connects Home Assistant to the Netvue Bridge, on this host by default (127.0.0.1:8765); for a bridge on another host or container, open Connection. Cloudflare TURN is only needed for the live view and the microphone away from home: leave both fields empty for local use. Guide: {turn_guide}",
-        "data": {
-          "turn_key_id": "TURN key ID",
-          "turn_api_token": "TURN API token"
-        },
-        "data_description": {
-          "turn_key_id": "ID of a Cloudflare Realtime TURN key (not an SFU app nor a tunnel).",
-          "turn_api_token": "API token generated for that same key. Stored in Home Assistant, never shown."
-        },
+        "description": "Connects Home Assistant to the Netvue Bridge, on this host by default (127.0.0.1:8765); for a bridge on another host or container, open Connection. Remote access (live view and microphone away from home) is set up in Home Assistant, not here.",
         "sections": {
           "connection": {
             "name": "Connection to the bridge",
@@ -29,15 +21,7 @@
       },
       "reconfigure": {
         "title": "Netvue Bridge settings",
-        "description": "Stored TURN token: {token}; stored bridge API token: {api_token}. Leave a token empty to keep it; clear the key ID to turn TURN off.",
-        "data": {
-          "turn_key_id": "TURN key ID",
-          "turn_api_token": "TURN API token"
-        },
-        "data_description": {
-          "turn_key_id": "ID of a Cloudflare Realtime TURN key (not an SFU app nor a tunnel).",
-          "turn_api_token": "Leave empty to keep the stored token."
-        },
+        "description": "Stored bridge API token: {api_token}. Leave the token empty to keep it.",
         "sections": {
           "connection": {
             "name": "Connection to the bridge",
@@ -55,16 +39,13 @@
       },
       "migrate": {
         "title": "Migrate Netvue Local",
-        "description": "Netvue Local is installed with {cameras} camera(s). Netvue Bridge replaces it for good: the entry, cameras, devices, entity ids, names and TURN key move over; automations and dashboards keep working. A copy of the old entry is kept in `.storage/netvue_bridge.migration`; make a Home Assistant backup first. There is no way back to Netvue Local. If the migration stops on the way, Netvue Bridge resumes it at its next start."
+        "description": "Netvue Local is installed with {cameras} camera(s). Netvue Bridge replaces it for good: the entry, cameras, devices, entity ids, and names move over; automations and dashboards keep working. A copy of the old entry is kept in `.storage/netvue_bridge.migration`; make a Home Assistant backup first. There is no way back to Netvue Local. If the migration stops on the way, Netvue Bridge resumes it at its next start."
       }
     },
     "error": {
       "cannot_connect": "Cannot reach the Netvue bridge (by default 127.0.0.1:8765 on this host). Check that its service is running and, for a bridge on another host, its URL under Connection.",
       "invalid_auth": "The bridge refused the API token: copy the content of its token file under Connection.",
-      "invalid_connection": "Enter the bridge URL as http://host:port or https://host:port, without a path; the API token takes printable characters only.",
-      "turn_incomplete": "Enter both the TURN key ID and its API token, or neither. On another bridge, enter the TURN token again.",
-      "turn_invalid": "The bridge refused this TURN key ID or token (invalid characters).",
-      "turn_unavailable": "Cloudflare returned no TURN credentials: check that the token belongs to this key and that the bridge can reach rtc.live.cloudflare.com."
+      "invalid_connection": "Enter the bridge URL as http://host:port or https://host:port, without a path; the API token takes printable characters only."
     },
     "abort": {
       "single_instance_allowed": "Netvue Bridge is already configured. Add cameras from its page.",

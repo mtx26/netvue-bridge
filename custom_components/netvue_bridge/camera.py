@@ -1,8 +1,8 @@
 """Camera backed by the bridge's RTSP stream.
 
 Home Assistant's go2rtc serves live WebRTC from ``stream_source`` and relays the
-browser microphone to the bridge's RTSP backchannel; the entity only adds the
-bridge TURN servers. Thumbnails come from the 360p sub-stream while it runs.
+browser microphone to the bridge's RTSP backchannel, with Home Assistant's own
+ICE servers. Thumbnails come from the 360p sub-stream while it runs.
 """
 
 from io import BytesIO
@@ -10,13 +10,13 @@ from math import hypot
 
 from PIL import Image
 from homeassistant.components.camera import (
-    Camera, CameraEntityCapabilities, CameraEntityFeature, WebRTCClientConfiguration,
+    Camera, CameraEntityCapabilities, CameraEntityFeature,
     async_get_stream_image,
 )
 from homeassistant.components.ffmpeg import async_get_image as async_get_ffmpeg_image
 from homeassistant.components.stream import CONF_RTSP_TRANSPORT
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import NetvueCoordinator, NetvueEntity
@@ -59,14 +59,6 @@ class NetvueCamera(NetvueEntity, Camera):
         Camera.__init__(self)
         NetvueEntity.__init__(self, coordinator, subentry_id)
         self.stream_options[CONF_RTSP_TRANSPORT] = "tcp"
-
-    @callback
-    def _async_get_webrtc_client_configuration(self) -> WebRTCClientConfiguration:
-        # HA hands these servers to the browser and to go2rtc for each offer.
-        configuration = WebRTCClientConfiguration()
-        if (turn := self.coordinator.turn) is not None:
-            configuration.configuration.ice_servers.extend(turn.usable())
-        return configuration
 
     @property
     def available(self) -> bool:
