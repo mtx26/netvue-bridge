@@ -11,13 +11,9 @@ participant "Manager Go\nmanager.go" as Manager
 participant "Serveur RTSP\ndu pont" as RTSP
 
 == Installation : entrée Netvue Bridge ==
-Utilisateur -> Flow : ID de clé et jeton TURN (facultatifs)
+Utilisateur -> Flow : connexion au pont (URL et jeton, facultatifs)
 Flow -> API : GET /status (pont joignable ?)
-Flow -> API : PUT /webrtc/config
-opt TURN renseigné
-  Flow -> API : GET /webrtc/ice (Cloudflare délivre-t-il des identifiants ?)
-end
-Flow --> Utilisateur : erreur de formulaire ou entrée créée\n(TURN dans entry.data)
+Flow --> Utilisateur : erreur de formulaire ou entrée créée
 
 == Ajout d'une caméra dans HA : sous-entrée ==
 Utilisateur -> Flow : Ajouter une caméra
@@ -33,8 +29,8 @@ else accepté
 end
 
 == Chargement de l'entrée ==
-Entry -> Entry : unique_id des sous-entrées d'avant 0.24\n= nom de flux
-Entry -> API : PUT /webrtc/config (TURN de HA)
+Entry -> Entry : clés turn_* retirées ; unique_id des sous-entrées\nd'avant 0.24 = nom de flux
+Entry -> API : GET /status
 alt pont injoignable
   Entry --> Utilisateur : ConfigEntryNotReady, nouvel essai automatique
 end
@@ -51,11 +47,9 @@ loop
   else pont suivi
     Coordinator -> Entry : sous-entrée créée pour une caméra nouvelle du pont,\nretirée (appareil, entités) pour une caméra disparue,\ntitre, adresse, qualité recopiés (rien n'est renvoyé au pont)
   end
-  Coordinator -> API : PUT /webrtc/config (si le pont a perdu TURN)
   opt caméra perdue (numéro de série ailleurs)
     Coordinator -> API : POST /discovery, puis PATCH /cameras/{host} {host}
   end
-  Coordinator -> API : GET /webrtc/ice (identifiants TURN temporaires)
   Coordinator -> RTSP : DESCRIBE de chaque flux (H.264 ?)
   Coordinator --> Utilisateur : capteurs, diagnostic, caméra
 end

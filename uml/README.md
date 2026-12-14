@@ -29,6 +29,6 @@ en conditions réelles ; l'état connu est suivi dans
 - Démarrage et validation des commandes : `cmd/netvue-bridge/main.go`
 - API HTTP, cycle de vie et superviseur multi-caméra : `internal/manager/`
 - Découverte, protocole, session, vidéo, audio et supervision : `internal/netvue/`
-- Configuration, client HTTP, coordinator et TURN Home Assistant : `custom_components/netvue_bridge/`
+- Configuration, client HTTP et coordinator Home Assistant : `custom_components/netvue_bridge/`
 - Tests Go : `internal/`, `cmd/` et `tests/e2e/`
 - Tests Home Assistant : `tests/ha/` et `tests/test_home_assistant_*.py`

@@ -10,7 +10,7 @@ localement, sans cloud, dans Home Assistant et Frigate.
 |---|---|
 | [Installation](./installation.md) | Déployer la stack Portainer, installer Netvue Bridge par HACS, ajouter les caméras, mettre à jour |
 | [Utilisation dans Home Assistant](./home-assistant.md) | Gérer les caméras, comprendre les entités et le diagnostic, regarder et parler, créer une alerte |
-| [Accès distant (TURN)](./acces-distant.md) | Utiliser le micro et la vidéo hors du domicile avec Cloudflare TURN |
+| [Accès distant](./acces-distant.md) | Micro et vidéo hors du domicile : relais réglé dans Home Assistant |
 | [Frigate](./frigate.md) | Détection d'objets, enregistrement et relecture ; alertes sur les téléphones avec le blueprint BP2 de [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints) |
 | [Dépannage](./depannage.md) | Trouver la cause d'un problème à partir du symptôme, lire les journaux |
 | [English guide](./en/README.md) | Installation paths, generative AI choices and licence, in English |
@@ -37,7 +37,7 @@ Les rapports détaillés de chaque phase sont dans [findings/](../findings/).
 | [Protocole LAN Netvue](./netvue-protocol.md) | Faits établis, preuves et limites du protocole |
 | [Spécification du client LAN](./netvue-lan-client-spec.md) | De quoi reconstruire un client : enveloppe, découverte, login, LIVE, médias, micro |
 | [Commandes par fonction](./netvue-commands.md) | Ce qui marche en LAN, ce qui exige le cloud, preuves et essais à autoriser (#19) |
-| [Connexions et reconnexions](./netvue-connections-and-reconnection.md) | Délais, chien de garde, reconnexions, TURN |
+| [Connexions et reconnexions](./netvue-connections-and-reconnection.md) | Délais, chien de garde, reconnexions |
 | [Observations historiques](./observations.md) | Constats initiaux sur les caméras et pistes non démontrées |
 
 Ces pages distinguent ce qui est confirmé par l'analyse de l'application,
@@ -54,6 +54,6 @@ supposé.
 | Sous-flux `_sd` | `…_sd` : 360p sans son, lu par Frigate pour la détection |
 | Backchannel | Voie retour RTSP (norme ONVIF) par laquelle un lecteur envoie le micro à la caméra |
 | go2rtc | Serveur média intégré à Home Assistant (et à Frigate) qui lit le RTSP et le sert au navigateur en WebRTC |
-| TURN | Relais réseau (ici Cloudflare) qui transporte le média WebRTC quand le navigateur ne peut pas joindre directement le serveur |
+| TURN | Relais réseau, réglé dans Home Assistant, qui transporte le média WebRTC quand le navigateur ne peut pas joindre directement le serveur |
 | Frigate | NVR open source : détection d'objets, enregistrement, relecture |
 | Entrée Netvue Bridge | L'unique entrée de configuration de l'intégration dans HA ; chaque caméra en est une sous-entrée |

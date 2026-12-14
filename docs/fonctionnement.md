@@ -30,7 +30,7 @@ Pont Go `netvue-bridge serve`  ── une session + un superviseur par flux
 
 `internal/netvue/` contient le protocole, la vidéo, l'audio et la supervision
 (sans dépendance à HA) ; `internal/manager/` gère les sessions multi-caméra,
-l'API HTTP, le serveur RTSP, TURN et le micro.
+l'API HTTP, le serveur RTSP et le micro.
 
 ## Cycle de vie d'une caméra
 
@@ -58,9 +58,8 @@ relance tout seul, et Frigate retrouve ses flux même sans HA. On les ajoute,
 modifie ou supprime dans son interface web, par son API, ou depuis HA, qui
 appelle cette même API. L'intégration HA, facultative, suit la liste à chaque
 mise à jour : caméra ajoutée, modifiée ou retirée du pont, de même dans HA
-([détails](./home-assistant.md#organisation)). HA renvoie seulement au pont
-la configuration TURN, gardée en mémoire, et ses caméras à un pont d'une
-autre identité (volume perdu, autre pont), sans rien supprimer. HA ne relance
+([détails](./home-assistant.md#organisation)). HA renvoie ses caméras à un
+pont d'une autre identité (volume perdu, autre pont), sans rien supprimer. HA ne relance
 jamais seul une session arrêtée : c'est le rôle du bouton **Relancer la
 session du pont**.
 
@@ -87,8 +86,8 @@ Valeurs exactes : [Connexions et reconnexions](./netvue-connections-and-reconnec
 - **Vidéo** : H.264 tel que reçu, sans transcodage. **Son** : AAC (surtout
   8 kHz mono sur les caméras testées) ou PCM, publié dans le flux principal.
 - **Direct** : le go2rtc de HA lit le RTSP du pont et sert le navigateur en
-  WebRTC ; il convertit le son en Opus. L'entité caméra ajoute seulement les
-  serveurs TURN du pont à la configuration ICE.
+  WebRTC ; il convertit le son en Opus. Hors du domicile, le relais est celui
+  de HA ([Accès distant](./acces-distant.md)).
 - **Micro** : le navigateur envoie l'Opus à go2rtc, qui le relaie au
   **backchannel RTSP ONVIF** du flux principal. Le pont ouvre la parole après
   200 ms de voix, convertit l'Opus en AAC-LC/ADTS avec FFmpeg et l'envoie sur
@@ -109,8 +108,6 @@ Le pont n'écrit ni vidéo ni clé sur disque.
   publier.
 - Le protocole Netvue observé n'est pas chiffré : la clé locale envoyée au
   login peut être vue sur le LAN. Utiliser un réseau de confiance.
-- Le jeton TURN reste côté serveur (entrée HA, mémoire du pont) ; le
-  navigateur ne reçoit que des identifiants temporaires.
 - Le conteneur du pont tourne sans privilège (`cap_drop: ALL`), en lecture
   seule, avec un utilisateur non root.
 
@@ -121,7 +118,7 @@ Le pont n'écrit ni vidéo ni clé sur disque.
 | Protocole, vidéo, son, sous-flux, reconnexions | Tests synthétiques (simulateur) et essais courts sur caméras réelles |
 | Pont = caméra RTSP | En production depuis le 08/12/2026 (deux caméras) |
 | Micro par le lecteur natif HA | Validé en réel le 09/12/2026 (navigateur, iPhone, LAN) |
-| Accès distant par TURN | Validé en réel le 09/12/2026 (4G, vidéo et micro) |
+| Accès distant | Relais de HA depuis la 0.24.0 ; essai réel en 4G à faire (TURN du pont validé le 09/12/2026, retiré) |
 | Frigate | Déployé ; détection et enregistrement réels à observer |
 | Configuration HA native (0.6.0) | Testée hors ligne ; essai sur l'installation réelle à faire |
 

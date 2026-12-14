@@ -559,6 +559,25 @@ donnée privée n'est copiée.
 - Reste : mise à jour réelle (trois caméras, noms poussés, `entity_id` et
   flux inchangés), page web en navigateur, `scripts/restore-check.sh`.
 
+## #53 — TURN retiré de Netvue (0.24.0)
+
+- Constat du propriétaire (14/12, production) : le TURN du pont ne servait
+  qu'au lecteur natif de HA ; la page Caméras de Frigate ne l'a jamais
+  utilisé. Décision : retirer tout le TURN ; le relais distant de toutes les
+  caméras se règle dans HA (intégration communautaire Cloudflare TURN,
+  `web_rtc: ice_servers` ou Nabu Casa).
+- Retirés : client Cloudflare et `webrtc/config`, `webrtc/ice` du pont,
+  variables `NETVUE_CLOUDFLARE_TURN_*` ; `turn.py`, champs TURN des
+  formulaires, renvoi par le coordinateur, serveurs ICE ajoutés par la
+  caméra, traductions et tests de l'intégration. La caméra garde la
+  configuration ICE de HA (testé : un serveur enregistré dans HA arrive au
+  go2rtc).
+- Migration : `without_turn`, sur le modèle de `without_alerts`, retire les
+  clés `turn_*` au chargement et à la reprise de Netvue Local (testé).
+- Limite : HA 0.23 ne charge plus avec un pont 0.24 (son envoi TURN reçoit
+  404, entrée « non prête ») ; mettre à jour HA juste après le pont.
+- Reste : essai en 4G avant et après l'intégration Cloudflare TURN.
+
 ## Limites
 
 Aucune action externe : ni push, ni release, ni HACS réel, ni caméra, ni

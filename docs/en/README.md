@@ -69,9 +69,12 @@ and updates are in [installation.md](../installation.md).
 1. **HACS → Integrations → ⋮ → Custom repositories**: add
    `https://github.com/mtx26/netvue-bridge`, category **Integration**.
    Install **Netvue Bridge**, then restart Home Assistant.
-2. **Settings → Devices & services → Add integration → Netvue Bridge**. The
-   TURN key is optional: it is needed only for the microphone and video away
-   from home.
+2. **Settings → Devices & services → Add integration → Netvue Bridge**. For
+   the microphone and video away from home, set up a relay in Home Assistant
+   itself, for every camera (Frigate included): the community
+   [Cloudflare TURN](https://github.com/luiscast84/ha-cloudflare-turn)
+   integration, `web_rtc: ice_servers`, or Nabu Casa. Netvue has no TURN
+   setting since 0.24.0.
 3. **Add a camera**: pick one found on the LAN, or type its IPv4.
 
 Home Assistant on another machine:
@@ -193,8 +196,8 @@ cause.
 
 The cameras (`cameras.json`) and the web administrator (`admin.json`) live in
 the bridge's volume: `netvue-bridge-data` with Docker Compose,
-`<stack>_netvue-bridge-data` in a Portainer stack (`docker volume ls`). TURN
-keys live in Home Assistant; the API token, if used (bridge on another
+`<stack>_netvue-bridge-data` in a Portainer stack (`docker volume ls`). The
+API token, if used (bridge on another
 machine), is a Docker secret to back up apart, outside Git.
 
 Backup (steps 1, 2 and 4) and restore (steps 1, 3 and 4) are separate; in a
@@ -224,7 +227,7 @@ The restarted bridge finds its cameras, names and administrator again, with
 no duplicate, and saves its changes again (`scripts/restore-check.sh`,
 isolated check with the public example's settings and two simulated
 cameras). Home Assistant backs itself up with its own backup feature, which
-includes TURN and the HA OS app.
+includes the HA OS app.
 
 ## Updates and rollback
 
@@ -245,9 +248,10 @@ includes TURN and the HA OS app.
 - **From Netvue Local (0.21.0 and earlier)**: back up Home Assistant, update
   in HACS, restart, then **Add integration → Netvue Bridge**. The wizard
   migrates the Netvue Local entry for good: cameras, devices, entity ids,
-  names and TURN are kept (not the alert options: set up BP2), and so are
-  automations and dashboards. A copy of the old entry, TURN key included, stays in
-  `.storage/netvue_bridge.migration`: delete it after changing that key. An interrupted migration resumes at the next
+  names are kept (not the TURN key, removed in 0.24.0, nor the alert options:
+  set up BP2), and so are automations and dashboards. A copy of the old entry,
+  which may hold an old TURN key, stays in
+  `.storage/netvue_bridge.migration`: delete it once the migration is done. An interrupted migration resumes at the next
   start. Then delete the old `custom_components/netvue_local` folder.
   Do not uninstall the old version in HACS before the migration. Before the
   migration, never use the "integration not found" repair's

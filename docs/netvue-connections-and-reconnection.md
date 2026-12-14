@@ -145,22 +145,14 @@ Les reprises WebRTC de la carte maison ont disparu avec elle en 0.5.0
 ([archive](https://github.com/mtx26/netvue-bridge/tree/v0.22.0/archive/ha-cards/README.md)) : celles du lecteur natif sont
 celles de Home Assistant.
 
-## TURN et HTTP
+## HTTP
 
 | Élément | Valeur |
 |---|---:|
-| TTL TURN Cloudflare | 1 h |
-| Renouvellement anticipé | 15 min |
-| Délai d'attente après échec TURN | 1 min |
-| Validité minimum au démarrage | 10 min |
-| Timeout API TURN | 3 s |
 | Timeout HTTP HA courant | 5 s |
 | Timeout découverte HA | 30 s |
 | Timeout sonde RTSP HA | 4 s |
-| Mise à jour coordinateur HA (état, TURN, sonde RTSP) | 30 s |
-
-Sans au moins 10 min de validité TURN, aucune nouvelle paire ne reçoit ces
-credentials.
+| Mise à jour coordinateur HA (état, sonde RTSP) | 30 s |
 
 ## Arrêt
 

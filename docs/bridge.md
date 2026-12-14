@@ -49,10 +49,8 @@ Variables d'environnement de `serve` : `NETVUE_SUB_STREAM=0` désactive le
 sous-flux `_sd` (utilisé par le scénario E2E de la CI) ;
 `NETVUE_CAMERAS_FILE` est le fichier où le pont garde ses caméras pour les
 relancer à son redémarrage (`/data/cameras.json` dans la stack, volume
-`netvue-bridge-data`). Les variables
-`NETVUE_CLOUDFLARE_TURN_KEY_ID` et `NETVUE_CLOUDFLARE_TURN_API_TOKEN` existent
-mais Home Assistant écrase ces réglages à chaque démarrage : configurer TURN
-dans HA.
+`netvue-bridge-data`). Le pont n'a pas de réglage TURN : voir
+[Accès distant](./acces-distant.md).
 
 ## API HTTP (`serve`)
 
@@ -98,9 +96,6 @@ Ne le confier qu'à des lecteurs de confiance.
 | `DELETE /api/v1/cameras/{host}` | Arrête et retire la caméra (404 si absente) |
 | `GET /api/v1/cameras/{host}/live.mp4` | Direct en MP4 fragmenté (`?quality=sd` : sous-flux), copié par FFmpeg sans réencodage ; 4 directs au plus (503 au-delà), 502 si le flux RTSP manque |
 | `POST /api/v1/discovery` | Diffusion UDP sur le réseau de `--source`, 2 s d'écoute ; `{"cameras": [{"host": "…"}]}` ; 409 si une recherche est déjà en cours |
-| `GET /api/v1/webrtc/config` | Réglages TURN : `enabled`, `key_id`, `token_configured` (jamais le jeton) |
-| `PUT /api/v1/webrtc/config` | Modifie `enabled`, `key_id`, `api_token` (en mémoire seulement) |
-| `GET /api/v1/webrtc/ice` | Identifiants TURN temporaires : 200 `{ice_servers, expires_in}`, 204 si TURN désactivé, 503 si Cloudflare ne répond pas |
 
 État d'une caméra :
 

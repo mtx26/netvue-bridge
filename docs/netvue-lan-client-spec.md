@@ -345,9 +345,8 @@ microphone WebRTC/Opus → décodeur Opus → PCM
 audio caméra AAC → FFmpeg/libopus → RTP Opus/WebRTC
 ```
 
-Le relais Cloudflare TURN facultatif ne modifie pas ces formats ni la session
-LAN Netvue. Il transporte le média WebRTC chiffré entre le navigateur et le
-pont lorsque le chemin direct ne peut pas être utilisé.
+Un relais TURN (réglé dans Home Assistant) ne modifie pas ces formats ni la
+session LAN Netvue.
 
 Le pont compte les paquets RTP uniquement constitués de bourrage dans la
 séquence, sans les décoder comme Opus ni modifier l'horloge audio. Ce cas est

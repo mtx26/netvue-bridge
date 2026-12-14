@@ -27,7 +27,6 @@ puis sonde le flux RTSP de chaque caméra :
 Une caméra est reconnue par son nom de flux, qui ne change jamais : ses
 entités et leurs `entity_id` restent. Ajouter, reconfigurer ou supprimer une
 caméra dans HA modifie le pont, sur place ; la dernière écriture l'emporte.
-HA renvoie seulement la configuration TURN, que le pont garde en mémoire.
 
 Un pont d'une autre identité (`instance_id` : autre pont, ou volume `/data`
 perdu) reçoit d'abord les caméras de HA, avec leurs noms ; HA ne supprime ni
@@ -42,8 +41,7 @@ lu : réparation **Pont Netvue à mettre à jour**.
 | Ajouter | Page de l'intégration → **Ajouter une caméra**, ou l'interface web du pont | Recherche LAN par le pont, liste des caméras trouvées non configurées ; saisie libre d'une IPv4 privée possible ; un nom. Le pont l'ajoute et démarre la session ; un refus du pont (adresse prise) s'affiche dans le formulaire |
 | Renommer, changer l'IPv4 ou la qualité | ⋮ de la caméra → **Reconfigurer**, page de l'appareil (nom seul) ou interface web du pont | Le pont change la caméra sur place : même nom de flux, même lien Frigate. Le nom est le même dans le pont, HA et Frigate ; un nom changé dans le pont remplace celui de la page de l'appareil. Changer l'IPv4 ou la qualité redémarre la session (voir ci-dessous) |
 | Supprimer | ⋮ de la caméra → **Supprimer**, ou l'interface web du pont | Caméra retirée du pont, entités et appareil retirés de HA |
-| Modifier ou désactiver TURN | ⋮ de l'entrée Netvue Bridge → **Reconfigurer** | ID de clé vide = TURN désactivé ; jeton vide = jeton enregistré conservé, pour le même pont seulement |
-| Changer de pont | ⋮ de l'entrée Netvue Bridge → **Reconfigurer → Connexion au pont** | Le nouveau pont reçoit les caméras de HA (entités et noms de flux gardés), puis HA suit sa liste ; l'ancien pont garde les siennes ; jetons API et TURN à ressaisir ([installation](./installation.md#variante--home-assistant-sur-une-autre-machine)) |
+| Changer de pont | ⋮ de l'entrée Netvue Bridge → **Reconfigurer → Connexion au pont** | Le nouveau pont reçoit les caméras de HA (entités et noms de flux gardés), puis HA suit sa liste ; l'ancien pont garde les siennes ; jeton d'API à ressaisir ([installation](./installation.md#variante--home-assistant-sur-une-autre-machine)) |
 | Supprimer l'intégration | ⋮ de l'entrée Netvue Bridge → **Supprimer** | Le pont garde ses caméras et leurs sessions |
 
 Désactiver ou recharger l'intégration **ne coupe pas** les sessions du pont :
@@ -208,7 +206,8 @@ Comportement :
   parole ne coupe pas la vidéo.
 
 Validé en réel en décembre 2026 : son audible sur le haut-parleur depuis le
-navigateur et l'iPhone, sur le LAN puis en 4G par TURN (voir
+navigateur et l'iPhone, sur le LAN puis en 4G par le TURN du pont, retiré en
+0.24.0 ; le relais distant est maintenant celui de HA (voir
 [Accès distant](./acces-distant.md)). Le micro est proposé pour toute caméra,
 mais n'est confirmé que sur des Vigil, en alternat : le duplex simultané
 n'est pas démontré et les messages vocaux préenregistrés ne sont pas prévus.
@@ -263,8 +262,8 @@ indisponible**) et le capteur **Caméra indisponible** le signalent déjà.
 
 Sur l'entrée Netvue Bridge : ⋮ → **Télécharger les diagnostics**. Le fichier
 contient la version du pont et, par caméra, l'état de la session, la santé du
-flux et les métadonnées, ainsi que l'état de TURN. Si le pont est injoignable, il ne
-contient que la liste des caméras configurées. La clé et le jeton TURN, les adresses
+flux et les métadonnées. Si le pont est injoignable, il ne
+contient que la liste des caméras configurées. Les adresses
 IPv4, les numéros de série et les SSID sont masqués. Les messages d'erreur du
 pont sont gardés tels quels : les relire avant de partager le fichier.
 
@@ -280,6 +279,6 @@ blueprint BP2 « Frigate Smart Notifications » de
 ## Voir aussi
 
 - [Installation](./installation.md)
-- [Accès distant (TURN)](./acces-distant.md)
+- [Accès distant](./acces-distant.md)
 - [Dépannage](./depannage.md)
 - [Fonctionnement](./fonctionnement.md)
