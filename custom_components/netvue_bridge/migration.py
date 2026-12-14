@@ -6,7 +6,8 @@ Bridge, whose flow finds the old entry. Then:
 
 1. a backup of the old entry and of its devices and entities is saved
    (`.storage/netvue_bridge.migration`), and the old entry is unloaded;
-2. the flow creates the new entry with the same data, options and cameras,
+2. the flow creates the new entry with the same data, options (but the phone
+   alerts', see without_alerts) and cameras,
    under the same subentry ids: the camera unique ids do not change;
 3. each setup of the new entry, before its entities load, moves what is still
    on the old entry: entities (same entity ids, names and settings), devices
@@ -23,6 +24,7 @@ netvue_local folder left by HACS would otherwise stop their bridge sessions.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import logging
 from typing import Any
 
@@ -46,6 +48,12 @@ _STORE = f"{DOMAIN}.migration"
 
 class MigrationConflict(HomeAssistantError):
     """An id of the old entry is already taken on netvue_bridge."""
+
+
+def without_alerts(options: Mapping[str, Any]) -> dict[str, Any]:
+    """The options without those of the phone alerts (alert_*), removed in 0.23:
+    Frigate's blueprint sends the alerts now."""
+    return {key: value for key, value in options.items() if not key.startswith("alert_")}
 
 
 def old_entry(hass: HomeAssistant) -> ConfigEntry | None:
@@ -78,7 +86,7 @@ async def async_prepare(hass: HomeAssistant, old: ConfigEntry) -> dict[str, Any]
         await hass.config_entries.async_unload(old.entry_id)
     return {
         "data": dict(old.data),
-        "options": dict(old.options),
+        "options": without_alerts(old.options),
         "subentries": [{"data": dict(subentry.data), "subentry_id": subentry.subentry_id,
                         "subentry_type": subentry.subentry_type, "title": subentry.title,
                         "unique_id": subentry.unique_id}

@@ -85,7 +85,9 @@ class MigrationTests(HassTestCase):
         self.assertEqual(self.hass.config_entries.async_entries(DOMAIN), [entry])
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         self.assertEqual(dict(entry.data), OLD_ENTRY["data"])
-        self.assertEqual(dict(entry.options), OLD_ENTRY["options"])
+        # The options of the phone alerts, removed in 0.23, are not taken over.
+        self.assertTrue(OLD_ENTRY["options"])
+        self.assertEqual(dict(entry.options), {})
         self.assertEqual((entry.version, entry.minor_version), (2, 2))
         self.assertEqual(
             {sid: (s.title, s.unique_id, dict(s.data)) for sid, s in entry.subentries.items()},

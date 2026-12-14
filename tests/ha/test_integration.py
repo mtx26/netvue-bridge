@@ -745,6 +745,20 @@ class LifecycleTests(HassTestCase):
         self.assertTrue(await self.hass.config_entries.async_unload(cam.entry.entry_id))
         self.assertEqual(list(self.bridge.cameras), [HOST])
 
+    async def test_the_options_of_the_removed_phone_alerts_go_at_setup(self):
+        """0.23 left the alerts to Frigate's blueprint: an entry keeping their options
+        loads and loses them, and them alone."""
+        cam = await self.create_entry()
+        self.assertFalse(cam.entry.supports_options)
+        self.hass.config_entries.async_update_entry(cam.entry, options={
+            "alert_phones": ["mobile_app_phone"], "alert_cameras": [cam.id],
+            "alert_start": "22:00:00", "alert_delay": 5, "other": 1})
+        await self.hass.config_entries.async_reload(cam.entry.entry_id)
+        await self.hass.async_block_till_done()
+        self.assertEqual(cam.entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(dict(cam.entry.options), {"other": 1})
+        self.assertIn(HOST, self.bridge.cameras)
+
     async def test_removing_the_integration_stops_every_session(self):
         cam = await self.create_entry()
         await self.create_entry(host=OTHER_HOST, name="Other")
