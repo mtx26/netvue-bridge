@@ -319,7 +319,8 @@ const RTSPUser = "netvue"
 
 // RTSPPassword is derived from the API token, so that Home Assistant, which
 // has the token, can read the streams without a second secret, and a reader
-// given this password cannot administer the bridge.
+// given this password cannot administer the bridge. It also opens the
+// backchannel: the holder can talk through the camera.
 func RTSPPassword(apiToken string) string {
 	mac := hmac.New(sha256.New, []byte(apiToken))
 	mac.Write([]byte("netvue-bridge rtsp"))
@@ -435,14 +436,20 @@ func run(ctx context.Context, source, listenAddress, rtspAddress, apiToken strin
 	return errors.Join(serveErr, managerErr, serverErr)
 }
 
-// validateRTSPAddress accepts the loopback or all interfaces, port 8554: Frigate
+// readableOnLoopback is 127.0.0.1 or all interfaces: the readers and the
+// healthcheck on the bridge's host call 127.0.0.1.
+func readableOnLoopback(ip net.IP) bool {
+	return ip.Equal(net.IPv4(127, 0, 0, 1)) || ip.IsUnspecified()
+}
+
+// validateRTSPAddress accepts 127.0.0.1 or all interfaces, port 8554: Frigate
 // and Home Assistant on the bridge's host read rtsp://127.0.0.1:8554. Off the
 // loopback only with a token.
 func validateRTSPAddress(address string, authenticated bool) error {
 	host, port, err := net.SplitHostPort(address)
 	ip := net.ParseIP(host)
-	if err != nil || ip == nil || port != "8554" || !(ip.IsLoopback() || ip.IsUnspecified()) {
-		return errors.New("RTSP must listen on the loopback or all interfaces, port 8554")
+	if err != nil || ip == nil || port != "8554" || !readableOnLoopback(ip) {
+		return errors.New("RTSP must listen on 127.0.0.1 or all interfaces, port 8554")
 	}
 	if !ip.IsLoopback() && !authenticated {
 		return fmt.Errorf("RTSP off the loopback requires %s", apiTokenFileEnv)
@@ -450,7 +457,8 @@ func validateRTSPAddress(address string, authenticated bool) error {
 	return nil
 }
 
-// validateListenAddress accepts an IP and port, off the loopback only with a token.
+// validateListenAddress accepts 127.0.0.1 or all interfaces, the latter only
+// with a token: the healthcheck calls 127.0.0.1.
 func validateListenAddress(address string, authenticated bool) error {
 	host, portText, err := net.SplitHostPort(address)
 	if err != nil {
@@ -458,8 +466,8 @@ func validateListenAddress(address string, authenticated bool) error {
 	}
 	ip := net.ParseIP(host)
 	port, portErr := strconv.Atoi(portText)
-	if ip == nil || portErr != nil || port < 1 || port > 65535 {
-		return errors.New("control API must listen on an IP address and valid port")
+	if ip == nil || portErr != nil || port < 1 || port > 65535 || !readableOnLoopback(ip) {
+		return errors.New("control API must listen on 127.0.0.1 or all interfaces, with a valid port")
 	}
 	if !ip.IsLoopback() && !authenticated {
 		return fmt.Errorf("control API off the loopback requires %s", apiTokenFileEnv)

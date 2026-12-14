@@ -1133,12 +1133,12 @@ func TestManagerHasNoPersistentCameraState(t *testing.T) {
 }
 
 func TestControlAPIListensOffTheLoopbackOnlyWithAToken(t *testing.T) {
-	for _, address := range []string{"127.0.0.1:8765", "[::1]:8765"} {
+	for _, address := range []string{"127.0.0.1:8765", "127.0.0.1:18765"} {
 		if err := validateListenAddress(address, false); err != nil {
 			t.Errorf("validateListenAddress(%q) error = %v", address, err)
 		}
 	}
-	for _, address := range []string{"0.0.0.0:8765", "192.168.10.2:8765", "[::]:8765"} {
+	for _, address := range []string{"0.0.0.0:8765", "[::]:8765"} {
 		if err := validateListenAddress(address, false); err == nil {
 			t.Errorf("validateListenAddress(%q) accepted a non-loopback address without a token", address)
 		}
@@ -1146,7 +1146,9 @@ func TestControlAPIListensOffTheLoopbackOnlyWithAToken(t *testing.T) {
 			t.Errorf("validateListenAddress(%q, token) error = %v", address, err)
 		}
 	}
-	for _, address := range []string{"localhost:8765", "192.168.10.2", "192.168.10.2:0"} {
+	// The healthcheck calls 127.0.0.1: another IP would make the bridge unhealthy.
+	for _, address := range []string{"localhost:8765", "192.168.10.2", "0.0.0.0:0",
+		"192.168.10.2:8765", "[::1]:8765", "127.0.0.2:8765"} {
 		if err := validateListenAddress(address, true); err == nil {
 			t.Errorf("validateListenAddress(%q) accepted an invalid address", address)
 		}
@@ -1168,7 +1170,8 @@ func TestRTSPListensOnPort8554OffTheLoopbackOnlyWithAToken(t *testing.T) {
 	}
 	// Home Assistant and Frigate read the streams on port 8554.
 	// Frigate on the bridge's host reads the loopback: a single other IP would cut it off.
-	for _, address := range []string{"127.0.0.1:8555", "localhost:8554", "127.0.0.1", "192.168.10.2:8554"} {
+	for _, address := range []string{"127.0.0.1:8555", "localhost:8554", "127.0.0.1", "192.168.10.2:8554",
+		"[::1]:8554", "127.0.0.2:8554"} {
 		if err := validateRTSPAddress(address, true); err == nil {
 			t.Errorf("validateRTSPAddress(%q) accepted an invalid address", address)
 		}

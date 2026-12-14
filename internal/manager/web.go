@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net"
 	"net/http"
@@ -76,7 +77,7 @@ func newWebAuth(file, apiToken string) (*webAuth, error) {
 		err = errors.New("incomplete")
 	}
 	if err != nil {
-		return nil, errors.New("unreadable web administrator file " + file)
+		return nil, fmt.Errorf("unreadable web administrator file %s: %w", file, err)
 	}
 	auth.admin = &admin
 	return auth, nil
@@ -136,7 +137,9 @@ func (auth *webAuth) guardAPI(api http.Handler) http.Handler {
 			return
 		}
 		// Home Assistant never asks for the live view: without a token it
-		// still needs a session, so that a page cannot start FFmpeg.
+		// still needs a session, so that a page of another site cannot start
+		// FFmpeg. Another page of the same site (another port of this host)
+		// gets the SameSite cookie: it can start one, never read the video.
 		open := auth.apiToken == "" && !strings.HasSuffix(r.URL.Path, "/live.mp4")
 		if open || auth.apiToken != "" && subtle.ConstantTimeCompare(
 			[]byte(r.Header.Get("Authorization")), []byte("Bearer "+auth.apiToken)) == 1 {
