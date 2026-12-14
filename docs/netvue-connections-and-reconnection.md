@@ -142,7 +142,7 @@ reste muet jusqu'à une pause de 1 s. Aucune erreur de parole ne coupe la
 vidéo.
 
 Les reprises WebRTC de la carte maison ont disparu avec elle en 0.5.0
-([archive](../archive/ha-cards/README.md)) : celles du lecteur natif sont
+([archive](https://github.com/mtx26/netvue-bridge/tree/v0.22.0/archive/ha-cards/README.md)) : celles du lecteur natif sont
 celles de Home Assistant.
 
 ## TURN et HTTP
