@@ -373,7 +373,9 @@ class FrigateTests(HassTestCase):
                     result = await self.hass.config_entries.flow.async_init(
                         "netvue_bridge", context={"source": "user"})
                 else:
-                    await self.setup_bridge(frigate="")
+                    # Among two instances, the one saved comes back.
+                    saved = await self.add_frigate_entry()
+                    await self.setup_bridge(frigate=saved.entry_id)
                     result = await self.hass.config_entries.flow.async_init("netvue_bridge", context={
                         "source": "reconfigure", "entry_id": self.bridge_entry.entry_id})
                 section = next(field for field in _fields(result) if field["name"] == "frigate")
@@ -383,7 +385,7 @@ class FrigateTests(HassTestCase):
                                  ("frigate_entry", {"config_entry": {"integration": "frigate"}}))
                 # The only Frigate is suggested for a new entry; a saved choice is kept.
                 self.assertEqual((field.get("description") or {}).get("suggested_value"),
-                                 frigate.entry_id if source == "user" else None)
+                                 frigate.entry_id if source == "user" else saved.entry_id)
                 for key in ("name", "description", "data.frigate_entry",
                             "data_description.frigate_entry"):
                     self.assertTrue(all((await _translated(

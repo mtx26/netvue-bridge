@@ -124,7 +124,10 @@ le ferait l'assistant « Add Camera » de Frigate :
 URL interne. Proposée d'office quand il n'y en a qu'une. Vide : rien n'est
 jamais ajouté ni renommé dans Frigate, et le choix **Ajouter à Frigate**
 disparaît du formulaire de caméra. Choisir une instance recharge Netvue
-Bridge, qui lui propose alors les caméras cochées. À la mise à jour depuis
+Bridge, qui lui propose alors les caméras cochées ; avec un pont sur une
+autre machine, aucune caméra n'est ajoutée (un Frigate à côté de HA ne lirait
+pas `127.0.0.1`, voir [Installation](installation.md)), seuls les noms sont
+tenus à jour. À la mise à jour depuis
 0.24 ou avant, une entrée prend d'elle-même la seule instance Frigate ; s'il
 y en a plusieurs, rien n'est choisi et la réparation **Choisir l'instance
 Frigate de Netvue Bridge** invite à le faire. Le pont lui-même ne connaît pas

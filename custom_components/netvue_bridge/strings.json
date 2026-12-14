@@ -24,7 +24,7 @@
               "frigate_entry": "Frigate instance"
             },
             "data_description": {
-              "frigate_entry": "An entry of the Frigate integration; its URL must be Frigate's internal port (http://127.0.0.1:5005 with the Netvue stack)."
+              "frigate_entry": "An entry of the Frigate integration; its URL must be Frigate's internal port (http://127.0.0.1:5005 with the Netvue stack). With a bridge on another host, the cameras are not added (this Frigate could not read its 127.0.0.1 streams): add them to the Frigate of the bridge's host; only their names are kept up to date."
             }
           }
         }
@@ -52,7 +52,7 @@
               "frigate_entry": "Frigate instance"
             },
             "data_description": {
-              "frigate_entry": "An entry of the Frigate integration; its URL must be Frigate's internal port (http://127.0.0.1:5005 with the Netvue stack)."
+              "frigate_entry": "An entry of the Frigate integration; its URL must be Frigate's internal port (http://127.0.0.1:5005 with the Netvue stack). With a bridge on another host, the cameras are not added (this Frigate could not read its 127.0.0.1 streams): add them to the Frigate of the bridge's host; only their names are kept up to date."
             }
           }
         }
