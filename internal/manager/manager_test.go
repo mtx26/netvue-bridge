@@ -1457,3 +1457,114 @@ func waitForState(t *testing.T, manager *Manager, host, state string) {
 	camera, _ := manager.Camera(host)
 	t.Fatalf("camera state = %q, want %q", camera.State, state)
 }
+
+func TestUpdateCameraChangesItInPlace(t *testing.T) {
+	started := make(chan string, 4)
+	manager := newTestManager(t, func(ctx context.Context, _, host, _ string) error {
+		started <- host
+		<-ctx.Done()
+		return nil
+	})
+	manager.camerasFile = filepath.Join(t.TempDir(), "cameras.json")
+	api := manager.Handler()
+	for _, host := range []string{"192.168.10.20", "192.168.10.21"} {
+		request(t, api, http.MethodPost, "/api/v1/cameras",
+			`{"host":"`+host+`","stream_name":"camera_`+host[len(host)-2:]+`"}`, http.StatusAccepted)
+		waitForSignal(t, wait(started, host), "session of "+host)
+	}
+
+	// The name alone: the session goes on.
+	request(t, api, http.MethodPatch, "/api/v1/cameras/192.168.10.20", `{"name":"Garage"}`, http.StatusOK)
+	// The address and quality: the session moves, under the same stream.
+	moved := request(t, api, http.MethodPatch, "/api/v1/cameras/192.168.10.20",
+		`{"host":"192.168.10.30","quality":"sd"}`, http.StatusOK)
+	waitForSignal(t, wait(started, "192.168.10.30"), "session at the new address")
+	var camera Camera
+	if err := json.Unmarshal(moved.Body.Bytes(), &camera); err != nil || camera.Host != "192.168.10.30" ||
+		camera.StreamName != "camera_20" || camera.Quality != qualitySD || camera.Name != "Garage" ||
+		camera.State != stateSupervising {
+		t.Fatalf("moved camera = %+v, %v", camera, err)
+	}
+	if _, found := manager.Camera("192.168.10.20"); found {
+		t.Fatal("camera left at its previous address")
+	}
+	saved, _ := os.ReadFile(manager.camerasFile)
+	if !strings.Contains(string(saved), `{"host":"192.168.10.30","stream_name":"camera_20","quality":"sd","name":"Garage"}`) {
+		t.Fatalf("saved cameras = %s", saved)
+	}
+
+	for _, test := range []struct{ path, body string }{
+		{"/api/v1/cameras/192.168.10.30", `{"host":"192.168.10.21"}`}, // taken
+	} {
+		request(t, api, http.MethodPatch, test.path, test.body, http.StatusConflict)
+	}
+	request(t, api, http.MethodPatch, "/api/v1/cameras/192.168.10.99", `{"name":"x"}`, http.StatusNotFound)
+	for _, body := range []string{`{"host":"8.8.8.8"}`, `{"quality":"4k"}`, `{"name":"a\u0001"}`,
+		`{"stream_name":"other"}`, `{"frigate":"copy"}`, `{"host":"192.168.10.2"}`} {
+		request(t, api, http.MethodPatch, "/api/v1/cameras/192.168.10.30", body, http.StatusBadRequest)
+	}
+	if camera, _ := manager.Camera("192.168.10.30"); camera.StreamName != "camera_20" || camera.Quality != qualitySD {
+		t.Fatalf("camera changed by a refused request: %+v", camera)
+	}
+}
+
+// wait returns a channel closed once host is read from started.
+func wait(started <-chan string, host string) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		for got := range started {
+			if got == host {
+				close(done)
+				return
+			}
+		}
+	}()
+	return done
+}
+
+func TestRestoreReadsTheCamerasOfEarlierVersions(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "cameras.json")
+	// 0.23 marked the cameras of the web interface.
+	if err := os.WriteFile(file, []byte(`[{"host":"192.168.10.20","stream_name":"garage","managed_by":"web"},`+
+		`{"host":"192.168.10.21","stream_name":"jardin"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager := newFrigateManager(t, "", file)
+	if err := manager.restoreCameras(); err != nil {
+		t.Fatal(err)
+	}
+	if cameras := manager.Cameras(); len(cameras) != 2 {
+		t.Fatalf("restored cameras = %+v", cameras)
+	}
+
+	if err := os.WriteFile(file, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Started without its cameras, the bridge would have Home Assistant remove them.
+	if err := newFrigateManager(t, "", file).restoreCameras(); err == nil {
+		t.Fatal("unreadable cameras file accepted")
+	}
+}
+
+func TestInstanceIDIsKeptNextToTheCameras(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "bridge_id")
+	first, err := loadInstanceID(file)
+	if err != nil || len(first) != 32 {
+		t.Fatalf("new identity = %q, %v", first, err)
+	}
+	if again, err := loadInstanceID(file); err != nil || again != first {
+		t.Fatalf("identity after a restart = %q, %v; want %q", again, err, first)
+	}
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadInstanceID(file); err == nil {
+		t.Fatal("empty identity file accepted")
+	}
+
+	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error { <-ctx.Done(); return nil })
+	status := request(t, manager.Handler(), http.MethodGet, "/api/v1/status", "", http.StatusOK)
+	if !strings.Contains(status.Body.String(), `"instance_id":"`+manager.instanceID+`"`) || len(manager.instanceID) != 32 {
+		t.Fatalf("status = %s", status.Body)
+	}
+}

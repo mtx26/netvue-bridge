@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -26,11 +27,13 @@ var Version = "dev"
 
 // revision rises with every change to the bridge's code (checked by CI): Home
 // Assistant flags a bridge older than the revision it was written with.
-const revision = 2
+const revision = 3
 
 type statusResponse struct {
 	Version  string `json:"version"`
 	Revision int    `json:"revision"`
+	// InstanceID changes only with the bridge's data (loadInstanceID).
+	InstanceID string `json:"instance_id"`
 	// FrigateLink tells whether NETVUE_FRIGATE_URL is set.
 	FrigateLink bool     `json:"frigate_link"`
 	Cameras     []Camera `json:"cameras"`
@@ -48,6 +51,15 @@ type addCameraRequest struct {
 	frigateWritten, frigateKey string
 }
 
+// updateCameraRequest changes what it gives; the stream name never changes:
+// Frigate and the other players read the camera by it.
+type updateCameraRequest struct {
+	Host    *string `json:"host"`
+	Quality *string `json:"quality"`
+	Name    *string `json:"name"`
+	Frigate *string `json:"frigate"`
+}
+
 func (manager *Manager) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/status", manager.handleStatus)
@@ -58,6 +70,7 @@ func (manager *Manager) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/cameras/{host}", manager.handleGetCamera)
 	mux.HandleFunc("POST /api/v1/cameras/{host}/start", manager.handleStartCamera)
 	mux.HandleFunc("POST /api/v1/cameras/{host}/stop", manager.handleStopCamera)
+	mux.HandleFunc("PATCH /api/v1/cameras/{host}", manager.handleUpdateCamera)
 	mux.HandleFunc("DELETE /api/v1/cameras/{host}", manager.handleDeleteCamera)
 	mux.HandleFunc("GET /api/v1/cameras/{host}/live.mp4", manager.handleLive)
 	mux.HandleFunc("GET /api/v1/webrtc/ice", manager.handleWebRTCICE)
@@ -95,7 +108,7 @@ func (manager *Manager) handleDiscovery(w http.ResponseWriter, r *http.Request) 
 }
 
 func (manager *Manager) handleStatus(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, statusResponse{Version: Version, Revision: revision,
+	writeJSON(w, http.StatusOK, statusResponse{Version: Version, Revision: revision, InstanceID: manager.instanceID,
 		FrigateLink: manager.frigate != nil, Cameras: manager.Cameras()})
 }
 
@@ -183,11 +196,7 @@ func (manager *Manager) handleAddCamera(w http.ResponseWriter, r *http.Request) 
 	if !decodeJSONRequest(w, r, &request, "invalid camera request") || r.Context().Err() != nil {
 		return
 	}
-	managedBy := ""
-	if fromWeb(r.Context()) {
-		managedBy = managedByWeb
-	}
-	camera, added, err := manager.addAndSaveCamera(request, managedBy)
+	camera, added, err := manager.addAndSaveCamera(request)
 	if err != nil {
 		writeManagerError(w, err)
 		return
@@ -226,21 +235,20 @@ func (manager *Manager) handleStartCamera(w http.ResponseWriter, r *http.Request
 	writeJSON(w, status, camera)
 }
 
-// managedElsewhere refuses to the web interface a change to a camera that Home
-// Assistant (or another API client) manages: it would add it back.
-func (manager *Manager) managedElsewhere(w http.ResponseWriter, r *http.Request) bool {
-	camera, found := manager.Camera(r.PathValue("host"))
-	if !fromWeb(r.Context()) || !found || camera.ManagedBy == managedByWeb {
-		return false
+func (manager *Manager) handleUpdateCamera(w http.ResponseWriter, r *http.Request) {
+	var request updateCameraRequest
+	if !decodeJSONRequest(w, r, &request, "invalid camera request") {
+		return
 	}
-	writeAPIError(w, http.StatusConflict, "camera managed by Home Assistant: change it there")
-	return true
+	camera, err := manager.UpdateCamera(r.Context(), r.PathValue("host"), request)
+	if err != nil {
+		writeManagerError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, camera)
 }
 
 func (manager *Manager) handleStopCamera(w http.ResponseWriter, r *http.Request) {
-	if manager.managedElsewhere(w, r) {
-		return
-	}
 	camera, err := manager.StopCamera(r.Context(), r.PathValue("host"))
 	if err != nil {
 		writeManagerError(w, err)
@@ -250,9 +258,6 @@ func (manager *Manager) handleStopCamera(w http.ResponseWriter, r *http.Request)
 }
 
 func (manager *Manager) handleDeleteCamera(w http.ResponseWriter, r *http.Request) {
-	if manager.managedElsewhere(w, r) {
-		return
-	}
 	deleted, err := manager.DeleteCamera(r.Context(), r.PathValue("host"))
 	if err != nil {
 		writeManagerError(w, err)
@@ -378,18 +383,28 @@ func run(ctx context.Context, source, listenAddress, rtspAddress, apiToken strin
 	if err != nil {
 		return err
 	}
-	// The web interface keeps its administrator next to the saved cameras.
+	// The web interface keeps its administrator, and the bridge its identity,
+	// next to the saved cameras.
 	adminFile := ""
 	if manager.camerasFile != "" {
-		adminFile = filepath.Join(filepath.Dir(manager.camerasFile), "admin.json")
+		directory := filepath.Dir(manager.camerasFile)
+		adminFile = filepath.Join(directory, "admin.json")
+		manager.instanceID, err = loadInstanceID(filepath.Join(directory, "bridge_id"))
+	} else {
+		slog.Warn(camerasFileEnv + " is not set: the cameras are forgotten at each restart")
 	}
-	auth, err := newWebAuth(adminFile, apiToken)
+	var auth *webAuth
+	if err == nil {
+		auth, err = newWebAuth(adminFile, apiToken)
+	}
+	if err == nil {
+		err = manager.restoreCameras()
+	}
 	if err != nil {
 		closeCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		return errors.Join(err, manager.Close(closeCtx))
 	}
-	manager.restoreCameras()
 	listener, err := net.Listen("tcp", listenAddress)
 	if err != nil {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

@@ -177,7 +177,7 @@ func TestFrigateLinkWithoutItsURLSendsNothing(t *testing.T) {
 	request(t, manager.Handler(), http.MethodPost, "/api/v1/cameras",
 		`{"host":"192.168.10.20","stream_name":"garage","name":"Garage 2"}`, http.StatusOK)
 	restarted := newFrigateManager(t, "", file)
-	restarted.restoreCameras()
+	mustRestore(t, restarted)
 
 	camera, _ := restarted.Camera("192.168.10.20")
 	if camera.Name != "Garage 2" || camera.Frigate != (FrigateStatus{Mode: frigateLink, Key: "garage", State: frigateOff,
@@ -236,7 +236,7 @@ func TestFrigateLinkCreatesTheCameraOnce(t *testing.T) {
 
 			// A restarted bridge finds its camera and writes nothing.
 			restarted := newFrigateManager(t, frigateURL, file)
-			restarted.restoreCameras()
+			mustRestore(t, restarted)
 			waitFrigateState(t, restarted, "192.168.10.20", frigateLinked)
 			wantFrigateWrites(t, frigate, 1)
 		})
@@ -360,7 +360,7 @@ func TestFrigateAdoptKeepsTheKeyOfTheCameraReadingTheStream(t *testing.T) {
 	}
 
 	restarted := newFrigateManager(t, frigateURL, file)
-	restarted.restoreCameras()
+	mustRestore(t, restarted)
 	if state := waitFrigateState(t, restarted, "192.168.10.20", frigateLinked); state.Key != "entree" {
 		t.Fatalf("Frigate link after a restart = %+v", state)
 	}
@@ -390,20 +390,17 @@ func TestFrigateLinkWaitsForAnUnavailableFrigate(t *testing.T) {
 	}
 }
 
-func TestFrigateLinkSurvivesAnAddressChangeWithoutADuplicate(t *testing.T) {
+func TestFrigateLinkSurvivesAnAddressOrQualityChange(t *testing.T) {
 	frigate, frigateURL := newFakeFrigate(t, frigateWithPorte)
 	manager := newFrigateManager(t, frigateURL, "")
 	linkGarage(t, manager, "192.168.10.20", frigateLink)
 	waitFrigateState(t, manager, "192.168.10.20", frigateLinked)
-	// As Home Assistant moves a camera: removed, then added at its new address.
-	request(t, manager.Handler(), http.MethodDelete, "/api/v1/cameras/192.168.10.20", "", http.StatusOK)
-	linkGarage(t, manager, "192.168.10.21", frigateLink)
-	if state := waitFrigateState(t, manager, "192.168.10.21", frigateConflict); state.Error != "key_exists" {
+	// Changed in place, as Home Assistant follows a camera or the page edits it.
+	request(t, manager.Handler(), http.MethodPatch, "/api/v1/cameras/192.168.10.20",
+		`{"host":"192.168.10.21","quality":"sd"}`, http.StatusOK)
+	if state := waitFrigateState(t, manager, "192.168.10.21", frigateLinked); state.Key != "garage" {
 		t.Fatalf("Frigate link = %+v", state)
 	}
-	request(t, manager.Handler(), http.MethodPost, "/api/v1/cameras",
-		`{"host":"192.168.10.21","stream_name":"garage","frigate":"adopt"}`, http.StatusOK)
-	waitFrigateState(t, manager, "192.168.10.21", frigateLinked)
 
 	wantFrigateWrites(t, frigate, 1)
 	config, _, _ := frigate.snapshot()
@@ -501,7 +498,7 @@ func TestFrigateModeChangesDuringPasses(t *testing.T) {
 	modes := []string{frigateLink, frigateAdopt, ""}
 	for i := range 300 {
 		if _, _, err := manager.addCamera(addCameraRequest{Host: "192.168.10.20", StreamName: "garage",
-			Frigate: &modes[i%3]}, ""); err != nil {
+			Frigate: &modes[i%3]}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -526,4 +523,11 @@ func TestFrigateAdoptGivesItsNameOnce(t *testing.T) {
 		t.Fatalf("Frigate link = %+v", state)
 	}
 	wantFrigateWrites(t, frigate, 1)
+}
+
+func mustRestore(t *testing.T, manager *Manager) {
+	t.Helper()
+	if err := manager.restoreCameras(); err != nil {
+		t.Fatal(err)
+	}
 }

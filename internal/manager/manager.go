@@ -66,15 +66,10 @@ type Camera struct {
 	// SubStream is the SD stream Frigate detects on; absent when disabled or
 	// when the main stream is SD.
 	SubStream *SubStreamStatus `json:"sub_stream,omitempty"`
-	// ManagedBy is managedByWeb for a camera added in the web interface, which
-	// Home Assistant leaves alone; empty for one added through the API.
-	ManagedBy string `json:"managed_by,omitempty"`
 	// Name, given by the user, is the camera's name in Frigate; "" for its stream name.
 	Name    string        `json:"name,omitempty"`
 	Frigate FrigateStatus `json:"frigate"`
 }
-
-const managedByWeb = "web"
 
 // SubStreamStatus: "connecting" until the first frame, "connected" while
 // frames arrive, "unavailable" otherwise.
@@ -258,21 +253,24 @@ func (manager *Manager) observeSubStream(session *cameraSession, done chan struc
 }
 
 type Manager struct {
-	mu            sync.RWMutex
-	discoveryMu   sync.Mutex
-	ctx           context.Context
-	cancel        context.CancelFunc
-	source        string
-	runSession    func(context.Context, string, string, string, string, *netvue.LiveTalkback, func(netvue.SessionEvent)) error
-	runSubStream  func(context.Context, string, string, string, func(netvue.SessionEvent)) error
-	ffmpegPath    func() (string, error)
-	liveViewers   chan struct{} // web live views, each an FFmpeg process
-	turn          *cloudflareTURN
-	frigate       *frigateClient // nil without NETVUE_FRIGATE_URL: Frigate is never called
-	discoverLAN   func(context.Context, string) ([]netvue.DiscoveryResult, error)
-	discovered    map[string]netvue.DiscoveryResult
-	cameras       map[string]*cameraSession
-	camerasFile   string
+	mu           sync.RWMutex
+	discoveryMu  sync.Mutex
+	ctx          context.Context
+	cancel       context.CancelFunc
+	source       string
+	runSession   func(context.Context, string, string, string, string, *netvue.LiveTalkback, func(netvue.SessionEvent)) error
+	runSubStream func(context.Context, string, string, string, func(netvue.SessionEvent)) error
+	ffmpegPath   func() (string, error)
+	liveViewers  chan struct{} // web live views, each an FFmpeg process
+	turn         *cloudflareTURN
+	frigate      *frigateClient // nil without NETVUE_FRIGATE_URL: Frigate is never called
+	discoverLAN  func(context.Context, string) ([]netvue.DiscoveryResult, error)
+	discovered   map[string]netvue.DiscoveryResult
+	cameras      map[string]*cameraSession
+	camerasFile  string
+	// instanceID identifies the bridge (loadInstanceID); random without a
+	// cameras file, as the cameras are then forgotten at each restart.
+	instanceID    string
 	saveMu        sync.Mutex
 	closed        bool
 	closeOnce     sync.Once
@@ -362,6 +360,7 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 		cameras:       make(map[string]*cameraSession),
 		closeComplete: make(chan struct{}),
 		liveViewers:   make(chan struct{}, maxLiveViewers),
+		instanceID:    randomHex(16),
 	}
 	turn, err := cloudflareTURNFromEnv()
 	if err != nil {
@@ -382,43 +381,65 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 
 // AddCamera registers a camera. added is false for an existing identical camera.
 func (manager *Manager) AddCamera(host, streamName, quality string) (Camera, bool, error) {
-	return manager.addAndSaveCamera(addCameraRequest{Host: host, StreamName: streamName, Quality: quality}, "")
+	return manager.addAndSaveCamera(addCameraRequest{Host: host, StreamName: streamName, Quality: quality})
 }
 
-func (manager *Manager) addAndSaveCamera(request addCameraRequest, managedBy string) (Camera, bool, error) {
-	camera, added, err := manager.addCamera(request, managedBy)
+func (manager *Manager) addAndSaveCamera(request addCameraRequest) (Camera, bool, error) {
+	camera, added, err := manager.addCamera(request)
 	if err == nil {
-		// Also when an existing camera changed hands.
+		// Also when an existing camera got a new name or Frigate link.
 		manager.saveCameras()
 	}
 	return camera, added, err
 }
 
-// addCamera adds and starts a camera. Added again through the API with the same
-// settings, a web camera passes to the API client (Home Assistant), which then
-// manages it; its name and Frigate link change if the request gives them. The
-// web interface cannot change a camera of Home Assistant (ErrCameraConflict).
-func (manager *Manager) addCamera(request addCameraRequest, managedBy string) (Camera, bool, error) {
-	host, err := normalizeCameraHost(request.Host)
+// validCameraSettings normalizes host and quality ("" for HD) and checks name
+// and frigate, which may be nil.
+func (manager *Manager) validCameraSettings(host, quality string, name, frigate *string) (string, string, error) {
+	host, err := normalizeCameraHost(host)
 	if err != nil {
-		return Camera{}, false, err
+		return "", "", err
 	}
-	streamName, quality := request.StreamName, request.Quality
-	if request.Name != nil && !validCameraName(*request.Name) {
-		return Camera{}, false, fmt.Errorf("%w: invalid camera name", ErrInvalidCamera)
+	if name != nil && !validCameraName(*name) {
+		return "", "", fmt.Errorf("%w: invalid camera name", ErrInvalidCamera)
 	}
-	if request.Frigate != nil && !slices.Contains([]string{"", frigateLink, frigateAdopt}, *request.Frigate) {
-		return Camera{}, false, fmt.Errorf("%w: frigate must be empty, %s or %s", ErrInvalidCamera, frigateLink, frigateAdopt)
+	if frigate != nil && !slices.Contains([]string{"", frigateLink, frigateAdopt}, *frigate) {
+		return "", "", fmt.Errorf("%w: frigate must be empty, %s or %s", ErrInvalidCamera, frigateLink, frigateAdopt)
 	}
 	if quality == "" {
 		quality = qualityHD
 	}
 	if quality != qualityHD && quality != qualitySD {
-		return Camera{}, false, fmt.Errorf("%w: quality must be %s or %s", ErrInvalidCamera, qualityHD, qualitySD)
+		return "", "", fmt.Errorf("%w: quality must be %s or %s", ErrInvalidCamera, qualityHD, qualitySD)
 	}
 	if host == manager.source {
-		return Camera{}, false, fmt.Errorf("%w: camera and source addresses must differ", ErrInvalidCamera)
+		return "", "", fmt.Errorf("%w: camera and source addresses must differ", ErrInvalidCamera)
 	}
+	return host, quality, nil
+}
+
+// setNameAndFrigateLocked applies the name and Frigate link a request gives.
+func (manager *Manager) setNameAndFrigateLocked(session *cameraSession, name, frigate *string) {
+	if name != nil && *name != session.Name {
+		session.Name = *name
+		if session.Frigate.Mode != "" {
+			manager.setFrigateModeLocked(session, session.Frigate.Mode, session.Frigate.Key)
+		}
+	}
+	if frigate != nil && *frigate != session.Frigate.Mode {
+		manager.setFrigateModeLocked(session, *frigate, "")
+	}
+}
+
+// addCamera adds and starts a camera. Added again with the same address,
+// stream and quality, a camera only takes the name and Frigate link the
+// request gives.
+func (manager *Manager) addCamera(request addCameraRequest) (Camera, bool, error) {
+	host, quality, err := manager.validCameraSettings(request.Host, request.Quality, request.Name, request.Frigate)
+	if err != nil {
+		return Camera{}, false, err
+	}
+	streamName := request.StreamName
 	if !validStreamName(streamName) || strings.HasSuffix(streamName, subStreamSuffix) {
 		return Camera{}, false, fmt.Errorf("%w: invalid RTSP stream name", ErrInvalidCamera)
 	}
@@ -430,24 +451,10 @@ func (manager *Manager) addCamera(request addCameraRequest, managedBy string) (C
 		return Camera{}, false, ErrManagerClosed
 	}
 	if existing := manager.cameras[host]; existing != nil {
-		// The web interface changes only its cameras: Home Assistant would undo it.
-		if managedBy == managedByWeb && existing.ManagedBy != managedByWeb {
-			return Camera{}, false, fmt.Errorf("%w: camera managed by Home Assistant: change it there",
-				ErrCameraConflict)
-		}
 		if existing.StreamName != streamName || existing.Quality != quality {
 			return Camera{}, false, ErrCameraConflict
 		}
-		existing.ManagedBy = managedBy
-		if request.Name != nil && *request.Name != existing.Name {
-			existing.Name = *request.Name
-			if existing.Frigate.Mode != "" {
-				manager.setFrigateModeLocked(existing, existing.Frigate.Mode, existing.Frigate.Key)
-			}
-		}
-		if request.Frigate != nil && *request.Frigate != existing.Frigate.Mode {
-			manager.setFrigateModeLocked(existing, *request.Frigate, "")
-		}
+		manager.setNameAndFrigateLocked(existing, request.Name, request.Frigate)
 		return existing.snapshot(time.Now()), false, nil
 	}
 	for _, existing := range manager.cameras {
@@ -458,7 +465,6 @@ func (manager *Manager) addCamera(request addCameraRequest, managedBy string) (C
 
 	session := &cameraSession{Camera: Camera{
 		Host: host, StreamName: streamName, RTSPURL: rtspURL, Quality: quality, State: stateSupervising,
-		ManagedBy: managedBy,
 	}, operation: make(chan struct{}, 1), talkback: netvue.NewLiveTalkback(), frigateWritten: request.frigateWritten}
 	if request.Name != nil {
 		session.Name = *request.Name
@@ -476,6 +482,99 @@ func (manager *Manager) addCamera(request addCameraRequest, managedBy string) (C
 	manager.cameras[host] = session
 	manager.startLocked(session)
 	return session.snapshot(time.Now()), true, nil
+}
+
+// UpdateCamera changes a camera in place: its stream and Frigate link stay. A
+// new address or quality restarts its session; a name or Frigate link alone
+// does not.
+func (manager *Manager) UpdateCamera(ctx context.Context, host string, request updateCameraRequest) (Camera, error) {
+	host, err := normalizeCameraHost(host)
+	if err != nil {
+		return Camera{}, err
+	}
+	manager.mu.RLock()
+	session := manager.cameras[host]
+	manager.mu.RUnlock()
+	if session == nil {
+		return Camera{}, ErrCameraNotFound
+	}
+	newHost, quality := host, session.Quality
+	if request.Host != nil {
+		newHost = *request.Host
+	}
+	if request.Quality != nil {
+		quality = *request.Quality
+	}
+	if newHost, quality, err = manager.validCameraSettings(newHost, quality, request.Name, request.Frigate); err != nil {
+		return Camera{}, err
+	}
+	if err := session.lockOperation(ctx); err != nil {
+		return Camera{}, err
+	}
+	defer session.unlockOperation()
+
+	manager.mu.Lock()
+	if manager.closed || manager.ctx.Err() != nil {
+		manager.mu.Unlock()
+		return Camera{}, ErrManagerClosed
+	}
+	if manager.cameras[host] != session {
+		manager.mu.Unlock()
+		return Camera{}, ErrCameraNotFound
+	}
+	if other := manager.cameras[newHost]; other != nil && other != session {
+		manager.mu.Unlock()
+		return Camera{}, ErrCameraConflict
+	}
+	manager.setNameAndFrigateLocked(session, request.Name, request.Frigate)
+	if newHost == host && quality == session.Quality {
+		camera := session.snapshot(time.Now())
+		manager.mu.Unlock()
+		manager.saveCameras()
+		return camera, nil
+	}
+	// The session reads its address and quality: they change once it ends.
+	if session.State != stateStopped {
+		session.State = stateStopping
+		session.cancel()
+	}
+	done := session.done
+	manager.mu.Unlock()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return Camera{}, ctx.Err()
+	}
+
+	manager.mu.Lock()
+	if manager.closed || manager.ctx.Err() != nil {
+		manager.mu.Unlock()
+		return Camera{}, ErrManagerClosed
+	}
+	// Taken meanwhile: the camera starts again as it was.
+	if other := manager.cameras[newHost]; other != nil && other != session {
+		err = ErrCameraConflict
+	} else {
+		delete(manager.cameras, host)
+		session.Host, session.Quality = newHost, quality
+		manager.cameras[newHost] = session
+		if newHost != host {
+			// Learnt again from the camera at the new address.
+			session.ConnectionPort, session.Metadata = 0, nil
+			if discovery, discovered := manager.discovered[newHost]; discovered {
+				manager.applyDiscoveryResultLocked(session, discovery)
+			}
+		}
+	}
+	session.State, session.Error = stateSupervising, ""
+	manager.startLocked(session)
+	camera := session.snapshot(time.Now())
+	manager.mu.Unlock()
+	if err != nil {
+		return Camera{}, err
+	}
+	manager.saveCameras()
+	return camera, nil
 }
 
 // StartCamera starts a stopped camera; started is false if already supervising.
@@ -546,7 +645,6 @@ type savedCamera struct {
 	Host       string `json:"host"`
 	StreamName string `json:"stream_name"`
 	Quality    string `json:"quality,omitempty"`
-	ManagedBy  string `json:"managed_by,omitempty"`
 	Name       string `json:"name,omitempty"`
 	Frigate    string `json:"frigate,omitempty"`
 	// FrigateName is the last name the bridge gave the camera in Frigate,
@@ -555,8 +653,8 @@ type savedCamera struct {
 	FrigateKey  string `json:"frigate_key,omitempty"`
 }
 
-// saveCameras lets a restarted bridge serve Frigate before Home Assistant is
-// up, and keeps the cameras of the web interface.
+// saveCameras keeps the cameras across restarts: the bridge holds the list,
+// which Home Assistant follows.
 func (manager *Manager) saveCameras() {
 	if manager.camerasFile == "" {
 		return
@@ -567,7 +665,7 @@ func (manager *Manager) saveCameras() {
 	saved := make([]savedCamera, 0, len(manager.cameras))
 	for _, session := range manager.cameras {
 		saved = append(saved, savedCamera{Host: session.Host, StreamName: session.StreamName,
-			Quality: session.Quality, ManagedBy: session.ManagedBy, Name: session.Name,
+			Quality: session.Quality, Name: session.Name,
 			Frigate: session.Frigate.Mode, FrigateName: session.frigateWritten, FrigateKey: session.Frigate.Key})
 	}
 	manager.mu.RUnlock()
@@ -580,35 +678,60 @@ func (manager *Manager) saveCameras() {
 		}
 	}
 	if err != nil {
-		slog.Warn("Unable to save the cameras; a restarted bridge waits for Home Assistant", "error", err)
+		slog.Error("Unable to save the cameras; a restarted bridge would lose the changes", "error", err)
 	}
 }
 
-// restoreCameras starts the cameras saved before a restart.
-func (manager *Manager) restoreCameras() {
+// restoreCameras starts the cameras saved before a restart. An unreadable
+// file is an error: a bridge started without its cameras would have Home
+// Assistant remove them. Fields of earlier versions (managed_by) are ignored.
+func (manager *Manager) restoreCameras() error {
 	if manager.camerasFile == "" {
-		return
+		return nil
 	}
 	data, err := os.ReadFile(manager.camerasFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		return
+		return nil
 	}
 	var saved []savedCamera
 	if err == nil {
 		err = json.Unmarshal(data, &saved)
 	}
 	if err != nil {
-		slog.Warn("Unable to restore the saved cameras", "error", err)
-		return
+		return fmt.Errorf("restore the saved cameras: %w", err)
 	}
 	for _, camera := range saved {
 		request := addCameraRequest{Host: camera.Host, StreamName: camera.StreamName, Quality: camera.Quality,
 			Name: &camera.Name, Frigate: &camera.Frigate, frigateWritten: camera.FrigateName,
 			frigateKey: camera.FrigateKey}
-		if _, _, err := manager.addCamera(request, camera.ManagedBy); err != nil {
+		if _, _, err := manager.addCamera(request); err != nil {
 			slog.Warn("Unable to restore a saved camera", "camera", camera.Host, "error", err)
 		}
 	}
+	return nil
+}
+
+// loadInstanceID reads the bridge's identity from file, created at the first
+// start. Home Assistant sends its cameras again to a bridge whose identity
+// changed: another bridge, or one that lost its data.
+func loadInstanceID(file string) (string, error) {
+	data, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		id := randomHex(16)
+		temporary := file + ".tmp"
+		if err = os.WriteFile(temporary, []byte(id), 0o600); err == nil {
+			err = os.Rename(temporary, file)
+		}
+		return id, err
+	}
+	id := strings.TrimSpace(string(data))
+	if err == nil && id == "" {
+		err = errors.New("empty file")
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the bridge identity %s: %w", file, err)
+	}
+	return id, nil
 }
 
 func (manager *Manager) Camera(host string) (Camera, bool) {

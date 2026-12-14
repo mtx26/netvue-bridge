@@ -138,48 +138,33 @@ func TestWebInterfaceNeedsTheSavedCameras(t *testing.T) {
 	}
 }
 
-func TestWebInterfaceLeavesHomeAssistantCamerasAlone(t *testing.T) {
+func TestWebInterfaceChangesEveryCamera(t *testing.T) {
 	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
 		<-ctx.Done()
 		return nil
 	})
 	manager.camerasFile = filepath.Join(t.TempDir(), "cameras.json")
+	// Added by Home Assistant through the API: one list, no owner.
 	if _, _, err := manager.AddCamera("192.168.10.3", "ha_camera", ""); err != nil {
 		t.Fatal(err)
 	}
 	client := newWebTest(t, filepath.Join(t.TempDir(), "admin.json"), manager.Handler())
 	client.want("POST", "/ui/setup", `{"password":"long enough","api_token":"`+webTestToken+`"}`, false, http.StatusNoContent)
-	client.want("DELETE", "/api/v1/cameras/192.168.10.3", "", false, http.StatusConflict)
-	client.want("POST", "/api/v1/cameras/192.168.10.3/stop", "", false, http.StatusConflict)
-	client.want("POST", "/api/v1/cameras/192.168.10.3/start", "", false, http.StatusOK)
-	// Home Assistant names it and chooses its Frigate link: it would undo a change.
-	client.want("POST", "/api/v1/cameras", `{"host":"192.168.10.3","stream_name":"ha_camera","name":"Web","frigate":"link"}`,
-		false, http.StatusConflict)
-	// Other settings too: the page tells the camera is Home Assistant's.
-	other := client.do("POST", "/api/v1/cameras", `{"host":"192.168.10.3","stream_name":"other","quality":"sd"}`, false)
-	if other.Code != http.StatusConflict || !strings.Contains(other.Body.String(), "managed by Home Assistant") {
-		t.Fatalf("other settings: %d %s", other.Code, other.Body)
-	}
-	if camera, _ := manager.Camera("192.168.10.3"); camera.Name != "" || camera.Frigate.Mode != "" {
-		t.Fatalf("Home Assistant camera changed by the web interface: %+v", camera)
-	}
-	client.want("POST", "/api/v1/cameras", `{"host":"192.168.10.4","stream_name":"web_camera"}`, false, http.StatusAccepted)
-	if camera, _ := manager.Camera("192.168.10.4"); camera.ManagedBy != managedByWeb {
-		t.Fatalf("web camera managed by %q", camera.ManagedBy)
-	}
-	saved, _ := os.ReadFile(manager.camerasFile)
-	if !strings.Contains(string(saved), `"managed_by":"web"`) {
-		t.Fatalf("saved cameras = %s", saved)
+	client.want("PATCH", "/api/v1/cameras/192.168.10.3", `{"host":"192.168.10.4","quality":"sd","name":"Garage"}`,
+		false, http.StatusOK)
+	camera, found := manager.Camera("192.168.10.4")
+	if !found || camera.StreamName != "ha_camera" || camera.Quality != qualitySD || camera.Name != "Garage" {
+		t.Fatalf("changed camera = %+v", camera)
 	}
 	client.want("POST", "/api/v1/cameras/192.168.10.4/stop", "", false, http.StatusOK)
-	// Home Assistant adding it with the same settings takes it over.
-	if _, _, err := manager.AddCamera("192.168.10.4", "web_camera", ""); err != nil {
-		t.Fatal(err)
+	client.want("POST", "/api/v1/cameras/192.168.10.4/start", "", false, http.StatusAccepted)
+	status := client.do("GET", "/api/v1/status", "", false)
+	saved, _ := os.ReadFile(manager.camerasFile)
+	if strings.Contains(status.Body.String(), "managed_by") || strings.Contains(string(saved), "managed_by") ||
+		!strings.Contains(string(saved), `"name":"Garage"`) {
+		t.Fatalf("status = %s, saved cameras = %s", status.Body, saved)
 	}
-	if camera, _ := manager.Camera("192.168.10.4"); camera.ManagedBy != "" {
-		t.Fatalf("camera taken over by Home Assistant still managed by %q", camera.ManagedBy)
-	}
-	client.want("DELETE", "/api/v1/cameras/192.168.10.4", "", false, http.StatusConflict)
+	client.want("DELETE", "/api/v1/cameras/192.168.10.4", "", false, http.StatusOK)
 }
 
 // fakeFFmpeg records its arguments, then runs script (sh).
