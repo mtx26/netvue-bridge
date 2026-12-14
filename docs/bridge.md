@@ -190,6 +190,9 @@ répond 404.
 - Une modification venue de la page d'un autre site est refusée (403,
   `http.CrossOriginProtection` de Go), avec ou sans jeton.
 - Une vérification de mot de passe à la fois : les suivantes reçoivent 429.
+- Chaque connexion, création du compte et refus (mot de passe ou jeton faux,
+  vérification déjà en cours) est journalisé avec l'adresse du client, jamais
+  le mot de passe ; `X-Forwarded-For` est seulement recopié à côté.
 - Changer le mot de passe ferme les autres sessions.
 - Déconnecté, le navigateur n'a plus accès au direct (401). Avec un jeton,
   il n'a plus accès non plus au reste de l'API.

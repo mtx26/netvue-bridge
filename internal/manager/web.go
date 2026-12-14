@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -180,6 +181,7 @@ func (auth *webAuth) handleSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	// Without a token the bridge listens on the loopback only: its clients are trusted.
 	if auth.apiToken != "" && subtle.ConstantTimeCompare([]byte(request.APIToken), []byte(auth.apiToken)) != 1 {
+		slog.Warn("Web setup refused: wrong API token", clientAttrs(r)...)
 		writeAPIError(w, http.StatusUnauthorized, "invalid API token")
 		return
 	}
@@ -205,6 +207,7 @@ func (auth *webAuth) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "unable to save the administrator")
 		return
 	}
+	slog.Info("Web administrator created", clientAttrs(r)...)
 	auth.startSessionLocked(w, r)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -214,9 +217,10 @@ func (auth *webAuth) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONRequest(w, r, &request, "invalid login request") {
 		return
 	}
-	if !auth.checkPassword(w, request.Password) {
+	if !auth.checkPassword(w, r, request.Password, "login") {
 		return
 	}
+	slog.Info("Web login", clientAttrs(r)...)
 	auth.mu.Lock()
 	auth.startSessionLocked(w, r)
 	auth.mu.Unlock()
@@ -243,7 +247,7 @@ func (auth *webAuth) handlePassword(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusUnauthorized, "not logged in")
 		return
 	}
-	if !auth.checkPassword(w, request.Password) {
+	if !auth.checkPassword(w, r, request.Password, "password change") {
 		return
 	}
 	admin, err := hashPassword(request.NewPassword)
@@ -303,8 +307,10 @@ func (auth *webAuth) cookie(r *http.Request, value string, maxAge int) *http.Coo
 }
 
 // checkPassword answers the error itself when the password is not the administrator's.
-func (auth *webAuth) checkPassword(w http.ResponseWriter, password string) bool {
+// checkPassword answers 401 or 429 itself, and logs the refusal of what it guards.
+func (auth *webAuth) checkPassword(w http.ResponseWriter, r *http.Request, password, what string) bool {
 	if !auth.checking.TryLock() {
+		slog.Warn("Web "+what+" refused: another password check in progress", clientAttrs(r)...)
 		writeAPIError(w, http.StatusTooManyRequests, "another password check is in progress")
 		return false
 	}
@@ -321,8 +327,23 @@ func (auth *webAuth) checkPassword(w http.ResponseWriter, password string) bool 
 			}
 		}
 	}
+	slog.Warn("Web "+what+" refused: wrong password", clientAttrs(r)...)
 	writeAPIError(w, http.StatusUnauthorized, "invalid password")
 	return false
+}
+
+// clientAttrs names the client in a log line; X-Forwarded-For, set by any
+// client, is only reported next to it.
+func clientAttrs(r *http.Request) []any {
+	client, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		client = r.RemoteAddr
+	}
+	attrs := []any{"client", client}
+	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+		attrs = append(attrs, "forwarded_for", forwarded)
+	}
+	return attrs
 }
 
 func (auth *webAuth) saveLocked(admin *adminPassword) error {
