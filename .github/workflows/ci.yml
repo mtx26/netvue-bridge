@@ -234,10 +234,15 @@ jobs:
           fi
 
   docker:
-    name: Docker image and Portainer stack
+    name: Docker image (${{ matrix.runner }}) and Portainer stack
     needs: change_scope
     if: needs.change_scope.outputs.run_heavy == 'true'
-    runs-on: ubuntu-latest
+    # Each architecture is built and started natively: a cross-compiled binary
+    # alone proves nothing about the image.
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -249,6 +254,12 @@ jobs:
           trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
 
           docker build --file Dockerfile --tag "$image" .
+          [ "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$(dpkg --print-architecture)" ]
+          # The microphone's encoder runs on this architecture: ADTS sync word.
+          head -c 16000 /dev/zero | docker run --rm -i --network none \
+            --entrypoint /usr/local/bin/ffmpeg "$image" -hide_banner -loglevel error \
+            -f s16le -ar 8000 -ac 1 -i pipe:0 -c:a aac -f adts pipe:1 > "$RUNNER_TEMP/tone.aac"
+          od -An -tx1 -N2 "$RUNNER_TEMP/tone.aac" | grep -q 'ff f1'
           docker run --detach --name "$container" --network host \
             "$image" serve --source 127.0.0.1 --listen 127.0.0.1:18765
 
@@ -298,8 +309,11 @@ jobs:
         run: |
           metadata_file="$(mktemp)"
           trap 'rm -f "$metadata_file"' EXIT
+          # The default docker driver cannot build a multi-platform index.
+          docker buildx create --use --name netvue-publish \
+            --driver-opt image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
           docker buildx build \
-            --platform linux/amd64 \
+            --platform linux/amd64,linux/arm64 \
             --file Dockerfile \
             --build-arg "VERSION=$GITHUB_SHA" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
@@ -310,6 +324,10 @@ jobs:
             --push .
 
           digest="$(jq -er '."containerimage.digest"' "$metadata_file")"
+          # The published index must hold both architectures.
+          platforms="$(docker buildx imagetools inspect --raw "$IMAGE@$digest" \
+            | jq -r '[.manifests[].platform | select(.os == "linux") | .architecture] | sort | join(",")')"
+          [ "$platforms" = "amd64,arm64" ] || { echo "platforms: $platforms" >&2; exit 1; }
           echo "Published \`$IMAGE@$digest\` from commit \`$GITHUB_SHA\`." \
             >> "$GITHUB_STEP_SUMMARY"
 

@@ -6,7 +6,7 @@ caméras. Compter une quinzaine de minutes.
 
 ## 1. Prérequis
 
-- Un nœud Docker Swarm Linux/amd64 sur le LAN des caméras, géré par
+- Un nœud Docker Swarm Linux (amd64 ou arm64) sur le LAN des caméras, géré par
   Portainer, qui exécute aussi Home Assistant en **réseau host**.
 - Home Assistant **2026.11** ou plus, avec go2rtc actif (c'est le cas avec
   `default_config:`).
@@ -44,6 +44,22 @@ La stack lance trois services sur ce nœud, en réseau host :
 
 Ne saisissez **aucun** identifiant TURN dans Portainer : ils se règlent dans
 Home Assistant, qui les envoie au pont.
+
+### Variante : le pont seul (Docker Compose)
+
+Sans Swarm ni Frigate, [deployment/compose.yaml](../deployment/compose.yaml)
+lance le pont seul, sur un serveur `amd64` ou un appareil `arm64` (même image) :
+
+```sh
+NETVUE_SOURCE=192.168.10.10 docker compose -f deployment/compose.yaml up -d
+```
+
+Dans Portainer, le même fichier se déploie comme stack d'un environnement
+Docker autonome (**Stacks → Add stack**). Réseau host (découverte des caméras
+par diffusion LAN) ; API et RTSP restent sur `127.0.0.1` ; les caméras sont
+gardées dans le volume `netvue-bridge-data` et reviennent quand le conteneur
+est recréé. Le pont est relancé s'il s'arrête ; un pont bloqué apparaît
+`unhealthy` dans `docker ps` et Portainer (seul Swarm le remplace).
 
 ## 3. Installer Netvue Local avec HACS
 

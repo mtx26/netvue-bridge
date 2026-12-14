@@ -51,6 +51,28 @@ Inventaire, destinations et retours arrière : [migration.md](../docs/migration.
 Nouveau test : mise à niveau multicaméra rejouée (TURN, options d'alertes,
 sans Frigate ni MQTT ; rechargement, redémarrage du pont, migration relancée).
 
+## #16 — Image `amd64` et `arm64`
+
+- Décision : tout `RUN` s'exécute sur la machine de construction
+  (`--platform=$BUILDPLATFORM`) et compile pour `TARGETARCH` : Go avec
+  `GOARCH`, FFmpeg avec la chaîne croisée Debian (`gcc-aarch64-linux-gnu`) ou
+  le compilateur natif. L'étage final n'a plus de `RUN` (certificats copiés
+  depuis l'image Go épinglée, `/data` créé avec son propriétaire) : aucune
+  émulation QEMU nécessaire.
+- Vérifié localement : les deux images se construisent ; binaires Go et
+  FFmpeg statiques `x86-64` et `aarch64` ; `/data` à 10001:10001. En amd64,
+  hors réseau et sur volume jetable : healthcheck, ajout d'une caméra
+  synthétique, caméra retrouvée après recréation du conteneur, encodage AAC.
+- CI : le job Docker tourne aussi sur un runner `ubuntu-24.04-arm` (démarrage
+  et encodage natifs) ; la publication pousse `linux/amd64,linux/arm64` et
+  échoue si l'index n'a pas les deux. Non exécutée (pas de push). Limite :
+  le runner arm64 compile FFmpeg nativement, la publication (runner amd64)
+  par la chaîne croisée ; même gcc 12 et glibc 2.36, mais l'arm64 publié
+  n'est exécuté nulle part avant la livraison.
+- Exemple `deployment/compose.yaml` : pont seul, sans HA ni Frigate.
+- Reste : exécution arm64 réelle (CI ou appareil), mise à jour et retour
+  arrière d'une installation de test (#28).
+
 ## Limites
 
 Aucune action externe : ni push, ni release, ni HACS réel, ni caméra, ni

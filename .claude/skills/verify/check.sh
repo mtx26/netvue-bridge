@@ -75,7 +75,7 @@ ha_python() { # NETVUE_HA_PYTHON when set, else the first interpreter importing 
 }
 race_in_docker() { # go test -race in the Dockerfile's Go image, offline, with the host's modules
   local image cache=${XDG_CACHE_HOME:-$HOME/.cache}/netvue-race-gocache
-  image=$(sed -n 's/^FROM \(golang:[^ ]*\) AS build$/\1/p' Dockerfile)
+  image=$(sed -n 's/^FROM \(--platform=[^ ]* \)\{0,1\}\(golang:[^ ]*\) AS build$/\2/p' Dockerfile)
   mkdir -p "$cache"
   docker run --rm --network none --pull never --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -e GOCACHE=/gocache -e GOMODCACHE=/gomod -e GOPROXY=off -e GOTOOLCHAIN=local \

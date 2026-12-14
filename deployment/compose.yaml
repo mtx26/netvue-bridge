@@ -1,0 +1,29 @@
+# Netvue Bridge alone, with Docker Compose or a Portainer standalone stack
+# (docs/installation.md). No Home Assistant or Frigate needed; same image on
+# amd64 and arm64.
+services:
+  netvue-bridge:
+    image: ${NETVUE_BRIDGE_IMAGE:-ghcr.io/mtx26/netvue-bridge-go:latest}
+    # Host network: the bridge finds the cameras by LAN broadcast and serves
+    # RTSP on 127.0.0.1:8554 and its API on 127.0.0.1:8765, never on the LAN.
+    network_mode: host
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    command:
+      - serve
+      - --source
+      - ${NETVUE_SOURCE:?set the host LAN IPv4 address}
+    environment:
+      # Saved cameras restart with the bridge.
+      NETVUE_CAMERAS_FILE: /data/cameras.json
+    volumes:
+      - netvue-bridge-data:/data
+    # Restarted when it exits; the image's healthcheck only marks a hung bridge
+    # unhealthy (Swarm replaces it, Docker alone does not).
+    restart: unless-stopped
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+
+volumes:
+  netvue-bridge-data:
