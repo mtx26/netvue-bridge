@@ -2,6 +2,7 @@ package netvue
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -333,5 +334,28 @@ func TestRTSPServerBackchannel(t *testing.T) {
 	if one.packet.SequenceNumber != 1 || two.packet.SequenceNumber != 2 ||
 		string(one.packet.Payload) != "\xfc\xff\xfe" {
 		t.Fatal("backchannel packet altered")
+	}
+}
+
+func TestRTSPServerAsksReadersOffTheLoopbackForCredentials(t *testing.T) {
+	server, address := startTestRTSPServer(t)
+	publishTestStream(t, RTSPOutput{Server: server, Path: "/camera", Backchannel: func(any, *rtp.Packet) {}})
+	server.RequireCredentials("netvue", "reader-secret")
+	host := strings.TrimPrefix(address, "rtsp://")
+	// Loopback readers, like a Frigate on the same host, need none.
+	if _, err := readTestRTSP(t, address+"/camera", true); err != nil {
+		t.Fatalf("loopback reader: %v", err)
+	}
+	server.mu.Lock()
+	server.trustLoopback = false // as a reader on another host
+	server.mu.Unlock()
+	_, err := readTestRTSP(t, address+"/camera", false)
+	requireRTSPStatus(t, err, base.StatusUnauthorized)
+	if _, err := readTestRTSP(t, "rtsp://netvue:wrong@"+host+"/camera", false); err == nil {
+		t.Fatal("wrong credentials accepted")
+	}
+	// The microphone's backchannel works with the credentials.
+	if _, err := readTestRTSP(t, "rtsp://netvue:reader-secret@"+host+"/camera", true); err != nil {
+		t.Fatalf("reader with credentials: %v", err)
 	}
 }

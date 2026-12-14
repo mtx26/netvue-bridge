@@ -61,6 +61,25 @@ gardées dans le volume `netvue-bridge-data` et reviennent quand le conteneur
 est recréé. Le pont est relancé s'il s'arrête ; un pont bloqué apparaît
 `unhealthy` dans `docker ps` et Portainer (seul Swarm le remplace).
 
+### Variante : Home Assistant sur une autre machine
+
+Le pont doit alors écouter hors de la boucle locale, avec un jeton :
+
+1. Créer un secret Docker contenant un jeton aléatoire
+   (`openssl rand -hex 32`), monté dans le conteneur du pont, et définir
+   `NETVUE_API_TOKEN_FILE` sur son chemin (`/run/secrets/…`).
+2. Lancer `serve` avec `--listen 0.0.0.0:8765 --rtsp-listen 0.0.0.0:8554`.
+3. Dans Home Assistant, **Netvue Bridge → Reconfigurer → Connexion au pont** :
+   l'URL (`http://<IPv4 du pont>:8765`, ou `https://` derrière un proxy
+   inverse TLS) et le contenu du fichier de jeton. Caméras, entités, noms de
+   flux et TURN sont conservés ; les sessions de l'ancien pont s'arrêtent.
+
+HA lit alors les flux sur `rtsp://<hôte du pont>:8554`, avec des identifiants
+dérivés du jeton ([détails](./bridge.md#api-http-serve)). Le RTSP n'est pas
+chiffré : LAN ou VPN seulement, jamais exposé sur Internet. Un 401 du pont
+(jeton changé) apparaît comme pont injoignable : ressaisir le jeton par
+**Reconfigurer**.
+
 ## 3. Installer Netvue Local avec HACS
 
 1. **HACS → Intégrations → ⋮ → Dépôts personnalisés** : ajouter

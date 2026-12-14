@@ -28,9 +28,10 @@ from custom_components.netvue_local.bridge_api import BRIDGE_REVISION
 from custom_components.netvue_local.const import DOMAIN
 from custom_components.netvue_local.diagnostics import async_get_config_entry_diagnostics
 from custom_components.netvue_local.migration import async_merge_camera_entries
-from harness import HOST, STREAM_NAME, Camera, HassTestCase
+from harness import HOST, STREAM_NAME, Camera, FakeBridge, HassTestCase
 
 OTHER_HOST = "192.168.10.3"
+REMOTE_TOKEN = "0123456789abcdef-token"
 SERVER = {"urls": ["turns:turn.cloudflare.com:443?transport=tcp"],
           "username": "temporary-user", "credential": "temporary-password"}
 TURN = {"enabled": True, "key_id": "synthetic-key", "api_token": "synthetic-secret",
@@ -109,6 +110,117 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual(self.bridge.webrtc_config, TURN)
         self.assertNotIn("synthetic-secret", json.dumps(
             [state.as_dict() for state in self.hass.states.async_all()], default=str))
+
+    async def _remote_bridge(self, token: str = REMOTE_TOKEN) -> FakeBridge:
+        """A second bridge, as on another host: its own port and an API token."""
+        remote = FakeBridge()
+        remote.api_token = token
+        await remote.start()
+        self.addAsyncCleanup(remote.stop)
+        return remote
+
+    async def test_bridge_on_another_host_needs_its_url_and_token(self):
+        remote = await self._remote_bridge()
+        flow = self.hass.config_entries.flow
+        result = await flow.async_init(DOMAIN, context={"source": "user"})
+        connection = next(field for field in _fields(result) if field["name"] == "connection")
+        fields = {field["name"]: field for field in connection["schema"]}
+        self.assertEqual(set(fields), {"url", "api_token"})
+        self.assertEqual(fields["api_token"]["selector"]["text"]["type"], "password")
+        self.assertTrue(all((await _translated(
+            self.hass, "config", "step.user.sections.connection.name")).values()))
+        for label, connection, error in [
+            ("path", {"url": f"{remote.url}/api/v1"}, "invalid_connection"),
+            ("scheme", {"url": "ftp://127.0.0.1:8765"}, "invalid_connection"),
+            ("credentials", {"url": "http://user:pass@127.0.0.1:8765"}, "invalid_connection"),
+            ("no token", {"url": remote.url}, "invalid_auth"),
+            ("wrong token", {"url": remote.url, "api_token": "wrong-token-0123456789"},
+             "invalid_auth"),
+            ("control character", {"url": remote.url, "api_token": "token\r\nX-Other: 1"},
+             "invalid_connection"),
+            ("unreachable", {"url": "http://127.0.0.1:1", "api_token": REMOTE_TOKEN},
+             "cannot_connect"),
+        ]:
+            with self.subTest(label):
+                result = await flow.async_init(DOMAIN, context={"source": "user"})
+                result = await flow.async_configure(result["flow_id"], {"connection": connection})
+                self.assertEqual(result["errors"], {"base": error})
+                self.assertTrue(all((await _translated(
+                    self.hass, "config", f"error.{error}")).values()))
+                flow.async_abort(result["flow_id"])
+        result = await flow.async_init(DOMAIN, context={"source": "user"})
+        result = await flow.async_configure(result["flow_id"], {
+            "connection": {"url": f" {remote.url}/ ", "api_token": f" {REMOTE_TOKEN} "}})
+        self.assertEqual(result["type"], "create_entry")
+        self.assertEqual(result["data"], {"turn_key_id": "", "turn_api_token": "",
+                                          "url": remote.url, "api_token": REMOTE_TOKEN})
+        await self.hass.async_block_till_done()
+        cam = await self.create_entry()
+        self.assertEqual(cam.entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(list(remote.cameras), [HOST])
+        self.assertEqual(self.bridge.requests, [])
+        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+        # Removing the integration stops the sessions on that bridge.
+        cam_entry = cam.entry
+        diagnostics = await async_get_config_entry_diagnostics(self.hass, cam.entry)
+        for secret in (REMOTE_TOKEN, remote.url):
+            self.assertNotIn(secret, json.dumps(diagnostics, default=str))
+            self.assertNotIn(secret, json.dumps(
+                [state.as_dict() for state in self.hass.states.async_all()], default=str))
+        await self.hass.config_entries.async_remove(cam_entry.entry_id)
+        await self.hass.async_block_till_done()
+        self.assertEqual(remote.cameras, {})
+        self.assertEqual(self.bridge.requests, [])
+
+    async def test_reconfigure_moves_to_another_bridge_keeping_the_cameras(self):
+        self.bridge.turn_response = {"ice_servers": [SERVER], "expires_in": 1800}
+        entry = await self.setup_bridge("synthetic-key", "synthetic-secret")
+        cam = await self.create_entry()
+        before = self.entity_id(cam, "camera")
+        remote = await self._remote_bridge()
+        remote.turn_response = self.bridge.turn_response
+        flow = self.hass.config_entries.flow
+
+        async def reconfigure(values):
+            result = await flow.async_init(
+                DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
+            self.assertNotIn(REMOTE_TOKEN, json.dumps(_fields(result)))
+            result = await flow.async_configure(result["flow_id"], {
+                "turn_key_id": "synthetic-key", **values})
+            await self.hass.async_block_till_done()
+            return result
+
+        result = await reconfigure({"connection": {"url": remote.url}})
+        self.assertEqual(result["errors"], {"base": "invalid_auth"})
+        flow.async_abort(result["flow_id"])
+        result = await reconfigure({"connection": {"url": remote.url, "api_token": REMOTE_TOKEN}})
+        self.assertEqual(result["reason"], "reconfigure_successful")
+        self.assertEqual(dict(entry.data), {
+            "turn_key_id": "synthetic-key", "turn_api_token": "synthetic-secret",
+            "url": remote.url, "api_token": REMOTE_TOKEN})
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        # Same camera, entities and stream, now on the other bridge, with TURN.
+        self.assertEqual(self.entity_id(cam, "camera"), before)
+        self.assertEqual(remote.cameras[HOST]["stream_name"], STREAM_NAME)
+        self.assertEqual(remote.webrtc_config, TURN)
+        # Its session on this host's bridge stopped.
+        self.assertEqual(self.bridge.cameras, {})
+        # An empty token keeps the stored one.
+        result = await reconfigure({"connection": {"url": remote.url}})
+        self.assertEqual(result["reason"], "reconfigure_successful")
+        self.assertEqual(entry.data["api_token"], REMOTE_TOKEN)
+        # Back to this host's bridge: no URL, and the other bridge's token stays out.
+        result = await reconfigure({})
+        self.assertEqual(result["reason"], "reconfigure_successful")
+        self.assertNotIn("url", entry.data)
+        self.assertNotIn("api_token", entry.data)
+        # Nor does it go to another bridge typed in.
+        remote.requests.clear()
+        result = await reconfigure({"connection": {"url": remote.url}})
+        self.assertEqual(result["errors"], {"base": "invalid_auth"})
+        flow.async_abort(result["flow_id"])
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(self.entity_id(cam, "camera"), before)
 
     async def test_reconfigure_keeps_or_replaces_the_token_and_turns_turn_off(self):
         self.bridge.turn_response = {"ice_servers": [SERVER], "expires_in": 1800}

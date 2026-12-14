@@ -14,7 +14,7 @@ from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 
 from .alerts import async_setup_alerts, setup_offline_alerts
-from .bridge_api import BridgeError, async_delete_camera
+from .bridge_api import BridgeError, async_delete_camera, bridge_address
 from .const import CONF_HOST, CONF_TURN_API_TOKEN, DOMAIN
 from .coordinator import NetvueCoordinator, async_apply_turn, entry_settings
 from .frigate import async_add_to_frigate, async_listen_renames
@@ -80,8 +80,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    # The entry is already out of the registry: its bridge comes from its data.
+    address = bridge_address(hass, entry.data)
     for subentry in entry.subentries.values():
         try:
-            await async_delete_camera(hass, subentry.data[CONF_HOST])
+            await async_delete_camera(hass, subentry.data[CONF_HOST], address)
         except BridgeError as exc:
             _LOGGER.warning("Unable to stop the bridge session of %s: %s", subentry.title, exc)

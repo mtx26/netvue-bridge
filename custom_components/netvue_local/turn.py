@@ -12,7 +12,7 @@ from mashumaro import MissingField
 from homeassistant.core import HomeAssistant
 from webrtc_models import RTCIceServer
 
-from .bridge_api import BridgeError, async_request
+from .bridge_api import BridgeAddress, BridgeError, async_request
 
 
 @dataclass(frozen=True)
@@ -27,9 +27,12 @@ class TurnCredentials:
 UNAVAILABLE = TurnCredentials((), 0)
 
 
-async def async_get_turn_credentials(hass: HomeAssistant) -> TurnCredentials | None:
+async def async_get_turn_credentials(
+    hass: HomeAssistant, address: BridgeAddress | None = None
+) -> TurnCredentials | None:
     """None if TURN is off, UNAVAILABLE if Cloudflare gave no credentials."""
-    status, data = await async_request(hass, "GET", "webrtc/ice", ok=(200, 204, 404, 503))
+    status, data = await async_request(
+        hass, "GET", "webrtc/ice", address=address, ok=(200, 204, 404, 503))
     if status in (204, 404):
         return None
     if status == 503:

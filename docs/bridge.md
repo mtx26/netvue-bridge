@@ -56,8 +56,30 @@ dans HA.
 
 ## API HTTP (`serve`)
 
-Écoute sur `--listen` (`127.0.0.1:8765` dans la stack), JSON, sans
-authentification : ne jamais la publier. `{host}` est l'IPv4 de la caméra.
+Écoute sur `--listen` (`127.0.0.1:8765` par défaut), JSON. `{host}` est l'IPv4
+de la caméra.
+
+Sans `NETVUE_API_TOKEN_FILE`, l'API n'a pas d'authentification et `--listen`
+n'accepte qu'une adresse de boucle locale. Avec ce fichier (un secret Docker,
+au moins 16 caractères), chaque requête doit porter
+`Authorization: Bearer <jeton>` (401 sinon, boucle locale comprise) et
+`--listen` peut viser une autre interface : `0.0.0.0:8765` pour un Home
+Assistant sur une autre machine. Le contrôle de santé de l'image lit le même
+fichier et interroge `127.0.0.1:8765` : une IP précise dans `--listen` le rend
+`unhealthy`, seules `0.0.0.0` et la boucle locale conviennent. Le jeton
+circule en clair en HTTP : entre deux machines, passer par un proxy inverse
+TLS (URL `https://` dans HA) ou un VPN.
+
+Les flux RTSP écoutent sur `--rtsp-listen` : `127.0.0.1:8554` par défaut, ou
+`0.0.0.0:8554` (Frigate et HA de la machine du pont lisent la boucle locale). Hors boucle locale, toujours avec le jeton, les lecteurs
+distants s'authentifient (Basic ou Digest) avec l'utilisateur `netvue` et un
+mot de passe dérivé du jeton (`HMAC-SHA256(jeton, "netvue-bridge rtsp")`, 32
+premiers caractères hexadécimaux) ; HA le calcule seul. Les lecteurs de la
+boucle locale du pont, comme Frigate dans la même pile, n'en ont pas besoin.
+Le RTSP n'est pas chiffré : réservé au LAN ou à un VPN. Ne jamais relayer le
+port 8554 depuis la machine du pont (proxy, redirection) : le relais serait un
+lecteur local, dispensé d'identifiants. Le journal de débogage de FFmpeg dans
+HA peut afficher l'URL avec ce mot de passe de lecture.
 
 | Méthode et chemin | Rôle |
 |---|---|

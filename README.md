@@ -38,7 +38,9 @@ tests et protocole.
 
 ## Sécurité
 
-L'API et le RTSP du pont écoutent sur `127.0.0.1` sans authentification et le
-protocole Netvue observé n'est pas chiffré : utiliser un LAN de confiance et ne
-jamais exposer ces ports. Les tests synthétiques ne prouvent ni la
+Par défaut, l'API et le RTSP du pont écoutent sur `127.0.0.1` sans
+authentification ; hors de la boucle locale, ils exigent un jeton
+([Home Assistant sur une autre machine](docs/installation.md#variante--home-assistant-sur-une-autre-machine)).
+Le protocole Netvue observé n'est pas chiffré : utiliser un LAN de confiance
+et ne jamais exposer ces ports. Les tests synthétiques ne prouvent ni la
 compatibilité avec tous les modèles ni la stabilité prolongée.

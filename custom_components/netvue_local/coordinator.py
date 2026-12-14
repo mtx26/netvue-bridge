@@ -14,13 +14,14 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpda
 
 from .bridge_api import (
     BRIDGE_REVISION, BridgeError, CameraMetadata, SessionStatus, async_add_camera,
-    async_delete_camera, async_discover_cameras, async_get_status, async_set_turn, parse_camera,
+    async_delete_camera, async_discover_cameras, async_get_status, async_set_turn, bridge_address,
+    parse_camera, stream_url,
 )
 from .const import (
     BRIDGE_TITLE, CONF_HOST, CONF_QUALITY, CONF_SERIAL, CONF_STREAM_NAME, CONF_TURN_API_TOKEN,
     CONF_TURN_KEY_ID, DOMAIN, QUALITY_HD, QUALITY_SD, UPDATE_INTERVAL,
 )
-from .rtsp import async_probe_stream, stream_url_from_name
+from .rtsp import async_probe_stream
 from .turn import UNAVAILABLE, TurnCredentials, async_get_turn_credentials
 
 _LOGGER = logging.getLogger(__name__)
@@ -90,6 +91,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         self.cameras = self.settings[1]
         self.turn: TurnCredentials | None = None
         self.bridge_version: str | None = None
+        self.address = bridge_address(hass, entry.data)
         # The bridge's own device, which the camera devices are linked to.
         self.bridge_identifier = (DOMAIN, f"{entry.entry_id}_bridge")
         self.bridge_device_id: str | None = None
@@ -280,7 +282,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             await self._async_follow(lost)
         # The RTSP probe does not need the bridge API: a live stream stays visible.
         streams = await asyncio.gather(*(
-            async_probe_stream(stream_url_from_name(camera.stream_name))
+            async_probe_stream(self.stream_url(camera.stream_name))
             for camera in self.cameras.values()))
         data = {}
         for subentry_id, rtsp_available in zip(self.cameras, streams):
@@ -290,6 +292,11 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 self._update_device_metadata(subentry_id, session.metadata)
             data[subentry_id] = CameraData(session, rtsp_available, errors.get(subentry_id))
         return data
+
+
+    def stream_url(self, name: str) -> str:
+        """Where Home Assistant reads a stream of this bridge."""
+        return stream_url(self.address, name)
 
 
 class NetvueEntity(CoordinatorEntity[NetvueCoordinator]):

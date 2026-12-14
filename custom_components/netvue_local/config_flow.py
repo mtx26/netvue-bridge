@@ -1,6 +1,8 @@
 """Bridge entry (TURN) and its cameras, added as config subentries."""
 
+from collections.abc import Mapping
 from contextlib import suppress
+import logging
 from typing import Any
 
 import voluptuous as vol
@@ -13,35 +15,70 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers.selector import (
     BooleanSelector, NumberSelector, NumberSelectorConfig, NumberSelectorMode, SelectOptionDict, SelectSelector,
     SelectSelectorConfig, SelectSelectorMode, TextSelector, TextSelectorConfig, TextSelectorType,
     TimeSelector,
 )
 
+from . import bridge_api
 from .alerts import (
     CONF_ALERT_AI_WAIT, CONF_ALERT_AWAY, CONF_ALERT_CAMERAS, CONF_ALERT_DELAY, CONF_ALERT_END,
     ALERT_URL_CLIP, CONF_ALERT_PHONES, CONF_ALERT_START, CONF_ALERT_URL, available_phones,
 )
-from .bridge_api import BridgeError, async_discover_cameras, async_get_status, async_set_turn
+from .bridge_api import (
+    BridgeAddress, BridgeError, async_discover_cameras, async_get_status, async_set_turn,
+    validate_bridge_url,
+)
 from .const import (
-    BRIDGE_TITLE, CONF_ALERT_OBJECTS, CONF_HOST, CONF_QUALITY, CONF_SERIAL, CONF_STREAM_NAME,
-    CONF_TURN_API_TOKEN, CONF_TURN_KEY_ID, DOMAIN, QUALITY_HD, QUALITY_SD, SUBENTRY_CAMERA,
+    BRIDGE_TITLE, CONF_ALERT_OBJECTS, CONF_API_TOKEN, CONF_HOST, CONF_QUALITY, CONF_SERIAL,
+    CONF_STREAM_NAME, CONF_TURN_API_TOKEN, CONF_TURN_KEY_ID, CONF_URL, DOMAIN, QUALITY_HD,
+    QUALITY_SD, SUBENTRY_CAMERA,
 )
 from .frigate import TRACKED_OBJECTS
 from .rtsp import stream_name_for_host, stream_name_for_serial, validate_host
 from .turn import async_get_turn_credentials
 
+_LOGGER = logging.getLogger(__name__)
+
 TURN_GUIDE_URL = "https://github.com/mtx26/netvue-bridge/wiki/acces-distant"
+_PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+# Advanced: a bridge on another host or container, folded away by default.
+CONNECTION = "connection"
 _TURN_SCHEMA = vol.Schema({
     vol.Optional(CONF_TURN_KEY_ID): str,
-    vol.Optional(CONF_TURN_API_TOKEN): TextSelector(
-        TextSelectorConfig(type=TextSelectorType.PASSWORD)),
+    vol.Optional(CONF_TURN_API_TOKEN): _PASSWORD,
+    vol.Optional(CONNECTION): section(vol.Schema({
+        vol.Optional(CONF_URL): str,
+        vol.Optional(CONF_API_TOKEN): _PASSWORD,
+    }), {"collapsed": True}),
 })
 
 
+def _connection(user_input: dict[str, Any], stored: Mapping[str, Any] | None = None
+                ) -> dict[str, str]:
+    """Entry data of the bridge connection: URL and token, absent for this host's
+    bridge. An empty token keeps the stored one, for the same URL only: a token
+    never goes to another bridge. Raises ValueError on a bad URL or token."""
+    stored = stored or {}
+    connection = user_input.get(CONNECTION) or {}
+    data = {}
+    if url := str(connection.get(CONF_URL, "")).strip():
+        data[CONF_URL] = validate_bridge_url(url)
+    token = str(connection.get(CONF_API_TOKEN, "")).strip()
+    if not token.isprintable():
+        raise ValueError("Invalid API token")
+    if not token and data.get(CONF_URL) == stored.get(CONF_URL):
+        token = stored.get(CONF_API_TOKEN, "")
+    if token:
+        data[CONF_API_TOKEN] = token
+    return data
+
+
 async def _async_check_bridge(
-    hass: HomeAssistant, key_id: str, api_token: str, previous: tuple[str, str] = ("", "")
+    hass: HomeAssistant, address: BridgeAddress, key_id: str, api_token: str,
+    previous: tuple[str, str] = ("", ""),
 ) -> str | None:
     """Error key, after sending TURN to the bridge and testing it with Cloudflare.
 
@@ -50,22 +87,41 @@ async def _async_check_bridge(
     if bool(key_id) != bool(api_token):
         return "turn_incomplete"
     try:
-        await async_get_status(hass)
-    except BridgeError:
-        return "cannot_connect"
+        await async_get_status(hass, address)
+    except BridgeError as exc:
+        return "invalid_auth" if exc.status == 401 else "cannot_connect"
     error = None
     try:
-        await async_set_turn(hass, key_id, api_token)
+        await async_set_turn(hass, key_id, api_token, address)
         if key_id:
-            turn = await async_get_turn_credentials(hass)
+            turn = await async_get_turn_credentials(hass, address)
             if turn is None or not turn.usable():
                 error = "turn_unavailable"
     except BridgeError as exc:
         error = "turn_invalid" if exc.status == 400 else "cannot_connect"
     if error:
         with suppress(BridgeError):
-            await async_set_turn(hass, *previous)
+            await async_set_turn(hass, *previous, address)
     return error
+
+
+async def _async_check_input(
+    hass: HomeAssistant, user_input: dict[str, Any], data: dict[str, str],
+    stored: Mapping[str, Any] | None = None, previous: tuple[str, str] = ("", ""),
+) -> tuple[dict[str, str], str | None]:
+    """The entry data to save (TURN in data, plus the connection) and the error key."""
+    try:
+        connection = _connection(user_input, stored)
+    except ValueError:
+        return data, "invalid_connection"
+    address = BridgeAddress(connection.get(CONF_URL) or bridge_api.API_URL,
+                            connection.get(CONF_API_TOKEN, ""))
+    if connection.get(CONF_URL) != (stored or {}).get(CONF_URL):
+        # The previous TURN settings belong to the previous bridge.
+        previous = ("", "")
+    error = await _async_check_bridge(
+        hass, address, data[CONF_TURN_KEY_ID], data[CONF_TURN_API_TOKEN], previous)
+    return {**data, **connection}, error
 
 
 class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -89,15 +145,18 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors = {}
         if user_input is not None:
-            data = {CONF_TURN_KEY_ID: user_input.get(CONF_TURN_KEY_ID, "").strip(),
-                    CONF_TURN_API_TOKEN: user_input.get(CONF_TURN_API_TOKEN, "").strip()}
-            if not (error := await _async_check_bridge(self.hass, *data.values())):
+            data, error = await _async_check_input(self.hass, user_input, {
+                CONF_TURN_KEY_ID: user_input.get(CONF_TURN_KEY_ID, "").strip(),
+                CONF_TURN_API_TOKEN: user_input.get(CONF_TURN_API_TOKEN, "").strip()})
+            if not error:
                 return self.async_create_entry(title=BRIDGE_TITLE, data=data)
             errors["base"] = error
         return self.async_show_form(
             step_id="user", errors=errors,
-            data_schema=self.add_suggested_values_to_schema(
-                _TURN_SCHEMA, {CONF_TURN_KEY_ID: (user_input or {}).get(CONF_TURN_KEY_ID)}),
+            data_schema=self.add_suggested_values_to_schema(_TURN_SCHEMA, {
+                CONF_TURN_KEY_ID: (user_input or {}).get(CONF_TURN_KEY_ID),
+                CONNECTION: {CONF_URL: ((user_input or {}).get(CONNECTION) or {}).get(CONF_URL)},
+            }),
             description_placeholders={"turn_guide": TURN_GUIDE_URL},
         )
 
@@ -107,22 +166,40 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reconfigure_entry()
         errors = {}
         key_id = entry.data.get(CONF_TURN_KEY_ID, "")
+        url = entry.data.get(CONF_URL, "")
         if user_input is not None:
             key_id = user_input.get(CONF_TURN_KEY_ID, "").strip()
+            url = (user_input.get(CONNECTION) or {}).get(CONF_URL, "")
             # An empty token keeps the stored one; an empty key turns TURN off.
             api_token = key_id and (user_input.get(CONF_TURN_API_TOKEN, "").strip()
                                     or entry.data.get(CONF_TURN_API_TOKEN, ""))
             previous = (entry.data.get(CONF_TURN_KEY_ID, ""), entry.data.get(CONF_TURN_API_TOKEN, ""))
-            if not (error := await _async_check_bridge(self.hass, key_id, api_token, previous)):
-                return self.async_update_and_abort(entry, data={
-                    CONF_TURN_KEY_ID: key_id, CONF_TURN_API_TOKEN: api_token})
+            data, error = await _async_check_input(
+                self.hass, user_input, {CONF_TURN_KEY_ID: key_id, CONF_TURN_API_TOKEN: api_token},
+                entry.data, previous)
+            if not error:
+                old = bridge_api.bridge_address(self.hass, entry.data)
+                if bridge_api.bridge_address(self.hass, data).url != old.url:
+                    # The cameras move: their sessions on the old bridge stop, once
+                    # the entry no longer adds them there.
+                    await self.hass.config_entries.async_unload(entry.entry_id)
+                    for subentry in entry.subentries.values():
+                        try:
+                            await bridge_api.async_delete_camera(
+                                self.hass, subentry.data[CONF_HOST], old)
+                        except bridge_api.BridgeError as exc:
+                            _LOGGER.warning("Unable to stop the session of %s on the previous "
+                                            "bridge: %s", subentry.title, exc)
+                    return self.async_update_reload_and_abort(entry, data=data)
+                return self.async_update_and_abort(entry, data=data)
             errors["base"] = error
         return self.async_show_form(
             step_id="reconfigure", errors=errors,
             data_schema=self.add_suggested_values_to_schema(
-                _TURN_SCHEMA, {CONF_TURN_KEY_ID: key_id}),
+                _TURN_SCHEMA, {CONF_TURN_KEY_ID: key_id, CONNECTION: {CONF_URL: url}}),
             description_placeholders={
-                "token": "✓" if entry.data.get(CONF_TURN_API_TOKEN) else "—"},
+                "token": "✓" if entry.data.get(CONF_TURN_API_TOKEN) else "—",
+                "api_token": "✓" if entry.data.get(CONF_API_TOKEN) else "—"},
         )
 
 

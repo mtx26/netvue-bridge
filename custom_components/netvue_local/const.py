@@ -17,6 +17,10 @@ QUALITY_SD = "sd"
 # Bridge entry data; TURN is on when both are set.
 CONF_TURN_KEY_ID = "turn_key_id"
 CONF_TURN_API_TOKEN = "turn_api_token"
+# Bridge entry data, set only for a bridge on another host or container: its
+# API base URL (http://127.0.0.1:8765 when absent) and bearer token.
+CONF_URL = "url"
+CONF_API_TOKEN = "api_token"
 UPDATE_INTERVAL = 30
 # Bridge option: Frigate labels alerted, of any review severity, and checked by
 # Frigate's AI; empty or absent means no filter.

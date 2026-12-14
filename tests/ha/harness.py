@@ -52,6 +52,8 @@ class FakeBridge:
         self.discovered: list[str | dict] = []
         self.requests: list[tuple[str, str]] = []
         self.status_override: int | None = None
+        # Bearer token the bridge requires, as with NETVUE_API_TOKEN_FILE.
+        self.api_token: str | None = None
         self.turn_response: dict | None = None
         self.turn_refused = False  # TURN settings answered HTTP 400
         self.turn_errors = 0  # next TURN settings answered HTTP 503
@@ -63,10 +65,17 @@ class FakeBridge:
 
     @property
     def url(self) -> str:
-        return f"http://127.0.0.1:{self.port}/api/v1"
+        return f"http://127.0.0.1:{self.port}"
+
+    @web.middleware
+    async def _authenticate(self, request, handler):
+        if self.api_token and request.headers.get("Authorization") != f"Bearer {self.api_token}":
+            self.requests.append((request.method, request.path))
+            return web.json_response({"error": "missing or invalid API token"}, status=401)
+        return await handler(request)
 
     async def start(self) -> None:
-        app = web.Application()
+        app = web.Application(middlewares=[self._authenticate])
         base = "/api/v1/cameras"
         app.router.add_get("/api/v1/status", self._status)
         app.router.add_post("/api/v1/discovery", self._discovery)

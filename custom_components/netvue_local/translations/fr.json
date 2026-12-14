@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Pont Netvue",
-        "description": "Relie Home Assistant au pont Netvue qui tourne sur cette machine (127.0.0.1:8765). Cloudflare TURN ne sert qu'au direct et au micro hors du domicile : laissez les deux champs vides pour un usage local. Guide : {turn_guide}",
+        "description": "Relie Home Assistant au pont Netvue, sur cette machine par défaut (127.0.0.1:8765) ; pour un pont sur une autre machine ou dans un autre conteneur, ouvrez Connexion. Cloudflare TURN ne sert qu'au direct et au micro hors du domicile : laissez les deux champs vides pour un usage local. Guide : {turn_guide}",
         "data": {
           "turn_key_id": "ID de la clé TURN",
           "turn_api_token": "Jeton API TURN"
@@ -11,11 +11,25 @@
         "data_description": {
           "turn_key_id": "ID d'une clé TURN Cloudflare Realtime (pas une application SFU ni un tunnel).",
           "turn_api_token": "Jeton API généré pour cette même clé. Gardé dans Home Assistant, jamais affiché."
+        },
+        "sections": {
+          "connection": {
+            "name": "Connexion au pont",
+            "description": "Seulement pour un pont sur une autre machine ou dans un autre conteneur, lancé avec un jeton d'API (NETVUE_API_TOKEN_FILE). Laissez vide pour le pont de cette machine.",
+            "data": {
+              "url": "URL de l'API du pont",
+              "api_token": "Jeton de l'API du pont"
+            },
+            "data_description": {
+              "url": "Par exemple http://192.168.1.20:8765, ou https:// derrière un proxy inverse TLS. Vide : http://127.0.0.1:8765.",
+              "api_token": "Contenu du fichier de jeton du pont. Gardé dans Home Assistant, jamais affiché."
+            }
+          }
         }
       },
       "reconfigure": {
         "title": "Réglages du pont Netvue",
-        "description": "Jeton TURN enregistré : {token}. Laissez le jeton vide pour le conserver ; videz l'ID de clé pour désactiver TURN.",
+        "description": "Jeton TURN enregistré : {token} ; jeton de l'API du pont enregistré : {api_token}. Laissez un jeton vide pour le conserver ; videz l'ID de clé pour désactiver TURN.",
         "data": {
           "turn_key_id": "ID de la clé TURN",
           "turn_api_token": "Jeton API TURN"
@@ -23,11 +37,27 @@
         "data_description": {
           "turn_key_id": "ID d'une clé TURN Cloudflare Realtime (pas une application SFU ni un tunnel).",
           "turn_api_token": "Laisser vide pour conserver le jeton enregistré."
+        },
+        "sections": {
+          "connection": {
+            "name": "Connexion au pont",
+            "description": "Seulement pour un pont sur une autre machine ou dans un autre conteneur, lancé avec un jeton d'API (NETVUE_API_TOKEN_FILE). Laissez vide pour le pont de cette machine.",
+            "data": {
+              "url": "URL de l'API du pont",
+              "api_token": "Jeton de l'API du pont"
+            },
+            "data_description": {
+              "url": "Par exemple http://192.168.1.20:8765, ou https:// derrière un proxy inverse TLS. Vide : http://127.0.0.1:8765.",
+              "api_token": "Contenu du fichier de jeton du pont. Gardé dans Home Assistant, jamais affiché ; laisser vide pour conserver le jeton enregistré pour la même URL."
+            }
+          }
         }
       }
     },
     "error": {
-      "cannot_connect": "Pont Netvue injoignable sur 127.0.0.1:8765. Vérifiez que son service tourne sur la machine de Home Assistant.",
+      "cannot_connect": "Pont Netvue injoignable (par défaut 127.0.0.1:8765 sur cette machine). Vérifiez que son service tourne et, pour un pont sur une autre machine, son URL dans Connexion.",
+      "invalid_auth": "Le pont refuse le jeton d'API : copiez le contenu de son fichier de jeton dans Connexion.",
+      "invalid_connection": "Saisissez l'URL du pont sous la forme http://hôte:port ou https://hôte:port, sans chemin ; le jeton d'API ne prend que des caractères imprimables.",
       "turn_incomplete": "Saisissez l'ID de la clé TURN et son jeton API, ou aucun des deux.",
       "turn_invalid": "Le pont refuse cet ID de clé ou ce jeton TURN (caractères invalides).",
       "turn_unavailable": "Cloudflare n'a fourni aucun identifiant TURN : vérifiez que le jeton appartient à cette clé et que le pont joint rtc.live.cloudflare.com."

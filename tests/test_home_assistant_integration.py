@@ -11,7 +11,7 @@ from unittest.mock import patch
 from PIL import Image, ImageDraw
 
 from custom_components.netvue_local.bridge_api import (
-    BridgeError, CameraHealth, SessionStatus, async_discover_cameras,
+    BridgeAddress, BridgeError, CameraHealth, SessionStatus, async_discover_cameras, stream_url,
 )
 from custom_components.netvue_local.binary_sensor import NetvueCameraUnavailableSensor
 from custom_components.netvue_local import button as button_platform
@@ -19,7 +19,7 @@ from custom_components.netvue_local.button import NetvueRestartButton
 from custom_components.netvue_local.camera import NetvueCamera
 from custom_components.netvue_local.coordinator import CameraData, CameraSettings
 from custom_components.netvue_local.rtsp import (
-    async_probe_stream, stream_name_for_host, stream_url_from_name, validate_host,
+    async_probe_stream, rtsp_password, stream_name_for_host, stream_url_from_name, validate_host,
     validate_stream_url,
 )
 from custom_components.netvue_local.sensor import (
@@ -39,7 +39,7 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(validate_host("192.168.10.2"), "192.168.10.2")
         self.assertEqual(validate_stream_url("rtsp://127.0.0.1:8554/netvue2"),
                          "rtsp://127.0.0.1:8554/netvue2")
-        for url in ["rtsp://192.168.10.2:8554/x", "rtsp://user:pw@127.0.0.1:8554/x",
+        for url in ["rtsp://user:pw@127.0.0.1:8554/x",
                     "rtsp://127.0.0.1:8554/x?secret=x", "http://127.0.0.1:8554/x",
                     "rtsp://127.0.0.1/x", "rtsp://127.0.0.1:8555/x",
                     "rtsp://127.0.0.1:8554/a/b", "rtsp://127.0.0.1:8554/x%0d"]:
@@ -47,6 +47,21 @@ class ConfigurationTests(unittest.TestCase):
                 validate_stream_url(url)
         with self.assertRaises(ValueError):
             validate_host("8.8.8.8")
+
+    def test_stream_urls_on_the_bridge_host(self):
+        local = BridgeAddress("http://127.0.0.1:8765")
+        self.assertEqual(stream_url(local, "netvue2"), "rtsp://127.0.0.1:8554/netvue2")
+        remote = BridgeAddress("https://bridge.lan:8443", "0123456789abcdef-token")
+        # Same password as the bridge's manager.RTSPPassword.
+        self.assertEqual(rtsp_password("0123456789abcdef-token"), "ed37bd689a9995a470cb30b018eeeb7f")
+        self.assertEqual(stream_url(remote, "netvue2"),
+                         "rtsp://netvue:ed37bd689a9995a470cb30b018eeeb7f@bridge.lan:8554/netvue2")
+        self.assertEqual(stream_url(BridgeAddress("http://[fd00::2]:8765", "t" * 16), "a"),
+                         f"rtsp://netvue:{rtsp_password('t' * 16)}@[fd00::2]:8554/a")
+        for url in (stream_url(remote, "netvue2"), "rtsp://192.168.10.2:8554/x"):
+            self.assertEqual(validate_stream_url(url), url)
+        with self.assertRaises(ValueError):
+            validate_stream_url("rtsp://admin:pw@192.168.10.2:8554/x")
 
     def test_stream_names(self):
         self.assertEqual(stream_name_for_host("192.168.10.2"), "netvue_192_168_10_2")
@@ -100,6 +115,19 @@ class RTSPTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(b"Authorization:", successful_connection[1].write.call_args.args[0])
         missing_connection[1].close.assert_called_once()
         missing_connection[1].wait_closed.assert_awaited_once()
+
+    async def test_a_remote_bridge_is_probed_on_its_host_with_its_credentials(self):
+        body = b"v=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n"
+        connection = self.fake_connection(
+            b"RTSP/1.0 200 OK\r\nContent-Type: application/sdp\r\nContent-Length: "
+            + str(len(body)).encode() + b"\r\n\r\n" + body)
+        with patch("custom_components.netvue_local.rtsp.asyncio.open_connection",
+                   new=unittest.mock.AsyncMock(return_value=connection)) as connect:
+            self.assertTrue(await async_probe_stream("rtsp://netvue:secret@192.168.10.9:8554/n"))
+        self.assertEqual(connect.await_args.args, ("192.168.10.9", 8554))
+        request = connection[1].write.call_args.args[0]
+        self.assertTrue(request.startswith(b"DESCRIBE rtsp://192.168.10.9:8554/n RTSP/1.0\r\n"))
+        self.assertIn(b"Authorization: Basic bmV0dnVlOnNlY3JldA==\r\n", request)
 
     async def test_malformed_missing_or_oversized_headers_are_rejected(self):
         valid_body = b"v=0\r\na=rtpmap:96 H264/90000\r\n"
@@ -187,7 +215,8 @@ def _coordinator(data: CameraData | None = None, **attributes) -> SimpleNamespac
     return SimpleNamespace(
         cameras={"cam": CameraSettings("Test", "192.168.10.2", "hd", "netvue_192_168_10_2")},
         data={"cam": data} if data else {},
-        last_update_success=True, turn=None, device_info=lambda _id: None, **attributes)
+        last_update_success=True, turn=None, device_info=lambda _id: None,
+        stream_url=stream_url_from_name, **attributes)
 
 
 STREAM_URL = "rtsp://127.0.0.1:8554/netvue_192_168_10_2"
@@ -198,7 +227,8 @@ SESSION_LIMIT = "camera session limit reached (SESSIONS_LIMIT_EXCESS)"
 
 class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_discovery_api_contract_and_validation(self):
-        hass = SimpleNamespace()
+        # No config entry yet: the bridge on this host.
+        hass = SimpleNamespace(config_entries=SimpleNamespace(async_entries=lambda _domain: []))
         response = unittest.mock.MagicMock()
         response.status = 200
         response.json = unittest.mock.AsyncMock(return_value={

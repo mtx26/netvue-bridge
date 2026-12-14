@@ -1132,16 +1132,150 @@ func TestManagerHasNoPersistentCameraState(t *testing.T) {
 	}
 }
 
-func TestControlAPIOnlyAcceptsLoopbackListenAddresses(t *testing.T) {
+func TestControlAPIListensOffTheLoopbackOnlyWithAToken(t *testing.T) {
 	for _, address := range []string{"127.0.0.1:8765", "[::1]:8765"} {
-		if err := validateLoopbackAddress(address); err != nil {
-			t.Errorf("validateLoopbackAddress(%q) error = %v", address, err)
+		if err := validateListenAddress(address, false); err != nil {
+			t.Errorf("validateListenAddress(%q) error = %v", address, err)
 		}
 	}
-	for _, address := range []string{"0.0.0.0:8765", "192.168.10.2:8765", "localhost:8765"} {
-		if err := validateLoopbackAddress(address); err == nil {
-			t.Errorf("validateLoopbackAddress(%q) accepted a non-loopback address", address)
+	for _, address := range []string{"0.0.0.0:8765", "192.168.10.2:8765", "[::]:8765"} {
+		if err := validateListenAddress(address, false); err == nil {
+			t.Errorf("validateListenAddress(%q) accepted a non-loopback address without a token", address)
 		}
+		if err := validateListenAddress(address, true); err != nil {
+			t.Errorf("validateListenAddress(%q, token) error = %v", address, err)
+		}
+	}
+	for _, address := range []string{"localhost:8765", "192.168.10.2", "192.168.10.2:0"} {
+		if err := validateListenAddress(address, true); err == nil {
+			t.Errorf("validateListenAddress(%q) accepted an invalid address", address)
+		}
+	}
+}
+
+func TestRTSPListensOnPort8554OffTheLoopbackOnlyWithAToken(t *testing.T) {
+	for address, authenticated := range map[string]bool{
+		"127.0.0.1:8554": false, "0.0.0.0:8554": true, "[::]:8554": true,
+	} {
+		if err := validateRTSPAddress(address, authenticated); err != nil {
+			t.Errorf("validateRTSPAddress(%q, %v) error = %v", address, authenticated, err)
+		}
+	}
+	for _, address := range []string{"0.0.0.0:8554", "[::]:8554"} {
+		if err := validateRTSPAddress(address, false); err == nil {
+			t.Errorf("validateRTSPAddress(%q) accepted a non-loopback address without a token", address)
+		}
+	}
+	// Home Assistant and Frigate read the streams on port 8554.
+	// Frigate on the bridge's host reads the loopback: a single other IP would cut it off.
+	for _, address := range []string{"127.0.0.1:8555", "localhost:8554", "127.0.0.1", "192.168.10.2:8554"} {
+		if err := validateRTSPAddress(address, true); err == nil {
+			t.Errorf("validateRTSPAddress(%q) accepted an invalid address", address)
+		}
+	}
+}
+
+func TestRTSPPasswordIsDerivedFromTheAPIToken(t *testing.T) {
+	// Same value as rtsp.py's rtsp_password: Home Assistant derives it too.
+	if got := RTSPPassword("0123456789abcdef-token"); got != "ed37bd689a9995a470cb30b018eeeb7f" {
+		t.Fatalf("RTSPPassword = %s", got)
+	}
+	if RTSPPassword("a-token-0123456789") == RTSPPassword("another-token-0123") ||
+		len(RTSPPassword("a-token-0123456789")) != 32 {
+		t.Fatal("RTSP password not derived from the token")
+	}
+}
+
+func TestAPITokenComesFromItsFile(t *testing.T) {
+	t.Setenv(apiTokenFileEnv, "")
+	if token, err := APIToken(); token != "" || err != nil {
+		t.Fatalf("unset APIToken() = %q, %v", token, err)
+	}
+	path := filepath.Join(t.TempDir(), "token")
+	t.Setenv(apiTokenFileEnv, path)
+	if _, err := APIToken(); err == nil {
+		t.Fatal("missing token file accepted")
+	}
+	for content, want := range map[string]string{
+		"short\n": "", "  0123456789abcdef-token\n": "0123456789abcdef-token",
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		token, err := APIToken()
+		if token != want || (want == "") != (err != nil) {
+			t.Errorf("APIToken(%q) = %q, %v", content, token, err)
+		}
+	}
+}
+
+func TestControlAPIWithATokenRefusesOtherClients(t *testing.T) {
+	const token = "0123456789abcdef-token"
+	handler := requireToken(token, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	for header, want := range map[string]int{
+		"":                      http.StatusUnauthorized,
+		"Bearer wrong":          http.StatusUnauthorized,
+		token:                   http.StatusUnauthorized,
+		"Bearer " + token + "x": http.StatusUnauthorized,
+		"Bearer " + token:       http.StatusOK,
+	} {
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/status", nil)
+		if header != "" {
+			request.Header.Set("Authorization", header)
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != want {
+			t.Errorf("Authorization %q: status %d, want %d", header, response.Code, want)
+		}
+		if want == http.StatusUnauthorized && response.Header().Get("WWW-Authenticate") == "" {
+			t.Errorf("Authorization %q: no WWW-Authenticate challenge", header)
+		}
+	}
+}
+
+func TestRunWithATokenServesOnlyAuthenticatedRequests(t *testing.T) {
+	const token = "0123456789abcdef-token"
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+	go func() { result <- run(ctx, "192.168.10.2", address, "127.0.0.1:0", token) }()
+	defer func() {
+		cancel()
+		if err := <-result; err != nil {
+			t.Errorf("run() error = %v", err)
+		}
+	}()
+	status := func(authorization string) int {
+		request, _ := http.NewRequest(http.MethodGet, "http://"+address+"/api/v1/status", nil)
+		if authorization != "" {
+			request.Header.Set("Authorization", authorization)
+		}
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			return 0
+		}
+		response.Body.Close()
+		return response.StatusCode
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for status("") == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := status(""); got != http.StatusUnauthorized {
+		t.Fatalf("status without token = %d", got)
+	}
+	if got := status("Bearer " + token); got != http.StatusOK {
+		t.Fatalf("status with token = %d", got)
 	}
 }
 
@@ -1157,7 +1291,7 @@ func TestRunStopsControlAPIWhenContextIsCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	result := make(chan error, 1)
 	go func() {
-		result <- run(ctx, "192.168.10.2", address, "127.0.0.1:0")
+		result <- run(ctx, "192.168.10.2", address, "127.0.0.1:0", "")
 	}()
 
 	deadline := time.Now().Add(time.Second)
@@ -1198,7 +1332,7 @@ func TestRunWaitsForTheRTSPPortThenGivesUp(t *testing.T) {
 	api := free.Addr().String()
 	_ = free.Close()
 	started := time.Now()
-	err = run(context.Background(), "192.168.10.2", api, busy.Addr().String())
+	err = run(context.Background(), "192.168.10.2", api, busy.Addr().String(), "")
 	if err == nil || time.Since(started) < time.Second {
 		t.Fatalf("run() = %v after %v, want an error after retrying", err, time.Since(started))
 	}
@@ -1210,7 +1344,7 @@ func TestRunWaitsForTheRTSPPortThenGivesUp(t *testing.T) {
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if err := run(ctx, "192.168.10.2", api, address); err != nil {
+	if err := run(ctx, "192.168.10.2", api, address, ""); err != nil {
 		t.Fatalf("run() after the port was freed = %v", err)
 	}
 }
@@ -1237,7 +1371,7 @@ func TestRunFailsWhenTheRTSPServerStops(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	result := make(chan error, 1)
-	go func() { result <- run(ctx, "192.168.10.2", api, "127.0.0.1:0") }()
+	go func() { result <- run(ctx, "192.168.10.2", api, "127.0.0.1:0", "") }()
 	select {
 	case server := <-servers:
 		server.Close()

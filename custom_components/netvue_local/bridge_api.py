@@ -1,4 +1,4 @@
-"""Client of the Netvue Bridge's loopback API.
+"""Client of the Netvue Bridge's API, on this host unless the entry names another.
 
 Adding and deleting a camera are idempotent on the bridge; the coordinator
 reconciles the bridge with the configured cameras at each update, so a lost or
@@ -6,19 +6,21 @@ late request is corrected at the next one.
 """
 
 import asyncio
+from collections.abc import Mapping
 from dataclasses import dataclass
 import math
 from typing import Any, NamedTuple
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from aiohttp import ClientError
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import QUALITY_HD, QUALITY_SD
-from .rtsp import stream_url_from_name, validate_host
+from .const import CONF_API_TOKEN, CONF_URL, DOMAIN, QUALITY_HD, QUALITY_SD
+from .rtsp import rtsp_password, stream_url_from_name, validate_host
 
-API_URL = "http://127.0.0.1:8765/api/v1"
+# The bridge's API on this host, when the entry names no other.
+API_URL = "http://127.0.0.1:8765"
 # Revision of the bridge's code (status "revision") this integration was written
 # with: the bridge raises it with every change, and CI keeps both equal.
 BRIDGE_REVISION = 2
@@ -72,15 +74,61 @@ class SessionStatus(NamedTuple):
     quality: str = QUALITY_HD
 
 
+class BridgeAddress(NamedTuple):
+    url: str
+    token: str = ""
+
+
+def bridge_address(hass: HomeAssistant, data: Mapping[str, Any] | None = None) -> BridgeAddress:
+    """The bridge of the config entry (data, else the entry registered): its API URL
+    and token, this host's by default."""
+    if data is None:
+        entries = hass.config_entries.async_entries(DOMAIN)
+        data = entries[0].data if entries else {}
+    return BridgeAddress(data.get(CONF_URL) or API_URL, data.get(CONF_API_TOKEN, ""))
+
+
+def stream_url(address: BridgeAddress, name: str) -> str:
+    """URL where Home Assistant reads a bridge stream: on the loopback for this
+    host's bridge, else on the bridge's host, with the RTSP credentials derived
+    from its API token."""
+    host = urlsplit(address.url).hostname or "127.0.0.1"
+    if host in ("127.0.0.1", "localhost", "::1"):
+        return stream_url_from_name(name)
+    return stream_url_from_name(name, host, rtsp_password(address.token) if address.token else "")
+
+
+def validate_bridge_url(value: str) -> str:
+    """http(s)://host[:port], without path or credentials."""
+    try:
+        parts = urlsplit(value.strip())
+        _ = parts.port  # raises ValueError on an invalid port
+    except ValueError as exc:
+        raise ValueError("Invalid bridge URL") from exc
+    if (parts.scheme not in ("http", "https") or not parts.hostname
+            or parts.username is not None or parts.path not in ("", "/")
+            or parts.query or parts.fragment):
+        raise ValueError("Invalid bridge URL")
+    return f"{parts.scheme}://{parts.netloc}"
+
+
 async def async_request(
-    hass: HomeAssistant, method: str, path: str, *,
+    hass: HomeAssistant, method: str, path: str, *, address: BridgeAddress | None = None,
     ok: tuple[int, ...] = (200,), timeout: float = REQUEST_TIMEOUT, **kwargs,
 ) -> tuple[int, Any]:
     """Return the status and JSON body (None without one) of an accepted response."""
+    address = address or bridge_address(hass)
+    if address.token:
+        kwargs["headers"] = {**kwargs.get("headers", {}),
+                             "Authorization": f"Bearer {address.token}"}
     session = async_get_clientsession(hass)
     try:
         async with asyncio.timeout(timeout):
-            async with session.request(method, f"{API_URL}/{path}", **kwargs) as response:
+            async with session.request(
+                method, f"{address.url}/api/v1/{path}", **kwargs
+            ) as response:
+                if response.status == 401:
+                    raise BridgeError("The bridge refused the API token", 401)
                 if response.status not in ok:
                     raise BridgeError(f"Bridge returned HTTP {response.status}", response.status)
                 if response.content_type != "application/json":
@@ -172,8 +220,10 @@ class BridgeStatus(NamedTuple):
     revision: int | None
 
 
-async def async_get_status(hass: HomeAssistant) -> BridgeStatus:
-    _, data = await async_request(hass, "GET", "status")
+async def async_get_status(
+    hass: HomeAssistant, address: BridgeAddress | None = None
+) -> BridgeStatus:
+    _, data = await async_request(hass, "GET", "status", address=address)
     cameras = data.get("cameras") if isinstance(data, dict) else None
     if not isinstance(cameras, list) or not all(
             isinstance(camera, dict) and isinstance(camera.get("host"), str)
@@ -211,14 +261,19 @@ async def async_start_camera(hass: HomeAssistant, host: str, stream_name: str) -
     return parse_camera(data, host, stream_name)
 
 
-async def async_delete_camera(hass: HomeAssistant, host: str) -> None:
+async def async_delete_camera(
+    hass: HomeAssistant, host: str, address: BridgeAddress | None = None
+) -> None:
     """Stop and forget the camera's session; an absent camera is not an error."""
-    await async_request(hass, "DELETE", f"cameras/{quote(host, safe='.')}", ok=(200, 404))
+    await async_request(hass, "DELETE", f"cameras/{quote(host, safe='.')}",
+                        address=address, ok=(200, 404))
 
 
-async def async_set_turn(hass: HomeAssistant, key_id: str, api_token: str) -> None:
+async def async_set_turn(
+    hass: HomeAssistant, key_id: str, api_token: str, address: BridgeAddress | None = None
+) -> None:
     """Send the TURN settings, which the bridge keeps in memory only."""
-    await async_request(hass, "PUT", "webrtc/config", json={
+    await async_request(hass, "PUT", "webrtc/config", address=address, json={
         "enabled": bool(key_id and api_token), "key_id": key_id, "api_token": api_token,
     })
 

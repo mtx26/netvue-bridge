@@ -73,6 +73,50 @@ sans Frigate ni MQTT ; rechargement, redémarrage du pont, migration relancée).
 - Reste : exécution arm64 réelle (CI ou appareil), mise à jour et retour
   arrière d'une installation de test (#28).
 
+## #13 — Pont sur une autre machine
+
+- Contre-analyse indépendante : jeton porteur en fichier (secret Docker)
+  plutôt que le compte administrateur de #23 ; pas de TLS intégré (proxy
+  inverse ou VPN documentés) ; flux d'un HA distant par une option RTSP du
+  pont avec identifiants, car un relais go2rtc ne transmet pas de façon
+  prouvée le backchannel du micro (Q3 : option A appliquée, désactivée par
+  défaut).
+- Pont : `NETVUE_API_TOKEN_FILE` (16 caractères au moins) rend le jeton
+  obligatoire sur toutes les routes, boucle locale comprise (un proxy inverse
+  rend tout client local) ; `--listen` hors boucle locale refusé sans jeton ;
+  le healthcheck envoie le jeton.
+- HA : section repliée « Connexion au pont » (URL `http(s)://hôte:port`, jeton
+  masqué) à l'ajout et dans Reconfigurer ; absente, le pont de la machine
+  (`127.0.0.1:8765`) reste utilisé sans reconfiguration. Erreurs distinctes :
+  injoignable, jeton refusé, URL invalide. Jeton et URL absents des
+  diagnostics et des états.
+- Flux (option A de la question Q3, désactivée par défaut) : `--rtsp-listen`
+  (port 8554 imposé) hors boucle locale seulement avec le jeton ; les lecteurs
+  distants donnent `netvue` et un mot de passe HMAC dérivé du jeton, distinct
+  de lui (un lecteur ne peut pas administrer le pont) et sans second secret à
+  saisir ; la boucle locale (Frigate de la pile) en est dispensée. HA lit, sonde
+  et miniaturise les flux sur l'hôte du pont ; Frigate garde ses chemins locaux.
+- Revue indépendante appliquée : suppression de l'intégration envoyée au pont
+  de l'entrée (et non au pont local) ; jeton gardé seulement pour la même URL
+  et caractères de contrôle refusés ; sessions de l'ancien pont arrêtées lors
+  d'un déplacement, après déchargement de l'entrée (sinon le coordinateur les
+  recrée) et avec journal en cas d'échec ; TURN précédent non renvoyé à un
+  nouveau pont ; `--rtsp-listen` limité à la boucle locale ou à toutes les
+  interfaces (Frigate de la machine lit la boucle locale). Contrat gortsplib
+  v5.7.0 vérifié : aucune méthode ne lit un flux sans authentification.
+- Tests : Go (adresses d'écoute API et RTSP, jeton, 401/200 sur l'API réelle,
+  healthcheck, 401 RTSP hors boucle locale, Basic/Digest et backchannel avec
+  identifiants, mot de passe figé identique en Go et en Python) ; HA (pont
+  distant, erreurs, suppression, déplacement aller-retour, URL et sonde
+  authentifiée). Image `--network` interne, pont et clients dans des
+  conteneurs distincts : API 401 sans jeton, 200 avec ; DESCRIBE 401 sans ou
+  avec de mauvais identifiants, 404 (chemin vide) avec les bons.
+- Limites : micro d'un HA distant par go2rtc avec identifiants non prouvé
+  (testé avec le client gortsplib seulement) ; pas de lecture réelle à travers
+  deux machines ; un 401 en
+  fonctionnement n'ouvre pas la réauthentification native de HA ; RTSP non
+  chiffré (LAN ou VPN).
+
 ## Limites
 
 Aucune action externe : ni push, ni release, ni HACS réel, ni caméra, ni

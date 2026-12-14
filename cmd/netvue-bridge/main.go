@@ -31,6 +31,7 @@ type commandConfig struct {
 	camera        string
 	rtspURL       string
 	listenAddress string
+	rtspAddress   string
 	duration      time.Duration
 }
 
@@ -39,7 +40,7 @@ func runCommand(
 	args []string,
 	runTest func(context.Context, string, string, string, time.Duration) error,
 	runContinuous func(context.Context, string, string, string) error,
-	runManager func(context.Context, string, string) error,
+	runManager func(context.Context, string, string, string) error,
 ) int {
 	if len(args) == 0 {
 		printUsage(os.Stderr)
@@ -72,7 +73,7 @@ func runCommand(
 	} else if command == "run" {
 		err = runContinuous(ctx, config.source, config.camera, config.rtspURL)
 	} else {
-		err = runManager(ctx, config.source, config.listenAddress)
+		err = runManager(ctx, config.source, config.listenAddress, config.rtspAddress)
 	}
 	if err != nil {
 		if ctx.Err() != nil && errors.Is(err, context.Canceled) {
@@ -113,7 +114,8 @@ func parseCommandFlags(command string, args []string) (commandConfig, error) {
 	var config commandConfig
 	flags.StringVar(&config.source, "source", "", "local LAN IPv4 address")
 	if command == "serve" {
-		flags.StringVar(&config.listenAddress, "listen", "127.0.0.1:8765", "loopback control API address")
+		flags.StringVar(&config.listenAddress, "listen", "127.0.0.1:8765", "control API address; off the loopback only with NETVUE_API_TOKEN_FILE")
+		flags.StringVar(&config.rtspAddress, "rtsp-listen", "127.0.0.1:8554", "RTSP address, port 8554; off the loopback only with NETVUE_API_TOKEN_FILE")
 	} else {
 		flags.StringVar(&config.camera, "camera", "", "Netvue camera IPv4 address")
 		flags.StringVar(&config.rtspURL, "rtsp", "", "loopback RTSP URL where the bridge serves the stream")
@@ -148,6 +150,15 @@ func checkHealth(ctx context.Context, url string) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
+	}
+	// The healthcheck runs in the bridge's container, with its token file.
+	token, err := manager.APIToken()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if token != "" {
+		request.Header.Set("Authorization", "Bearer "+token)
 	}
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {

@@ -20,7 +20,6 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import NetvueCoordinator, NetvueEntity
-from .rtsp import stream_url_from_name
 
 PARALLEL_UPDATES = 0
 _BADGE_SIZE = 80
@@ -84,7 +83,7 @@ class NetvueCamera(NetvueEntity, Camera):
             # FFmpeg gives no image if the sub-stream dropped since the last poll.
             image = await async_get_ffmpeg_image(
                 self.hass, "-rtsp_transport tcp -i "
-                + stream_url_from_name(f"{self.camera.stream_name}_sd")) or None
+                + self.coordinator.stream_url(f"{self.camera.stream_name}_sd")) or None
         if image is None:
             # The main stream, through Home Assistant's go2rtc, else HA Stream.
             image = await async_get_stream_image(
@@ -95,4 +94,4 @@ class NetvueCamera(NetvueEntity, Camera):
         return image
 
     async def stream_source(self) -> str:
-        return stream_url_from_name(self.camera.stream_name)
+        return self.coordinator.stream_url(self.camera.stream_name)

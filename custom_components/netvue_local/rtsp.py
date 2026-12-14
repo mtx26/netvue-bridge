@@ -1,19 +1,34 @@
-"""Validate and probe only a pre-existing, loopback RTSP publisher."""
+"""Validate and probe the bridge's RTSP streams, on this host or the bridge's."""
 
 import asyncio
+from base64 import b64encode
+import hashlib
+import hmac
 import ipaddress
 import re
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 _STREAM_NAME = re.compile(r"[A-Za-z0-9_-]+\Z")
 _PRIVATE_NETWORKS = tuple(ipaddress.ip_network(item) for item in
                           ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 
 
-def stream_url_from_name(name: str) -> str:
+# Readers off the bridge's loopback give this user and a password derived from
+# the bridge's API token (manager.RTSPPassword in Go).
+RTSP_USER = "netvue"
+
+
+def rtsp_password(api_token: str) -> str:
+    return hmac.new(api_token.encode(), b"netvue-bridge rtsp", hashlib.sha256).hexdigest()[:32]
+
+
+def stream_url_from_name(name: str, host: str = "127.0.0.1", password: str = "") -> str:
     if not _STREAM_NAME.fullmatch(name):
         raise ValueError("Invalid RTSP stream name")
-    return f"rtsp://127.0.0.1:8554/{name}"
+    if ":" in host:
+        host = f"[{host}]"
+    credentials = f"{RTSP_USER}:{password}@" if password else ""
+    return f"rtsp://{credentials}{host}:8554/{name}"
 
 
 def stream_name_for_host(host: str) -> str:
@@ -41,23 +56,32 @@ def validate_stream_url(value: str) -> str:
         raise ValueError("Invalid RTSP URL")
     try:
         parts = urlsplit(value)
+        port = parts.port
     except ValueError as exc:
         raise ValueError("Invalid RTSP URL") from exc
-    if (parts.scheme != "rtsp" or parts.netloc != "127.0.0.1:8554"
+    if (parts.scheme != "rtsp" or not parts.hostname or port != 8554
+            or parts.username not in (None, RTSP_USER)
             or not parts.path.startswith("/")
             or not _STREAM_NAME.fullmatch(parts.path[1:])
             or parts.query or parts.fragment):
-        raise ValueError("RTSP must use the managed loopback endpoint and stream name")
+        raise ValueError("RTSP must use a bridge endpoint and stream name")
     return value
 
 
 async def async_probe_stream(url: str) -> bool:
     validate_stream_url(url)
+    parts = urlsplit(url)
+    authorization = ""
+    if parts.password:
+        token = b64encode(f"{RTSP_USER}:{unquote(parts.password)}".encode()).decode()
+        authorization = f"Authorization: Basic {token}\r\n"
+    # The request line never carries the credentials.
+    target = url.replace(f"{parts.netloc}", parts.netloc.rpartition("@")[2], 1)
     writer = None
     try:
         async with asyncio.timeout(4):
-            reader, writer = await asyncio.open_connection("127.0.0.1", 8554, limit=16384)
-            writer.write(f"DESCRIBE {url} RTSP/1.0\r\nCSeq: 1\r\n"
+            reader, writer = await asyncio.open_connection(parts.hostname, 8554, limit=16384)
+            writer.write(f"DESCRIBE {target} RTSP/1.0\r\nCSeq: 1\r\n{authorization}"
                          "Accept: application/sdp\r\n\r\n".encode("ascii"))
             await writer.drain()
             header = await reader.readuntil(b"\r\n\r\n")
