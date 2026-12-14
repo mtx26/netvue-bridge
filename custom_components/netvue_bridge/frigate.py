@@ -198,12 +198,15 @@ async def _async_add_camera(
                 "config_data": {"go2rtc": {"streams": {name: sources}}},
             })
             await request("PUT", f"go2rtc/streams/{name}", params={"src": sources[0]})
+    except asyncio.CancelledError:
+        # The entry unloads: a camera already created is found by its stream at the
+        # next load, which would not tell its go2rtc stream is missing.
+        if created:
+            _missing_stream(camera, name, "interrupted")
+        raise
     except (ClientError, TimeoutError, ValueError, FrigateError) as exc:
         if created:
-            _LOGGER.warning(
-                "Camera %s was added to Frigate as %s, but not its go2rtc stream (%s); "
-                "add the stream in Frigate's configuration", camera.title, name, exc,
-            )
+            _missing_stream(camera, name, exc)
         else:
             # Frigate's internal port needs no login; its authenticated port is refused.
             _LOGGER.warning(
@@ -224,6 +227,13 @@ async def _async_add_camera(
         _LOGGER.info("Camera %s added to Frigate as %s", camera.title, name)
     offered(name)
     return True
+
+
+def _missing_stream(camera: ConfigSubentry, name: str, reason) -> None:
+    _LOGGER.warning(
+        "Camera %s was added to Frigate as %s, but not its go2rtc stream (%s); "
+        "add the stream in Frigate's configuration", camera.title, name, reason,
+    )
 
 
 async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:

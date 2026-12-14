@@ -276,6 +276,30 @@ class FrigateTests(HassTestCase):
         self.assertEqual(self.bridge_entry.subentries[next(iter(self.bridge_entry.subentries))]
                          .data["frigate_camera"], "entree")
 
+    async def test_an_add_cut_off_by_an_unload_says_what_is_missing(self):
+        """Unloading the entry cancels its background tasks: a camera created in
+        Frigate without its go2rtc stream is reported, as when Frigate refuses it."""
+        cam = await self.create_entry(name="Entrée")
+        puts, blocked = [], asyncio.Event()
+
+        async def request(method, path, **_):
+            if method == "GET":
+                return {"cameras": {}, "go2rtc": {}}
+            puts.append(path)
+            if len(puts) == 2:
+                blocked.set()
+                await asyncio.Event().wait()
+            return {}
+
+        task = asyncio.ensure_future(frigate._async_add_camera(
+            self.hass, cam.entry, cam.entry.subentries[cam.id], request))
+        await blocked.wait()
+        with self.assertLogs("custom_components.netvue_bridge.frigate", "WARNING") as logs:
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertIn("but not its go2rtc stream", logs.output[0])
+
     async def test_refusing_frigate_does_not_block_the_camera(self):
         await self.add_frigate_entry()
         self.frigate.status = 401

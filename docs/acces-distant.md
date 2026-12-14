@@ -19,7 +19,9 @@ elle ne sert plus.
 Pour le direct de Frigate, sa configuration de départ (stack) annonce le
 candidat `stun:8555` (`go2rtc: webrtc: candidates: [stun:8555]`) : l'adresse
 publique trouvée par STUN, sur le port WebRTC de Frigate. Il n'ouvre aucun
-port ; en 4G, le direct démarre alors en environ 0,5 s (#53). Une
+port : il sert quand la box redirige le port 8555 vers la machine de Frigate,
+ou garde ce port en traduisant l'adresse (sinon il est sans effet et le relais de HA
+sert) ; en 4G, le direct a alors démarré en environ 0,5 s (#53). Une
 configuration Frigate déjà écrite ne change pas : l'ajouter dans son éditeur.
 
 Le RTSP et l'API du pont restent sur le LAN : ne jamais les exposer sur

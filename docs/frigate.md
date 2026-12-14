@@ -26,7 +26,7 @@ l'éditeur de Frigate) :
 | API go2rtc de Frigate | `127.0.0.1:1984` |
 | RTSP du go2rtc de Frigate | `127.0.0.1:8564` (8554 est le pont) |
 | Joignables depuis le LAN | `8971` (HTTPS avec identifiants) et `8555` (média WebRTC) seulement |
-| Candidat WebRTC | `stun:8555` : adresse publique trouvée par STUN, annoncée sur 8555 ; démarrage du direct en 4G en environ 0,5 s (#53). N'ouvre aucun port |
+| Candidat WebRTC | `stun:8555` : adresse publique trouvée par STUN, annoncée sur 8555 ; démarrage du direct en 4G en environ 0,5 s (#53). N'ouvre aucun port ; utile seulement si la box redirige 8555 ou garde ce port en traduisant l'adresse |
 | Détecteur | OpenVINO sur le processeur, sans accélérateur |
 | Conservation | Pas d'enregistrement continu ; mouvements 3 jours ; alertes, détections et captures 10 jours |
 | MQTT | Désactivé |

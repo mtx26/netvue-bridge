@@ -493,6 +493,12 @@ chose ; seule celle de l'intégration reste, le pont redevient générique.
     faux Frigate bloqué). Il tourne en tâche de fond.
   - D4 : candidat `stun:8555` dans la configuration de départ de Frigate
     (stack, test), documenté ; il n'ouvre aucun port.
+  - Preuves citées : réel du 14/12 en 4G (commentaire de #53) : direct de
+    Frigate en environ 0,5 s par le chemin direct grâce à `stun:8555`, micro
+    par le go2rtc de Frigate ; essai isolé du 14/12 (réseau Docker interne,
+    simulateur, pont 0.24.0 avec jeton, Frigate 0.18.4 sur sa propre IP) :
+    détection à 5 i/s, enregistrement, export, relecture HLS, micro par le
+    go2rtc 1.9.14 de Frigate (47 trames de talkback en 6 s), reconnexion.
   - D5 et D3 : micro par le go2rtc de Frigate constaté en réel, qualité SD en
     production, parcours du Marketplace de HA 2026.12 (désinstaller puis
     installer, sans jamais supprimer l'entrée) corrigés dans la doc.

@@ -86,10 +86,12 @@ Home Assistant on another machine:
 2. In Home Assistant, enter the bridge URL and the token under
    **Reconfigure → Connection to the bridge**.
 
-Netvue Bridge then stops offering the cameras to Frigate: a Frigate next to
-Home Assistant would read `127.0.0.1`, where the bridge is not. Add them to
-the Frigate on the bridge's machine, or to another Frigate with the RTSP
-credentials below.
+Netvue Bridge then offers the cameras to the chosen Frigate instance at that
+same address, with the RTSP credentials below: any Frigate reaching the bridge
+on the LAN reads them. With the bridge on Home Assistant's machine (no
+Connection set), it writes `127.0.0.1`, readable only by a Frigate on the
+bridge's host network. A camera offered earlier keeps its old source in
+Frigate: fix it by hand.
 
 The token travels in clear over HTTP and RTSP is not encrypted, so stay on
 the LAN or use a VPN. Never expose these ports to the Internet.
