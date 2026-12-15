@@ -192,7 +192,7 @@ une personne non vue.
   description d'un autre objet ne les fait ni sonner, ni sortir de l'attente,
   ni revenir après un retrait ; une voiture jamais décrite ne garde plus une
   alerte dont la personne est fausse (changement voulu).
-- **IA réglée par Netvue Local** (décisions de Matis) : objets = option
+- **IA réglée par Netvue Local** (décisions du propriétaire) : objets = option
   **Objets** des alertes, vide = tous ceux que Frigate suit sur les caméras
   Netvue ; `objects.genai.objects`, booléens obligatoires du
   `response_json_schema` et **un seul prompt** `objects.genai.prompt` (avec

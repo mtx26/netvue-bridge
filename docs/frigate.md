@@ -189,25 +189,25 @@ chaque seconde, et Frigate les prendrait pour du mouvement.
 Sans zone, tout ce que voit la caméra peut donner une alerte : une voiture
 dans la rue, un voisin, une voiture garée redétectée chaque fois qu'on passe
 devant. Dans Frigate, **Paramètres > Masques et zones**, dessiner une zone sur
-le terrain seulement, puis la rendre obligatoire pour les alertes, les
+la propriété seulement, puis la rendre obligatoire pour les alertes, les
 détections, les captures et les descriptions de l'IA :
 
 ```yaml
 cameras:
-  entree:
+  devant:
     zones:
-      terrain:
+      propriete:
         coordinates: 0.2,0.5,0.8,0.6,0.8,1,0.2,1
     review:
       alerts:
-        required_zones: [terrain]
+        required_zones: [propriete]
       detections:
-        required_zones: [terrain]
+        required_zones: [propriete]
     snapshots:
-      required_zones: [terrain]
+      required_zones: [propriete]
     objects:
       genai:
-        required_zones: [terrain]
+        required_zones: [propriete]
 ```
 
 Une zone ne limite pas la détection : Frigate suit les objets dans toute
