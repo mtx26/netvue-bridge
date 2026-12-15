@@ -272,7 +272,7 @@ seulement, comme une caméra IP :
 
 - `/<stream_name>` : H.264 1080p (360p en qualité `sd`), son, et backchannel
   ONVIF Opus offert aux lecteurs qui le demandent (seulement si la caméra a
-  du son), sauf à l'utilisateur `netvue-view`
+  du son), sauf, hors boucle locale, à l'utilisateur `netvue-view`
   ([réseau et sécurité](./reseau-et-securite.md#lecteurs-et-enregistreurs-sur-une-autre-machine)) ;
 - `/<stream_name>_sd` : H.264 360p, vidéo seule ; en qualité `sd`, le même
   flux que `/<stream_name>` (une seule session caméra) ;

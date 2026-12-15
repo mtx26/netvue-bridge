@@ -40,7 +40,7 @@ docker run -d --rm --name "$n-bridge" --network "$n" --ip $bridge \
   serve --source $bridge --listen 0.0.0.0:8765 --rtsp-listen 0.0.0.0:8554 >/dev/null
 sleep 3
 
-api() { docker run --rm --network "$n" curlimages/curl:latest -s -o /dev/null -w '%{http_code}' "$@"; }
+api() { docker run --rm --network "$n" curlimages/curl:8.11.1 -s -o /dev/null -w '%{http_code}' "$@"; }
 [ "$(api http://$bridge:8765/api/v1/status)" = 401 ] || { echo "API without token: not 401" >&2; exit 1; }
 [ "$(api -H "Authorization: Bearer $(cat "$work/token")" -H 'Content-Type: application/json' \
   -d "{\"host\":\"$camera\",\"stream_name\":\"front\"}" http://$bridge:8765/api/v1/cameras)" = 202 ] ||
@@ -65,6 +65,6 @@ case "$(probe "rtsp://netvue-view:$password@$bridge:8554/front")" in *401*) ;; *
 # go2rtc asks for the backchannel: the read-only user still reads, without it.
 docker run -d --rm --name "$n-go2rtc" --network "$n" "$go2rtc"   go2rtc -c "{streams: {front: 'rtsp://netvue-view:$view@$bridge:8554/front'}}" >/dev/null
 sleep 3
-bytes=$(docker run --rm --network "$n" curlimages/curl:latest -s --max-time 6 -o /dev/null -w '%{size_download}'   "http://$n-go2rtc:1984/api/stream.mp4?src=front" || true)
+bytes=$(docker run --rm --network "$n" curlimages/curl:8.11.1 -s --max-time 6 -o /dev/null -w '%{size_download}'   "http://$n-go2rtc:1984/api/stream.mp4?src=front" || true)
 [ "${bytes:-0}" -gt 1000 ] || { echo "go2rtc as netvue-view: $bytes bytes" >&2; exit 1; }
 echo "ok: 401 without or with wrong credentials; HD h264+aac and SD h264 read with them; HD read as netvue-view by FFmpeg and go2rtc"

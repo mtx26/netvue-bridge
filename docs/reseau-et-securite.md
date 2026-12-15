@@ -103,7 +103,7 @@ premiers caractères hexadécimaux d'un HMAC-SHA256) :
 
 | Utilisateur | Droits | Texte du HMAC |
 |---|---|---|
-| `netvue-view` | lecture seule : le backchannel n'est jamais offert, et ce qu'il y enverrait n'atteint pas la caméra | `netvue-bridge rtsp view` |
+| `netvue-view` | lecture seule hors boucle locale : le backchannel n'est jamais offert, et ce qu'il y enverrait n'atteint pas la caméra | `netvue-bridge rtsp view` |
 | `netvue` | lecture **et** micro : son détenteur peut parler par le haut-parleur de la caméra ; celui de Home Assistant | `netvue-bridge rtsp` |
 
 Calculer un mot de passe à partir du fichier de jeton (remplacer le texte
@@ -127,7 +127,7 @@ logiciel de confiance qui doit parler par la caméra.
 Exemple générique pour Frigate, avec une caméra dont le flux s'appelle
 `front`, tel que Netvue Bridge la propose (validé en réel). Sur la machine du
 pont, l'adresse est `127.0.0.1`, sans identifiants ; ailleurs,
-`netvue:<mot de passe>@<IPv4 du pont>` :
+`netvue-view:<mot de passe>@<IPv4 du pont>` :
 
 ```yaml
 cameras:

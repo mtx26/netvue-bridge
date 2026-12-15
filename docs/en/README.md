@@ -131,8 +131,8 @@ of `HMAC-SHA256(token, "netvue-bridge rtsp view")`:
 printf 'netvue-bridge rtsp view' | openssl dgst -sha256 -hmac "$(tr -d '[:space:]' < /path/to/token)" | awk '{print substr($NF, 1, 32)}'
 ```
 
-`netvue-view` only plays the streams: the backchannel is never offered to
-it. The user `netvue`, with `HMAC-SHA256(token, "netvue-bridge rtsp")`, also
+`netvue-view` only plays the streams: off the loopback, the backchannel is
+never offered to it. The user `netvue`, with `HMAC-SHA256(token, "netvue-bridge rtsp")`, also
 talks through the camera: give it only to trusted software that needs the
 microphone. Neither password administers the bridge. They are shared by all
 remote readers: to revoke them, change the bridge's token and enter it again
@@ -140,7 +140,7 @@ in Home Assistant.
 
 Generic examples for a stream named `front` (on the bridge's host, use
 `127.0.0.1` without credentials; elsewhere,
-`netvue:<password>@<bridge IPv4>`). Frigate, as Netvue Bridge offers the
+`netvue-view:<password>@<bridge IPv4>`). Frigate, as Netvue Bridge offers the
 camera (validated on real cameras):
 
 ```yaml
