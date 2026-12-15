@@ -12,24 +12,24 @@ officielle ni une garantie de fonctionnement sur toutes les caméras.
 
 L'APK local étudié est Netvue Android 5.27.0, versionCode 121868, SHA-256
 `9907dbd62af295dd3bb2b17209edb1f2f87172b749079c27b1d9902ba44ef2be`.
-L'empreinte a été recalculée pour ce rapport. La décompilation précédente par
-JADX 1.5.6 comportait 155 erreurs : les conclusions s'appliquent aux chemins
+La décompilation par JADX 1.5.6 comportait 155 erreurs : les conclusions s'appliquent aux chemins
 inspectés, pas nécessairement à toute l'application.
 
-Trois niveaux de preuve sont employés :
+Niveaux de preuve (définis dans la [page protocole](./netvue-protocol.md)) :
 
 - **APK** : comportement du code Android examiné statiquement.
-- **Réel historique** : observation antérieure sur un exemplaire précis, pas
-  un nouveau test ni une preuve pour tous les modèles.
+- **Réel** : observation sur un exemplaire précis, pas une preuve pour tous
+  les modèles.
 - **Go** : choix de l'implémentation actuelle, couverts par des tests locaux ;
   une limite Go n'est pas forcément une limite imposée par la caméra.
+- **Hypothèse** : interprétation vérifiée ni dans l'APK ni sur caméra.
 
-Le détail des preuves se trouve dans la
-[spécification protocolaire](../docs/netvue-protocol.md) et les
+Cette page est une recette de reconstruction : les messages et leurs preuves
+sont dans la [page protocole](./netvue-protocol.md), les délais du pont dans
+[Connexions et reconnexions](./netvue-connections-and-reconnection.md), le
+détail des analyses dans les
 [phases 40](../findings/phase40-analyse-protocole-lan.md) et
-[41](../findings/phase41-detail-protocole-lan.md). Les chemins `decompiled/` cités
-ci-dessous sont des artefacts locaux ignorés par Git ; ils ne sont pas un SDK
-publié ni une API stable.
+[41](../findings/phase41-detail-protocole-lan.md).
 
 ## 1. Architecture et composants
 
@@ -46,25 +46,27 @@ Découverte UDP → adresse, port TCP, clé locale, capacité audio
 
 Le service Android choisit aussi d'autres branches, notamment CameraII,
 relais TCP et Agora ; elles ne sont pas interchangeables avec ce protocole
-([sélection](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceCenter.java#L340)).
+(sélection : `NvCameraServiceCenter.java:340`).
 Il ne faut pas transposer les messages ou en-têtes CameraII ici.
 
 ### Références APK par responsabilité
 
 | Responsabilité | Classe ou méthode | Rôle observé |
 |---|---|---|
-| Découverte | [`NvCameraFinder.startSearch`](./decompiled/sources/com/netviewtech/client/discover/camera/NvCameraFinder.java#L61) | Recherche LAN et traitement des réponses. |
-| Connexion | [`NvCameraLANService.onCameraServiceStart`](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraLANService.java#L38) | Obtient l'endpoint de la configuration et lance le connecteur TCP. |
-| Login | [`makeLoginUnit`](./decompiled/sources/com/netviewtech/client/service/camera/utils/NvCameraRequestMaker.java#L91) ; [`doLogin`](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraLANService.java#L113) | Prépare puis envoie la commande locale. |
-| Encadrement | [`NetviewPacketHead`](./decompiled/sources/com/netviewtech/client/packet/common/NetviewPacketHead.java) ; [`NvMINADecoderTCP`](./decompiled/sources/com/netviewtech/client/connection/camera/codec/NvMINADecoderTCP.java) | En-tête et décodage TCP. |
-| LIVE | [`doSelectChannelAndReadPlugins`](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java#L358) ; [`makeSelectChannel`](./decompiled/sources/com/netviewtech/client/service/camera/utils/NvCameraRequestMaker.java#L111) | Prépare la sélection et des commandes de réglage/lecture de plugins. |
-| Réception | [`onCameraPacketReceived`](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraLANService.java#L97) ; [`handleCameraDataPacket`](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java#L459) | Distingue commande et média, puis transmet les trames. |
-| Trames | [`NvCameraMediaFrame.decode`](./decompiled/sources/com/netviewtech/client/packet/camera/data/NvCameraMediaFrame.java#L142) | Interprète type, flags, PTS et charge utile. |
-| Direction audio | [`handleCameraSelectedChannels`](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java#L532) | Demande la direction bidirectionnelle après sélection audio. |
-| Microphone | [`AndroidAECVoiceService`](./decompiled/sources/com/netviewtech/client/media/audio/AndroidAECVoiceService.java#L321) ; [`NVAudioHandlerV2`](./decompiled/sources/com/netviewtech/client/media/audio/NVAudioHandlerV2.java#L294) | Capture Android, découpage et encodage AAC natif. |
-| Envoi média | [`onAudioRecorded`](./decompiled/sources/com/netviewtech/client/player/NVCameraPlayerImpl.java#L88) ; [`sendMediaFrame`](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java#L185) | Construit une trame AAC et la transmet au service actif. |
-| Arrêt | [`stop`](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java#L193) ; [`onCameraDisconnected`](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraLANService.java#L109) | Arrête le service et ferme le connecteur. |
+| Découverte | `NvCameraFinder.startSearch` (`NvCameraFinder.java:61`) | Recherche LAN et traitement des réponses. |
+| Connexion | `NvCameraLANService.onCameraServiceStart` (`NvCameraLANService.java:38`) | Obtient l'endpoint de la configuration et lance le connecteur TCP. |
+| Login | `makeLoginUnit` (`NvCameraRequestMaker.java:91`) ; `doLogin` (`NvCameraLANService.java:113`) | Prépare puis envoie la commande locale. |
+| Encadrement | `NetviewPacketHead` ; `NvMINADecoderTCP` | En-tête et décodage TCP. |
+| LIVE | `doSelectChannelAndReadPlugins` (`NvCameraServiceTpl.java:358`) ; `makeSelectChannel` (`NvCameraRequestMaker.java:111`) | Prépare la sélection et des commandes de réglage/lecture de plugins. |
+| Réception | `onCameraPacketReceived` (`NvCameraLANService.java:97`) ; `handleCameraDataPacket` (`NvCameraServiceTpl.java:459`) | Distingue commande et média, puis transmet les trames. |
+| Trames | `NvCameraMediaFrame.decode` (`NvCameraMediaFrame.java:142`) | Interprète type, flags, PTS et charge utile. |
+| Direction audio | `handleCameraSelectedChannels` (`NvCameraServiceTpl.java:532`) | Demande la direction bidirectionnelle après sélection audio. |
+| Microphone | `AndroidAECVoiceService` (`AndroidAECVoiceService.java:321`) ; `NVAudioHandlerV2` (`NVAudioHandlerV2.java:294`) | Capture Android, découpage et encodage AAC natif. |
+| Envoi média | `onAudioRecorded` (`NVCameraPlayerImpl.java:88`) ; `sendMediaFrame` (`NvCameraServiceTpl.java:185`) | Construit une trame AAC et la transmet au service actif. |
+| Arrêt | `stop` (`NvCameraServiceTpl.java:193`) ; `onCameraDisconnected` (`NvCameraLANService.java:109`) | Arrête le service et ferme le connecteur. |
 
+Les classes citées viennent de la décompilation locale de l'APK
+(`decompiled/`, non suivie par Git) : ce sont des repères, pas des liens.
 Ce sont des composants Android internes, certains non publics, utilisant
 notamment les classes Android, Apache MINA et des bibliothèques natives.
 Leur présence ne prouve pas qu'on puisse les importer comme un JAR autonome
@@ -93,18 +95,12 @@ dans un programme Go ou Java SE.
 ## 3. Enveloppe réseau commune
 
 Une commande ou un média est constitué d'un en-tête de 16 octets suivi du
-corps. Entiers en **little-endian**.
+corps, entiers en **little-endian** ; champs et preuves :
+[Enveloppe](./netvue-protocol.md#enveloppe). Type `200` : commande JSON ;
+`201` : média. Go envoie séquence, CRC et flags à 0, et rejette des flags non
+nuls.
 
-| Offset | Octets | Champ | Observé / choix |
-|---:|---:|---|---|
-| 0 | 4 | Taille du corps, sans l'en-tête | Longueur non signée. |
-| 4 | 4 | Séquence | Go envoie 0 ; rôle exact inconnu. |
-| 8 | 4 | CRC nommé ainsi par l'APK | Go envoie 0 ; algorithme et couverture inconnus. |
-| 12 | 2 | Flags d'enveloppe | Go envoie 0 et rejette les valeurs non nulles. |
-| 14 | 2 | Type | `200` commande JSON ; `201` média. |
-| 16 | variable | Corps | UTF-8 JSON ou en-tête média et charge utile. |
-
-**Réel historique :** séquence, CRC et flags externes étaient nuls dans les
+**Réel :** séquence, CRC et flags externes étaient nuls dans les
 paquets observés en phase 41. Cela ne démontre pas le comportement de la
 caméra face à des valeurs non nulles. Ne pas inventer un calcul de CRC.
 
@@ -117,7 +113,9 @@ les flags avant interprétation et le type attendu à chaque étape.
 
 ### Vecteur synthétique de découverte
 
-Corps UTF-8, sans espaces : `[{"Q":8,"V":2,"P":[]}]`. Il contient **22 octets**.
+Corps UTF-8, sans espaces : `[{"P":[],"Q":8,"V":2}]`. Il contient **22 octets**.
+Go émet les clés triées (`P`, `Q`, `V`) ; c'est cet ordre que les caméras
+testées acceptent. L'ordre `Q`, `V`, `P` a la même longueur.
 Son en-tête est :
 
 ```text
@@ -152,17 +150,15 @@ Les positions utilisées par le pont dans son tableau `P` sont :
 | 5, indices 0–3 | Audio, flip, lumière, carte SD (capacité ou état : non établi, voir [inventaire](./netvue-commands.md)) | Chaque booléen reste optionnel; absence ≠ `false`. |
 | 5, indices 4–5 | SSID et `wifiSL` | Optionnels; SSID exposé, `wifiSL` ignoré (toujours 0 en réel, phase 75). |
 
-Le [parseur Android V2](./decompiled/sources/com/netviewtech/client/packet/camera/cmd/ack/NvCameraCMDBroadcastDiscoveryAckV2.java#L32)
+Le parseur Android V2 (`NvCameraCMDBroadcastDiscoveryAckV2.java:32`)
 lit aussi dans `P[5]` les indicateurs flip, lumière, carte SD, le SSID et un
 entier nommé `wifiSL`. Les positions facultatives `P[6]`, `P[7]` et `P[8]`
 sont nommées respectivement `ability`, `clientVersion` et `offlineToken` par
-ce parseur. Le [finder](./decompiled/sources/com/netviewtech/client/discover/camera/NvCameraFinder.java#L136)
+ce parseur. Le finder (`NvCameraFinder.java:136`)
 transfère ces champs dans le nœud de l'application ; leur nom ne suffit pas à
-établir leur sémantique complète côté firmware. Go publie les champs optionnels
-confirmés dans `metadata` des réponses manager discovery et caméra. Le SSID,
-qui identifie potentiellement le réseau local, n'est exposé que dans cette API
-locale et n'est pas journalisé. La clé `P[4]`, `offlineToken`, `ability` et
-`clientVersion` ne sont pas exposés.
+établir leur sémantique complète côté firmware. Les champs que Go publie dans
+son API sont décrits dans [bridge.md](./bridge.md) ; la clé `P[4]`,
+`offlineToken`, `ability` et `clientVersion` ne sont pas exposés.
 
 Go accepte un résultat `C` absent dans la découverte ; s'il existe, il doit
 être un entier nul. La réponse, son adresse et sa longueur doivent être
@@ -210,9 +206,11 @@ Après succès du login, envoyer par exemple :
 ```
 
 Les dates sont fictives. `P[0]=1` correspond à la tâche LIVE ; `P[1]`
-contient les couples `[type,niveau]` : vidéo `1`, audio `2`. Choix Go : `serve`
-demande la vidéo au niveau `1` pour le flux principal et `3`, sans audio, pour
-le sous-flux ; les commandes `test` et `run` demandent le niveau `0`.
+contient les couples `[type,niveau]` : vidéo `1`, audio `2`. Choix Go : en
+qualité `hd`, `serve` ouvre deux sessions par caméra, le flux principal au
+niveau `1` et le sous-flux `_sd` au niveau `3`, sans audio (sauf avec
+`NETVUE_SUB_STREAM=0`) ; en qualité `sd`, une seule session au niveau `3` sert
+les deux noms. Les commandes `test` et `run` demandent le niveau `0`.
 L'audio est au niveau `0`. Le niveau est la qualité (0 AUTO, 1 HD, 2 BALANCE, 3 SD) ; sur
 les caméras testées, `1` donne 1080p, `2` et `3` 360p ; `0` démarre en 360p
 puis peut monter seul en 1080p
@@ -235,18 +233,14 @@ après une re-sélection ; Go le traite comme le premier
 
 ### Direction audio
 
-| Valeur `P[0]` | Nom APK | Sens |
-|---:|---|---|
-| 0 | `OFF` | Arrêt. |
-| 1 | `DEVICE2CLIENT` | Caméra vers client. |
-| 2 | `CLIENT2DEVICE` | Client vers caméra. |
-| 3 | `TWOWAY` | Bidirectionnel. |
-
-La commande est `Q=5`, `V=1`, `P=[direction]`. Après sélection audio, le
+La commande est `Q=5`, `V=1`, `P=[direction]` (valeurs APK : `0` arrêt,
+`1` caméra vers client, `2` client vers caméra, `3` bidirectionnel ; voir le
+[tableau LIVE](./netvue-protocol.md#live-sélection-et-direction-audio)). Après sélection audio, le
 chemin Android étudié envoie `[3]` sans attendre explicitement son ACK.
 Go demande `[1]` pour la réception et `[3]` lors de l'ouverture du talkback ;
-à sa fermeture, il redemande `[1]`. Le code Go traite un éventuel refus `A=5`
-pour le talkback, mais une écriture réussie **ne prouve pas** l'acceptation.
+à sa fermeture, il redemande `[1]`. **Go** : une réponse `A=5` sans `C` entier
+nul désactive le talkback jusqu'à la fin de la session ; la vidéo continue.
+Une écriture réussie **ne prouve pas** l'acceptation.
 Dans l'essai historique de 3,53 s, aucun ACK `A=5` n'a été observé.
 
 L'APK envoie aussi un réglage `Q=7`, `V=1`,
@@ -257,13 +251,14 @@ configuration caméra sur simple supposition.
 
 ## 7. Format des médias
 
-Le corps d'un paquet type `201` a cette forme :
+Le corps d'un paquet type `201` commence par un en-tête de 5 octets (type,
+indicateurs, PTS 32 bits little-endian), décrit dans
+[Paquets média](./netvue-protocol.md#paquets-média).
 
-| Offset corps | Octets | Signification |
-|---:|---:|---|
-| 0 | 1 | Demi-octet haut : `1` vidéo, `2` audio ; bit `0x01` : image clé ; bit `0x02` : OSD vidéo ou PCM audio. |
-| 1 | 4 | PTS non signé 32 bits, little-endian. |
-| 5 | reste | Charge utile média. |
+**Go** : un type média autre que `1` (vidéo) ou `2` (audio), ou un paquet d'un
+type autre que `200`/`201` pendant le LIVE, est une erreur fatale ; en `serve`,
+la session est relancée après 1 min
+([reconnexion](./netvue-connections-and-reconnection.md#reconnexion)).
 
 L'APK traite le type vidéo LAN classique comme H.264 et l'audio comme PCM si
 le bit `0x02` est présent, AAC sinon. Les charges utiles vides ou tronquées
@@ -286,15 +281,15 @@ ne sont pas nécessairement un rebouclage naturel.
   saut de plus de 10 s. C'est une politique de récupération du pont, pas une
   propriété démontrée du protocole. Gérer aussi les changements SPS/PPS et
   attendre une nouvelle IDR.
-- L'adaptation H.264 pour WebRTC intervient en aval du RTSP publié. Elle
-  ne modifie ni le flux RTSP natif ni les commandes de la caméra.
-- **Réel historique :** H.264 a été décodé depuis une caméra ; une transition
+- La conversion WebRTC éventuelle est faite par go2rtc, en aval du RTSP du
+  pont ; elle ne modifie ni ce flux ni les commandes caméra.
+- **Réel :** H.264 a été décodé depuis une caméra ; une transition
   PTS non croissante a aussi été constatée. Les B-frames, fragments génériques
   et l'endurance ne sont pas entièrement établis.
 
 ### Audio reçu
 
-- **Réel historique :** AAC-LC/ADTS mono 8 kHz a été décodé simultanément avec
+- **Réel :** AAC-LC/ADTS mono 8 kHz a été décodé simultanément avec
   H.264. Cela ne prouve pas le codec de chaque modèle.
 - Pour AAC/ADTS, vérifier les en-têtes, extraire fréquence, nombre de canaux et
   unités AAC ; comparer fréquence/canaux à la sélection si elle est connue.
@@ -307,7 +302,7 @@ ne sont pas nécessairement un rebouclage naturel.
   d'une origine commune et la synchronisation perceptuelle restent à mesurer
   sur chaque appareil ; une lecture RTSP courte ne prouve pas la stabilité.
 
-## 8. Envoi microphone : recette expérimentale, non garantie
+## 8. Envoi microphone (réel sur Vigil ; détails APK partiels)
 
 ### Ce que fait le chemin APK étudié
 
@@ -340,21 +335,22 @@ des limites de son implémentation, pas des exigences universelles prouvées.
 Pour Home Assistant, le chemin actuel est :
 
 ```text
-microphone WebRTC/Opus → décodeur Opus → PCM
-  → FFmpeg AAC-LC/ADTS → trames Netvue → socket TCP caméra
-audio caméra AAC → FFmpeg/libopus → RTP Opus/WebRTC
+navigateur (WebRTC/Opus) → go2rtc de HA → backchannel RTSP du pont (RTP Opus)
+  → décodeur Opus (Go) → PCM → FFmpeg AAC-LC/ADTS → trames Netvue → TCP caméra
+audio caméra AAC/PCM → RTP RTSP du pont → go2rtc de HA (conversion WebRTC)
 ```
 
-Un relais TURN (réglé dans Home Assistant) ne modifie pas ces formats ni la
-session LAN Netvue.
+Le pont ne produit jamais d'Opus. Un relais TURN, réglé dans Home Assistant,
+ne change ni ces formats ni la session LAN Netvue.
 
 Le pont compte les paquets RTP uniquement constitués de bourrage dans la
 séquence, sans les décoder comme Opus ni modifier l'horloge audio. Ce cas est
 couvert synthétiquement ; les paquets vides sans bourrage restent rejetés.
 
 Choix Go : le micro arrive par le backchannel RTSP du pont (voir
-[fonctionnement](./fonctionnement.md)) ; le talkback s'ouvre après 200 ms de
-voix et se ferme après 1 s sans voix ou 60 s de parole continue. La caméra
+[fonctionnement](./fonctionnement.md)) ; ses seuils d'ouverture et de
+fermeture sont dans
+[Connexions et reconnexions](./netvue-connections-and-reconnection.md#direct-et-push-to-talk). La caméra
 annonce une parole en alternat (`canTalk` sans `canTwoWay`) et, en réel, coupe
 son micro pendant l'émission ; le full-duplex Netvue n'est ni démontré ni
 supporté. La commande `P=3` est la seule attestée par l'APK ; la restitution
@@ -364,7 +360,7 @@ lecteur HA, navigateur et iPhone, par le backchannel RTSP du pont). Une seule
 une reconnexion invalide l'ancienne session. Sérialiser toutes les écritures
 sur la socket.
 
-**Preuve réelle historique :** sept trames ADTS synthétiques ont été écrites
+**Réel :** sept trames ADTS synthétiques ont été écrites
 sur TCP après sélection audio ; aucun son au haut-parleur n'avait alors été
 confirmé (il l'a été ensuite, voir ci-dessus).
 Cela ne démontre ni l'acceptation du format, ni son caractère identique au
@@ -376,18 +372,18 @@ son test média FFmpeg a été ignoré dans l'environnement de cette phase.
 - L'arrêt LAN Android étudié ferme le connecteur ; aucun envoi périodique
   LAN de heartbeat ni envoi de fermeture `Q=13` n'a été démontré. `Q=15`
   existe et peut être reçu ; son existence ne justifie pas un timer inventé.
-- Distinguer une **politique d'application** du protocole : dans Go, le
-  délai première image est de 15 s, puis 30 s de silence vidéo ; le superviseur
-  réessaie les erreurs récupérables avec backoff variable de 2–30 s,
-  réinitialisé après 5 minutes de stabilité. Après authentification, il essaie
-  d'abord l'endpoint mémorisé avant la découverte. L'APK configure un délai d'inactivité de lecture
-  de 30 s. Aucun de ces nombres n'est démontré obligatoire pour tous modèles.
+- Distinguer une **politique d'application** du protocole : les délais Go
+  (première image, silence vidéo, backoff, relance des sessions en échec) sont
+  dans [Connexions et reconnexions](./netvue-connections-and-reconnection.md).
+  L'APK configure un délai d'inactivité de lecture de 30 s. Aucun de ces
+  nombres n'est démontré obligatoire pour tous modèles.
 - Annuler les lectures et écritures bloquées en fermant la socket ; libérer
   l'encodeur, les processus, les goroutines et le lecteur RTSP à l'arrêt.
   Empêcher deux émetteurs talkback pour une même caméra, et isoler les états
   de caméras différentes. La caméra accepte plusieurs sessions simultanées
-  (phase 71) ; Go en ouvre deux par caméra, de qualités différentes, et une
-  seule porte l'audio et le talkback.
+  (phase 71) ; en qualité `hd`, Go en ouvre deux par caméra, de qualités
+  différentes, dont une seule porte l'audio et le talkback ; en qualité `sd`,
+  une seule.
 - Distinguer refus d'authentification, paquet invalide, timeout, flux absent,
   erreur audio et arrêt demandé. Borner les buffers, les allocations et les
   files de médias ; une panne audio ne devrait pas masquer une vidéo viable.
@@ -401,9 +397,9 @@ son test média FFmpeg a été ignoré dans l'environnement de cette phase.
 | Android ART / SDK | Exécuter expérimentalement des classes originales sur un environnement Android contrôlé. | Dépendances Android, natives, ressources, architecture CPU et initialisation à résoudre. Aucun test ART n'a été réalisé ici. |
 | Go `net`, `encoding/binary`, `encoding/json` | UDP/TCP, cadrage little-endian et commandes. | Les contrôles et les délais restent à implémenter explicitement. |
 | `gortsplib/v5`, `mediacommon/v2` | H.264, AAC et encapsulation RTP/RTSP du pont. | Ne remplacent pas le protocole Netvue. |
-| Serveur RTSP du pont (gortsplib) | Sert les flux comme une caméra IP, backchannel micro compris. | Boucle locale et TCP seulement ; aucune publication acceptée. |
-| Pion WebRTC/RTP et Opus | WebRTC HA et décodage du microphone du pont. | Ne valident pas le format AAC accepté par la caméra. |
-| FFmpeg/FFprobe | Encodage AAC, conversion Opus, inspection/décodage synthétique ou autorisé. | Encodage différent de l'encodeur natif Android ; une exécution doit être bornée et supervisée. |
+| Serveur RTSP du pont (gortsplib) | Sert les flux comme une caméra IP, backchannel micro compris. | TCP seulement, port 8554 ; boucle locale par défaut, toutes interfaces seulement avec `NETVUE_API_TOKEN_FILE`, et alors avec identifiants ; aucune publication acceptée. |
+| `pion/rtp`, `pion/opus` | RTP et décodage Opus du micro reçu par backchannel. | Ne valident pas le format AAC accepté par la caméra. |
+| FFmpeg | Encodage AAC-LC/ADTS du micro ; direct de l'interface web. | Encodeur différent de celui d'Android ; exécution bornée. |
 
 Les versions Go réellement utilisées sont dans [go.mod](../go.mod) ; la
 construction de l'image et son FFmpeg dans [Dockerfile](../Dockerfile).
@@ -420,7 +416,7 @@ des dépendances du pont Go.
    vidéo seule, ACK répété, déconnexion et annulation. Aucun appareil réel.
 3. **Média synthétique :** tester trames tronquées, AAC/PCM invalides, Annex B,
    SPS/PPS, IDR, changements de paramètres, horloges, reset et wrap PTS ;
-   vérifier le décodage RTP/RTSP avec MediaMTX et FFmpeg dans un environnement
+   vérifier le décodage RTP/RTSP avec le serveur RTSP du pont (gortsplib) et FFmpeg dans un environnement
    isolé. Vérifier les délais, la fermeture et la concurrence multi-caméra.
 4. **Talkback simulé :** vérifier `Q=5`, `P=[3]`, le cadrage type 201,
    la cadence des unités, le refus éventuel, l'exclusion mutuelle et le
@@ -452,11 +448,5 @@ sont notamment :
   codecs et fréquence réellement annoncés par d'autres firmwares.
 - Unité et origine des PTS pour chaque modèle, synchronisation prolongée,
   fragmentation H.264 et comportement sur reconnexion.
-- Encapsulation AAC effectivement produite par Android, éventuel effet des ACK
-  audio et acceptation sonore physique du talkback.
-
-**Validation de cette phase :** empreinte APK recalculée, sources et rapports
-existants recoupés ; `go test ./internal/netvue ./internal/manager` réussi en
-local avec résultats en cache. Aucun APK n'a été exécuté, aucun compte ni
-caméra contacté, aucun service de production modifié. Les résultats réels
-cités sont historiques et décrits dans les rapports référencés.
+- Encapsulation AAC effectivement produite par Android et effet des ACK audio
+  (la restitution au haut-parleur est confirmée sur les caméras de production).

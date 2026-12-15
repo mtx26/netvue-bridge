@@ -5,8 +5,9 @@ l'état actuel des appareils ou du réseau.
 
 ## Appareils et réseau
 
-- Deux caméras annoncées comme Netvue Vigil ; références et firmwares exacts
-  inconnus. Aucune carte microSD installée.
+- Au premier scan, deux caméras annoncées comme Netvue Vigil ; références
+  inconnues. Aucune carte microSD installée. Leurs firmwares ont été relevés
+  ensuite (phase 71, voir [commandes](./netvue-commands.md)).
 - Toutes deux étaient accessibles sur le LAN lors du premier scan. Un scan
   TCP complet (1–65535) n'a observé que `5555/tcp` ouvert ; `23/tcp` et le
   RTSP standard `554/tcp` étaient fermés.
@@ -30,12 +31,12 @@ l'état actuel des appareils ou du réseau.
   [page de versions Android](https://resource.netvue.com/android/netvue/release.html)
   ne prouvent pas l'existence d'une API vidéo publique.
 
-## Questions ouvertes
+## Questions résolues depuis
 
-Compatibilité Android pour cette génération ; modules natifs du live view ;
-transport direct, cloud ou mixte ; rôle de TCP/5555 ; voie autorisée sans
-root ni carte SD. Les faits de protocole et leurs limites sont dans
-[netvue-protocol.md](./netvue-protocol.md).
+TCP/5555 porte le protocole LAN classique (login, LIVE, talkback) ; une voie
+sans root ni carte SD existe : ce pont. Reste ouverte : la compatibilité
+d'autres générations et modèles. Les faits de protocole et leurs limites sont
+dans [netvue-protocol.md](./netvue-protocol.md).
 
 ## Voir aussi
 

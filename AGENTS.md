@@ -13,14 +13,17 @@ Passerelle locale Netvue Vigil LAN → serveur RTSP du pont → Home Assistant
   multi-caméra, API, talkback par backchannel RTSP).
 - Python : intégration HA `custom_components/netvue_bridge/` (lecteur et micro
   natifs de HA). Détection, enregistrement et relecture : Frigate (stack).
-- Déploiement Docker/Portainer : `deployment/`, `Dockerfile`.
-- Code retiré (ancienne passerelle Python, WebRTC du pont, IA et
-  enregistrement maison) : historique Git, consultable dans `archive/` du tag
-  `v0.22.0`.
+- Déploiement : `deployment/` (stack Portainer, Docker Compose, application
+  HA OS), `Dockerfile`.
+- Code retiré : ancienne passerelle Python, WebRTC du pont, IA et
+  enregistrement maison (dans `archive/` du tag `v0.22.0`) ; TURN du pont
+  (avant 0.24.0) et liaison Frigate du pont (avant 0.25.0), dans
+  l'historique Git.
 - `docs/` : documentation active ; `findings/` : rapports de phase.
 
 Le logiciel doit rester simple et lisible, fiable et performant, économe,
-facile à configurer et à installer avec Portainer, multi-caméra, facile à
+facile à configurer et à installer (Portainer, Docker Compose, Home
+Assistant OS), multi-caméra, facile à
 maintenir et à faire évoluer.
 **Objectif : la solution la plus simple qui répond correctement au besoin ;
 qualité et fiabilité prioritaires.**
@@ -96,7 +99,8 @@ Une **autorisation explicite** est nécessaire pour :
   Portainer, Docker, Home Assistant installé) ;
 - supprimer ou remplacer des données réelles ;
 - publier du code ou des images (un push sur `main` publie les images GHCR
-  `edge` ; un tag `vX.Y.Z` publie `latest` et la release que suit HACS).
+  `edge` ; un tag `vX.Y.Z` publie `latest` et la release que suit le
+  Marketplace de HA).
 
 L'autorisation désigne les caméras, les opérations et les limites ; elle peut
 couvrir une tâche ou une phase. Tests réels : durée et tentatives bornées, une

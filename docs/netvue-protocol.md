@@ -4,34 +4,45 @@
 
 Synthèse des preuves du code Android analysé et des tests
 autorisés antérieurs. Ce n'est ni une spécification fabricant ni une garantie
-de compatibilité. Le code actif est `internal/netvue/`; les analyses
-historiques locales peuvent rester dans `findings/` (ignoré par Git).
+de compatibilité. Le code actif est `internal/netvue/` (protocole, médias,
+supervision) et `internal/manager/` (sessions, RTSP, backchannel). Les rapports
+de phase sont dans `findings/` ; les sources décompilées restent locales
+(`decompiled/`, ignoré par Git).
+
+Niveaux de preuve, communs aux pages du protocole :
+
+- **APK** : comportement du code Android examiné statiquement ;
+- **Réel** : observé sur une caméra précise, pas une preuve pour tous les
+  modèles ;
+- **Go** : choix de l'implémentation du pont, couvert par des tests locaux ;
+- **Hypothèse** : interprétation vérifiée ni dans l'APK ni sur caméra.
 
 ## Confirmé par les preuves disponibles
 
-- Le code Android analysé contient une découverte UDP broadcast ; une
-  requête unicast et sa réponse ont aussi été testées.
-- La recherche utilisateur Go envoie une requête V2 UDP/36868 à l'adresse
+- **APK** : le code Android analysé contient une découverte UDP broadcast.
+  **Réel** : une requête unicast et sa réponse ont aussi été testées.
+- **Go** : la recherche utilisateur envoie une requête V2 UDP/36868 à l'adresse
   broadcast du sous-réseau de l'interface configurée, la renvoie toutes les
   500 ms et collecte pendant deux secondes les réponses compatibles avec la
   session Go, dédupliquées par adresse. La découverte unicast d'une session
   renvoie aussi sa requête. Choix Go : en production, une caméra derrière un
   répéteur Wi-Fi a manqué 1 recherche sur 17 avec une requête unique. L'adresse
   annoncée doit correspondre à l'émetteur ; les autres paquets sont ignorés.
-  Une recherche réelle autorisée a trouvé la caméra 2 depuis le serveur.
+  **Réel** : une recherche autorisée a trouvé la caméra 2 depuis le serveur.
   Ce filtrage n'établit pas à lui seul la compatibilité vidéo du modèle.
-- Les réponses de découverte sont encadrées et contiennent des unités JSON.
-  Une réponse observée sur la caméra 2 annonçait son adresse source, un
+- **APK, Réel** : les réponses de découverte sont encadrées et contiennent des
+  unités JSON. Une réponse observée sur la caméra 2 annonçait son adresse source, un
   endpoint TCP et des informations locales d'authentification.
-- Le cadrage historique comporte un en-tête binaire fixe de 16 octets, une
+- **APK, Réel** : le cadrage historique comporte un en-tête binaire fixe de 16 octets, une
   longueur de corps bornée, un indicateur et un type de paquet. Les commandes
   sont des unités JSON ; les médias utilisent un type distinct.
-- L'application possède plusieurs chemins de transport/authentification :
-  ne pas confondre la branche LAN classique et CameraII.
-- Lors d'essais antérieurs explicitement autorisés sur la caméra 2, le login
+- **APK** : l'application possède d'autres chemins que le LAN classique :
+  CameraII (autre protocole caméra/session), relais TCP (`TCP_TRAN_RING`) et
+  Agora (SDK média cloud). Ils ne sont pas couverts ici.
+- **Réel** : lors d'essais antérieurs explicitement autorisés sur la caméra 2, le login
   et la demande LIVE ont réussi ; du H.264 a été reçu et une publication
   RTSP/TCP décodée.
-- La caméra 2 a répondu à une demande LIVE version 2 avec une confirmation
+- **Réel, APK, Go** : la caméra 2 a répondu à une demande LIVE version 2 avec une confirmation
   `V=1` et un résultat explicite égal à zéro. Le code accepte `V=1` et `V=2`,
   mais seule la réponse `V=1` est documentée comme observée sur une caméra.
   Le code Android analysé utilise lui aussi `V` pour choisir un décodeur
@@ -79,18 +90,13 @@ et CRC : ceux-ci sont émis à zéro, et leur sémantique n'est pas établie.
 CameraII emploie une autre authentification, un autre transport et des données
 de session distinctes; ces détails ne sont pas représentés par le client Go.
 
-L'API manager ajoute `connection_port` et `metadata` à la réponse discovery;
-le statut des caméras fournit les mêmes champs après une découverte de session.
-Cette information vient de la réponse UDP déjà nécessaire à la connexion, sans
-requête supplémentaire ni accès cloud. Une recherche LAN explicite rafraîchit
-le cache. Série et firmware conservent leur dernière valeur non vide; les
-capacités et le SSID reflètent la dernière réponse valide et sont effacés si
-cette réponse omet ces champs. Un booléen reçu explicitement, même `false`, est
-conservé.
-L'API expose uniquement la série, le firmware, les capacités audio/flip/lumière/
-carte SD et le SSID. Le niveau Wi-Fi (`wifiSL`) n'est plus lu depuis la phase
-75 : il valait toujours 0 sur les trois caméras réelles. Elle n'expose ni clé locale,
-`offlineToken`, `ability` ni `clientVersion`; le SSID n'est jamais journalisé.
+Les champs de découverte exposés par l'API du pont (`connection_port`,
+`metadata`) sont décrits dans [bridge.md](./bridge.md) ; ils viennent de la
+réponse UDP déjà nécessaire à la connexion, sans requête supplémentaire ni
+accès cloud. La clé locale, `offlineToken`, `ability` et `clientVersion` ne
+sont jamais exposés ni journalisés ; le SSID n'est jamais journalisé. Le
+niveau Wi-Fi (`wifiSL`) n'est plus lu depuis la phase 75 (**Réel** : toujours 0
+sur les trois caméras).
 
 ### LIVE, sélection et direction audio
 
@@ -99,12 +105,16 @@ carte SD et le SSID. Le niveau Wi-Fi (`wifiSL`) n'est plus lu depuis la phase
 | Sélection LIVE | Requête `Q=3`, `V=2`, `P=[1, canaux, [début, fin]]`. | `1` est la tâche LIVE. Un canal est `[typeMédia, qualité]` ; la qualité est `ENvMediaQuality` (APK : 0 AUTO, 1 HD, 2 BALANCE, 3 SD), l'APK met le même niveau pour audio et vidéo. Choix Go : `serve` demande la vidéo HD `[1,1]` pour le flux principal et SD `[1,3]` pour la seconde session du sous-flux `_sd` ; une caméra réglée en qualité `sd` n'ouvre qu'une session `[1,3]`, qui sert les deux chemins. Les commandes `test` et `run` demandent AUTO `[1,0]`. L'audio `[2,0]` est ajouté si la découverte annonce cette capacité, jamais pour le sous-flux. L'intervalle Go est en secondes Unix, de maintenant à un an plus tard. |
 | Confirmation LIVE | Réponse `A=3`, `V=1` ou `V=2`, résultat `C`, canaux sous `P`. | Une entrée de canal est `[canal, tâche, typeMédia, paramètres]`; type vidéo `1`, audio `2`. Les paramètres audio sont `[samplerate, samplesize, channels]`; l'unité de `samplesize` n'est pas établie. Go accepte V1/V2, exige `C=0`, et rejette version ou résultat absents/invalides. |
 | Direction audio | `Q=5`, `V=1`, `P=[direction]`. | Valeurs dans le code Android : `0` arrêt, `1` caméra vers client, `2` client vers caméra, `3` bidirectionnel. Go demande `1` pour recevoir l'audio et `3` pendant une parole du micro (backchannel RTSP). |
-| Réglage audio APK | `Q=7`, `V=1`, `P=[[0,1,[true]]]` avant la sélection LIVE dans le tableau de commandes Android. | Le code l'associe à `audioOn`. Son effet matériel et sa persistance sont inconnus; Go ne l'envoie pas car cela pourrait modifier une configuration de la caméra. |
+| Réglage audio APK | `Q=7`, `V=1`, `P=[[0,1,[true]]]` avant la sélection LIVE dans le tableau de commandes Android. | Le code l'associe à `audioOn`. Son effet matériel et sa persistance sont inconnus; Go ne l'envoie pas car cela pourrait modifier une configuration de la caméra. **Réel** (caméra 2) : sans Q7, les sélections vidéo puis A/V et l'envoi talkback ont fonctionné, sans établir son effet sur d'autres modèles. |
 
 Après l'ACK de sélection audio, le chemin Android de talkback envoie
 `Q=5,V=1,P=[3]` sans attendre explicitement son ACK. Pour la réception audio,
 Go envoie `P=[1]`; cette direction caméra-vers-client diffère du réglage
 bidirectionnel utilisé par le talkback.
+
+**Go** : une réponse `A=5` sans `C` entier nul désactive le talkback jusqu'à la
+fin de la session ; la vidéo et l'audio reçu continuent. Aucune réponse `A=5`
+n'a été observée en réel.
 
 ### Paquets média
 
@@ -125,22 +135,19 @@ confirmé. Les réponses et codecs peuvent varier selon le modèle.
 ### Heartbeat, fin et reconnexion
 
 - Dans le connecteur Android LAN classique, le délai d'inactivité de lecture
-  est de 30 secondes. Le traitement de `Q=15` est visible à la réception, mais
-  aucun envoi périodique LAN n'est démontré; l'envoi périodique trouvé
-  concerne Agora. À l'arrêt, l'application ferme le connecteur. La requête de
-  fermeture `Q=13` est construite en version 2, alors que le dispatch de
-  réponse examiné ne référence que la version 1. Cette incohérence DEX ne
-  prouve pas qu'une fermeture protocolaire soit utilisée.
-- Phase 71 : la caméra émet elle-même `Q15` lorsqu'une session n'a pas de
-  canal actif (voir ci-dessous).
-- Go n'envoie pas de heartbeat applicatif. Il traite l'absence de vidéo
-  pendant 30 secondes comme une interruption (15 secondes pour la première
-  image), ferme la session et la remet au superviseur. `RunContinuous` réessaie
-  séquentiellement avec un délai exponentiel de 2 à 30 secondes et une
-  variation aléatoire ; l'attente repart du début après 5 minutes de session
-  stable. Après une authentification réussie, une reconnexion tente d'abord
-  l'endpoint et la clé gardés en mémoire avant de redécouvrir. L'annulation
-  ferme les sockets et interrompt les lectures/écritures bloquées.
+  est de 30 secondes (**APK**). L'APK construit une classe `Q=15,V=1` et
+  journalise un heartbeat reçu, mais aucun envoi périodique LAN n'a été
+  trouvé ; le timer de 10 s observé appartient à Agora. À l'arrêt,
+  l'application ferme le connecteur. La classe de fermeture construit
+  `Q=13,V=2`, alors que le dispatch de réponse examiné ne connaît que Q13 V1,
+  et aucun envoi LAN n'a été trouvé : cette incohérence DEX ne prouve pas
+  qu'une fermeture protocolaire soit utilisée.
+- **Réel** (phase 71) : la caméra émet elle-même `Q15`, environ 3 s après le
+  login sans canal sélectionné et en rafale (~50/s) quand une session LIVE à
+  niveau fixe ne reçoit plus de vidéo ([détail](#observation-réelle-autorisée--phase-71-qualité-sessions-commandes)).
+- **Go** n'envoie pas de heartbeat applicatif et ne répond pas à `Q15` ; ses
+  délais, son chien de garde vidéo et ses reconnexions sont décrits dans
+  [Connexions et reconnexions](./netvue-connections-and-reconnection.md).
 - Le choix Android entre LAN, Agora et relais ainsi que les reconnexions
   dépendent de l'état de login, du transport et du compteur d'échecs; les délais
   de `TCP_TRAN_RING` ne doivent pas être généralisés au LAN classique. La
@@ -166,10 +173,8 @@ Les éléments ci-dessous proviennent principalement du code Android décompilé
 pas d'une capture réseau. Ils décrivent le chemin LAN classique de l'application
 et ne garantissent pas la compatibilité des modèles Vigil.
 
-- Les trames média audio ont un en-tête de 5 octets : type dans le demi-octet
-  supérieur du premier octet, timestamp little-endian 32 bits en millisecondes,
-  puis charge utile. Le type 2 désigne l'audio ; le bit `0x02` indique le PCM,
-  sinon le chemin analysé traite la charge utile comme AAC.
+- Les trames média audio suivent l'en-tête décrit dans
+  [Paquets média](#paquets-média) : type `2`, bit `0x02` pour le PCM, AAC sinon.
 - La sélection V2 demande la vidéo avec `[1, 0]` et peut ajouter l'audio avec
   `[2, 0]`. La réponse audio expose un identifiant de canal, le type média et
   les paramètres `samplerate`, `samplesize` et `channels`. L'unité de
@@ -178,25 +183,23 @@ et ne garantissent pas la compatibilité des modèles Vigil.
   son. Il ne faut pas l'interpréter comme une profondeur en bits. L'APK
   contient des formats AAC à 8/16 kHz et PCMU à 8 kHz ; leur présence dans
   l'application ne prouve pas qu'une caméra donnée les annonce ou les utilise.
-- La commande `Q=5` utilise les directions `OFF=0`, `DEVICE2CLIENT=1`,
-  `CLIENT2DEVICE=2` et `TWOWAY=3`. Le pont demande normalement
-  `DEVICE2CLIENT`, puis `TWOWAY` le temps de la parole du micro (trames
-  AAC-LC/ADTS). L'APK utilise statiquement AAC-LC; le choix effectif
-  ADTS/LATM reste inconnu tant que les options exécutées et le flux émis ne
-  sont pas observés.
+- Directions de `Q=5` : voir le [tableau LIVE](#live-sélection-et-direction-audio).
+  L'APK utilise statiquement AAC-LC ; le choix effectif ADTS/LATM reste
+  inconnu tant que les options exécutées et le flux émis ne sont pas observés.
 - Dans le code décompilé, `AndroidAECVoiceService.initAndStartRecord` démarre
-  la capture, `NVAudioHandlerV2.onChunkRec` traite les blocs micro en AAC et le
-  chemin les encapsule dans `NvCameraDataPacket` pour le transport LAN classique.
+  la capture, `NVAudioHandlerV2.onChunkRec` traite les blocs micro de 2048
+  octets en AAC et le chemin les encapsule dans `NvCameraDataPacket` pour le transport LAN classique.
   Il demande `Q=5`, `V=1`, `P=[3]` (direction `TWOWAY`) après la sélection
   audio, sans attendre explicitement un ACK. L'enveloppe type 201 contient
-  `0x20`, un PTS 32 bits little-endian issu de `System.currentTimeMillis()`,
-  puis les octets retournés par l'encodeur natif. Dans `libmobileffmpeg.so`
+  `0x20`, les 32 bits de poids faible de `System.currentTimeMillis()` en
+  little-endian, puis les octets retournés par l'encodeur natif. Dans `libmobileffmpeg.so`
   ARM64 de l'APK 5.27.0, le symbole `nvAACEncInit` (`0x18a4b0`) et une
   référence à `libfdk_aac` sont vérifiés; l'analyse native confirme le profil
   AAC-LC et les branches conditionnelles ADTS/LATM/global-header du wrapper
   FDK (`0x4cdeb0`). Le réglage effectif de ces options et le format réellement
-  émis restent inconnus. L'acceptation et la restitution par une Vigil ne
-  sont pas confirmées.
+  émis par Android restent inconnus. **Réel** : la restitution au haut-parleur
+  des trames AAC-LC/ADTS du pont est confirmée sur les caméras de production
+  (décembre 2026).
   CameraII utilise une enveloppe différente et ne doit pas servir de preuve
   pour le LAN classique.
 - Le pont sélectionne l'audio seulement si la découverte annonce la capacité
@@ -218,8 +221,9 @@ et ne garantissent pas la compatibilité des modèles Vigil.
 
 L'analyse statique et les tests synthétiques du pont sont consignés dans
 [le rapport de phase 37](../findings/phase37-audio-ha.md). L'encodage exact des
-trames reçu par chaque modèle, la synchronisation réelle et l'audio bidirectionnel
-restent à valider séparément.
+trames reçu par chaque modèle et la synchronisation réelle restent à valider ;
+le duplex simultané n'est pas démontré (les caméras annoncent `canTalk` sans
+`canTwoWay`).
 
 ## Preuves DEX et ARM64 complémentaires
 
@@ -242,24 +246,9 @@ code construit et traite, sans lever les inconnues côté firmware :
   nommées aléatoire et MD5, mais aucune utilisation ultérieure n'a été établie.
   Le gestionnaire Android ne vérifie pas explicitement `C` avant le succès;
   Go conserve volontairement l'exigence plus stricte d'un résultat explicite.
-- L'APK construit une classe de heartbeat `Q=15,V=1`, mais aucun envoi
-  périodique LAN classique n'a été trouvé; le chemin LAN journalise seulement
-  un heartbeat reçu. Le timer de 10 s observé appartient à Agora. La classe de
-  fermeture construit `Q=13,V=2`, mais aucun envoi LAN n'a été trouvé et le
-  dispatch étudié ne connaît que Q13 V1. L'arrêt LAN ferme le connecteur.
-- Q7 n'a pas été envoyé pendant ces deux sessions. Les réponses de sélection
-  vidéo puis A/V ont tout de même été observées; lors du talkback, l'ACK A/V
-  était présent et Go a pu émettre les trames. Q7 n'était donc pas nécessaire
-  à ces opérations côté client sur cet exemplaire, sans établir son effet
-  éventuel sur d'autres modèles.
-- Pour le talkback classique, après l'ACK de sélection audio, le service
-  demande `Q=5,V=1,P=[3]` puis envoie les trames sans attendre explicitement
-  l'ACK de cette commande. La capture microphone est traitée par blocs de 2048
-  octets, encodée par le chemin AAC natif puis encapsulée en type 201. Le
-  premier octet média vaut `0x20`; les quatre suivants portent les 32 bits de
-  poids faible de `System.currentTimeMillis()`, little-endian. L'APK ARM64
-  référence FDK AAC/AAC-LC; la branche ADTS ou LATM dépend d'options dont
-  l'état effectif n'est pas établi.
+- Heartbeat `Q15`, fermeture `Q13` et talkback : voir
+  [Heartbeat, fin et reconnexion](#heartbeat-fin-et-reconnexion) et
+  [Audio LAN](#audio-lan--analyse-statique-de-lapk).
 - CameraII suit un protocole distinct : login/ACK de session puis socket média
   avec identifiant de session et enveloppes internes. Sa séquence de trame
   interne n'est pas le champ séquence de l'en-tête externe; ces faits ne
@@ -272,7 +261,7 @@ dans [le rapport de phase 41](../findings/phase41-detail-protocole-lan.md).
 
 Deux sessions séquentielles ont été observées depuis le serveur Debian après
 confirmation préalable de l'absence de connexion établie; le service de
-production `netvue_netvue-bridge` était et reste à `0/0`. L'observateur
+production `netvue_netvue-bridge` était alors arrêté (`0/0`). L'observateur
 temporaire a décodé les en-têtes et métadonnées en mémoire, sans PCAP, contenu
 JSON brut, charge utile audio/vidéo, publication RTSP ni modification de
 service. La vidéo et l'audio reçus ont été transmis à un sink mémoire qui les
@@ -302,7 +291,8 @@ n'a donc été corrigé.
 ## Observation réelle autorisée — phase 71 (qualité, sessions, commandes)
 
 Essais en lecture seule sur les caméras 1 et 2 (firmware `4203411735`), en
-parallèle de la production, sans aucune interruption mesurée côté MediaMTX.
+parallèle de la production, sans aucune interruption mesurée côté MediaMTX
+(publication de la production d'alors).
 Détail : [phase 71](../findings/phase71-exploration-possibilites.md).
 
 - **Qualité** : `[1,1]` (HD) a donné 1920×1080 H.264 Main@4.1, ~2 Mbit/s ;
@@ -316,7 +306,7 @@ Détail : [phase 71](../findings/phase71-exploration-possibilites.md).
   1080p.
 - **Dégradation après congestion** : une contre-pression de 12 s sur la
   session (lecture suspendue) fait passer la caméra en **images-clés seules**
-  (~1 IDR par seconde, aucune image P). AUTO revient en même temps en 360p. En
+  (~1 IDR toutes les 1,2 s, aucune image P). AUTO revient en même temps en 360p. En
   niveaux fixes SD ou HD, la vidéo peut même disparaître plusieurs secondes,
   avec ~50 `Q15` par seconde. Une pause de 5 s est sans effet. Aucune remontée
   spontanée : une session de production est restée en I seules plus de
@@ -388,10 +378,11 @@ suspension du client pendant 15 s) :
 
 Le caractère universel de TCP/5555 (la caméra 2 a historiquement annoncé cet
 endpoint et accepté une session); l'authentification sans cloud et le chemin
-choisi pour tous les modèles; le protocole/codec de la caméra 1; le sens de
+choisi pour tous les modèles; le sens de
 certains champs séquence/CRC et de `samplesize`; le transport audio de chaque
 firmware; les fragments génériques, B-frames et stabilité 24/7; le résultat
-d'un ACK audio `A=5` après la demande Go `Q=5,P=[1]`; la fermeture effective
+d'un ACK audio `A=5` après la demande Go `Q=5,P=[1]` (comportement Go
+[ci-dessus](#live-sélection-et-direction-audio)); la fermeture effective
 `Q=13` malgré l'incohérence de version observée.
 
 ## Garde-fous et sécurité

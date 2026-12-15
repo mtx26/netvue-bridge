@@ -10,7 +10,7 @@ player, outside Home Assistant and Frigate. Evidence level of each function:
 
 For a camera whose stream is `front`, with the bridge started with
 `--rtsp-listen 0.0.0.0:8554` and a token
-([guide](./README.md#3-home-assistant-hacs)):
+([guide](./README.md#4-network-and-security)):
 
 | Stream | URL |
 |---|---|

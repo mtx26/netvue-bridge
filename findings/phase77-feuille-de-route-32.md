@@ -20,7 +20,7 @@ chantier.
 - HACS 2.x suit un dépôt par son identifiant GitHub et reprend son nouveau nom
   (`HacsRepositories.register`, `common_update_data` : lecture du code, pas
   d'essai). Récupération documentée dans
-  [installation.md](../docs/installation.md#passage-de-netvue-local-à-netvue-bridge-0220).
+  [migration-netvue-local.md](../docs/migration-netvue-local.md#procédure).
 - 14/12 : dépôt transféré vers `mtx26-home-assistant/netvue-bridge` puis,
   à la demande de l'utilisateur, rendu à `mtx26/netvue-bridge` (même
   identifiant GitHub ; issues, workflows et image
@@ -65,7 +65,7 @@ requise).
 
 Nouveau découpage de #32 (14/12) : migration à sens unique `netvue_local` →
 `netvue_bridge` (#21), avec sauvegarde et reprise, sans domaine parallèle.
-Inventaire, destinations et reprise : [migration.md](../docs/migration.md).
+Inventaire, destinations et reprise : [migration-netvue-local.md](../docs/migration-netvue-local.md).
 
 Décisions :
 

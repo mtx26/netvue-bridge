@@ -10,7 +10,7 @@ isolés (simulateur, réseau Docker interne), pas sur caméra réelle :
 
 Pour une caméra dont le flux s'appelle `front`, le pont lancé avec
 `--rtsp-listen 0.0.0.0:8554` et un jeton
-([installation](./installation.md#variante--lecteur-ou-enregistreur-sur-une-autre-machine)) :
+([réseau et sécurité](./reseau-et-securite.md#lecteurs-et-enregistreurs-sur-une-autre-machine)) :
 
 | Flux | URL |
 |---|---|

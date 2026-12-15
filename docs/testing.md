@@ -45,7 +45,7 @@ Les tests qui exigent FFmpeg sont ignorés (`SKIP`) s'il est absent. Variables :
 `NETVUE_TEST_FFMPEG`, `NETVUE_TEST_FFPROBE`. Avec `NETVUE_REQUIRE_INTEGRATION=1`, un outil manquant
 devient un échec : c'est le mode de la CI.
 
-Les tests `tests/e2e` compilent la passerelle une seule fois en local.
+Les tests `tests/e2e` compilent le pont une seule fois en local.
 `NETVUE_TEST_GO_BRIDGE` permet de fournir un exécutable déjà construit :
 la CI utilise `/ci/netvue-bridge`, sans installer Go dans le conteneur HA.
 Un chemin explicitement configuré mais invalide fait échouer le test.
@@ -61,7 +61,7 @@ go test ./internal/netvue -run='^$' -fuzz='^FuzzParseDatagram$' -fuzztime=30s
 
 ```sh
 python -m pip install -r tests/requirements-homeassistant.txt   # Python ≥ 3.14.2
-python -m pytest tests/ha tests/test_home_assistant_integration.py -q
+python -m pytest tests/ha tests/test_home_assistant_integration.py tests/test_ha_go_e2e_synthetic.py tests/test_portainer_config.py tests/test_image_tags.py -q
 ```
 
 `requirements-homeassistant.txt` épingle la version minimale supportée
@@ -81,7 +81,7 @@ docker build -t netvue-ha-test -f /tmp/Dockerfile.netvue-ha /tmp
 docker run --rm --network none -v "$PWD:/repo" -w /repo \
   -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python netvue-ha-test \
   -m pytest -q -p no:cacheprovider tests/ha tests/test_home_assistant_integration.py \
-  tests/test_portainer_config.py
+  tests/test_ha_go_e2e_synthetic.py tests/test_portainer_config.py tests/test_image_tags.py
 ```
 
 `--network none` garantit qu'aucun test ne sort de la machine ; les tests
@@ -144,13 +144,13 @@ Lecteur sur une autre machine (API et RTSP authentifiés, flux HD et SD) :
 pont et des lecteurs FFmpeg dans des conteneurs distincts, sur un réseau
 Docker interne, puis supprime tout.
 
-Application HA OS (#17) : `scripts/ha-app-check.sh <image du pont>` construit
+Application HA OS ([#17](https://github.com/mtx26/netvue-bridge/issues/17)) : `scripts/ha-app-check.sh <image du pont>` construit
 l'application comme le Supervisor, avec un `/data` en root contenant
 `options.json` et une caméra simulée sur un réseau interne. Il vérifie que le
 pont tourne sous son propre utilisateur et que la caméra est retrouvée après
 un redémarrage.
 
-Sauvegarde et restauration (#22) : `scripts/restore-check.sh <image du pont>`
+Sauvegarde et restauration ([#22](https://github.com/mtx26/netvue-bridge/issues/22)) : `scripts/restore-check.sh <image du pont>`
 vérifie que l'exemple public `deployment/compose.yaml` se rend, lance le pont
 avec ses réglages (utilisateur, racine en lecture seule, volume `/data`) et deux
 caméras simulées sur un réseau interne, archive le volume, le supprime, le
@@ -189,15 +189,15 @@ go test -race -run '^TestManagerEndurance' -count=10 ./internal/manager
 aux sources Go requises. `tests/test_portainer_config.py` protège les
 principaux réglages de sécurité de la stack (pont et Frigate). Le rendu de la
 stack sans déploiement est décrit dans
-[Installation](./installation.md#versions-et-vérification).
+[Versions et vérification](#versions-et-vérification).
 
 ## Ce que vérifie la CI
 
 [ci.yml](../.github/workflows/ci.yml), jobs parallèles : `bridge_revision`
 (code du pont modifié → `revision` augmentée, `BRIDGE_REVISION` de
 l'intégration égale ; [script](../scripts/ci/bridge_revision.sh), aussi lancé
-par `/verify` contre `origin/main` et, pour augmenter, par le hook
-`pre-commit`), `go` (test, race, vet,
+localement par `.claude/skills/verify/check.sh` et, pour augmenter la
+révision, par le hook `pre-commit`), `go` (test, race, vet,
 build, fuzz 10 000 exécutions par cible, actionlint, `govulncheck`), `ha`
 (ruff + pytest, sous HA 2026.11 et 2026.12), `build` + `integration`
 (binaires compilés une fois ; RTSP/FFmpeg, backchannel/audio, E2E ; aucun `SKIP`
@@ -205,8 +205,8 @@ toléré), `docker` (image construite, démarrée, `/api/v1/status`, rendu de la
 stack Portainer sans déploiement, sur amd64 et arm64). `publish` n'a lieu
 qu'après succès de tous les jobs : sur `main` (images `edge`, `sha-<commit>`)
 et sur un tag `vX.Y.Z` (image `X.Y.Z`, `latest`, puis job `release` qui crée
-la release suivie par HACS ; voir
-[canaux](installation.md#versions-et-vérification)). Jamais sur PR, aucun
+la release que suit le Marketplace de HA ; voir
+[Versions et vérification](#versions-et-vérification)). Jamais sur PR, aucun
 déploiement automatique.
 
 Sur une PR, les jobs `build`, `integration` et `docker` sont ignorés uniquement
@@ -223,6 +223,71 @@ semaine une PR groupée par écosystème (actions, modules Go, images du
 `Dockerfile`, pytest) ; Home Assistant et ses dépendances épinglées, l'image
 Frigate et la version de Go de `go.mod` se mettent à jour à la main (pour
 l'image `golang`, Dependabot ne propose que les correctifs).
+
+## Versions et vérification
+
+Le [workflow CI](../.github/workflows/ci.yml) teste le Go et l'intégration HA
+avant toute publication de `ghcr.io/mtx26/netvue-bridge-go` (amd64 et arm64).
+Il y a deux canaux :
+
+| Canal | Déclencheur | Tags d'image | Version du pont (`/api/v1/status`) | Intégration |
+|---|---|---|---|---|
+| **Stable** | Tag `vX.Y.Z` sur un commit de `main`, égal à la version du manifeste | `X.Y.Z`, et `latest` s'il n'existe pas de version plus haute | `X.Y.Z` | Release GitHub `vX.Y.Z`, créée par la CI après l'image ; le Marketplace la propose |
+| **Développement** | Push sur `main` | `edge`, `sha-<commit>` | `<commit>` | Branche par défaut, si le Marketplace est réglé dessus |
+
+Une PR ou un échec des tests ne publient rien. Un tag invalide non plus, et
+son exécution CI échoue.
+
+Pour **livrer** une version :
+
+1. Monter la version du manifeste sur `main`, et celle de l'application HA OS
+   (`deployment/home-assistant-app/netvue_bridge/config.yaml`, vérifiée par
+   un test).
+2. Pousser le tag `vX.Y.Z` juste après.
+
+La CI publie alors l'image et la release. Côté application HA OS, le
+Supervisor construit l'application sur l'appareil à partir de l'image publiée
+`X.Y.Z` de sa version ; il lit les fichiers de l'application sur `main`
+toutes les trois heures. La nouvelle version y apparaît donc dès que le
+manifeste est monté : tant que l'image `X.Y.Z` n'est pas publiée,
+l'installation et la mise à jour échouent, mais l'ancienne version continue
+de tourner. La première version de l'application est `0.22.0`.
+
+Utilisateurs : mise à jour, canaux et retour arrière dans
+[Installation](./installation.md#mettre-à-jour). Pour revenir à une version
+antérieure au canal stable : `…:sha-<commit>` d'un commit poussé sur `main`
+dont la CI a réussi (vérifier sur GHCR).
+
+Vérifier la version d'une image téléchargée (`docker pull`) avant de la
+déployer ; le label est posé par la CI depuis la première release stable :
+
+```sh
+docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' <image>
+```
+
+Vérifier le rendu de la stack sans rien déployer, depuis la racine du dépôt :
+
+```sh
+NETVUE_NODE=validation-node \
+NETVUE_SOURCE=192.168.1.10 \
+docker stack config -c deployment/go-stack.yaml
+```
+
+Cette commande vérifie l'interpolation, pas l'accès au registre ni le
+démarrage des services.
+
+### Notes par version
+
+Étapes propres à une version, en plus de la
+[mise à jour habituelle](./installation.md#mettre-à-jour) :
+
+- **0.24.0** : mettre à jour l'intégration avant le pont. L'intégration
+  0.24.0 ne fait que lire un pont plus ancien (réparation **Pont Netvue à
+  mettre à jour**), puis suit sa liste une fois le pont mis à jour. Dans
+  l'autre ordre, l'intégration 0.23 retirerait du pont 0.24 les caméras
+  ajoutées dans sa page web. Les flux RTSP et Frigate ne s'arrêtent pas.
+- **0.25.0** : avec plusieurs instances Frigate dans HA, choisir la sienne
+  (réparation **Choisir l'instance Frigate de Netvue Bridge**).
 
 ## Voir aussi
 

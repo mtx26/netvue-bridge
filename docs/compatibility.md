@@ -9,7 +9,7 @@ chaque caméra comme une caméra IP RTSP standard :
 | `…/<nom>_sd` | H.264 360p, sans son ni micro |
 
 RTSP sur **TCP** seulement. Depuis une autre machine : `--rtsp-listen`, un
-jeton et l'utilisateur `netvue` ([installation](./installation.md#variante--lecteur-ou-enregistreur-sur-une-autre-machine)).
+jeton et l'utilisateur `netvue` ([réseau et sécurité](./reseau-et-securite.md#lecteurs-et-enregistreurs-sur-une-autre-machine)).
 Réglages éprouvés par logiciel : [Enregistreurs et autres logiciels](./enregistreurs.md).
 
 ## Niveaux de preuve
@@ -80,7 +80,7 @@ Accès et droits, sans colonne média :
 | Logiciel | HD | SD | Audio | Micro | Enregistrement | Relecture | Reprise | Simultané | Limites |
 |---|---|---|---|---|---|---|---|---|---|
 | HA 2026.11, go2rtc intégré, même machine | réel [rm] | auto [H] | réel [rm] | réel [rm] | — | — | non testé | réel [rm] | Micro : lecteur natif (Labs, HTTPS) ; SD = miniatures, prises par le FFmpeg de HA. HA 2026.12 (go2rtc 1.10) : direct en production [H], micro en isolé seulement [E] |
-| HA, pont sur une autre machine (#13) | auto [H] | auto [H] | non testé | partiel [H] | — | — | non testé | non testé | URL, jeton et sonde testés avec un faux pont ; entre conteneurs, seul le FFmpeg de l'image HA a lu le flux [77] ; micro prouvé par le go2rtc de Frigate, pas par celui de HA |
+| HA, pont sur une autre machine ([#13](https://github.com/mtx26/netvue-bridge/issues/13)) | auto [H] | auto [H] | non testé | partiel [H] | — | — | non testé | non testé | URL, jeton et sonde testés avec un faux pont ; entre conteneurs, seul le FFmpeg de l'image HA a lu le flux [77] ; micro prouvé par le go2rtc de Frigate, pas par celui de HA |
 | Accès distant 4G, WebRTC, Cloudflare TURN dans HA | partiel [53] | — | non testé | partiel [53] | — | — | non testé | non testé | Direct réel en 0,5 s par le go2rtc de Frigate (`stun:8555`), relais jamais utilisé ; go2rtc de HA non revalidé depuis le retrait du TURN du pont |
 | Advanced Camera Card (fork, #33) | non testé | non testé | non testé | non testé | — | auto [H] | non testé | non testé | Une vidéo par revue Frigate, testée dans le fork seulement |
 

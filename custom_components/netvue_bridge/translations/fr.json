@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "Pont Netvue",
+        "title": "Netvue Bridge",
         "description": "Relie Home Assistant au pont Netvue, sur cette machine par défaut (127.0.0.1:8765) ; pour un pont sur une autre machine ou dans un autre conteneur, ouvrez Connexion. L'accès distant (direct et micro hors du domicile) se règle dans Home Assistant, pas ici.",
         "sections": {
           "connection": {
@@ -30,7 +30,7 @@
         }
       },
       "reconfigure": {
-        "title": "Réglages du pont Netvue",
+        "title": "Réglages de Netvue Bridge",
         "description": "Connexion au pont et instance Frigate des caméras. Un jeton laissé vide conserve celui enregistré, pour la même URL.",
         "sections": {
           "connection": {
@@ -94,7 +94,7 @@
           "data_description": {
             "name": "Nom de la caméra, le même dans le pont, Home Assistant et Frigate (64 caractères au plus).",
             "host": "Adresse IPv4 privée (192.168.x.y, 10.x.y.z ou 172.16–31.x.y). Un bail DHCP fixe est conseillé.",
-            "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ cinq fois moins de données, pour une caméra dont le Wi-Fi décroche en HD.",
+            "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ 0,3 Mbit/s au lieu de 2,3, pour une caméra dont le Wi-Fi décroche en HD.",
             "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à l'instance Frigate choisie dans les réglages du pont. Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
           }
         },
@@ -110,7 +110,7 @@
           "data_description": {
             "name": "Nom de la caméra, le même dans le pont, Home Assistant et Frigate (64 caractères au plus).",
             "host": "Adresse IPv4 privée (192.168.x.y, 10.x.y.z ou 172.16–31.x.y). Un bail DHCP fixe est conseillé.",
-            "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ cinq fois moins de données, pour une caméra dont le Wi-Fi décroche en HD.",
+            "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ 0,3 Mbit/s au lieu de 2,3, pour une caméra dont le Wi-Fi décroche en HD.",
             "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à l'instance Frigate choisie dans les réglages du pont. Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
           }
         }
@@ -203,7 +203,7 @@
   "issues": {
     "bridge_outdated": {
       "title": "Pont Netvue à mettre à jour",
-      "description": "Le pont Netvue est plus ancien que cette version de son intégration Home Assistant, qui a besoin de fonctions qu'il n'a pas : en attendant, Home Assistant affiche ses caméras mais ne suit plus sa liste et n'y change ni n'y supprime rien. Dans Portainer, mettez à jour la stack en activant **Re-pull image** (documentation de Netvue Bridge : Installation > Mettre à jour)."
+      "description": "Le pont Netvue est plus ancien que cette version de son intégration Home Assistant, qui a besoin de fonctions qu'il n'a pas : en attendant, Home Assistant affiche ses caméras mais ne suit plus sa liste et n'y change ni n'y supprime rien. Mettez le pont à jour : dans Portainer, mettez à jour la stack en activant **Re-pull image** ; avec Docker Compose, téléchargez l'image et recréez le conteneur ; avec l'application Home Assistant OS, mettez-la à jour depuis **Paramètres → Applications** (documentation de Netvue Bridge : Installation > Mettre à jour)."
     },
     "frigate_refused": {
       "title": "{camera} non ajoutée à Frigate",

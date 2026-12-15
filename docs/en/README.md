@@ -3,7 +3,9 @@
 Netvue Bridge makes **Netvue** (Vigil) cameras work locally, without the cloud,
 in **Home Assistant** and **Frigate**. It provides live view, sound, the
 microphone, detection and recording. The full documentation is in French
-([wiki](../README.md)). This page covers the same install paths.
+([wiki](../README.md)). This page covers the install paths, remote readers,
+updates and the main limits; the detailed troubleshooting, the repairs and
+Frigate's MQTT setup are only in French.
 
 ```text
 Netvue cameras ──(LAN, Netvue protocol)──► netvue-bridge (Go)
@@ -57,6 +59,8 @@ repository `https://github.com/mtx26/netvue-bridge` under **Settings → Apps �
 App store → ⋮ → Repositories**, install **Netvue Bridge**, set its `source`
 option to the host's LAN IPv4 and start it
 ([details](../installation.md#variante--home-assistant-os-application)).
+Ports 8554 and 8765 of the host must be free. The Frigate app is not on the
+host network and cannot read the bridge: this combination is not supported.
 
 ## 2. Portainer stack (bridge + Frigate)
 
@@ -64,9 +68,11 @@ Deploy [deployment/go-stack.yaml](../../deployment/go-stack.yaml) with
 `NETVUE_NODE` (the swarm node) and `NETVUE_SOURCE` (its LAN IPv4). Details
 and updates are in [installation.md](../installation.md).
 
-## 3. Home Assistant (HACS)
+## 3. Home Assistant (Marketplace)
 
-1. **HACS → Integrations → ⋮ → Custom repositories**: add
+1. Home Assistant installs the integration through its **Marketplace**
+   (formerly HACS), which follows the versions published on GitHub. In the
+   Marketplace, **⋮ → Custom repositories**: add
    `https://github.com/mtx26/netvue-bridge`, category **Integration**.
    Install **Netvue Bridge**, then restart Home Assistant.
 2. **Settings → Devices & services → Add integration → Netvue Bridge**. For
@@ -77,14 +83,33 @@ and updates are in [installation.md](../installation.md).
    setting since 0.24.0.
 3. **Add a camera**: pick one found on the LAN, or type its IPv4.
 
+**Quality**: each camera has an HD stream (the camera's resolution, with sound) and an SD
+sub-stream `_sd` (360p, no sound) for detection. On a weak Wi-Fi link, add
+the camera in SD only: one 360p stream then serves both.
+
+**Audio**: the camera's sound comes with the HD stream. The microphone goes
+through Home Assistant's player (Labs → Two-way audio, HTTPS). According to the
+app (APK), the camera is half-duplex; only Vigil cameras are confirmed.
+
+## 4. Network and security
+
+By default the bridge's API (8765) and RTSP (8554) listen on `127.0.0.1`
+only, without authentication: any process on the host network can use them.
+Without a token, the API also refuses a `Host` header other than
+`127.0.0.1`, `localhost` or `[::1]` (421). Details: [Réseau et
+sécurité](../reseau-et-securite.md) (French).
+
 Home Assistant on another machine:
 
-1. Give the bridge a random token file:
-   - `openssl rand -hex 32`, stored as a Docker secret;
-   - point `NETVUE_API_TOKEN_FILE` to it;
-   - add `--listen 0.0.0.0:8765 --rtsp-listen 0.0.0.0:8554`.
+1. Give the bridge a random token file of at least 16 characters:
+   - `openssl rand -hex 32`, stored as a Docker secret (Portainer:
+     **Secrets → Add secret**, name `netvue_api_token`);
+   - point `NETVUE_API_TOKEN_FILE` to it (`/run/secrets/netvue_api_token`);
+   - add `--listen 0.0.0.0:8765 --rtsp-listen 0.0.0.0:8554` to the `serve`
+     command (the YAML is in the French page above).
 2. In Home Assistant, enter the bridge URL and the token under
-   **Reconfigure → Connection to the bridge**.
+   **Reconfigure → Connection to the bridge**. Cameras, entities and stream
+   names are kept.
 
 Netvue Bridge then offers the cameras to the chosen Frigate instance at that
 same address, with the RTSP credentials below: any Frigate reaching the bridge
@@ -96,15 +121,20 @@ Frigate: fix it by hand.
 The token travels in clear over HTTP and RTSP is not encrypted, so stay on
 the LAN or use a VPN. Never expose these ports to the Internet.
 
-Another machine (a NAS, VLC) can read the streams at
-`rtsp://netvue:<password>@<bridge IPv4>:8554/<stream>`, where the password
-is:
+Readers and recorders on another machine (a NAS, VLC, another Frigate) need
+the same token and `--rtsp-listen 0.0.0.0:8554`. They read the streams over
+RTSP/TCP at `rtsp://netvue:<password>@<bridge IPv4>:8554/<stream>` (add
+`_sd` for the sub-stream), where the password is the first 32 hex characters
+of `HMAC-SHA256(token, "netvue-bridge rtsp")`:
 
 ```bash
 printf 'netvue-bridge rtsp' | openssl dgst -sha256 -hmac "$(tr -d '[:space:]' < /path/to/token)" | awk '{print substr($NF, 1, 32)}'
 ```
 
-This password lets a reader play the streams, never administer the bridge.
+This password lets a reader play the streams and use the backchannel (talk
+through the camera), never administer the bridge. It is shared by all remote
+readers: to revoke it, change the bridge's token and enter it again in Home
+Assistant.
 
 Generic examples for a stream named `front` (on the bridge's host, use
 `127.0.0.1` without credentials; elsewhere,
@@ -141,21 +171,15 @@ go2rtc, MediaMTX, VLC and recorders (Agent DVR, ZoneMinder, Shinobi,
 motionEye, Scrypted): tried settings and limits in
 [Recorders and other software](./recorders.md).
 
-**Quality**: each camera has an HD stream (the camera's resolution, with sound) and an SD
-sub-stream `_sd` (360p, no sound) for detection. On a weak Wi-Fi link, add
-the camera in SD only: one 360p stream then serves both.
-
-**Audio**: the camera's sound comes with the HD stream. The microphone goes
-through Home Assistant's player (Labs → Two-way audio, HTTPS). According to the
-app (APK), the camera is half-duplex; only Vigil cameras are confirmed.
-
-## 4. Frigate and optional generative AI
+## 5. Frigate and optional generative AI
 
 Frigate reads the `_sd` stream for detection and the main stream for
 recording. Netvue Bridge can offer each camera once to the Frigate instance chosen in
 its settings (Frigate section; "Add to Frigate" in the camera form, on by
 default), then keeps its name there; it never removes anything nor touches
 zones, AI or recording ([details](../frigate.md#ajout-automatique-des-caméras)).
+Frigate starts without MQTT: set up a broker, Frigate's `mqtt:` block and
+Home Assistant's MQTT integration first ([steps](../frigate.md#mqtt), French).
 The bridge itself knows nothing of Frigate. Generative AI
 is set in Frigate alone: provider, model, prompt and JSON schema. Netvue
 Bridge never writes them. There are three paths:
@@ -171,22 +195,27 @@ the BP2 "Frigate Smart Notifications" blueprint of
 [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints), alone or
 with BP1, which marks false positives. The blueprints read the fields
 `description`, one boolean per object label (for example `person`) and
-`delivery`. Examples: [frigate.md](../frigate.md) (French; the YAML blocks
+`delivery`; the [BP1 guide](https://github.com/mtx26/ha-blueprints/blob/main/docs/bp1.en.md#expected-json-answer)
+describes what each field does. Examples: [frigate-ia.md](../frigate-ia.md) (French; the YAML blocks
 are the same in any language).
 
 ## Troubleshooting
 
 - **Bridge unreachable**: is the bridge running on the same host, and is the
   token right for a remote bridge?
-- **Camera stays connecting**: is its IPv4 right? Is another app session
-  open? The cameras accept a limited number of sessions.
+- **Camera keeps reconnecting**: is its IPv4 right? Is the Netvue app open
+  on a phone? The cameras accept a limited number of sessions.
 - **Refused, 401**: the bridge has a token and the request lacks it. Enter
   it again in Home Assistant (**Reconfigure → Connection to the bridge**),
   or log in again in the web interface. An RTSP reader on another machine
   needs the user `netvue` and the password above.
 - **Refused, 421**: the bridge has no token and was called by a name other
   than `127.0.0.1`, `localhost` or `[::1]`.
-- **Logs**: `docker logs <bridge container>`.
+- **Logs**: `docker compose -f deployment/compose.yaml logs netvue-bridge`,
+  `docker service logs <stack>_netvue-bridge` in a stack, or **Settings →
+  Apps → Netvue Bridge → Log** on Home Assistant OS.
+- **Repairs** in Home Assistant: **Netvue bridge outdated** means the bridge
+  is older than the integration: update the bridge.
 
 The French [troubleshooting page](../depannage.md) goes from symptom to
 cause.
@@ -230,26 +259,30 @@ includes the HA OS app.
 
 ## Updates and rollback
 
+- **Order**: bridge and integration go together, at the same `X.Y.Z`.
+  Update the integration first, then the bridge. An integration newer than
+  the bridge only reads it (repair **Netvue bridge outdated**). An
+  integration older than 0.24.0, Netvue Local included, silently removes
+  from a 0.24.0 or newer bridge the cameras added in its web page.
+- **Updating the bridge**: Portainer stack, update with **Re-pull image**;
+  Docker Compose, `docker compose -f deployment/compose.yaml pull && docker compose -f deployment/compose.yaml up -d`;
+  Home Assistant OS app, **Settings → Apps → Netvue Bridge → Update**.
 - **Channels**:
   - `latest` and `X.Y.Z` are stable releases, published from a `vX.Y.Z` tag
-    together with the GitHub release that HACS offers;
+    together with the GitHub release that the Marketplace offers;
   - `edge` and `sha-<commit>` follow `main`.
-  - Bridge and integration of the same `X.Y.Z` go together; a newer bridge
-    works too, except with Netvue Local 0.21.0, which silently removes the
-    cameras added in the bridge's web interface: migrate the integration
-    before updating the bridge (or moving to `edge`).
 - **Bridge**: to stay on a version or go back, set
   `ghcr.io/mtx26/netvue-bridge-go:X.Y.Z`. Before the stable channel, use
   `sha-<commit>` of a commit pushed to `main` whose CI passed (check GHCR).
-- **Netvue Bridge**: in HACS, **Redownload** and pick the version, then
+- **Netvue Bridge**: in the Marketplace, **Redownload** and pick the version, then
   restart Home Assistant. Going back below 0.22.0 is not possible once
   migrated.
 - **From Netvue Local (0.21.0 and earlier)**: back up Home Assistant. The
-  Home Assistant 2026.12 Marketplace refuses the update (domain changed):
+  Marketplace of Home Assistant 2026.12 refuses the update (domain changed):
   uninstall the old version, install Netvue Bridge, restart, then **Add
   integration → Netvue Bridge**. Uninstalling removes the code, not the
   entry: never delete the Netvue Local entry, its devices or entities (in the
-  real run of #24 it vanished during this step, cause unknown: restore the
+  real run of [#24](https://github.com/mtx26/netvue-bridge/issues/24) it vanished during this step, cause unknown: restore the
   backup if it is gone). The wizard
   migrates the Netvue Local entry for good: cameras, devices, entity ids,
   names are kept (not the TURN key, removed in 0.24.0, nor the alert options:
@@ -260,8 +293,9 @@ includes the HA OS app.
   Before the migration, never use the "integration not found" repair's
   button that removes old configurations: it deletes the entry, its devices
   and entities. Entries from before 0.6 need Netvue Local 0.21.0 first.
-- Details: [installation.md](../installation.md#versions-et-vérification).
-- See [migration.md](../migration.md) for where each setting lives.
+- Details: [installation](../installation.md#mettre-à-jour),
+  [release notes per version](../testing.md#notes-par-version) and the
+  [Netvue Local migration](../migration-netvue-local.md) (French).
 
 ## Licence
 

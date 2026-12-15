@@ -18,7 +18,8 @@ puis sonde le flux RTSP de chaque caméra :
 
 - une caméra ajoutée au pont (dans son [interface web](./bridge.md#interface-web)
   ou par l'API) devient une sous-entrée de HA, nommée comme dans le pont
-  (sinon d'après son nom de flux), avec ses entités ;
+  (sinon d'après son nom de flux), avec ses entités ; elle est aussi proposée
+  à Frigate, comme si **Ajouter à Frigate** était coché ;
 - une caméra retirée du pont disparaît de HA, avec son appareil et ses
   entités ;
 - une nouvelle adresse, qualité ou un nouveau nom dans le pont est recopié
@@ -42,36 +43,42 @@ lu : réparation **Pont Netvue à mettre à jour**.
 | Renommer, changer l'IPv4 ou la qualité | ⋮ de la caméra → **Reconfigurer**, page de l'appareil (nom seul) ou interface web du pont | Le pont change la caméra sur place : même nom de flux, que Frigate continue de lire. Le nom est le même dans le pont, HA et Frigate ; un nom changé dans le pont remplace celui de la page de l'appareil. Changer l'IPv4 ou la qualité redémarre la session (voir ci-dessous) |
 | Supprimer | ⋮ de la caméra → **Supprimer**, ou l'interface web du pont | Caméra retirée du pont, entités et appareil retirés de HA |
 | Choisir l'instance Frigate | ⋮ de l'entrée Netvue Bridge → **Reconfigurer → Frigate** | Entrée de l'intégration Frigate qui reçoit les caméras ; vide, rien n'est ajouté ni renommé dans Frigate (voir [Frigate](./frigate.md#ajout-automatique-des-caméras)) |
-| Changer de pont | ⋮ de l'entrée Netvue Bridge → **Reconfigurer → Connexion au pont** | Le nouveau pont reçoit les caméras de HA (entités et noms de flux gardés), puis HA suit sa liste ; l'ancien pont garde les siennes ; jeton d'API à ressaisir ([installation](./installation.md#variante--home-assistant-sur-une-autre-machine)) |
+| Changer de pont | ⋮ de l'entrée Netvue Bridge → **Reconfigurer → Connexion au pont** | Le nouveau pont reçoit les caméras de HA (entités et noms de flux gardés), puis HA suit sa liste ; l'ancien pont garde les siennes ; jeton d'API à ressaisir ([réseau et sécurité](./reseau-et-securite.md#pont-sur-une-autre-machine-que-home-assistant)) |
 | Supprimer l'intégration | ⋮ de l'entrée Netvue Bridge → **Supprimer** | Le pont garde ses caméras et leurs sessions |
 
 Désactiver ou recharger l'intégration **ne coupe pas** les sessions du pont :
 Frigate continue de lire les flux.
 
-Le flux est nommé à l'ajout de la caméra d'après son numéro de série, que le
-pont lit sur le réseau local : `AB12CD34` donne `netvue_ab12cd34`, servi sur
-`rtsp://127.0.0.1:8554/netvue_ab12cd34` (et `…_sd` pour le sous-flux). Une
-caméra que la recherche du pont n'a pas trouvée prend le nom de son adresse
-(`netvue_192_168_10_2`). Le nom ne change plus ensuite, ni avec l'adresse ni
-avec le nom de la caméra. Aucune URL, aucun
-port ni identifiant n'est à saisir. Une même adresse, ou un même numéro de
-série, ne peut être configuré qu'une fois ; un nom déjà pris reçoit `…_2`.
+**Nom du flux.** Ajoutée depuis HA, une caméra reçoit un nom de flux tiré de
+son numéro de série, que le pont lit sur le réseau local : `AB12CD34` donne
+`netvue_ab12cd34`, servi sur `rtsp://127.0.0.1:8554/netvue_ab12cd34` (et
+`…_sd` pour le sous-flux). Sans numéro de série connu (caméra que la
+recherche du pont n'a pas trouvée), le nom vient de l'adresse
+(`netvue_192_168_1_20`). Ajoutée dans la page web du pont, elle prend par
+défaut le nom tiré de l'adresse, modifiable dans **Avancé** ; par l'API, le
+client choisit le nom. Le nom ne change plus ensuite, ni avec l'adresse ni
+avec le nom de la caméra. Aucune URL, aucun port ni identifiant n'est à
+saisir. Une même adresse, ou un même numéro de série, ne peut être configuré
+qu'une fois ; un nom déjà pris reçoit `…_2`.
 
-**Changement d'adresse suivi.** Netvue Bridge retient le numéro de série que le
-pont lit sur chaque caméra. Une caméra qui ne répond plus à son adresse (session
-« indisponible »), ou à l'adresse de laquelle répond une autre caméra, est
-recherchée sur le réseau local par le pont, au plus une fois toutes les
-5 minutes. Trouvée ailleurs, HA change son adresse dans le pont, comme avec
-**Reconfigurer** : même flux, mêmes entités. Deux caméras
-qui ont échangé leurs adresses sont retirées du pont puis rajoutées chacune à
-sa nouvelle adresse, avec leur nom et leur qualité. Une adresse encore configurée
-pour une caméra qui ne bouge pas n'est jamais prise. Le journal de HA
-l'indique (avertissement « found at a new address »). Une caméra connue,
-trouvée à une nouvelle adresse, n'est pas proposée par **Ajouter une caméra**.
-**Reconfigurer**, ou une adresse changée dans le pont, fait réapprendre le
-numéro de série à l'adresse donnée (autre caméra, ou caméra remplacée). Le
-suivi passe par HA : sans HA, le pont continue d'appeler l'ancienne adresse. Un bail DHCP fixe pour chaque caméra
-reste conseillé.
+**Changement d'adresse suivi.** Netvue Bridge retient le numéro de série que
+le pont lit sur chaque caméra :
+
+- une caméra qui ne répond plus à son adresse (session « indisponible »), ou
+  à l'adresse de laquelle répond une autre caméra, est recherchée sur le LAN
+  par le pont, au plus une fois toutes les 5 minutes ;
+- trouvée ailleurs, HA change son adresse dans le pont, comme avec
+  **Reconfigurer** : même flux, mêmes entités ; le journal de HA l'indique
+  (avertissement « found at a new address ») ;
+- deux caméras qui ont échangé leurs adresses sont retirées du pont puis
+  rajoutées chacune à sa nouvelle adresse, avec leur nom et leur qualité ;
+- une adresse encore configurée pour une caméra qui ne bouge pas n'est
+  jamais prise, et une caméra connue trouvée à une nouvelle adresse n'est pas
+  proposée par **Ajouter une caméra** ;
+- **Reconfigurer**, ou une adresse changée dans le pont, fait réapprendre le
+  numéro de série à l'adresse donnée (autre caméra, ou caméra remplacée) ;
+- sans HA, le pont continue d'appeler l'ancienne adresse. Un bail DHCP fixe
+  pour chaque caméra reste conseillé.
 
 **Qualité vidéo** (ajout ou **Reconfigurer**) :
 
@@ -106,7 +113,7 @@ alors l'adresse.
 | Images par seconde | Capteur | Cadence publiée du flux principal ; sous 3, images-clés seules |
 | Débit vidéo | Capteur (diagnostic, désactivé par défaut) | kbit/s reçus de la caméra |
 | Résolution | Capteur (diagnostic, désactivé par défaut) | Par exemple `1920×1080` ; indisponible avant la première image |
-| Relancer la session du pont | Bouton (configuration) | Action du pont, pas de la caméra : arrête puis relance la session, pour reconnecter la caméra sans attendre ; une session en échec est aussi relancée par le pont chaque minute. Indisponible pendant un arrêt en cours |
+| Relancer la session du pont | Bouton (configuration) | Action du pont, pas de la caméra : arrête puis relance la session, pour reconnecter la caméra sans attendre. Indisponible pendant un arrêt en cours |
 
 Les capteurs désactivés par défaut (depuis 0.22.0) restent actifs sur une
 installation qui les avait déjà ; ailleurs, les activer dans la fiche de
@@ -136,7 +143,7 @@ reprise.
 |---|---|
 | Fonctionnement normal | Flux publié |
 | Flux vidéo ralenti ou interrompu | Plus de 10 s sans image ; la session reste ouverte |
-| Reconnexion en cours | Le pont réessaie (2, 4, 8, 16 puis 30 s) |
+| Reconnexion en cours | Le pont réessaie, de plus en plus espacé ([délais](./netvue-connections-and-reconnection.md#reconnexion)) |
 | Caméra indisponible, nouvelles tentatives en cours | Trois échecs de suite ; le pont continue |
 | Direct refusé par la caméra | La caméra répond par une erreur à la demande de direct (`A=11`), le plus souvent sa limite de sessions ; le pont réessaie. Code dans `last_error` ou `details` |
 | Flux vidéo rétabli | Pendant 35 s après une reprise |
@@ -158,9 +165,10 @@ la durée de coupure, qui changent à chaque interrogation, ne sont pas reprises
 l'état n'est écrit dans l'historique que lorsqu'il change (statut du pont pour
 les consulter).
 
-Après un échec, le pont relance la session toutes les minutes ; corriger la
-cause puis appuyer sur **Relancer la session du pont** pour ne pas attendre. Voir
-[Dépannage](./depannage.md).
+Après un échec définitif, le pont relance la session toutes les minutes
+([supervision](./fonctionnement.md#supervision-et-reconnexions)) ; corriger la
+cause puis appuyer sur **Relancer la session du pont** pour ne pas attendre.
+Voir [Dépannage](./depannage.md).
 
 ### Fiche appareil
 
@@ -172,9 +180,10 @@ il nomme son flux et sert à la suivre quand elle change d'adresse (voir plus ha
 
 ## Appareil du pont
 
-L'appareil **Netvue Bridge** porte la version du pont (`dev`, ou le commit de
-l'image publiée), mise à jour quand elle change ; pendant une coupure du pont,
-la dernière connue reste affichée. Il a une entité :
+L'appareil **Netvue Bridge** porte la version du pont : `X.Y.Z` pour une
+image stable, le commit pour `edge`, `dev` pour une compilation locale. Elle
+est mise à jour quand elle change ; pendant une coupure du pont, la dernière
+connue reste affichée. Il a une entité :
 
 | Entité | Type | Contenu |
 |---|---|---|
@@ -199,19 +208,18 @@ Comportement :
 - La caméra est en **demi-duplex** : son micro est coupé pendant qu'on parle.
 - Plusieurs personnes peuvent regarder en même temps, mais **une seule parle**
   à la fois.
-- Le pont ouvre la parole après 200 ms de voix et la referme après 1 s de
-  silence ; une parole continue est limitée à 60 s. Un micro coupé dans le
-  navigateur (il envoie une trame de silence répétée) est reconnu et rend la
-  parole.
+- La parole s'ouvre dès qu'on parle et se referme après un court silence ;
+  une parole continue est bornée. Un micro coupé dans le navigateur compte
+  comme du silence ([valeurs](./netvue-connections-and-reconnection.md#direct-et-push-to-talk)).
 - Appuyer sur le micro ne recrée jamais la session caméra ; une erreur de
   parole ne coupe pas la vidéo.
 
-Validé en réel en décembre 2026 : son audible sur le haut-parleur depuis le
-navigateur et l'iPhone, sur le LAN puis en 4G par le TURN du pont, retiré en
-0.24.0 ; le relais distant est maintenant celui de HA (voir
-[Accès distant](./acces-distant.md)). Le micro est proposé pour toute caméra,
-mais n'est confirmé que sur des Vigil, en alternat : le duplex simultané
-n'est pas démontré et les messages vocaux préenregistrés ne sont pas prévus.
+Validé en réel le 09/12/2026 : son audible sur le haut-parleur depuis le
+navigateur et l'iPhone, sur le LAN. Hors du domicile, le relais est celui de
+HA ([Accès distant](./acces-distant.md)), pas encore essayé en réel avec le
+micro. Le micro est proposé pour toute caméra mais n'est confirmé que sur des
+Vigil, en alternat : le duplex simultané n'est pas démontré et les messages
+vocaux préenregistrés ne sont pas prévus.
 
 ## Exemple : alerte « caméra indisponible »
 
@@ -244,7 +252,8 @@ Dans **Paramètres → Système → Réparations**, seulement ce qui demande une
 action ; chaque réparation disparaît d'elle-même une fois le problème réglé :
 
 - **Pont Netvue à mettre à jour** : le pont est plus ancien que l'intégration.
-  Mettre à jour la stack (voir [Installation](./installation.md#mettre-à-jour)).
+  Mettre le pont à jour : stack Portainer, Docker Compose ou application HA OS
+  (voir [Installation](./installation.md#mettre-à-jour)).
 - **Choisir l'instance Frigate de Netvue Bridge** : entrée d'avant 0.25 avec
   plusieurs instances Frigate ; en choisir une (ou aucune) par ⋮ →
   **Reconfigurer** de Netvue Bridge, section **Frigate**.
@@ -253,7 +262,7 @@ action ; chaque réparation disparaît d'elle-même une fois le problème régl�
 - **Entrée Netvue Local restante** : une entrée Netvue Local existe à côté de
   Netvue Bridge. Supprimer celle qui n'a pas les caméras (en général l'entrée
   Netvue Local vide) ; voir
-  [Installation](./installation.md#passage-de-netvue-local-à-netvue-bridge-0220).
+  [Migration depuis Netvue Local](./migration-netvue-local.md#cas-particuliers).
 
 Un pont injoignable n'en crée pas : un redémarrage normal du pont dure de 5 à
 40 s, et le capteur **Diagnostic caméra** (**Pont Netvue
@@ -267,6 +276,17 @@ flux et les métadonnées. Si le pont est injoignable, il ne
 contient que la liste des caméras configurées. Les adresses
 IPv4, les numéros de série et les SSID sont masqués. Les messages d'erreur du
 pont sont gardés tels quels : les relire avant de partager le fichier.
+
+## Délais de l'intégration
+
+| Élément | Valeur |
+|---|---:|
+| Requête courante à l'API du pont | 5 s |
+| Requête de recherche LAN (le pont écoute 2 s) | 30 s |
+| Sonde RTSP d'un flux (`DESCRIBE`) | 4 s |
+| Mise à jour du coordinateur (état, sonde RTSP) | toutes les 30 s |
+| Recherche d'une caméra déplacée | au plus toutes les 5 min |
+| Requête à l'API de Frigate | 10 s |
 
 ## Ce que l'intégration ne fait pas
 
