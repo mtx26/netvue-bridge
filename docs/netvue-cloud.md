@@ -9,9 +9,10 @@ décrit dans [le protocole](./netvue-protocol.md) et
 
 **Niveau de preuve.** Tout vient de l'analyse statique de l'APK, décompilée
 par jadx le 15/12 : **APK** dans les tableaux, sauf mention **Réel**
-(caméra observée), **Indice** (nom sans appelant) ou **Hypothèse**. Aucun
-échange avec le cloud n'a été observé : chaque point reste à confirmer par
-un essai autorisé (voir la fin). Les valeurs secrètes intégrées à l'APK
+(observé sur les caméras ou le compte du propriétaire), **Indice** (nom
+sans appelant) ou **Hypothèse**. L'essai 1 du 15/12 (lecture seule, voir la
+fin) a confirmé la connexion, la signature, la liste et le STS ; la lecture
+du shadow y a été refusée. Les valeurs secrètes intégrées à l'APK
 (identifiant d'application, clé SmartLink) ne sont pas recopiées ici.
 
 ## Qui fait quoi
@@ -83,7 +84,7 @@ la Vigil, qui lit le QR ; on ne sait pas si son firmware l'écoute.
 
 **Clé locale** (`P[4]` de la découverte) : la caméra l'annonce ; le client la
 renvoie en `P[0]` du login `Q1`. L'application la lit aussi dans le shadow
-(`reported.localKey`) et, en repli, dans le champ `KEY` de la liste REST.
+(`reported.localKey`) et, en repli, dans le champ `KEY` de l'ancienne liste REST (absent de `devices/v3`, Réel).
 Elle ne la fournit jamais à la caméra ; son origine, sa stabilité et sa
 présence sur une caméra jamais liée sont inconnues. L'APK accepte une clé
 vide, le pont la refuse.
@@ -107,7 +108,7 @@ et la liaison.
 | En-tête | Valeur |
 |---|---|
 | `x-nvs-ucid` | Identifiant de l'application (méta-donnée `UNIQUE_CLIENT_APP_ID` du manifeste), le même pour toutes les installations |
-| `x-nvs-udid` | Identifiant d'installation : MD5 hexadécimal de `ucid\|android_id\|empreinte`, stable ; un UDID aléatoire stable devrait convenir (Hypothèse) |
+| `x-nvs-udid` | Identifiant d'installation : MD5 hexadécimal de `ucid\|android_id\|empreinte`, stable ; un UDID aléatoire de 32 caractères hexadécimaux est accepté (Réel) |
 | `x-nvs-uuid` | UUID aléatoire par requête |
 | `x-nvs-time` | Heure en ms, recalée sur le serveur après `ret=84` |
 | `x-nvs-version` | `{"signature":2}` |
@@ -130,7 +131,9 @@ Ni la méthode, ni le chemin, ni le corps ne sont signés ; le secret est le
 
 **Connexion** : `POST {api2}/users/login`, non signée, corps
 `{"username": e-mail, "password": MD5 hexadécimal du mot de passe}` ;
-réponse `userId`, `token`, `refreshToken`, `region`, `localEndpoint`. Cette
+réponse `userId`, `token`, `refreshToken`, `region`, `localEndpoint` (Réel :
+`region` `eu-central-1`, `localEndpoint` `https://eu-central-1-localweb.nvts.co` ;
+liste et STS répondent sur ce dernier comme sur `local`). Cette
 empreinte vaut le mot de passe : la garder dans un secret Docker.
 
 **Erreurs** : corps `{"ret", "msg"}` hors HTTP 200/204 :
@@ -146,8 +149,8 @@ empreinte vaut le mot de passe : la garder dans un secret Docker.
 
 | Opération | Requête | Réponse |
 |---|---|---|
-| Liste des caméras | `GET {local}/v1/devices/v3?type=all` | `{"devices":[…]}` : `DSN` (série), `CTV` (clientVersion), `GroupID`, `iotRegion`, `iotEndpoint`, `onIot`, `UID` (propriétaire), `webEndpoint`, `currentFirmware`, `newestFirmware`, `KEY` |
-| Identifiants AWS | `GET {local}/v1/sts/client?groupId={GroupID}&area={global\|cn}&type={1 propriétaire, 2 partage}` | `accessKeyId`, `secretAccessKey`, `sessionToken`, `expireTime` (durée en s) ; renouveler quand il reste moins de `min(20 %, 10 min)` |
+| Liste des caméras | `GET {local}/v1/devices/v3?type=all` | `{"devices":[…]}` (Réel, objet `NVDevice`) : `serialNumber`, `deviceID`, `deviceName`, `groupId`, `iotRegion`, `iotEndpoint`, `onIot`, `ownerID`, `ownerName`, `ownerEmail`, `webEndpoint`, `region`, `timezone`, `currentFirmware`, `newestFirmware` (entiers en texte), `ability` (JSON `{"CN","CN2","VI"}`), `productCode`, `libVersion`, `enabled`, `rtsaAvailable`, `onAddx`, compartiments S3. Ni `clientVersion` ni clé locale |
+| Identifiants AWS | `GET {local}/v1/sts/client?groupId={groupId}&area={global\|cn}&type={1 propriétaire, 2 partage}` | `accessKeyId`, `secretAccessKey`, `sessionToken`, `expireTime` (durée en s, Réel : 3600) ; renouveler quand il reste moins de `min(20 %, 10 min)` |
 | Fuseau horaire | `GET`/`POST {wep}/v1/device/{DSN}/timezone` | `{timezoneName, timezone}` |
 | Renommage | `PUT {wep}/v1/device/{deviceID}` | `{"name"}` |
 | Déliaison | `DELETE {wep}/v1/device/{deviceID}?type=owned` | — |
@@ -159,7 +162,7 @@ Les identifiants STS signent en SigV4 (service `iotdata`, région
 `iotRegion`) deux canaux de l'API AWS standard, sans certificat ni code
 natif : les bibliothèques AWS officielles suffisent.
 
-**Shadow** (sans nom) : `GET` et `POST https://{iotEndpoint}/things/{DSN}/shadow`.
+**Shadow** (sans nom) : `GET` et `POST https://{iotEndpoint}/things/{DSN}/shadow`, `{DSN}` étant le `serialNumber` de la liste.
 
 - Lecture : `state.reported` est l'état ; l'application affiche `desired`
   s'il existe, sinon `reported`.
@@ -196,7 +199,7 @@ réponses, erreurs `{"ret","message"}`). Commandes en QoS 0, enveloppe :
  "payload":{"token":"<localKey>", …}}
 ```
 
-| Topic (`CTV` ≥ 102) | `payload` en plus de `token` | Réponse |
+| Topic (`clientVersion` ≥ 102) | `payload` en plus de `token` | Réponse |
 |---|---|---|
 | `dc/{DSN}/control` | `sleep`, `light`, `exposure{x,y}` ou `wifi{ssid,pwd}` (mot de passe en clair) | Aucune ; l'état revient par le shadow |
 | `dc/{DSN}/reboot` | `username` | Aucune |
@@ -209,10 +212,16 @@ l'application ; ce qu'impose en plus la politique IAM du STS est inconnu.
 
 ## Inconnus
 
-- Toute la partie cloud : rien n'a été observé ; un login depuis le pont
-  déconnecte-t-il le téléphone ? Faut-il une vérification par e-mail ?
-- Valeurs réelles de `iotEndpoint`, `iotRegion`, `GroupID` ; égalité de
-  `reported.localKey` et de `P[4]`.
+- **Lecture du shadow refusée** (Réel, essai 1) : `GET https://{iotEndpoint}/things/{serialNumber}/shadow`
+  signé SigV4 (`iotdata`, `iotRegion`) avec un STS de type 1 frais répond
+  HTTP 403 `ForbiddenException`, message nul : la signature est acceptée,
+  la politique IAM refuse. Pistes : compte partagé plutôt que propriétaire
+  (type 2, choisi par l'application si `ownerName` diffère de l'utilisateur),
+  politique limitée au canal MQTT, ou condition liée à l'installation
+  (UDID). Tant que ce point n'est pas levé, aucun réglage par le cloud.
+- Un login depuis le pont déconnecte-t-il le téléphone ? (aucune
+  vérification par e-mail demandée à l'essai 1)
+- Égalité de `reported.localKey` et de `P[4]`.
 - Délai d'application d'un `desired`, effacement de `desired` par la caméra.
 - Caméra jamais liée : a-t-elle une clé locale, fonctionne-t-elle en LAN ?
 - SmartLink en broadcast, `Q9` sur UDP 36869 (récepteur jamais lancé par
@@ -222,7 +231,7 @@ l'application ; ce qu'impose en plus la politique IAM du STS est inconnu.
 
 Chacun demande une autorisation explicite ; aucun secret journalisé.
 
-1. **Lecture seule** : connexion au compte, liste des caméras (relever `CTV`,
+1. **Lecture seule** (fait le 15/12, trois passages bornés) : connexion au compte, liste des caméras (relever `CTV`,
    `onIot`, la présence de `iotEndpoint`), STS de type 1, lecture du shadow
    d'une caméra (noms de clés et valeurs non sensibles). Aucune écriture.
 2. **Réglage réversible** : `statusLight` inversé dans `desired`, relecture
