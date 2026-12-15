@@ -14,15 +14,19 @@ import (
 type retryPolicy struct {
 	initialDelay time.Duration
 	maxDelay     time.Duration
-	stableAfter  time.Duration
-	jitter       func(time.Duration) time.Duration
+	// stableAfter is how long a session must publish video for its failure to
+	// retry after initialDelay again; failures before that keep backing off.
+	stableAfter time.Duration
+	jitter      func(time.Duration) time.Duration
 }
 
 var continuousRetryPolicy = retryPolicy{
 	initialDelay: 2 * time.Second,
 	maxDelay:     30 * time.Second,
-	stableAfter:  5 * time.Minute,
-	jitter:       jitterDelay,
+	// On a camera on weak Wi-Fi, outages in keyframes-only mode came after 48 s
+	// of images or more; one session in 44 had less than 30 s (#60).
+	stableAfter: 30 * time.Second,
+	jitter:      jitterDelay,
 }
 
 type SessionEvent struct {
@@ -67,7 +71,7 @@ func RunContinuousObserved(
 		cameraLabel = ip.String()
 	}
 	var cached camera
-	runSession := func(ctx context.Context) error {
+	runSession := func(ctx context.Context, observe func(SessionEvent)) error {
 		return runSessionWithCachedCamera(
 			ctx, source, target, output, 0, live, onDiscovery, &cached, observe, quality, false,
 		)
@@ -79,7 +83,7 @@ func RunContinuousObserved(
 // no audio it sends no Q5, whose effect on another session's talkback is unknown.
 func RunSubStream(ctx context.Context, source, target string, output RTSPOutput, observe func(SessionEvent)) error {
 	var cached camera
-	runSession := func(ctx context.Context) error {
+	runSession := func(ctx context.Context, observe func(SessionEvent)) error {
 		return runSessionWithCachedCamera(
 			ctx, source, target, output, 0, nil, nil, &cached, observe, QualitySD, true,
 		)
@@ -98,7 +102,7 @@ func jitterDelay(delay time.Duration) time.Duration {
 func superviseObserved(
 	ctx context.Context,
 	target string,
-	runSession func(context.Context) error,
+	runSession func(context.Context, func(SessionEvent)) error,
 	policy retryPolicy,
 	wait func(context.Context, time.Duration) bool,
 	observe func(SessionEvent),
@@ -108,8 +112,18 @@ func superviseObserved(
 		if ctx.Err() != nil {
 			return nil
 		}
-		started := time.Now()
-		err := runSession(ctx)
+		var firstFrame, lastFrame time.Time
+		err := runSession(ctx, func(event SessionEvent) {
+			if !event.FrameAt.IsZero() {
+				if firstFrame.IsZero() {
+					firstFrame = event.FrameAt
+				}
+				lastFrame = event.FrameAt
+			}
+			if observe != nil {
+				observe(event)
+			}
+		})
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -122,7 +136,7 @@ func superviseObserved(
 		if observe != nil {
 			observe(SessionEvent{Error: SessionDiagnostic(err)})
 		}
-		if time.Since(started) >= policy.stableAfter {
+		if !firstFrame.IsZero() && lastFrame.Sub(firstFrame) >= policy.stableAfter {
 			delay = policy.initialDelay
 		}
 		retryDelay := delay

@@ -39,9 +39,11 @@ netvue-bridge run --source 192.168.1.10 --camera 192.168.1.20 \
   caméra, et sur un autre port que 8554.
 - La durée de `test` inclut découverte, authentification et publication ; la
   première image vidéo doit arriver dans les 15 s.
-- `run` réessaie les erreurs récupérables, de plus en plus espacées et sans
-  plafond ([délais](./netvue-connections-and-reconnection.md#reconnexion)) ;
-  une erreur fatale l'arrête, comme `test`.
+- `run` et `serve` réessaient les erreurs récupérables sans limite de
+  nombre, de plus en plus espacées jusqu'à 30 s, et de nouveau après 2 s
+  quand la session coupée avait publié au moins 30 s de vidéo
+  ([délais](./netvue-connections-and-reconnection.md#reconnexion)) ; une
+  erreur fatale arrête `run`, comme `test`.
 - Le micro passe par le backchannel RTSP de `serve`.
 
 ## Options et variables

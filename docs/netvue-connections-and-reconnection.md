@@ -72,7 +72,13 @@ login reste fatale. La clé n'est ni persistée ni journalisée.
 ```
 
 - Maximum : 30 s, avec une variation aléatoire entre 75 % et 100 % du délai.
-- Après au moins 5 min de fonctionnement stable : retour à 2 s.
+- Retour à 2 s quand la session qui vient de couper a publié de la vidéo
+  pendant au moins 30 s (de la première à la dernière image) ; les échecs
+  avant publication, ou après moins de 30 s d'images, gardent l'attente
+  croissante. Seuil tiré des journaux d'une caméra au Wi-Fi faible (15/12,
+  44 sessions publiées) : les coupures en images-clés seules venaient après
+  48 s d'images ou plus ; une seule session en avait moins de 30 s (environ
+  8 s, puis 30 s de silence). Pas encore validé en réel.
 - Erreurs récupérables : découverte, réseau, EOF, connexion fermée,
   interruption, délai dépassé, première vidéo absente, erreur caméra `A=11`
   reçue avant l'ACK LIVE.

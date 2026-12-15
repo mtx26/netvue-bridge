@@ -121,24 +121,34 @@ func TestJitterDelayStaysWithinBoundedBackoff(t *testing.T) {
 	}
 }
 
-func TestSuperviseRetriesSequentiallyAndResetsAfterStableRun(t *testing.T) {
+func TestSuperviseResetsBackoffOnlyAfterPublishingRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	policy := retryPolicy{
 		initialDelay: time.Millisecond,
 		maxDelay:     8 * time.Millisecond,
-		stableAfter:  5 * time.Millisecond,
+		stableAfter:  30 * time.Second,
 	}
-	var attempts int
+	start := time.Date(2026, 12, 15, 19, 0, 0, 0, time.UTC)
+	publish := func(observe func(SessionEvent), span time.Duration) {
+		observe(SessionEvent{FrameAt: start})
+		observe(SessionEvent{FrameAt: start.Add(span)})
+	}
+	var attempts, observed int
 	var delays []time.Duration
-	run := func(context.Context) error {
+	run := func(_ context.Context, observe func(SessionEvent)) error {
 		attempts++
 		switch attempts {
-		case 1:
+		case 1, 2:
 			return ErrDiscoveryTimeout
-		case 2:
-			time.Sleep(10 * time.Millisecond)
+		case 3:
+			publish(observe, policy.stableAfter-time.Second)
 			return ErrStreamInterrupted
+		case 4:
+			publish(observe, policy.stableAfter)
+			return ErrStreamInterrupted
+		case 5:
+			return ErrCameraError
 		default:
 			cancel()
 			return context.Canceled
@@ -148,15 +158,26 @@ func TestSuperviseRetriesSequentiallyAndResetsAfterStableRun(t *testing.T) {
 		delays = append(delays, delay)
 		return ctx.Err() == nil
 	}
+	observe := func(event SessionEvent) {
+		if !event.FrameAt.IsZero() {
+			observed++
+		}
+	}
 
-	if err := supervise(ctx, "192.168.10.20", run, policy, wait); err != nil {
-		t.Fatalf("supervise() error = %v", err)
+	if err := superviseObserved(ctx, "192.168.10.20", run, policy, wait, observe); err != nil {
+		t.Fatalf("superviseObserved() error = %v", err)
 	}
-	if attempts != 3 {
-		t.Fatalf("session attempts = %d, want 3", attempts)
+	if attempts != 6 || observed != 4 {
+		t.Fatalf("session attempts = %d, frame events = %d, want 6 and 4", attempts, observed)
 	}
-	if len(delays) != 2 || delays[0] != policy.initialDelay || delays[1] != policy.initialDelay {
-		t.Fatalf("retry delays = %v, want initial delay after stable run", delays)
+	// Failures before publication and a too short publication keep backing
+	// off; a session that published for stableAfter retries after
+	// initialDelay, and the next session is measured from scratch.
+	want := []time.Duration{
+		time.Millisecond, 2 * time.Millisecond, 4 * time.Millisecond, time.Millisecond, 2 * time.Millisecond,
+	}
+	if fmt.Sprint(delays) != fmt.Sprint(want) {
+		t.Fatalf("retry delays = %v, want %v", delays, want)
 	}
 }
 
@@ -230,5 +251,6 @@ func supervise(
 	policy retryPolicy,
 	wait func(context.Context, time.Duration) bool,
 ) error {
-	return superviseObserved(ctx, target, runSession, policy, wait, nil)
+	run := func(ctx context.Context, _ func(SessionEvent)) error { return runSession(ctx) }
+	return superviseObserved(ctx, target, run, policy, wait, nil)
 }

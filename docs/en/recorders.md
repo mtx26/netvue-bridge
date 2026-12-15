@@ -26,8 +26,9 @@ For a camera whose stream is `front`, with the bridge started with
   for the backchannel can speak through the camera: give the URL to trusted
   software only.
 - **Recovery.** The bridge serves the stream again about 3 s after an
-  isolated outage, but up to 30 s when outages come less than 5 min apart.
-  The software must then reconnect by itself.
+  outage, if the session that dropped had published at least 30 s of images;
+  up to 30 s when outages come faster (tested offline, not yet on a real
+  camera). The software must then reconnect by itself.
 
 ## Agent DVR
 

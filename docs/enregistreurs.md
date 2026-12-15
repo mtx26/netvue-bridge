@@ -25,8 +25,9 @@ Pour une caméra dont le flux s'appelle `front`, le pont lancé avec
 - **Le mot de passe de lecture ouvre aussi le micro.** Un logiciel qui
   demande le backchannel peut parler par la caméra : ne donner l'URL qu'à
   des logiciels de confiance.
-- **Reprise.** Le pont republie le flux environ 3 s après une coupure
-  isolée, mais jusqu'à 30 s quand les coupures se suivent à moins de 5 min.
+- **Reprise.** Le pont republie le flux environ 3 s après une coupure, si
+  la session coupée avait publié au moins 30 s d'images ; jusqu'à 30 s quand
+  les coupures se suivent plus vite (testé hors ligne, pas encore en réel).
   Le logiciel doit ensuite se reconnecter de lui-même.
 
 ## Agent DVR

@@ -42,7 +42,7 @@ autres renvois mènent à la documentation du logiciel.
 
 | Logiciel | HD | SD | Audio | Micro | Enregistrement | Relecture | Reprise | Simultané | Limites |
 |---|---|---|---|---|---|---|---|---|---|
-| Pont 0.25, serveur RTSP | réel [rm] | réel [rm] | réel [rm] | réel [rm] | — | — | isolé [R] | réel [rm] | Reprise en 3 s après une coupure isolée, 27 à 29 s quand les coupures se suivent à moins de 5 min [R] ; une session caméra par flux, quel que soit le nombre de lecteurs [A] |
+| Pont 0.25, serveur RTSP | réel [rm] | réel [rm] | réel [rm] | réel [rm] | — | — | isolé [R] | réel [rm] | Reprise en 3 s après une coupure isolée, 27 à 29 s quand les coupures se suivent à moins de 5 min [R], règle changée depuis ([#60](https://github.com/mtx26/netvue-bridge/issues/60)) ; une session caméra par flux, quel que soit le nombre de lecteurs [A] |
 | Interface web du pont (direct MP4, Chromium) | partiel [77] | partiel [77] | non testé | — | — | — | non testé | isolé [A] | MP4 reçu, image non décodée (Chromium sans H.264) ; Chrome et Safari non testés ; 4 directs au plus |
 
 Accès et droits, sans colonne média :
