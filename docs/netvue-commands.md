@@ -20,8 +20,8 @@ preuves sont dans les tableaux ci-dessous.
 | `Q=6` | `ListPluginInfo` | Lecture des plugins, `V=1` seulement | Non |
 | `Q=7` | `SetPluginInfo` | Réglage des plugins (dont `audioOn`), `V=1` seulement | Non |
 | `Q=8` | — | Découverte UDP | Oui |
-| `Q=9` | — | Fin de configuration Wi-Fi, émis par la caméra en UDP/36869 ; jamais écouté par l'application (indice) | Non |
-| `Q=12` | — | Requête `{key, action, value}` sans appelant (indice) | Non |
+| `Q=9` | — | Fin de configuration Wi-Fi, émis par la caméra en UDP/36869 ; récepteur jamais lancé par l'application (indice) | Non |
+| `Q=12` | — | Requête `{key, action, value}`, réponse avec `lkey` : code mort (indice) | Non |
 | `Q=10` | — | Téléchargement, tâche `DOWNLOAD` (indice) | Non |
 | `Q=13` | `CloseChannel` | Fermeture | Non : le pont ferme la socket |
 | `Q=14` | `FaceDetect` | Détection de visage (indice) | Non |
@@ -107,7 +107,7 @@ relevé.
 | Audio reçu | Canal `[2,0]` dans `Q3`, puis `Q=5,V=1,P=[1]` ; média de type 201/2 | Oui ; vidéo seule si l'audio est refusé | APK + Réel (AAC-LC ADTS, 8 kHz mono) ; réponse `A=5` : inconnue | Caméras 1 et 2 | Simulateur (audio et `RejectAudioSelection`) |
 | Activation audio de l'application | `Q=7,V=1,P=[[0,1,[true]]]` (`audioOn`) | Non (effet et persistance inconnus) | APK ; Réel : inutile pour recevoir l'audio | Caméra 2 | Aucun nécessaire |
 | Parole (talkback) | `Q=5,V=1,P=[3]`, puis type 201 au premier octet `0x20`, AAC-LC ADTS | Oui : `live_talkback.go`, backchannel RTSP | APK + Réel (son entendu au haut-parleur via HA le 09/12) ; alternat : APK | Caméras de production | Simulateur (`TestLiveTalk*`, backchannel) |
-| Volume du haut-parleur | Shadow cloud `speaker.volume` ; en LAN, `[0,13,[volume]]` n'est envoyé que comme valeur d'usine | Non | APK ; `canIPCSpeakerVolumeSet` vrai | — | Lecture `Q6` seule (voir Lacunes) |
+| Volume du haut-parleur | Shadow cloud `speakerVolume` ; en LAN, `[0,13,[volume]]` n'est envoyé que comme valeur d'usine | Non | APK ; `canIPCSpeakerVolumeSet` vrai | — | Lecture `Q6` seule (voir Lacunes) |
 
 ## Réglages de la caméra
 
@@ -118,7 +118,7 @@ relevé.
 | Retournement d'image | Caméra IoT : shadow `flip` ; LAN `[0,2,[on]]`, envoyé par l'application seulement comme valeur d'usine | Non | APK ; `canFlip` vrai | Caméras 1 et 2 | Essai réel réversible sur une caméra, autorisé (voir Lacunes) |
 | Exposition dynamique | Caméra IoT : commande AWS IoT ; LAN `[0,14,[w,h]]` pour les autres | Non | APK | — | Comme le retournement |
 | Luminosité | Aucune commande | Non | APK + Réel : `isBrightnessAdjustable=false` | Caméras 1 et 2 | Sans objet |
-| Vision nocturne, voyant, bip de démarrage, veille | Shadow cloud (`nightVisionMode` 0 auto, 1 toujours, 2 jamais ; `statusLight` ; `startUpTone` ; `sleep`, `sleepTimer`) ; la veille LAN de l'application renvoie toujours un échec | Non | Cloud seulement (APK) ; capacités vraies | Caméras 1 et 2 | Sans objet en LAN |
+| Vision nocturne, voyant, bip de démarrage, veille | Shadow cloud (`nightVisionMode` 0 auto, 1 toujours, 2 jamais ; `statusLight` ; `startUpTone` ; plages `sleepTimer`) ; veille : commande AWS IoT `control.sleep` ; la veille LAN de l'application renvoie toujours un échec | Non | Cloud seulement (APK) ; capacités vraies | Caméras 1 et 2 | Sans objet en LAN |
 | Réglages de détection | Pas en LAN : AWS IoT (`control`/`shadow`) | Non (détection par Frigate) | Cloud seulement | — | Sans objet en LAN |
 
 ## Événements
@@ -147,7 +147,7 @@ relevé.
 | Liste des canaux | `Q=2` | Non | APK + Réel : pas de réponse | Caméra 2 | Réel : essayer `V=2` |
 | Lecture des plugins | `Q=6,V=1`, `P=[[],[]]` ou `[[],[types]]` | Non | APK + Réel : aucune réponse `A=6` (15/12 : `[[],[3]]` seul, `[[],[]]` seul, puis groupé avec un LIVE SD comme l'application ; seuls `Q=15` et `A=3` reviennent) | Caméra 2 ; caméra « Jardin » le 15/12 (`clientVersion` 104) | Sans objet : le firmware ne sert pas `Q6` |
 | Changement de Wi-Fi | Caméra IoT : AWS IoT `wifi {ssid, pwd}` ; LAN `Q7` `WIFI` (mot de passe en clair, sans confirmation) pour les autres ; caméra hors ligne : nouvelle mise en service | Non | APK + Réel (version 104) | — | Aucun : changement permanent, contient un secret |
-| Heure, fuseau horaire | Shadow `timezone`, `summerTimeSwitch` ; `SYNCTIME`/`TIMEZONE` sans émetteur dans l'application | Non | APK (écriture) ; relecture inconnue | — | Lecture `Q6` seule |
+| Heure, fuseau horaire | REST `/v1/device/{série}/timezone` pour une caméra IoT ; `SYNCTIME`/`TIMEZONE` sans émetteur dans l'application | Non | APK | — | Essai cloud (voir [cloud](./netvue-cloud.md)) |
 | Redémarrage | AWS IoT `reboot`, propriétaire seulement ; exception en LAN | Non | Cloud seulement (APK) | — | Aucun |
 | Réinitialisation d'usine | Aucune commande : bouton de la caméra | Non | Indice | — | Aucun |
 | Mise à jour du firmware | AWS IoT `sysupgrade` ; la caméra télécharge elle-même ; exception en LAN ; version proposée par le cloud (`newestFirmware`) | Non | Cloud seulement (APK) | — | Aucun essai réel |
@@ -155,26 +155,10 @@ relevé.
 | Erreurs de la caméra | `A=11`, code dans `P[0]` (0 à 4) | Oui : `live_receiver.go` | APK + Réel (seul `P=[2]` observé) + Go | Caméra 2 | Simulateur (limite de sessions) |
 | Fermeture | `Q=13` `CloseChannel` | Non : le pont ferme la socket | APK (incohérent entre V1 et V2) | — | Aucun |
 
-## Mise en service
+## Mise en service et cloud
 
-Parcours Vigil de l'application (APK) : QR de la caméra lu pour son numéro
-de série, `getDeviceMac` (cloud), câble Ethernet ou Wi-Fi, découverte LAN,
-liaison au compte (REST `addDeviceV2` avec `offlineToken` : indice fort, la
-classe n'est pas décompilée), nom.
-
-- **Wi-Fi sans cloud** : le téléphone affiche un QR `SSID\nMOTDEPASSE\nLANGUE\n`
-  généré localement, que la caméra lit ; en même temps, SmartLink (Elian
-  MediaTek, `libelianjni.so`) diffuse le SSID et le mot de passe en UDP. Ni
-  jeton ni identifiant de compte (APK). Le point d'accès `192.168.4.1` ne
-  concerne que les prises et ampoules ; `libaudiodetect` est un test audio,
-  pas une mise en service.
-- **Clé locale `P[4]`** : l'application la lit dans la découverte, le shadow
-  (`localKey`) ou le REST (`key`) et ne l'envoie jamais à la caméra (APK).
-  Son origine (firmware ou cloud) est inconnue.
-- **Sans cloud ?** Le Wi-Fi, oui ; la liaison au compte, non. Une caméra
-  jamais liée, ou privée d'Internet, sert-elle la découverte et le login LAN
-  avec une clé non vide ? Inconnu : essai sur une caméra réinitialisée
-  seulement.
+Mise en service, clé locale, API REST, shadow et commandes AWS IoT :
+[Cloud Netvue et mise en service](./netvue-cloud.md).
 
 ## Lacunes et prochains essais réels
 
