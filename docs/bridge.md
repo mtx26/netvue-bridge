@@ -92,6 +92,7 @@ chaque requête porte `Authorization: Bearer <jeton>`.
 | `POST /api/v1/cameras/{host}/stop` | Arrête la session sans retirer la caméra |
 | `DELETE /api/v1/cameras/{host}` | Arrête et retire la caméra : `{"status": "deleted"}`, 404 si absente |
 | `GET /api/v1/cameras/{host}/live.mp4` | Direct en MP4 fragmenté (`?quality=sd` : sous-flux), copié par FFmpeg sans réencodage ; 4 directs au plus (503 au-delà), 502 si le flux RTSP manque |
+| `POST /api/v1/wifi-qr` | `{ssid, password, language}` → PNG du QR qu'une caméra en mise en service lit pour rejoindre le Wi-Fi (`SSID\nMOT DE PASSE\nLANGUE\n`, [mise en service](./netvue-cloud.md#mise-en-service-dune-vigil)) ; ni conservé ni journalisé, `Cache-Control: no-store` ; 400 si le nom (1 à 32 octets), le mot de passe (63 octets au plus, sans saut de ligne) ou la langue (`en`, `zh`, `de`, `es`, `fr`, `it`, `ja`, `pt`, `ru` ou vide) est refusé |
 | `POST /api/v1/discovery` | Diffusion UDP sur le réseau de `--source`, 2 s d'écoute ; `{"cameras": [{"host": "…", "connection_port": 5555, "metadata": {…}}]}` ; 409 si une recherche est déjà en cours |
 
 Règles de validation des corps :
@@ -180,6 +181,9 @@ tant qu'elle ne va pas bien. L'interface permet de :
   confirmation) ;
 - voir l'état et le diagnostic de chaque caméra ;
 - ouvrir le direct HD ou SD ;
+- afficher le QR Wi-Fi d'une caméra neuve ou réinitialisée, sans
+  l'application Netvue ni compte (testé hors ligne, pas encore sur une
+  caméra) ;
 - copier les URL RTSP. Hors boucle locale, ces URL portent l'utilisateur
   `netvue` et son mot de passe dérivé du jeton, qui permet aussi de parler
   par la caméra (backchannel).

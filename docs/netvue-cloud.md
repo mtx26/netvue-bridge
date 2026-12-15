@@ -29,7 +29,7 @@ en service, et les bibliothèques natives ne portent que les médias (APK).
 
 | Besoin | Chemin | Sans cloud ? |
 |---|---|---|
-| Wi-Fi d'une caméra neuve | QR affiché par le téléphone (SmartLink en parallèle) | Oui |
+| Wi-Fi d'une caméra neuve | QR affiché par le téléphone (SmartLink en parallèle) | Oui : l'interface du pont le produit |
 | Liaison au compte, renommage, déliaison | REST | Non |
 | Direct, son, micro | LAN (`Q1`, `Q3`, `Q5`) | Oui (le pont le fait) |
 | Réglages (retournement, vision nocturne, voyant, bip, volume, codec, plages de veille, détection) | Shadow AWS IoT | Non |
@@ -54,8 +54,8 @@ Parcours décrit par l'asset `assets/ui/models/Netvue_Vigil.json` :
    SSID\nMOTDEPASSE\nLANGUE\n
    ```
 
-   `LANGUE` ∈ {en, zh, de, es, fr, it, ja, pt, ru}, sinon vide ; pas d'espace
-   dans le mot de passe ; 5 GHz refusé si le modèle ne le gère pas. La caméra
+   `LANGUE` ∈ {en, zh, de, es, fr, it, ja, pt, ru}, sinon vide ; une espace
+   dans le mot de passe donne un simple avertissement ; 5 GHz refusé si le modèle ne le gère pas. La caméra
    annonce « ding-dong » quand elle l'a lu. Aucun jeton ni identifiant de
    compte n'y figure : **le Wi-Fi se fait sans cloud**.
 5. **Découverte LAN** : `Q8` en broadcast `255.255.255.255:36868`, un paquet

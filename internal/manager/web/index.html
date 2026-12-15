@@ -144,6 +144,23 @@
     <video id="live-video" controls autoplay muted playsinline></video>
     <div class="row spread" style="margin-top:.4rem"><span class="muted" id="live-status"></span><button type="button" class="small" id="live-close" data-t="close"></button></div>
   </div>
+
+  <details class="card" style="margin-top:1rem">
+    <summary data-t="wifiTitle"></summary>
+    <form id="wifi">
+      <p class="muted" data-t="wifiHelp"></p>
+      <label for="wifi-ssid" data-t="ssid"></label>
+      <input id="wifi-ssid" maxlength="32" autocomplete="off" required>
+      <label for="wifi-password" data-t="wifiPassword"></label>
+      <input id="wifi-password" type="password" maxlength="63" autocomplete="new-password">
+      <label for="wifi-language" data-t="cameraLanguage"></label>
+      <select id="wifi-language"><option value="fr">Français</option><option value="en">English</option><option value="de">Deutsch</option><option value="es">Español</option><option value="it">Italiano</option><option value="pt">Português</option><option value="ru">Русский</option><option value="ja">日本語</option><option value="zh">中文</option><option value="" data-t="noLanguage"></option></select>
+      <p class="error" id="wifi-error"></p>
+      <button class="primary" data-t="showQR"></button>
+      <!-- White around the code: the camera needs a quiet zone to read it. -->
+      <img id="wifi-qr" alt="QR Wi-Fi" hidden style="display:block;width:min(100%,20rem);margin-top:1rem;background:#fff;image-rendering:pixelated">
+    </form>
+  </details>
 </main>
 
 <footer>
@@ -175,6 +192,9 @@ const texts = {
     live: "Direct", close: "Fermer le direct", edit: "Modifier", editTitle: "Modifier la caméra", liveLost: "Flux interrompu, nouvelle tentative…",
     displayName: "Nom (facultatif, repris dans Home Assistant)",
     addToHA: "Ajouter à Home Assistant", docs: "Documentation", showPassword: "Afficher le mot de passe",
+    wifiTitle: "Connecter une caméra au Wi-Fi (QR)", ssid: "Nom du Wi-Fi", wifiPassword: "Mot de passe du Wi-Fi",
+    wifiHelp: "Caméra neuve ou réinitialisée : appuyez sur son bouton Wi-Fi (voyant vert clignotant), puis montrez ce QR à l'objectif. Elle sonne quand elle l'a lu. Le pont ne garde rien.",
+    cameraLanguage: "Langue des annonces de la caméra", noLanguage: "Aucune", showQR: "Afficher le QR",
   },
   en: {
     setupTitle: "Create the administrator account", setupHelp: "A single account protects the interface. Choose a password of at least 8 characters.",
@@ -196,6 +216,9 @@ const texts = {
     live: "Live", close: "Close live view", edit: "Edit", editTitle: "Edit the camera", liveLost: "Stream lost, retrying…",
     displayName: "Name (optional, used in Home Assistant)",
     addToHA: "Add to Home Assistant", docs: "Documentation", showPassword: "Show the password",
+    wifiTitle: "Connect a camera to Wi-Fi (QR)", ssid: "Wi-Fi name", wifiPassword: "Wi-Fi password",
+    wifiHelp: "New or reset camera: press its Wi-Fi button (green light blinking), then show this QR code to the lens. It chimes once read. The bridge keeps nothing.",
+    cameraLanguage: "Camera announcement language", noLanguage: "None", showQR: "Show the QR code",
   },
 };
 const $ = id => document.getElementById(id);
@@ -244,13 +267,14 @@ for (const button of document.querySelectorAll("[data-lang]")) button.onclick = 
   render();
 };
 
-async function call(method, path, body) {
+async function call(method, path, body, blob) {
   const response = await fetch(path, {
     method, credentials: "same-origin",
     headers: body ? { "Content-Type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined,
   });
   if (response.status === 401 && path.startsWith("/api/")) { show(); throw new Error(t.wrongPassword); }
+  if (blob && response.ok) return response.blob();
   const data = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) {
     // The API answers in English: its conflicts are shown in the page's language.
@@ -304,7 +328,26 @@ form("password", async () => {
 });
 $("show-password").onclick = () => { $("password").hidden = false; };
 $("hide-password").onclick = () => { $("password").hidden = true; };
-$("logout").onclick = async () => { closeLive(); await call("POST", "/ui/logout"); show(); };
+$("logout").onclick = async () => {
+  closeLive();
+  // The Wi-Fi password and its code do not outlive the session.
+  $("wifi").reset();
+  $("wifi-qr").hidden = true;
+  URL.revokeObjectURL($("wifi-qr").src);
+  await call("POST", "/ui/logout");
+  show();
+};
+
+$("wifi-language").value = lang;
+form("wifi", async () => {
+  const image = await call("POST", "/api/v1/wifi-qr",
+    { ssid: $("wifi-ssid").value, password: $("wifi-password").value, language: $("wifi-language").value }, true);
+  URL.revokeObjectURL($("wifi-qr").src);
+  $("wifi-qr").src = URL.createObjectURL(image);
+  $("wifi-qr").hidden = false;
+});
+// A code that no longer matches the fields is hidden.
+$("wifi").addEventListener("input", () => { $("wifi-qr").hidden = true; });
 
 $("add-host").addEventListener("input", () => {
   if (!$("add-name").dataset.edited) $("add-name").value = "netvue_" + $("add-host").value.trim().replaceAll(".", "_");
