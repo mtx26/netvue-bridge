@@ -43,6 +43,7 @@ Les rapports détaillés de chaque phase sont dans [findings/](../findings/).
 | [Protocole LAN Netvue](./netvue-protocol.md) | Faits établis, preuves et limites du protocole |
 | [Spécification du client LAN](./netvue-lan-client-spec.md) | De quoi reconstruire un client : enveloppe, découverte, login, LIVE, médias, micro |
 | [Commandes par fonction](./netvue-commands.md) | Ce qui marche en LAN, ce qui exige le cloud, preuves et essais à autoriser ([#19](https://github.com/mtx26/netvue-bridge/issues/19)) |
+| [Cloud Netvue et mise en service](./netvue-cloud.md) | Mise en service, API REST et AWS IoT de l'application, pour s'en passer ([#58](https://github.com/mtx26/netvue-bridge/issues/58)) |
 | [Connexions et reconnexions](./netvue-connections-and-reconnection.md) | Délais, chien de garde, reconnexions |
 | [Observations historiques](./observations.md) | Constats initiaux sur les caméras et pistes non démontrées |
 
