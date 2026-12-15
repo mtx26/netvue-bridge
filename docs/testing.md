@@ -209,7 +209,7 @@ the release that HA's Marketplace follows; see
 deployment.
 
 On a PR, the `build`, `integration` and `docker` jobs are skipped only
-if all modified files are under `docs/`, `findings/` or `README.md`.
+if all modified files are under `docs/` or `README.md`.
 Any other change, as well as every push to `main` and manual run,
 keeps the full validation before publishing. The fast Go and HA tests
 still run on every PR.

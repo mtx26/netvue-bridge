@@ -41,7 +41,7 @@ jobs:
 
           changed_files="$(git diff --no-renames --name-only "$BASE_SHA" "$GITHUB_SHA")"
           if [[ -z "$changed_files" ]] || printf '%s\n' "$changed_files" |
-            grep -Eqv '^(docs/|findings/|README\.md$)'; then
+            grep -Eqv '^(docs/|README\.md$)'; then
             echo "run_heavy=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_heavy=false" >> "$GITHUB_OUTPUT"

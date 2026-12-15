@@ -27,8 +27,8 @@ This page is a reconstruction recipe: the messages and their evidence are in
 the [protocol page](./netvue-protocol.md), the bridge delays in
 [Connections and reconnection](./netvue-connections-and-reconnection.md), and
 the details of the analyses in
-[phase 40](../findings/phase40-analyse-protocole-lan.md) and
-[41](../findings/phase41-detail-protocole-lan.md).
+[phase 40](https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase40-analyse-protocole-lan.md) and
+[41](https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase41-detail-protocole-lan.md).
 
 ## 1. Architecture and components
 
@@ -362,7 +362,7 @@ socket.
 over TCP after audio selection; no sound from the speaker had been confirmed
 at that time (it was confirmed afterwards, see above).
 This demonstrates neither the acceptance of the format, nor that it is
-identical to the Android stream. [Phase 43](../findings/phase43-microphone-ha.md) further states that
+identical to the Android stream. [Phase 43](https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase43-microphone-ha.md) further states that
 its FFmpeg media test was skipped in the environment of that phase.
 
 ## 9. Stop, delays and concurrency

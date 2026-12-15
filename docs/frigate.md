@@ -267,7 +267,7 @@ every minute and Frigate has no detection stream in the meantime.
 **Level of evidence** (details in [Compatibility](./compatibility.md#frigate)):
 
 - detection and recording in real use, in production since 2026-12-08:
-  three cameras detected at 5 fps ([phase 78](../findings/phase78-audit-connexions.md));
+  three cameras detected at 5 fps ([phase 78](https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase78-audit-connexions.md));
   on 2026-12-14, 40 completed reviews and about 36 GB of recordings
   (passive read of production);
 - microphone through Frigate's go2rtc: real (Frigate Cameras page, over 4G,

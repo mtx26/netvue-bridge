@@ -20,7 +20,8 @@ running targeted offline tests.
    located lines.
 3. The simulator `internal/netvue/netvuetest/` and the existing tests: they
    encode the expected behaviors.
-4. `findings/`: historical evidence (APK, real observations). Check that an
+4. The old phase reports, cited by permanent link in the docs (last version:
+   https://github.com/mtx26/netvue-bridge/tree/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings): historical evidence (APK, real observations). Check that an
    old conclusion has not been contradicted by a more recent phase or by the
    active documentation.
 

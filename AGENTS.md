@@ -19,7 +19,8 @@ Local Netvue Vigil LAN gateway → the bridge's RTSP server → Home Assistant
   AI and recording (in `archive/` of tag `v0.22.0`); the bridge's TURN
   (before 0.24.0) and the bridge's Frigate link (before 0.25.0), in the Git
   history.
-- `docs/`: active documentation; `findings/`: phase reports.
+- `docs/`: active documentation. The old phase reports (`findings/`) were
+  removed on 2026-12-16; the docs cite them by permanent link.
 
 The software must stay simple and readable, reliable and fast, frugal, easy
 to configure and to install (Portainer, Docker Compose, Home Assistant OS),
@@ -144,12 +145,12 @@ finding contradicts the documentation, update the documents concerned.
   declare a feature finished without proof.
 - Keep it concise: real state, not a change log.
 
-For an important phase, create or update a single
-`findings/phaseXX-description.md`: goal, decisions, changes, tests, final
-state, limits. Documentation concise, faithful to the code, with no
-repetition between files.
+No phase reports in the repository: the lasting result of a phase goes into
+the relevant `docs/` page and the roadmap, and the details (decisions, tests,
+limits) into its issue or pull request. Documentation concise, faithful to
+the code, with no repetition between files.
 
-Documentation, the roadmap, findings and issues are written in English only.
+Documentation, the roadmap and issues are written in English only.
 The user interfaces (integration translations, the bridge's web page, the
 Home Assistant OS app) stay bilingual: keep their French and English strings
 in sync.

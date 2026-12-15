@@ -46,7 +46,7 @@ plus one year.
 Detection covers video reception and publication, not audio. After congestion,
 the camera sends only keyframes (~1 per 1.2 s) until the next `Q3`; this mode
 satisfies the 30 s timeout, hence the re-selection
-([phase 72](../findings/phase72-fluidite-congestion.md)).
+([phase 72](https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase72-fluidite-congestion.md)).
 A camera's status exposes the published frame rate (`health.frame_rate`).
 In `serve` mode and `hd` quality, the bridge opens two sessions per camera:
 the main stream (1080p, sound, microphone) and the 360p `_sd` substream

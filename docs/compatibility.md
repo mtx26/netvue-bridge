@@ -188,20 +188,20 @@ and after a test through go2rtc.
 ## Reproducing a test
 
 `scripts/remote-rtsp-check.sh` replays the FFmpeg test between containers. For
-other software, follow the bench of the [phase 78 report](../findings/phase78-audit-connexions.md#méthode): `--internal` Docker
+other software, follow the bench of the [phase 78 report](https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase78-audit-connexions.md#méthode): `--internal` Docker
 network, `netvue-sim -audio` simulator, bridge with
 `--rtsp-listen 0.0.0.0:8554` and a token, then the software. The microphone is
 checked with the simulator's `talk_frames` counter (`GET :5556/status`).
 Note the version, the function, the command and the result.
 
 [rm]: ./roadmap.md
-[77]: ../findings/phase77-feuille-de-route-32.md
+[77]: https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase77-feuille-de-route-32.md
 [53]: https://github.com/mtx26/netvue-bridge/issues/53
-[R]: ../findings/phase78-audit-connexions.md#lot-rtsp
-[N]: ../findings/phase78-audit-connexions.md#lot-nvr
-[E]: ../findings/phase78-audit-connexions.md#lot-écosystèmes
-[H]: ../findings/phase78-audit-connexions.md#lot-ha-frigate
-[A]: ../findings/phase78-audit-connexions.md#lot-architecture
+[R]: https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase78-audit-connexions.md#lot-rtsp
+[N]: https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase78-audit-connexions.md#lot-nvr
+[E]: https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase78-audit-connexions.md#lot-écosystèmes
+[H]: https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase78-audit-connexions.md#lot-ha-frigate
+[A]: https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase78-audit-connexions.md#lot-architecture
 [syno]: https://kb.synology.com/en-my/SurveillanceStation/help/SurveillanceStation/Tutorial/generic_camera_setup
 [qnap]: https://www.qnap.com/en/how-to/faq/article/i-bought-a-new-camera-but-cannot-find-the-camera-model-in-qnap
 [bi]: https://blueirissoftware.com/BlueIris.pdf

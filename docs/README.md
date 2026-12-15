@@ -33,7 +33,7 @@ In reading order:
 | [UML diagrams](../uml/README.md) | Architecture and sequence diagrams |
 | [AGENTS.md](../AGENTS.md) | Common contribution rules |
 
-The detailed report of each phase is in [findings/](../findings/).
+The old phase reports were removed on 2026-12-16; the pages cite them by permanent link, and the last version is [in the Git history](https://github.com/mtx26/netvue-bridge/tree/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings).
 
 ## Protocol reference
 

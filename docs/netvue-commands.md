@@ -42,7 +42,7 @@ A **hint** is a class or enumeration name found in the APK, with no observed
 exchange.
 
 The plugin and command names come from the report of
-[phase 71](../findings/phase71-exploration-possibilites.md); their format comes
+[phase 71](https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase71-exploration-possibilites.md); their format comes
 from the decompiled APK 5.27.0 (jadx, 2026-12-15, [#58](https://github.com/mtx26/netvue-bridge/issues/58)).
 
 ## `Q6`/`Q7` plugins and settings transport

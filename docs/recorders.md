@@ -4,7 +4,7 @@ Settings tried in containers to read the bridge with a recorder, a relay or a
 player, outside Home Assistant and Frigate. Evidence level of each function:
 [compatibility matrix](./compatibility.md). Isolated trials
 (simulator, internal Docker network), not on real cameras:
-[phase 78 report](../findings/phase78-audit-connexions.md).
+[phase 78 report](https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase78-audit-connexions.md).
 
 ## Common to all
 

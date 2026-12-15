@@ -6,7 +6,7 @@ Summary of the evidence from the analyzed Android code and from earlier
 authorized tests. This is neither a manufacturer specification nor a
 guarantee of compatibility. The active code is `internal/netvue/` (protocol,
 media, supervision) and `internal/manager/` (sessions, RTSP, backchannel).
-Phase reports are in `findings/`; the decompiled sources stay local
+The phase reports cited below are kept in the [Git history](https://github.com/mtx26/netvue-bridge/tree/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings); the decompiled sources stay local
 (`decompiled/`, ignored by Git).
 
 Levels of evidence, shared by the protocol pages:
@@ -219,7 +219,7 @@ guarantee compatibility with Vigil models.
   prolonged stability remain to be measured.
 
 The static analysis and the bridge's synthetic tests are recorded in
-[the phase 37 report](../findings/phase37-audio-ha.md). The exact encoding of
+[the phase 37 report](https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase37-audio-ha.md). The exact encoding of
 the frames received by each model and the real synchronization remain to be
 validated; simultaneous duplex is not demonstrated (the cameras announce
 `canTalk` without `canTwoWay`).
@@ -254,7 +254,7 @@ code builds and handles, without removing the unknowns on the firmware side:
   allow inferring the classic LAN behavior.
 
 The calls, offsets, search limits and Go comparison are detailed in
-[the phase 41 report](../findings/phase41-detail-protocole-lan.md).
+[the phase 41 report](https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase41-detail-protocole-lan.md).
 
 ## Authorized real observation — camera 2
 
@@ -292,7 +292,7 @@ demonstrated Go defect was therefore fixed.
 Read-only tests on cameras 1 and 2 (firmware `4203411735`), alongside
 production, with no interruption measured on the MediaMTX side (the
 production publication of the time).
-Detail: [phase 71](../findings/phase71-exploration-possibilites.md).
+Detail: [phase 71](https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase71-exploration-possibilites.md).
 
 - **Quality**: `[1,1]` (HD) gave 1920×1080 H.264 Main@4.1, ~2 Mbit/s;
   `[1,0]`, `[1,2]` and `[1,3]` 640×360 Main@3.0, ~0.3 Mbit/s, ~12–15 fps, GOP
@@ -347,7 +347,7 @@ Detail: [phase 71](../findings/phase71-exploration-possibilites.md).
 Go choice: when three IDR access units follow each other with no P frame over
 at least 2 s, the bridge resends the same `Q3` (same channels, no `Q5`
 afterwards). After two re-selections with no P frame, the session ends and the
-usual reconnection takes over. Detail: [phase 72](../findings/phase72-fluidite-congestion.md).
+usual reconnection takes over. Detail: [phase 72](https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase72-fluidite-congestion.md).
 
 Confirmed on cameras 1 and 2 (test sessions, AUTO level, congestion by
 suspending the client for 15 s):
@@ -369,7 +369,7 @@ suspending the client for 15 s):
   first second, whether the second requests audio or not. After the same
   congestion, each switches to keyframes-only and returns to 12–13 fps after
   its `Q3`, without changing resolution (camera 2,
-  [phase 73](../findings/phase73-nouvelle-architecture.md)).
+  [phase 73](https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase73-nouvelle-architecture.md)).
 
 ## Unverified
 
