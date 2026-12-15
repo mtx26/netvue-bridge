@@ -20,6 +20,12 @@ du shadow. Les valeurs secrètes intégrées à l'APK
 Nos Vigil annoncent `clientVersion` 104 dans la découverte (`P[7]`, Réel).
 Toute caméra à 100 ou plus est « IoT » pour l'application : elle la règle
 par AWS IoT, jamais par `Q6`/`Q7` (qui ne répondent d'ailleurs pas, Réel).
+L'aiguillage est `NvCameraControlServiceFactory.createService` : IoT →
+`NvCameraIoTControlService` (cloud), sinon `NvCameraLiveControlService`
+(LAN, dont redémarrage, firmware et formatage lèvent « Only for IoT
+device! »). Aucun autre chemin local n'existe pour une caméra installée :
+mode point d'accès, BLE (classes AddX) et SmartLink ne servent qu'à la mise
+en service, et les bibliothèques natives ne portent que les médias (APK).
 
 | Besoin | Chemin | Sans cloud ? |
 |---|---|---|
