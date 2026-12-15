@@ -50,8 +50,12 @@ Accès et droits, sans colonne média :
 - Identifiants hors boucle locale : 401 sans identifiants ou avec un mauvais
   mot de passe, Basic et Digest MD5 acceptés : `isolé` [R], `auto`
   (`TestRTSPServerAsksReadersOffTheLoopbackForCredentials`).
-- Le mot de passe RTSP n'ouvre pas l'API (401) : `isolé` [R]. Il ouvre en
-  revanche **la lecture et le micro** (`/<nom>` seulement) : `isolé` [A].
+- Le mot de passe RTSP n'ouvre pas l'API (401) : `isolé` [R]. Celui de
+  `netvue` ouvre **la lecture et le micro** (`/<nom>` seulement) : `isolé`
+  [A]. Celui de `netvue-view` ne lit que : backchannel absent du SDP même
+  demandé, paquets forcés ignorés : `auto`
+  (`TestRTSPServerViewerCannotTalk`) ; FFmpeg et go2rtc 1.10.0 lisent :
+  `isolé` (`scripts/remote-rtsp-check.sh`).
   Sur la boucle locale de l'hôte, tout est ouvert sans identifiants (choix
   documenté dans [bridge.md](./bridge.md)).
 - Aucune publication RTSP possible : `auto` (`TestRTSPServerRejectsPublishers`).
@@ -187,7 +191,8 @@ d'utilisateur réelle et après un essai par go2rtc.
 
 ## Reproduire un essai
 
-`scripts/remote-rtsp-check.sh` rejoue l'essai FFmpeg entre conteneurs. Pour
+`scripts/remote-rtsp-check.sh` rejoue l'essai FFmpeg entre conteneurs, et
+la lecture par go2rtc avec `netvue-view`. Pour
 un autre logiciel, suivre le banc du [rapport de phase 78](../findings/phase78-audit-connexions.md#méthode) : réseau Docker
 `--internal`, simulateur `netvue-sim -audio`, pont avec
 `--rtsp-listen 0.0.0.0:8554` et un jeton, puis le logiciel. Le micro se

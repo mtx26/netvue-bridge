@@ -123,18 +123,20 @@ the LAN or use a VPN. Never expose these ports to the Internet.
 
 Readers and recorders on another machine (a NAS, VLC, another Frigate) need
 the same token and `--rtsp-listen 0.0.0.0:8554`. They read the streams over
-RTSP/TCP at `rtsp://netvue:<password>@<bridge IPv4>:8554/<stream>` (add
+RTSP/TCP at `rtsp://netvue-view:<password>@<bridge IPv4>:8554/<stream>` (add
 `_sd` for the sub-stream), where the password is the first 32 hex characters
-of `HMAC-SHA256(token, "netvue-bridge rtsp")`:
+of `HMAC-SHA256(token, "netvue-bridge rtsp view")`:
 
 ```bash
-printf 'netvue-bridge rtsp' | openssl dgst -sha256 -hmac "$(tr -d '[:space:]' < /path/to/token)" | awk '{print substr($NF, 1, 32)}'
+printf 'netvue-bridge rtsp view' | openssl dgst -sha256 -hmac "$(tr -d '[:space:]' < /path/to/token)" | awk '{print substr($NF, 1, 32)}'
 ```
 
-This password lets a reader play the streams and use the backchannel (talk
-through the camera), never administer the bridge. It is shared by all remote
-readers: to revoke it, change the bridge's token and enter it again in Home
-Assistant.
+`netvue-view` only plays the streams: the backchannel is never offered to
+it. The user `netvue`, with `HMAC-SHA256(token, "netvue-bridge rtsp")`, also
+talks through the camera: give it only to trusted software that needs the
+microphone. Neither password administers the bridge. They are shared by all
+remote readers: to revoke them, change the bridge's token and enter it again
+in Home Assistant.
 
 Generic examples for a stream named `front` (on the bridge's host, use
 `127.0.0.1` without credentials; elsewhere,

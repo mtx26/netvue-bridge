@@ -1187,6 +1187,10 @@ func TestRTSPPasswordIsDerivedFromTheAPIToken(t *testing.T) {
 		len(RTSPPassword("a-token-0123456789")) != 32 {
 		t.Fatal("RTSP password not derived from the token")
 	}
+	// The value of the openssl command in reseau-et-securite.md.
+	if got := RTSPViewPassword("0123456789abcdef-token"); got != "b84e87136dd050621804e0d2e583e41a" {
+		t.Fatalf("RTSPViewPassword = %s", got)
+	}
 }
 
 func TestAPITokenComesFromItsFile(t *testing.T) {

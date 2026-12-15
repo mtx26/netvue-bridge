@@ -93,31 +93,36 @@ Avec le jeton et `--rtsp-listen 0.0.0.0:8554` (section précédente), un NAS,
 VLC ou un autre Frigate lit les flux en RTSP/TCP, sans relais go2rtc ni accès
 à l'API :
 
-- HD : `rtsp://netvue:<mot de passe>@<IPv4 du pont>:8554/<nom du flux>` ;
+- HD : `rtsp://netvue-view:<mot de passe>@<IPv4 du pont>:8554/<nom du flux>` ;
 - SD : le même chemin suivi de `_sd` (le nom du flux apparaît dans les
   diagnostics de la caméra et dans l'interface web du pont, qui copie ces
   URL).
 
-Le mot de passe vaut les 32 premiers caractères hexadécimaux de
-`HMAC-SHA256(jeton, "netvue-bridge rtsp")`. Le calculer à partir du fichier
-de jeton :
+Deux utilisateurs, chacun avec un mot de passe dérivé du jeton (les 32
+premiers caractères hexadécimaux d'un HMAC-SHA256) :
+
+| Utilisateur | Droits | Texte du HMAC |
+|---|---|---|
+| `netvue-view` | lecture seule : le backchannel n'est jamais offert, et ce qu'il y enverrait n'atteint pas la caméra | `netvue-bridge rtsp view` |
+| `netvue` | lecture **et** micro : son détenteur peut parler par le haut-parleur de la caméra ; celui de Home Assistant | `netvue-bridge rtsp` |
+
+Calculer un mot de passe à partir du fichier de jeton (remplacer le texte
+par celui de l'utilisateur) :
 
 ```bash
-printf 'netvue-bridge rtsp' | openssl dgst -sha256 -hmac "$(tr -d '[:space:]' < /chemin/du/jeton)" | awk '{print substr($NF, 1, 32)}'
+printf 'netvue-bridge rtsp view' | openssl dgst -sha256 -hmac "$(tr -d '[:space:]' < /chemin/du/jeton)" | awk '{print substr($NF, 1, 32)}'
 ```
 
-Le pont accepte l'authentification Basic et Digest. Ce mot de passe :
+Le pont accepte l'authentification Basic et Digest. Ces mots de passe :
 
-- ne permet pas d'administrer le pont (l'API le refuse) ;
-- donne la lecture **et** le backchannel du flux principal : son détenteur
-  peut parler par le haut-parleur de la caméra. Un lecteur qui ne demande pas
-  le backchannel ne prend pas le micro ;
-- est commun à tous les lecteurs distants : pour le révoquer, changer le
+- ne permettent pas d'administrer le pont (l'API les refuse) ;
+- sont communs à tous les lecteurs distants : pour les révoquer, changer le
   jeton du pont, puis le ressaisir dans Home Assistant ;
-- peut apparaître dans l'URL qu'affiche le journal de débogage de FFmpeg
+- peuvent apparaître dans l'URL qu'affiche le journal de débogage de FFmpeg
   dans HA.
 
-Ne le confier qu'à des lecteurs de confiance.
+Donner `netvue-view` aux enregistreurs et lecteurs, `netvue` seulement à un
+logiciel de confiance qui doit parler par la caméra.
 
 Exemple générique pour Frigate, avec une caméra dont le flux s'appelle
 `front`, tel que Netvue Bridge la propose (validé en réel). Sur la machine du

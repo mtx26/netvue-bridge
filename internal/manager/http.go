@@ -27,7 +27,7 @@ var Version = "dev"
 
 // revision rises with every change to the bridge's code (checked by CI): Home
 // Assistant flags a bridge older than the revision it was written with.
-const revision = 6
+const revision = 7
 
 type statusResponse struct {
 	Version  string `json:"version"`
@@ -255,17 +255,30 @@ func APIToken() (string, error) {
 	return token, nil
 }
 
-// RTSPUser is the user that RTSP readers off the loopback give, with
-// RTSPPassword, when the API has a token.
-const RTSPUser = "netvue"
+// RTSPUser and RTSPViewUser are the users that RTSP readers off the loopback
+// give, with RTSPPassword or RTSPViewPassword, when the API has a token.
+const (
+	RTSPUser     = "netvue"
+	RTSPViewUser = "netvue-view"
+)
 
 // RTSPPassword is derived from the API token, so that Home Assistant, which
 // has the token, can read the streams without a second secret, and a reader
 // given this password cannot administer the bridge. It also opens the
 // backchannel: the holder can talk through the camera.
 func RTSPPassword(apiToken string) string {
+	return rtspPassword(apiToken, "netvue-bridge rtsp")
+}
+
+// RTSPViewPassword reads the streams without the backchannel: for a
+// recorder or a player that stores its URL in clear.
+func RTSPViewPassword(apiToken string) string {
+	return rtspPassword(apiToken, "netvue-bridge rtsp view")
+}
+
+func rtspPassword(apiToken, label string) string {
 	mac := hmac.New(sha256.New, []byte(apiToken))
-	mac.Write([]byte("netvue-bridge rtsp"))
+	mac.Write([]byte(label))
 	return hex.EncodeToString(mac.Sum(nil))[:32]
 }
 
@@ -305,7 +318,7 @@ func run(ctx context.Context, source, listenAddress, rtspAddress, apiToken strin
 	// Closed after the manager: camera sessions stop publishing first.
 	defer rtsp.Close()
 	if apiToken != "" {
-		rtsp.RequireCredentials(RTSPUser, RTSPPassword(apiToken))
+		rtsp.RequireCredentials(RTSPUser, RTSPPassword(apiToken), RTSPViewUser, RTSPViewPassword(apiToken))
 	}
 	manager, err := New(ctx, source, rtsp)
 	if err != nil {

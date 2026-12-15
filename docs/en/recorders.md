@@ -14,17 +14,21 @@ For a camera whose stream is `front`, with the bridge started with
 
 | Stream | URL |
 |---|---|
+| HD, sound | `rtsp://netvue-view:<password>@<bridge>:8554/front` |
 | HD, sound, microphone | `rtsp://netvue:<password>@<bridge>:8554/front` |
-| SD, no sound | `rtsp://netvue:<password>@<bridge>:8554/front_sd` |
+| SD, no sound | `rtsp://netvue-view:<password>@<bridge>:8554/front_sd` |
 
 - **TCP only.** The bridge answers `461 Unsupported Transport` over UDP.
   FFmpeg and VLC fall back to TCP on their own; software that insists on UDP
   goes through [MediaMTX](#mediamtx).
 - **Microphone in Opus only**, on the HD stream only. Shinobi, Kerberos and
   probably Blue Iris send G.711 only: no microphone there.
-- **The playback password also opens the microphone.** Software that asks
-  for the backchannel can speak through the camera: give the URL to trusted
-  software only.
+- **Two users.** `netvue-view` plays without ever being able to talk
+  through the camera; `netvue` also opens the microphone. Each has its own
+  password ([guide](./README.md#4-network-and-security)). The trials below
+  used `netvue`; `netvue-view` is tried with FFmpeg and go2rtc 1.10.0
+  (`scripts/remote-rtsp-check.sh`): prefer it wherever the microphone is
+  not used.
 - **Recovery.** The bridge serves the stream again about 3 s after an
   isolated outage, but up to 30 s when outages come less than 5 min apart.
   The software must then reconnect by itself.

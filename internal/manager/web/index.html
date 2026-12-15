@@ -169,7 +169,7 @@ const texts = {
     status: { ok: "En ligne", warn: "Instable", bad: "Hors ligne", stopped: "Arrêtée", stopping: "Arrêt…" },
     health: { connected: "connectée", reconnecting: "reconnexion en cours", degraded: "flux ralenti ou interrompu", unavailable: "injoignable", recovered: "rétablie" },
     fps: "i/s", subLost: "Sous-flux SD indisponible : le direct HD et son URL restent utilisables.",
-    urls: "Adresses du flux (RTSP)", rtspHelp: "Les adresses RTSP contiennent l'identifiant des lecteurs sur une autre machine : gardez-les privées.",
+    urls: "Adresses du flux (RTSP)", rtspHelp: "Les adresses RTSP contiennent l'identifiant de lecture, sans le micro, des lecteurs sur une autre machine : gardez-les privées.",
     failed: "La requête a échoué",
     conflict: "Caméra ou nom de flux déjà présent.", wrongPassword: "Mot de passe incorrect.", wrongToken: "Jeton d'API incorrect.",
     live: "Direct", close: "Fermer le direct", edit: "Modifier", editTitle: "Modifier la caméra", liveLost: "Flux interrompu, nouvelle tentative…",
@@ -190,7 +190,7 @@ const texts = {
     status: { ok: "Online", warn: "Unstable", bad: "Offline", stopped: "Stopped", stopping: "Stopping…" },
     health: { connected: "connected", reconnecting: "reconnecting", degraded: "stream slowed or stopped", unavailable: "unreachable", recovered: "recovered" },
     fps: "fps", subLost: "SD sub-stream unavailable: the HD live view and its URL still work.",
-    urls: "Stream addresses (RTSP)", rtspHelp: "RTSP addresses hold the login of players on another machine: keep them private.",
+    urls: "Stream addresses (RTSP)", rtspHelp: "RTSP addresses hold the read-only login, without the microphone, of players on another machine: keep them private.",
     failed: "The request failed",
     conflict: "Camera or stream name already present.", wrongPassword: "Wrong password.", wrongToken: "Wrong API token.",
     live: "Live", close: "Close live view", edit: "Edit", editTitle: "Edit the camera", liveLost: "Stream lost, retrying…",
@@ -273,7 +273,7 @@ async function show() {
   } else if (!session.authenticated) {
     $("login").hidden = false;
   } else {
-    rtspPassword = session.rtsp_password || "";
+    rtspPassword = session.rtsp_view_password || "";
     $("app").hidden = $("toolbar").hidden = false;
     refresh();
     timer = setInterval(refresh, 5000);
@@ -483,7 +483,7 @@ function card(camera) {
   box.append(actions);
 
   const local = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
-  const credentials = rtspPassword && !local ? "netvue:" + rtspPassword + "@" : "";
+  const credentials = rtspPassword && !local ? "netvue-view:" + rtspPassword + "@" : "";
   const base = "rtsp://" + credentials + location.hostname + ":8554/" + camera.stream_name;
   const urls = element("details");
   urls.open = urlsOpen.has(camera.host);

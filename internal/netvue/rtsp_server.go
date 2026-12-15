@@ -28,30 +28,38 @@ type RTSPServer struct {
 	mu     sync.RWMutex
 	paths  map[string]*rtspPath
 	// Credentials asked of readers off the loopback (of all readers without
-	// trustLoopback, in tests); none when user is empty.
-	user, password string
-	trustLoopback  bool
+	// trustLoopback, in tests); none when user is empty. The viewer reads
+	// without the backchannel.
+	user, password, viewer, viewerPassword string
+	trustLoopback                          bool
 }
 
 // RequireCredentials makes readers off the loopback authenticate (Basic or
-// Digest); loopback readers, such as a Frigate on the same host, do not.
-func (server *RTSPServer) RequireCredentials(user, password string) {
+// Digest), as user, who may talk through the backchannel, or as viewer, who
+// may not; loopback readers, such as a Frigate on the same host, need none.
+func (server *RTSPServer) RequireCredentials(user, password, viewer, viewerPassword string) {
 	server.mu.Lock()
 	defer server.mu.Unlock()
-	server.user, server.password, server.trustLoopback = user, password, true
+	server.user, server.password, server.viewer, server.viewerPassword = user, password, viewer, viewerPassword
+	server.trustLoopback = true
 }
 
-func (server *RTSPServer) authorized(conn *gortsplib.ServerConn, request *base.Request) bool {
+// access tells whether the request may read, and whether it may also talk.
+func (server *RTSPServer) access(conn *gortsplib.ServerConn, request *base.Request) (read, talk bool) {
 	server.mu.RLock()
-	user, password, trustLoopback := server.user, server.password, server.trustLoopback
+	user, password, viewer, viewerPassword := server.user, server.password, server.viewer, server.viewerPassword
+	trustLoopback := server.trustLoopback
 	server.mu.RUnlock()
 	if user == "" {
-		return true
+		return true, true
 	}
 	if address, ok := conn.NetConn().RemoteAddr().(*net.TCPAddr); ok && trustLoopback && address.IP.IsLoopback() {
-		return true
+		return true, true
 	}
-	return conn.VerifyCredentials(request, user, password)
+	if conn.VerifyCredentials(request, user, password) {
+		return true, true
+	}
+	return conn.VerifyCredentials(request, viewer, viewerPassword), false
 }
 
 // unauthorized asks for credentials, or closes a connection that gave wrong
@@ -173,8 +181,14 @@ func (server *RTSPServer) path(path string) *rtspPath {
 }
 
 func (server *RTSPServer) OnDescribe(ctx *gortsplib.ServerHandlerOnDescribeCtx) (*base.Response, *gortsplib.ServerStream, error) {
-	if !server.authorized(ctx.Conn, ctx.Request) {
+	read, talk := server.access(ctx.Conn, ctx.Request)
+	if !read {
 		return unauthorized(), nil, liberrors.ErrServerAuth{}
+	}
+	if !talk {
+		// gortsplib reads Require after this handler: the viewer's SDP has no
+		// backchannel, as for a reader that does not ask for it.
+		delete(ctx.Request.Header, "Require")
 	}
 	published := server.path(ctx.Path)
 	if published == nil {
@@ -184,7 +198,7 @@ func (server *RTSPServer) OnDescribe(ctx *gortsplib.ServerHandlerOnDescribeCtx) 
 }
 
 func (server *RTSPServer) OnSetup(ctx *gortsplib.ServerHandlerOnSetupCtx) (*base.Response, *gortsplib.ServerStream, error) {
-	if !server.authorized(ctx.Conn, ctx.Request) {
+	if read, _ := server.access(ctx.Conn, ctx.Request); !read {
 		return unauthorized(), nil, liberrors.ErrServerAuth{}
 	}
 	published := server.path(ctx.Path)
@@ -196,11 +210,13 @@ func (server *RTSPServer) OnSetup(ctx *gortsplib.ServerHandlerOnSetupCtx) (*base
 }
 
 func (server *RTSPServer) OnPlay(ctx *gortsplib.ServerHandlerOnPlayCtx) (*base.Response, error) {
-	if !server.authorized(ctx.Conn, ctx.Request) {
+	read, talk := server.access(ctx.Conn, ctx.Request)
+	if !read {
 		return unauthorized(), liberrors.ErrServerAuth{}
 	}
 	published := server.path(ctx.Session.Path())
-	if published != nil && published.backchannel != nil && ctx.Session.Stream() == published.stream {
+	// The viewer's backchannel packets, if it sets one up anyway, go nowhere.
+	if talk && published != nil && published.backchannel != nil && ctx.Session.Stream() == published.stream {
 		speaker, backchannel := ctx.Session, published.backchannel
 		ctx.Session.OnPacketRTPAny(func(media *description.Media, _ format.Format, packet *rtp.Packet) {
 			if media.IsBackChannel {

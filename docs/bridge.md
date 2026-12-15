@@ -180,9 +180,9 @@ tant qu'elle ne va pas bien. L'interface permet de :
   confirmation) ;
 - voir l'état et le diagnostic de chaque caméra ;
 - ouvrir le direct HD ou SD ;
-- copier les URL RTSP. Hors boucle locale, ces URL portent l'utilisateur
-  `netvue` et son mot de passe dérivé du jeton, qui permet aussi de parler
-  par la caméra (backchannel).
+- copier les URL RTSP. Hors boucle locale, ces URL portent l'utilisateur en
+  lecture seule `netvue-view` et son mot de passe dérivé du jeton : elles ne
+  permettent pas de parler par la caméra.
 
 À l'ajout, le nom de flux proposé est `netvue_` suivi de l'adresse
 (`netvue_192_168_1_20`), modifiable dans **Avancé** ; il ne change plus
@@ -272,7 +272,8 @@ seulement, comme une caméra IP :
 
 - `/<stream_name>` : H.264 1080p (360p en qualité `sd`), son, et backchannel
   ONVIF Opus offert aux lecteurs qui le demandent (seulement si la caméra a
-  du son) ;
+  du son), sauf à l'utilisateur `netvue-view`
+  ([réseau et sécurité](./reseau-et-securite.md#lecteurs-et-enregistreurs-sur-une-autre-machine)) ;
 - `/<stream_name>_sd` : H.264 360p, vidéo seule ; en qualité `sd`, le même
   flux que `/<stream_name>` (une seule session caméra) ;
 - 404 pour un chemin inconnu ; aucune publication acceptée.

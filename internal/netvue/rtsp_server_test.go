@@ -343,7 +343,7 @@ func TestRTSPServerBackchannel(t *testing.T) {
 func TestRTSPServerAsksReadersOffTheLoopbackForCredentials(t *testing.T) {
 	server, address := startTestRTSPServer(t)
 	publishTestStream(t, RTSPOutput{Server: server, Path: "/camera", Backchannel: func(any, *rtp.Packet) {}})
-	server.RequireCredentials("netvue", "reader-secret")
+	server.RequireCredentials("netvue", "reader-secret", "netvue-view", "viewer-secret")
 	host := strings.TrimPrefix(address, "rtsp://")
 	// Loopback readers, like a Frigate on the same host, need none.
 	if _, err := readTestRTSP(t, address+"/camera", true); err != nil {
@@ -360,6 +360,94 @@ func TestRTSPServerAsksReadersOffTheLoopbackForCredentials(t *testing.T) {
 	// The microphone's backchannel works with the credentials.
 	if _, err := readTestRTSP(t, "rtsp://netvue:reader-secret@"+host+"/camera", true); err != nil {
 		t.Fatalf("reader with credentials: %v", err)
+	}
+	if _, err := readTestRTSP(t, "rtsp://netvue-view:reader-secret@"+host+"/camera", false); err == nil {
+		t.Fatal("the viewer read with the other user's password")
+	}
+}
+
+func TestRTSPServerViewerCannotTalk(t *testing.T) {
+	server, address := startTestRTSPServer(t)
+	received := make(chan *rtp.Packet, 8)
+	publisher := publishTestStream(t, RTSPOutput{Server: server, Path: "/camera", Backchannel: func(_ any, packet *rtp.Packet) {
+		received <- packet.Clone()
+	}})
+	au := &mpeg4audio.ADTSPacket{Type: mpeg4audio.ObjectTypeAACLC, SampleRate: 8000, ChannelConfig: 1, AU: []byte{1, 2, 3}}
+	audio, err := (mpeg4audio.ADTSPackets{au}).Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := publisher.PushAudio(audioFrame{timestamp: 100, payload: audio}, &audioParameters{sampleRate: 8000, channels: 1}); err != nil {
+		t.Fatal(err)
+	}
+	// The stream restarts with its audio at the next keyframe.
+	if _, err := publisher.Push(testIDR, 200); err != nil {
+		t.Fatal(err)
+	}
+	server.RequireCredentials("netvue", "reader-secret", "netvue-view", "viewer-secret")
+	server.mu.Lock()
+	server.trustLoopback = false // as a reader on another host
+	server.mu.Unlock()
+	host := strings.TrimPrefix(address, "rtsp://")
+
+	// Asked for, the backchannel is still left out of the viewer's SDP.
+	viewer, err := readTestRTSP(t, "rtsp://netvue-view:viewer-secret@"+host+"/camera", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(viewer.desc.Medias) != 2 || viewer.backchannel() != nil {
+		t.Fatalf("viewer medias = %d, want video and audio without backchannel", len(viewer.desc.Medias))
+	}
+	if _, err := publisher.Push(testIDR, 300); err != nil {
+		t.Fatal(err)
+	}
+	viewer.expectVideo(t)
+
+	// A viewer that sets up the backchannel by its track anyway, as a
+	// talker's SDP gives it, is not heard; the talker is.
+	talker, err := readTestRTSP(t, "rtsp://netvue:reader-secret@"+host+"/camera", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	speak := func(user string, sequence uint16) bool {
+		t.Helper()
+		client := &gortsplib.Client{Scheme: "rtsp", Host: host, Protocol: talker.client.Protocol, RequestBackChannels: true}
+		if err := client.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer client.Close()
+		u, err := base.ParseURL("rtsp://" + user + "@" + host + "/camera")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := client.Describe(u); err != nil {
+			t.Fatal(err)
+		}
+		media := talker.backchannel()
+		if _, err := client.Setup(talker.desc.BaseURL, media, 0, 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.Play(nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := client.WritePacketRTP(media, &rtp.Packet{
+			Header:  rtp.Header{Version: 2, PayloadType: 111, SequenceNumber: sequence, SSRC: 1},
+			Payload: []byte{0xfc, 0xff, 0xfe},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-received:
+			return true
+		case <-time.After(time.Second):
+			return false
+		}
+	}
+	if speak("netvue-view:viewer-secret", 1) {
+		t.Fatal("the viewer's backchannel packet reached the camera")
+	}
+	if !speak("netvue:reader-secret", 2) {
+		t.Fatal("the talker's backchannel packet was not received")
 	}
 }
 

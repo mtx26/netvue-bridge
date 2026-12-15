@@ -149,8 +149,9 @@ type sessionResponse struct {
 	Setup         bool `json:"setup"`
 	TokenRequired bool `json:"token_required"`
 	Authenticated bool `json:"authenticated"`
-	// RTSPPassword, for the administrator, of the readers off the loopback (user RTSPUser).
-	RTSPPassword string `json:"rtsp_password,omitempty"`
+	// RTSPViewPassword, for the administrator, of the readers off the
+	// loopback (user RTSPViewUser), which cannot talk through the camera.
+	RTSPViewPassword string `json:"rtsp_view_password,omitempty"`
 }
 
 func (auth *webAuth) handleSession(w http.ResponseWriter, r *http.Request) {
@@ -160,7 +161,7 @@ func (auth *webAuth) handleSession(w http.ResponseWriter, r *http.Request) {
 	response := sessionResponse{Setup: setup, TokenRequired: setup && auth.apiToken != "",
 		Authenticated: auth.validSession(r)}
 	if response.Authenticated && auth.apiToken != "" {
-		response.RTSPPassword = RTSPPassword(auth.apiToken)
+		response.RTSPViewPassword = RTSPViewPassword(auth.apiToken)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, response)

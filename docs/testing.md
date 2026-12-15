@@ -139,10 +139,11 @@ session courante : une nouvelle authentification est attendue avant la panne,
 y compris pour une panne média. Une reconnexion supplémentaire après une erreur
 fatale reste un échec.
 
-Lecteur sur une autre machine (API et RTSP authentifiés, flux HD et SD) :
-`scripts/remote-rtsp-check.sh <image du pont>` place une caméra simulée, le
-pont et des lecteurs FFmpeg dans des conteneurs distincts, sur un réseau
-Docker interne, puis supprime tout.
+Lecteur sur une autre machine (API et RTSP authentifiés, flux HD et SD,
+utilisateur en lecture seule) : `scripts/remote-rtsp-check.sh <image du
+pont>` place une caméra simulée, le pont, des lecteurs FFmpeg et un go2rtc
+dans des conteneurs distincts, sur un réseau Docker interne, puis supprime
+tout.
 
 Application HA OS ([#17](https://github.com/mtx26/netvue-bridge/issues/17)) : `scripts/ha-app-check.sh <image du pont>` construit
 l'application comme le Supervisor, avec un `/data` en root contenant
@@ -288,6 +289,9 @@ démarrage des services.
   ajoutées dans sa page web. Les flux RTSP et Frigate ne s'arrêtent pas.
 - **0.25.0** : avec plusieurs instances Frigate dans HA, choisir la sienne
   (réparation **Choisir l'instance Frigate de Netvue Bridge**).
+- **0.27.0** : la page web copie des URL RTSP en lecture seule
+  (`netvue-view`). Les URL déjà données avec `netvue` marchent toujours, micro
+  compris : les remplacer là où le micro ne sert pas.
 
 ## Voir aussi
 

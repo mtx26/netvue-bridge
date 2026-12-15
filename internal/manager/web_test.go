@@ -77,7 +77,7 @@ func TestWebAdministratorSetupLoginLogoutAndPassword(t *testing.T) {
 	client.want("GET", "/api/v1/status", "", false, http.StatusUnauthorized)
 	client.want("POST", "/ui/setup", `{"password":"long enough","api_token":"`+webTestToken+`"}`, false, http.StatusNoContent)
 	client.want("GET", "/api/v1/status", "", false, http.StatusOK)
-	if body := client.do("GET", "/ui/session", "", false).Body.String(); !strings.Contains(body, `"rtsp_password":"`+RTSPPassword(webTestToken)+`"`) {
+	if body := client.do("GET", "/ui/session", "", false).Body.String(); !strings.Contains(body, `"rtsp_view_password":"`+RTSPViewPassword(webTestToken)+`"`) {
 		t.Fatalf("session of the administrator = %s", body)
 	}
 	// A change from another site's page is refused, even with the session cookie.

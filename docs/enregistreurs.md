@@ -14,17 +14,21 @@ Pour une caméra dont le flux s'appelle `front`, le pont lancé avec
 
 | Flux | URL |
 |---|---|
+| HD, son | `rtsp://netvue-view:<mot de passe>@<pont>:8554/front` |
 | HD, son, micro | `rtsp://netvue:<mot de passe>@<pont>:8554/front` |
-| SD, sans son | `rtsp://netvue:<mot de passe>@<pont>:8554/front_sd` |
+| SD, sans son | `rtsp://netvue-view:<mot de passe>@<pont>:8554/front_sd` |
 
 - **TCP obligatoire.** Le pont répond `461 Unsupported Transport` en UDP.
   FFmpeg et VLC repassent seuls en TCP ; un logiciel qui impose l'UDP passe
   par [MediaMTX](#mediamtx).
 - **Micro en Opus seulement**, sur le flux HD seulement. Shinobi, Kerberos
   et probablement Blue Iris n'envoient que du G.711 : pas de micro chez eux.
-- **Le mot de passe de lecture ouvre aussi le micro.** Un logiciel qui
-  demande le backchannel peut parler par la caméra : ne donner l'URL qu'à
-  des logiciels de confiance.
+- **Deux utilisateurs.** `netvue-view` lit sans jamais pouvoir parler par
+  la caméra ; `netvue` ouvre aussi le micro. Chacun a son mot de passe
+  ([réseau et sécurité](./reseau-et-securite.md#lecteurs-et-enregistreurs-sur-une-autre-machine)).
+  Les essais ci-dessous ont été faits avec `netvue` ; `netvue-view` est
+  essayé avec FFmpeg et go2rtc 1.10.0 (`scripts/remote-rtsp-check.sh`) :
+  le préférer partout où le micro n'est pas utilisé.
 - **Reprise.** Le pont republie le flux environ 3 s après une coupure
   isolée, mais jusqu'à 30 s quand les coupures se suivent à moins de 5 min.
   Le logiciel doit ensuite se reconnecter de lui-même.
