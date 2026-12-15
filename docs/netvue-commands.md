@@ -1,176 +1,174 @@
-# Commandes matérielles et événements LAN Netvue
+# Netvue hardware commands and LAN events
 
-Ce document répond au ticket [#19](https://github.com/mtx26/netvue-bridge/issues/19).
-Il fait l'inventaire, fonction par fonction, de ce que propose l'application
-officielle. L'affichage de ces fonctions dans les interfaces relève de
+This document answers ticket [#19](https://github.com/mtx26/netvue-bridge/issues/19).
+It inventories, function by function, what the official application offers.
+How these functions appear in the interfaces is covered by
 [#30](https://github.com/mtx26/netvue-bridge/issues/30).
 
-## Index des codes
+## Code index
 
-Nom APK : seulement quand il a été relevé dans l'APK ; le détail et les
-preuves sont dans les tableaux ci-dessous.
+APK name: only when it was found in the APK; the details and the evidence are
+in the tables below.
 
-| Code | Nom APK | Fonction | Pont |
+| Code | APK name | Function | Bridge |
 |---|---|---|---|
-| `Q=1` | — | Connexion (login LAN) | Oui |
-| `Q=2` | — | Liste des canaux | Non |
-| `Q=3` | — | Sélection LIVE (tâche `1`) ou relecture (tâche `REPLAY`) | LIVE seulement |
-| `Q=4` | `UpdateReplayTime` | Relecture SD | Non |
-| `Q=5` | — | Direction audio (réception, talkback) | Oui |
-| `Q=6` | `ListPluginInfo` | Lecture des plugins, `V=1` seulement | Non |
-| `Q=7` | `SetPluginInfo` | Réglage des plugins (dont `audioOn`), `V=1` seulement | Non |
-| `Q=8` | — | Découverte UDP | Oui |
-| `Q=9` | — | Fin de configuration Wi-Fi, émis par la caméra en UDP/36869 ; récepteur jamais lancé par l'application (indice) | Non |
-| `Q=12` | — | Requête `{key, action, value}`, réponse avec `lkey` : code mort (indice) | Non |
-| `Q=10` | — | Téléchargement, tâche `DOWNLOAD` (indice) | Non |
-| `Q=13` | `CloseChannel` | Fermeture | Non : le pont ferme la socket |
-| `Q=14` | `FaceDetect` | Détection de visage (indice) | Non |
-| `Q=15` | — | Heartbeat émis par la caméra | Reçu, sans réponse |
-| `A=11` | `ENvCameraCMDError` | Erreur de la caméra, code dans `P[0]` | Oui : fin de session avant l'ACK LIVE |
+| `Q=1` | — | Connection (LAN login) | Yes |
+| `Q=2` | — | Channel list | No |
+| `Q=3` | — | LIVE selection (task `1`) or replay (task `REPLAY`) | LIVE only |
+| `Q=4` | `UpdateReplayTime` | SD replay | No |
+| `Q=5` | — | Audio direction (reception, talkback) | Yes |
+| `Q=6` | `ListPluginInfo` | Plugin read, `V=1` only | No |
+| `Q=7` | `SetPluginInfo` | Plugin settings (including `audioOn`), `V=1` only | No |
+| `Q=8` | — | UDP discovery | Yes |
+| `Q=9` | — | End of Wi-Fi configuration, sent by the camera on UDP/36869; receiver never started by the application (hint) | No |
+| `Q=12` | — | `{key, action, value}` request, reply with `lkey`: dead code (hint) | No |
+| `Q=10` | — | Download, task `DOWNLOAD` (hint) | No |
+| `Q=13` | `CloseChannel` | Close | No: the bridge closes the socket |
+| `Q=14` | `FaceDetect` | Face detection (hint) | No |
+| `Q=15` | — | Heartbeat sent by the camera | Received, no reply |
+| `A=11` | `ENvCameraCMDError` | Camera error, code in `P[0]` | Yes: session ends before the LIVE ACK |
 
-## Niveaux de preuve
+## Levels of evidence
 
-Les niveaux sont ceux de la [page protocole](./netvue-protocol.md) :
+The levels are those of the [protocol page](./netvue-protocol.md):
 
-- **APK** : analyse de l'APK ;
-- **Réel** : caméra réelle ;
-- **Go** : choix de l'implémentation Go ;
-- **Hypothèse** : interprétation vérifiée ni dans l'APK ni sur caméra ;
-- **Cloud seulement** : l'APK ne passe que par le cloud.
+- **APK**: APK analysis;
+- **Real**: real camera;
+- **Go**: choice of the Go implementation;
+- **Hypothesis**: interpretation verified neither in the APK nor on a camera;
+- **Cloud only**: the APK goes through the cloud only.
 
-Un **indice** est un nom de classe ou d'énumération trouvé dans l'APK, sans
-échange observé.
+A **hint** is a class or enumeration name found in the APK, with no observed
+exchange.
 
-Les noms de plugins et de commandes viennent du rapport de la
-[phase 71](../findings/phase71-exploration-possibilites.md) ; leur format, de
-l'APK 5.27.0 décompilée (jadx, 15/12, [#58](https://github.com/mtx26/netvue-bridge/issues/58)).
+The plugin and command names come from the report of
+[phase 71](../findings/phase71-exploration-possibilites.md); their format comes
+from the decompiled APK 5.27.0 (jadx, 2026-12-15, [#58](https://github.com/mtx26/netvue-bridge/issues/58)).
 
-## Plugins `Q6`/`Q7` et transport des réglages
+## `Q6`/`Q7` plugins and settings transport
 
-Format (APK, jamais observé en réel) :
+Format (APK, never observed on a real camera):
 
-- lecture : `{"Q":6,"V":1,"P":[[ids…],[types…]]}` ; réponse
-  `{"A":6,"V":1,"C":0,"P":[[id, type, [params]], …]}` ;
-- écriture : `{"Q":7,"V":1,"P":[[0, type, [params]], …]}` ; réponse `A=7`,
-  `P=[]`, qu'aucun code de l'application ne lit ;
-- `[params]` : `AUDIO` (1) `[on]`, `FLIP` (2) `[on]`, `LIGHT` (3) `[on]`,
-  `SDCARD` (4) `[on]`, `WIFI` (5) `[ssid, 0, false, motdepasse, 100]`
-  (mot de passe en clair), `TH` (6) `[t, h]`, `WIFILIST` (9), `SYNCTIME` (10)
+- read: `{"Q":6,"V":1,"P":[[ids…],[types…]]}`; reply
+  `{"A":6,"V":1,"C":0,"P":[[id, type, [params]], …]}`;
+- write: `{"Q":7,"V":1,"P":[[0, type, [params]], …]}`; reply `A=7`,
+  `P=[]`, which no application code reads;
+- `[params]`: `AUDIO` (1) `[on]`, `FLIP` (2) `[on]`, `LIGHT` (3) `[on]`,
+  `SDCARD` (4) `[on]`, `WIFI` (5) `[ssid, 0, false, password, 100]`
+  (password in clear text), `TH` (6) `[t, h]`, `WIFILIST` (9), `SYNCTIME` (10)
   `[auto, ms]`, `TIMEZONE` (11) `[zone]`, `LOCK` (12) `[on]`, `VOLUME` (13)
   `[volume]`, `DYNAMIC_EXPOSURE` (14) `[w, h]`.
 
-Après le login, l'application envoie un seul paquet : `Q7 [[0,1,[true]]]`,
-le `Q3` du LIVE, `Q6 [[],[]]` et, en LIVE, `Q6 [[],[3]]`. Elle ajoute à ce
-`Q7` des valeurs d'usine (`[0,13,[100]]`, `[0,2,[false]]`) seulement pour une
-caméra **sans** réglage du volume ou du retournement. Elle ne fait que
-journaliser la réponse `Q6`.
+After login, the application sends a single packet: `Q7 [[0,1,[true]]]`,
+the LIVE `Q3`, `Q6 [[],[]]` and, in LIVE, `Q6 [[],[3]]`. It adds factory
+values to this `Q7` (`[0,13,[100]]`, `[0,2,[false]]`) only for a camera
+**without** volume or flip settings. It only logs the `Q6` reply.
 
-**Une caméra dont `clientVersion` (`P[7]`) vaut 100 ou plus est « IoT »**
-(APK) : l'application lui envoie ses commandes par AWS IoT et écrit ses
-préférences dans le shadow cloud, relu ensuite comme confirmation. Les
-caméras observées annoncent 104 (Réel) : pour elles, **les réglages passent
-par le cloud**, `Q7` n'y sert qu'aux valeurs d'usine. Sur une Vigil (15/12), `Q6`
-reste sans réponse, seul ou groupé comme dans l'application (Réel) : aucun
-réglage n'est lisible en LAN. Un `Q7` serait appliqué à l'aveugle, sans
-relecture possible ; il n'est pas essayé.
+**A camera whose `clientVersion` (`P[7]`) is 100 or more is "IoT"** (APK): the
+application sends it its commands through AWS IoT and writes its preferences to
+the cloud shadow, read back afterwards as confirmation. The observed cameras
+report 104 (Real): for them, **settings go through the cloud**, and `Q7` is
+used only for factory values. On a Vigil (2026-12-15), `Q6` stays unanswered,
+alone or grouped as in the application (Real): no setting can be read over the
+LAN. A `Q7` would be applied blindly, with no way to read it back; it is not
+tried.
 
-Capacités : masques de `ability` (`P[6]`, puis REST, puis shadow) :
-retournement `VI & 32`, volume `CN2 & 1024`, veille `CN2 & 2048`, vision
-nocturne `CN2 & 8192`, bip `CN2 & 16384`, voyant `CN2 & 32768`, formatage SD
-`CN2 & 262144` (APK). La liste des plugins ne sert jamais de capacité.
+Capabilities: `ability` masks (`P[6]`, then REST, then shadow): flip
+`VI & 32`, volume `CN2 & 1024`, sleep `CN2 & 2048`, night vision
+`CN2 & 8192`, beep `CN2 & 16384`, status light `CN2 & 32768`, SD formatting
+`CN2 & 262144` (APK). The plugin list is never used as a capability.
 
-## Caméras observées
+## Observed cameras
 
-Les caméras 1 et 2 sont des Vigil avec le firmware `4203411735` ; leur
-référence exacte n'est pas connue. Le firmware de la caméra 3 n'a pas été
-relevé.
+Cameras 1 and 2 are Vigil units with firmware `4203411735`; their exact
+reference is not known. The firmware of camera 3 was not recorded.
 
-## Découverte, connexion et métadonnées
+## Discovery, connection and metadata
 
-| Fonction | Commande ou message LAN | Dans le pont | Preuve | Observé sur | Test proposé |
+| Function | LAN command or message | In the bridge | Evidence | Observed on | Proposed test |
 |---|---|---|---|---|---|
-| Découverte, série, firmware | UDP/36868 `Q=8,V=2,P=[]` → `A=8,V=2` ; `P[0]` série, `P[1]` firmware | Oui : `internal/netvue/discovery.go` ; firmware dans `sw_version` de HA | APK + Réel | Caméras 1 et 2 (`4203411735`) | Simulateur (`discovery_test.go`). Réel : relever le firmware de chaque caméra dans `/api/v1/status`, en lecture passive |
-| Audio, retournement, lumière, carte SD | `P[5]` indices 0 à 3 (booléens) | Oui : `DeviceCapabilities`, attribut `capabilities` dans HA | APK (noms) + Réel (valeurs reçues) ; état, pas capacité : APK | Caméra 2 : audio et lumière vrais, retournement et carte SD faux | Simulateur (`Options.Flip/Light/SDCard`). Réel : relire `P[5]` après un retournement fait dans l'application officielle |
-| Capacités détaillées | `P[6]` `ability`, masques `{CN, CN2, VI}` | Non | APK + Réel | Caméras 1 et 2 : `canTalk` sans `canTwoWay`, `canFlip`, `supportLight=false`, `canPTZ=false` | Test hors ligne du décodage des masques, si #30 en a besoin |
-| Version du client, jeton hors ligne | `P[7]` `clientVersion` (≥ 100 : caméra IoT) ; `P[8]` `offlineToken`, jeton envoyé au cloud pour lier la caméra au compte | Non (pas exposés, volontairement) | APK + Réel | Caméras 1 et 2 | Aucun |
-| SSID | `P[5][4]` | Oui : dans l'API locale seulement, jamais journalisé | APK + Réel | Caméras réelles | Simulateur (`Options.WiFiSSID`) |
-| Signal Wi-Fi | `P[5][5]` `wifiSL` | Non : retiré en phase 75 | APK (nom) ; Réel : toujours 0 | Trois caméras réelles | À revoir sur un autre modèle |
-| Connexion | TCP `Q=1,V=1` → `A=1` (`C=0` exigé) | Oui : `internal/netvue/authentication.go` | APK + Réel ; exigence `C=0` : Go | Caméras 1 et 2 (port 5555 annoncé, pas universel) | Simulateur (pannes `login`) |
+| Discovery, serial, firmware | UDP/36868 `Q=8,V=2,P=[]` → `A=8,V=2`; `P[0]` serial, `P[1]` firmware | Yes: `internal/netvue/discovery.go`; firmware in HA's `sw_version` | APK + Real | Cameras 1 and 2 (`4203411735`) | Simulator (`discovery_test.go`). Real: read each camera's firmware in `/api/v1/status`, passively |
+| Audio, flip, light, SD card | `P[5]` indices 0 to 3 (booleans) | Yes: `DeviceCapabilities`, `capabilities` attribute in HA | APK (names) + Real (values received); state, not capability: APK | Camera 2: audio and light true, flip and SD card false | Simulator (`Options.Flip/Light/SDCard`). Real: read `P[5]` again after a flip done in the official application |
+| Detailed capabilities | `P[6]` `ability`, masks `{CN, CN2, VI}` | No | APK + Real | Cameras 1 and 2: `canTalk` without `canTwoWay`, `canFlip`, `supportLight=false`, `canPTZ=false` | Offline test of the mask decoding, if #30 needs it |
+| Client version, offline token | `P[7]` `clientVersion` (≥ 100: IoT camera); `P[8]` `offlineToken`, token sent to the cloud to bind the camera to the account | No (deliberately not exposed) | APK + Real | Cameras 1 and 2 | None |
+| SSID | `P[5][4]` | Yes: in the local API only, never logged | APK + Real | Real cameras | Simulator (`Options.WiFiSSID`) |
+| Wi-Fi signal | `P[5][5]` `wifiSL` | No: removed in phase 75 | APK (name); Real: always 0 | Three real cameras | To revisit on another model |
+| Connection | TCP `Q=1,V=1` → `A=1` (`C=0` required) | Yes: `internal/netvue/authentication.go` | APK + Real; `C=0` requirement: Go | Cameras 1 and 2 (port 5555 announced, not universal) | Simulator (`login` faults) |
 
-## Direct, audio et parole
+## Live view, audio and speech
 
-| Fonction | Commande ou message LAN | Dans le pont | Preuve | Observé sur | Test proposé |
+| Function | LAN command or message | In the bridge | Evidence | Observed on | Proposed test |
 |---|---|---|---|---|---|
-| Direct HD | `Q=3,V=2,P=[1,[[1,1],…],[début,fin]]` → `A=3` | Oui : `internal/netvue/session.go` (flux principal) | APK + Réel (1920×1080, ~2 Mbit/s) + Go | Caméras 1 et 2 | Déjà validé en réel (phases 71 à 73) |
-| Direct SD, BALANCE, AUTO | Même `Q3`, qualité 3, 2 ou 0 | Oui : SD pour `_sd`, AUTO pour `test`/`run` ; BALANCE non utilisé | APK + Réel (SD et BALANCE en 640×360) + Go | Caméras 1 et 2 | Simulateur (`Snapshot.Qualities`) |
-| Rétablissement de la fluidité | Même `Q3`, renvoyé sur la session | Oui : `live_receiver.go` | Réel (remède) + Go (seuils) | Caméras 1 et 2 | Simulateur (`congestion_test.go`) |
-| Audio reçu | Canal `[2,0]` dans `Q3`, puis `Q=5,V=1,P=[1]` ; média de type 201/2 | Oui ; vidéo seule si l'audio est refusé | APK + Réel (AAC-LC ADTS, 8 kHz mono) ; réponse `A=5` : inconnue | Caméras 1 et 2 | Simulateur (audio et `RejectAudioSelection`) |
-| Activation audio de l'application | `Q=7,V=1,P=[[0,1,[true]]]` (`audioOn`) | Non (effet et persistance inconnus) | APK ; Réel : inutile pour recevoir l'audio | Caméra 2 | Aucun nécessaire |
-| Parole (talkback) | `Q=5,V=1,P=[3]`, puis type 201 au premier octet `0x20`, AAC-LC ADTS | Oui : `live_talkback.go`, backchannel RTSP | APK + Réel (son entendu au haut-parleur via HA le 09/12) ; alternat : APK | Caméras de production | Simulateur (`TestLiveTalk*`, backchannel) |
-| Volume du haut-parleur | Shadow cloud `speakerVolume` ; en LAN, `[0,13,[volume]]` n'est envoyé que comme valeur d'usine | Non | APK ; `canIPCSpeakerVolumeSet` vrai | — | Lecture `Q6` seule (voir Lacunes) |
+| HD live view | `Q=3,V=2,P=[1,[[1,1],…],[start,end]]` → `A=3` | Yes: `internal/netvue/session.go` (main stream) | APK + Real (1920×1080, ~2 Mbit/s) + Go | Cameras 1 and 2 | Already validated in real use (phases 71 to 73) |
+| SD live view, BALANCE, AUTO | Same `Q3`, quality 3, 2 or 0 | Yes: SD for `_sd`, AUTO for `test`/`run`; BALANCE not used | APK + Real (SD and BALANCE at 640×360) + Go | Cameras 1 and 2 | Simulator (`Snapshot.Qualities`) |
+| Smoothness recovery | Same `Q3`, sent again on the session | Yes: `live_receiver.go` | Real (remedy) + Go (thresholds) | Cameras 1 and 2 | Simulator (`congestion_test.go`) |
+| Received audio | Channel `[2,0]` in `Q3`, then `Q=5,V=1,P=[1]`; media type 201/2 | Yes; video only if audio is refused | APK + Real (AAC-LC ADTS, 8 kHz mono); `A=5` reply: unknown | Cameras 1 and 2 | Simulator (audio and `RejectAudioSelection`) |
+| Application audio activation | `Q=7,V=1,P=[[0,1,[true]]]` (`audioOn`) | No (effect and persistence unknown) | APK; Real: not needed to receive audio | Camera 2 | None needed |
+| Speech (talkback) | `Q=5,V=1,P=[3]`, then type 201 with first byte `0x20`, AAC-LC ADTS | Yes: `live_talkback.go`, RTSP backchannel | APK + Real (sound heard on the speaker through HA on 2026-12-09); push-to-talk: APK | Production cameras | Simulator (`TestLiveTalk*`, backchannel) |
+| Speaker volume | Cloud shadow `speakerVolume`; over the LAN, `[0,13,[volume]]` is sent only as a factory value | No | APK; `canIPCSpeakerVolumeSet` true | — | `Q6` read only (see Gaps) |
 
-## Réglages de la caméra
+## Camera settings
 
-| Fonction | Commande ou message LAN | Dans le pont | Preuve | Observé sur | Test proposé |
+| Function | LAN command or message | In the bridge | Evidence | Observed on | Proposed test |
 |---|---|---|---|---|---|
-| Lumière, projecteur | Caméra IoT : commande AWS IoT `light` ; LAN `[0,3,[on]]` pour les autres ; `Q6 [[],[3]]` en LIVE, réponse journalisée ; état dans `P[5][2]` | Non | APK | Caméra 2 | Réel borné : `Q6 LIGHT` en lecture pendant un LIVE, 20 s au plus |
-| Sirène | Inconnue | Non | Aucune preuve | — | Aucun avant un indice dans l'APK |
-| Retournement d'image | Caméra IoT : shadow `flip` ; LAN `[0,2,[on]]`, envoyé par l'application seulement comme valeur d'usine | Non | APK ; `canFlip` vrai | Caméras 1 et 2 | Essai réel réversible sur une caméra, autorisé (voir Lacunes) |
-| Exposition dynamique | Caméra IoT : commande AWS IoT ; LAN `[0,14,[w,h]]` pour les autres | Non | APK | — | Comme le retournement |
-| Luminosité | Aucune commande | Non | APK + Réel : `isBrightnessAdjustable=false` | Caméras 1 et 2 | Sans objet |
-| Vision nocturne, voyant, bip de démarrage, veille | Shadow cloud (`nightVisionMode` 0 auto, 1 toujours, 2 jamais ; `statusLight` ; `startUpTone` ; plages `sleepTimer`) ; veille : commande AWS IoT `control.sleep` ; la veille LAN de l'application renvoie toujours un échec | Non | Cloud seulement (APK) ; capacités vraies | Caméras 1 et 2 | Sans objet en LAN |
-| Réglages de détection | Pas en LAN : AWS IoT (`control`/`shadow`) | Non (détection par Frigate) | Cloud seulement | — | Sans objet en LAN |
+| Light, floodlight | IoT camera: AWS IoT command `light`; LAN `[0,3,[on]]` for the others; `Q6 [[],[3]]` in LIVE, reply logged; state in `P[5][2]` | No | APK | Camera 2 | Bounded real: `Q6 LIGHT` read during a LIVE, 20 s at most |
+| Siren | Unknown | No | No evidence | — | None before a hint in the APK |
+| Image flip | IoT camera: shadow `flip`; LAN `[0,2,[on]]`, sent by the application only as a factory value | No | APK; `canFlip` true | Cameras 1 and 2 | Reversible real test on one camera, authorized (see Gaps) |
+| Dynamic exposure | IoT camera: AWS IoT command; LAN `[0,14,[w,h]]` for the others | No | APK | — | Same as flip |
+| Brightness | No command | No | APK + Real: `isBrightnessAdjustable=false` | Cameras 1 and 2 | Not applicable |
+| Night vision, status light, startup beep, sleep | Cloud shadow (`nightVisionMode` 0 auto, 1 always, 2 never; `statusLight`; `startUpTone`; `sleepTimer` ranges); sleep: AWS IoT command `control.sleep`; the application's LAN sleep always returns a failure | No | Cloud only (APK); capabilities true | Cameras 1 and 2 | Not applicable over the LAN |
+| Detection settings | Not over the LAN: AWS IoT (`control`/`shadow`) | No (detection by Frigate) | Cloud only | — | Not applicable over the LAN |
 
-## Événements
+## Events
 
-| Fonction | Commande ou message LAN | Dans le pont | Preuve | Observé sur | Test proposé |
+| Function | LAN command or message | In the bridge | Evidence | Observed on | Proposed test |
 |---|---|---|---|---|---|
-| Mouvement, PIR | Pas en LAN : AWS IoT, notifications, REST | Non (Frigate) | Cloud seulement ; Réel : seuls TCP/5555 et UDP/36868 répondent | Caméras 1 et 2 | Réel passif borné : LIVE ouvert pendant un passage, en-têtes seulement |
-| Détection de visage | `Q=14` `FaceDetect` | Non | Indice (sens et émetteur inconnus) | — | Le même essai passif |
-| Sonnette | Pas en LAN | Non | Cloud seulement ; `isDoorBell=false` | Aucune sonnette | Sur une sonnette Netvue, si disponible |
-| Batterie | Aucune commande LAN | Non | APK : `canBattery=false` | Aucun modèle à batterie | Sur un modèle à batterie |
+| Motion, PIR | Not over the LAN: AWS IoT, notifications, REST | No (Frigate) | Cloud only; Real: only TCP/5555 and UDP/36868 answer | Cameras 1 and 2 | Bounded passive real: LIVE open during a passage, headers only |
+| Face detection | `Q=14` `FaceDetect` | No | Hint (meaning and sender unknown) | — | The same passive test |
+| Doorbell | Not over the LAN | No | Cloud only; `isDoorBell=false` | No doorbell | On a Netvue doorbell, if available |
+| Battery | No LAN command | No | APK: `canBattery=false` | No battery model | On a battery model |
 
-## Carte SD, relecture et images
+## SD card, replay and images
 
-| Fonction | Commande ou message LAN | Dans le pont | Preuve | Observé sur | Test proposé |
+| Function | LAN command or message | In the bridge | Evidence | Observed on | Proposed test |
 |---|---|---|---|---|---|
-| Carte SD (état, formatage) | État : shadow `extStorage` et `P[5][3]` ; formatage : AWS IoT `extFormat` (« Only for IoT device! » en LAN) | Non (seul l'indicateur de `P[5]`) | APK ; formatage : cloud seulement | Aucune carte | Avec carte : `Q6 SDCARD` en lecture ; jamais de formatage sans autorisation |
-| Relecture SD | `Q3` tâche `REPLAY` (`P[0]=2`) ; `Q=4` `UpdateReplayTime` | Non | APK + Réel : `A=11 P=[2]` sans carte | Caméra 2, sans carte | Avec carte, 20 s au plus |
-| Téléchargement | Tâche `DOWNLOAD` (3) ; `Q=10` | Non | Indice | — | Avec carte seulement |
-| Instantané | Média `IMAGE` `[3,x]` | Non (image tirée du RTSP) | APK + Réel : ignoré | Caméra 2 | Sans objet |
-| PTZ | Plugin `PTZ` (7) | Non | APK ; `canPTZ=false` | Caméras 1 et 2 | Sans objet |
+| SD card (state, formatting) | State: shadow `extStorage` and `P[5][3]`; formatting: AWS IoT `extFormat` ("Only for IoT device!" over the LAN) | No (only the `P[5]` indicator) | APK; formatting: cloud only | No card | With a card: `Q6 SDCARD` read; never format without authorization |
+| SD replay | `Q3` task `REPLAY` (`P[0]=2`); `Q=4` `UpdateReplayTime` | No | APK + Real: `A=11 P=[2]` without a card | Camera 2, no card | With a card, 20 s at most |
+| Download | Task `DOWNLOAD` (3); `Q=10` | No | Hint | — | With a card only |
+| Snapshot | Media `IMAGE` `[3,x]` | No (image taken from RTSP) | APK + Real: ignored | Camera 2 | Not applicable |
+| PTZ | Plugin `PTZ` (7) | No | APK; `canPTZ=false` | Cameras 1 and 2 | Not applicable |
 
-## Canaux, système et maintenance
+## Channels, system and maintenance
 
-| Fonction | Commande ou message LAN | Dans le pont | Preuve | Observé sur | Test proposé |
+| Function | LAN command or message | In the bridge | Evidence | Observed on | Proposed test |
 |---|---|---|---|---|---|
-| Liste des canaux | `Q=2` | Non | APK + Réel : pas de réponse | Caméra 2 | Réel : essayer `V=2` |
-| Lecture des plugins | `Q=6,V=1`, `P=[[],[]]` ou `[[],[types]]` | Non | APK + Réel : aucune réponse `A=6` (15/12 : `[[],[3]]` seul, `[[],[]]` seul, puis groupé avec un LIVE SD comme l'application ; seuls `Q=15` et `A=3` reviennent) | Caméra 2 ; caméra « Jardin » le 15/12 (`clientVersion` 104) | Sans objet : le firmware ne sert pas `Q6` |
-| Changement de Wi-Fi | Caméra IoT : AWS IoT `wifi {ssid, pwd}` ; LAN `Q7` `WIFI` (mot de passe en clair, sans confirmation) pour les autres ; caméra hors ligne : nouvelle mise en service | Non | APK + Réel (version 104) | — | Aucun : changement permanent, contient un secret |
-| Heure, fuseau horaire | REST `/v1/device/{série}/timezone` pour une caméra IoT ; `SYNCTIME`/`TIMEZONE` sans émetteur dans l'application | Non | APK | — | Essai cloud (voir [cloud](./netvue-cloud.md)) |
-| Redémarrage | AWS IoT `reboot`, propriétaire seulement ; exception en LAN | Non | Cloud seulement (APK) | — | Aucun |
-| Réinitialisation d'usine | Aucune commande : bouton de la caméra | Non | Indice | — | Aucun |
-| Mise à jour du firmware | AWS IoT `sysupgrade` ; la caméra télécharge elle-même ; exception en LAN ; version proposée par le cloud (`newestFirmware`) | Non | Cloud seulement (APK) | — | Aucun essai réel |
-| Heartbeat | `Q=15,V=1`, émis par la caméra | Non (pas de réponse, comme l'APK) | APK + Réel + Go | Caméras 1 et 2 | Simulateur (rafale `Q15`) |
-| Erreurs de la caméra | `A=11`, code dans `P[0]` (0 à 4) | Oui : `live_receiver.go` | APK + Réel (seul `P=[2]` observé) + Go | Caméra 2 | Simulateur (limite de sessions) |
-| Fermeture | `Q=13` `CloseChannel` | Non : le pont ferme la socket | APK (incohérent entre V1 et V2) | — | Aucun |
+| Channel list | `Q=2` | No | APK + Real: no reply | Camera 2 | Real: try `V=2` |
+| Plugin read | `Q=6,V=1`, `P=[[],[]]` or `[[],[types]]` | No | APK + Real: no `A=6` reply (2026-12-15: `[[],[3]]` alone, `[[],[]]` alone, then grouped with an SD LIVE like the application; only `Q=15` and `A=3` come back) | Camera 2; "Garden" camera on 2026-12-15 (`clientVersion` 104) | Not applicable: the firmware does not serve `Q6` |
+| Wi-Fi change | IoT camera: AWS IoT `wifi {ssid, pwd}`; LAN `Q7` `WIFI` (clear-text password, no confirmation) for the others; offline camera: new commissioning | No | APK + Real (version 104) | — | None: permanent change, contains a secret |
+| Time, time zone | REST `/v1/device/{serial}/timezone` for an IoT camera; `SYNCTIME`/`TIMEZONE` with no sender in the application | No | APK | — | Cloud test (see [cloud](./netvue-cloud.md)) |
+| Reboot | AWS IoT `reboot`, owner only; exception over the LAN | No | Cloud only (APK) | — | None |
+| Factory reset | No command: camera button | No | Hint | — | None |
+| Firmware update | AWS IoT `sysupgrade`; the camera downloads it itself; exception over the LAN; version offered by the cloud (`newestFirmware`) | No | Cloud only (APK) | — | No real test |
+| Heartbeat | `Q=15,V=1`, sent by the camera | No (no reply, like the APK) | APK + Real + Go | Cameras 1 and 2 | Simulator (`Q15` burst) |
+| Camera errors | `A=11`, code in `P[0]` (0 to 4) | Yes: `live_receiver.go` | APK + Real (only `P=[2]` observed) + Go | Camera 2 | Simulator (session limit) |
+| Close | `Q=13` `CloseChannel` | No: the bridge closes the socket | APK (inconsistent between V1 and V2) | — | None |
 
-## Mise en service et cloud
+## Commissioning and cloud
 
-Mise en service, clé locale, API REST, shadow et commandes AWS IoT :
-[Cloud Netvue et mise en service](./netvue-cloud.md).
+Commissioning, local key, REST API, shadow and AWS IoT commands:
+[Netvue cloud and commissioning](./netvue-cloud.md).
 
-## Lacunes et prochains essais réels
+## Gaps and next real tests
 
-Ces essais sont à autoriser un par un.
+These tests are to be authorized one by one.
 
-- **Une seule famille de caméras observée.** Seules des Vigil ont été vues,
-  sans sonnette, sans modèle à batterie ou à projecteur, et sans carte SD.
-  Le firmware de la caméra 3 est à relever en lecture passive.
-- **Réglages par `Q6`/`Q7`.** Le format est connu (APK) ; sur Vigil, `Q6`
-  ne répond pas, même comme l'application (Réel, 15/12, une session de 15 s,
-  aucun `Q7`). Les réglages de ces caméras passent par le cloud. Un `Q7`
-  (retournement, réversible) ne se relirait que par l'image et `P[5][1]` :
-  à n'essayer que sur une demande précise, autorisé à part.
-- **Événements.** L'APK les fait passer par le cloud. Un essai passif, LIVE
-  ouvert pendant un mouvement, confirmerait qu'aucun message n'arrive en LAN.
+- **Only one camera family observed.** Only Vigil units have been seen,
+  with no doorbell, no battery or floodlight model, and no SD card.
+  The firmware of camera 3 is to be read passively.
+- **Settings through `Q6`/`Q7`.** The format is known (APK); on Vigil, `Q6`
+  does not answer, even like the application (Real, 2026-12-15, one 15 s
+  session, no `Q7`). The settings of these cameras go through the cloud. A
+  `Q7` (flip, reversible) could be read back only through the image and
+  `P[5][1]`: to be tried only on a specific request, authorized separately.
+- **Events.** The APK routes them through the cloud. A passive test, LIVE
+  open during a motion, would confirm that no message arrives over the LAN.

@@ -6,7 +6,7 @@ services:
     image: ${NETVUE_BRIDGE_IMAGE:-ghcr.io/mtx26/netvue-bridge-go:latest}
     # Host network: the bridge finds the cameras by LAN broadcast. RTSP on
     # 127.0.0.1:8554 and its API on 127.0.0.1:8765; off the loopback only with
-    # a token (docs/reseau-et-securite.md).
+    # a token (docs/network-and-security.md).
     network_mode: host
     user: "10001:10001"
     read_only: true

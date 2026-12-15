@@ -1,161 +1,160 @@
-# Migration depuis Netvue Local
+# Migration from Netvue Local
 
-L'intégration s'appelait **Netvue Local** (domaine `netvue_local`) jusqu'à
-0.21.0. Depuis 0.22.0, elle s'appelle **Netvue Bridge** (domaine
-`netvue_bridge`, dossier `custom_components/netvue_bridge`, [#21](https://github.com/mtx26/netvue-bridge/issues/21)). Le dépôt
-`mtx26/netvue-ha` est devenu `mtx26/netvue-bridge` (l'ancienne adresse
-redirige) et l'image reste `ghcr.io/mtx26/netvue-bridge-go`. Le passage est
-**définitif** : aucun retour vers Netvue Local.
+The integration was called **Netvue Local** (domain `netvue_local`) up to
+0.21.0. Since 0.22.0 it is called **Netvue Bridge** (domain
+`netvue_bridge`, folder `custom_components/netvue_bridge`, [#21](https://github.com/mtx26/netvue-bridge/issues/21)). The repository
+`mtx26/netvue-ha` became `mtx26/netvue-bridge` (the old address
+redirects) and the image remains `ghcr.io/mtx26/netvue-bridge-go`. The change
+is **final**: there is no way back to Netvue Local.
 
-Cette page donne d'abord la procédure, puis la référence développeur
-([#24](https://github.com/mtx26/netvue-bridge/issues/24)) : déroulement, règles et inventaire des réglages déplacés.
+This page first gives the procedure, then the developer reference
+([#24](https://github.com/mtx26/netvue-bridge/issues/24)): flow, rules and inventory of the settings that moved.
 
-## Procédure
+## Procedure
 
-1. Faire une sauvegarde de Home Assistant.
-2. Installer Netvue Bridge, puis redémarrer Home Assistant. Le Marketplace
-   (ex-HACS) de HA 2026.12 refuse la simple mise à jour (« changed its domain
-   from netvue_local to netvue_bridge, uninstall it and install it again »,
-   constaté le 14/12/2026) : **désinstaller** l'ancienne version, puis
-   installer Netvue Bridge (au besoin, ajouter
-   `https://github.com/mtx26/netvue-bridge` comme dépôt personnalisé,
-   catégorie **Intégration**). Désinstaller retire le code, pas l'entrée :
-   **ne jamais supprimer l'entrée Netvue Local**, ses appareils ni ses
-   entités, la migration les reprend. Lors de l'essai réel, l'entrée a
-   disparu pendant cette manipulation, sans cause établie : d'où la
-   sauvegarde de l'étape 1, à restaurer si l'entrée n'est plus là.
-3. **Paramètres → Appareils et services → Ajouter une intégration → Netvue
-   Bridge** : l'assistant trouve l'entrée Netvue Local et propose de la
-   migrer. Il reprend l'entrée, les caméras, les appareils et leurs noms, les
-   `entity_id` et leurs réglages. Ni la clé TURN (retirée en 0.24.0) ni les
-   options d'alertes ne sont reprises : voir
-   [Frigate](./frigate.md#alertes-sur-les-téléphones). Automatisations,
-   tableaux de bord et historique continuent de fonctionner ; les sessions du
-   pont et les flux lus par Frigate ne s'arrêtent pas.
-4. Après la migration, supprimer le dossier `custom_components/netvue_local` :
-   il laisserait ajouter une entrée Netvue Local vide.
+1. Make a Home Assistant backup.
+2. Install Netvue Bridge, then restart Home Assistant. The Marketplace
+   (formerly HACS) of HA 2026.12 refuses the plain update ("changed its domain
+   from netvue_local to netvue_bridge, uninstall it and install it again",
+   observed on 2026-12-14): **uninstall** the old version, then
+   install Netvue Bridge (if needed, add
+   `https://github.com/mtx26/netvue-bridge` as a custom repository,
+   category **Integration**). Uninstalling removes the code, not the entry:
+   **never delete the Netvue Local entry**, its devices or its
+   entities, the migration takes them over. During the real test, the entry
+   disappeared during this operation, with no established cause: hence the
+   backup of step 1, to restore if the entry is no longer there.
+3. **Settings → Devices & services → Add integration → Netvue
+   Bridge**: the wizard finds the Netvue Local entry and offers to
+   migrate it. It takes over the entry, the cameras, the devices and their names, the
+   `entity_id`s and their settings. Neither the TURN key (removed in 0.24.0) nor
+   the alert options are carried over: see
+   [Frigate](./frigate.md#phone-alerts). Automations,
+   dashboards and history keep working; the bridge sessions and the
+   streams read by Frigate do not stop.
+4. After the migration, delete the `custom_components/netvue_local` folder:
+   it would let you add an empty Netvue Local entry.
 
-Une copie de l'ancienne entrée, de ses appareils et de ses entités est gardée
-dans `.storage/netvue_bridge.migration` (lisible par Home Assistant seul).
-Elle peut contenir une ancienne clé TURN : la supprimer une fois la migration
-terminée. Si la migration s'interrompt, Netvue Bridge la reprend à chaque
-démarrage, sans doublon ; les entités et appareils restent tous rattachés à
-l'une ou l'autre entrée.
+A copy of the old entry, its devices and its entities is kept in
+`.storage/netvue_bridge.migration` (readable by Home Assistant only).
+It may contain an old TURN key: delete it once the migration is
+finished. If the migration is interrupted, Netvue Bridge resumes it at each
+start, without duplicates; the entities and devices all stay attached to
+one entry or the other.
 
-Une fois l'ancienne version désinstallée, Home Assistant peut afficher une
-réparation « intégration introuvable » pour `netvue_local` : **ne pas**
-utiliser son bouton de suppression des anciennes configurations, qui efface
-l'entrée, ses appareils et ses entités (cause possible, non vérifiée, de la
-disparition observée). Ajouter Netvue Bridge : la migration reprend l'entrée
-et retire cette réparation.
+Once the old version is uninstalled, Home Assistant may show an
+"integration not found" repair for `netvue_local`: **do not**
+use its button to delete the old configurations, which erases the
+entry, its devices and its entities (possible cause, not verified, of the
+observed disappearance). Add Netvue Bridge: the migration takes over the entry
+and removes this repair.
 
-Ensuite, mettre le pont à la même version que l'intégration
-([Installation › Mettre à jour](./installation.md#mettre-à-jour)) : Netvue
-Local 0.21.0 retirerait en silence d'un pont 0.24.0 ou plus les caméras
-ajoutées par sa page web.
+Then, bring the bridge to the same version as the integration
+([Installation › Update](./installation.md#update)): Netvue
+Local 0.21.0 would silently remove, from a bridge 0.24.0 or later, the cameras
+added by its web page.
 
-### Cas particuliers
+### Special cases
 
-- **Entrée antérieure à Netvue Local 0.6** (une entrée par caméra) : mettre
-  d'abord Netvue Local à jour en 0.21.0, qui la convertit, puis migrer.
-- **Entrée Netvue Bridge déjà créée à côté de Netvue Local**, ou entrée
-  Netvue Local ajoutée après la migration : rien n'est déplacé et la
-  réparation **Entrée Netvue Local restante** le signale. Supprimer l'entrée
-  en trop (Netvue Bridge pour migrer ensuite, ou l'entrée Netvue Local vide).
-- Redémarrée avec l'ancien dossier avant la fin d'une migration interrompue,
-  l'ancienne version recrée les entités déjà déplacées (`camera.garage_2`…) :
-  la reprise les supprime. Si une autre entrée utilise un identifiant, la
-  migration s'arrête avant tout déplacement et l'entrée Netvue Bridge liste
-  les entités en cause, chacune suivie entre parenthèses de celle qui occupe
-  déjà son identifiant : supprimer celle entre parenthèses, puis recharger
+- **Entry older than Netvue Local 0.6** (one entry per camera): first update
+  Netvue Local to 0.21.0, which converts it, then migrate.
+- **Netvue Bridge entry already created beside Netvue Local**, or Netvue
+  Local entry added after the migration: nothing is moved and the
+  **Netvue Local entry left** repair reports it. Delete the extra entry
+  (Netvue Bridge to migrate afterwards, or the empty Netvue Local entry).
+- Restarted with the old folder before an interrupted migration is finished,
+  the old version recreates the entities already moved (`camera.garage_2`…):
+  the resumption deletes them. If another entry uses an identifier, the
+  migration stops before moving anything and the Netvue Bridge entry lists
+  the entities involved, each followed in parentheses by the one that already
+  holds its identifier: delete the one in parentheses, then reload
   Netvue Bridge.
-- Automatisations qui citent le domaine `netvue_local` (rare : l'intégration
-  n'a ni service ni déclencheur d'appareil) : remplacer par `netvue_bridge`,
-  par exemple un filtre de journal `custom_components.netvue_local`.
+- Automations that cite the `netvue_local` domain (rare: the integration
+  has no service or device trigger): replace with `netvue_bridge`,
+  for example a log filter `custom_components.netvue_local`.
 
-## Référence développeur
+## Developer reference
 
-Migration **à sens unique** de `netvue_local` vers `netvue_bridge`, avec
-sauvegarde préalable et reprise après interruption, sans domaine parallèle ni
-chemin inverse : implémentée en 0.22.0
-(`custom_components/netvue_bridge/migration.py`), testée hors ligne sur les
-registres d'une installation 0.21.0 produits par le vrai code 0.21.0
-(`tests/ha/test_migration.py`), essayée en réel le 14/12/2026 ([#24](https://github.com/mtx26/netvue-bridge/issues/24)).
+**One-way** migration from `netvue_local` to `netvue_bridge`, with a
+prior backup and resumption after interruption, with no parallel domain or
+reverse path: implemented in 0.22.0
+(`custom_components/netvue_bridge/migration.py`), tested offline on the
+registries of a 0.21.0 installation produced by the real 0.21.0 code
+(`tests/ha/test_migration.py`), tried in real use on 2026-12-14 ([#24](https://github.com/mtx26/netvue-bridge/issues/24)).
 
-Déroulement :
+Flow:
 
-1. L'utilisateur ajoute Netvue Bridge ; l'assistant trouve l'entrée
-   `netvue_local` (HA ne charge pas une intégration sans entrée : rien ne
-   démarre seul).
-2. Sauvegarde de l'entrée, de ses appareils et entités
-   (`.storage/netvue_bridge.migration`, 0600), puis déchargement de l'ancienne
-   entrée : les sessions du pont continuent.
-3. Nouvelle entrée avec les mêmes données, options et sous-entrées (mêmes
-   identifiants de sous-entrée, donc mêmes `unique_id` de caméra).
-4. À chaque mise en place de la nouvelle entrée, avant ses entités : les
-   entités passent sur `netvue_bridge` (même `entity_id`, nom, état
-   désactivé), puis les appareils (même identifiant d'appareil, nom donné par
-   l'utilisateur), puis l'ancienne entrée est vidée de ses caméras et
-   supprimée. Les entités passent avant les appareils : HA supprime les
-   entités restées sur l'ancienne entrée d'un appareil déplacé.
-5. Une erreur laisse chaque élément rattaché à l'une des deux entrées ; la
-   mise en place suivante reprend. Une entrée Netvue Bridge qui ne contient pas
-   toutes les caméras de l'ancienne n'en reçoit rien (réparation
+1. The user adds Netvue Bridge; the wizard finds the `netvue_local` entry
+   (HA does not load an integration without an entry: nothing starts on its
+   own).
+2. Backup of the entry, its devices and entities
+   (`.storage/netvue_bridge.migration`, 0600), then unloading of the old
+   entry: the bridge sessions continue.
+3. New entry with the same data, options and subentries (same
+   subentry identifiers, hence same camera `unique_id`s).
+4. At each setup of the new entry, before its entities: the
+   entities move to `netvue_bridge` (same `entity_id`, name, disabled
+   state), then the devices (same device identifier, user-given
+   name), then the old entry is emptied of its cameras and
+   deleted. Entities move before devices: HA deletes the
+   entities left on the old entry of a moved device.
+5. An error leaves each item attached to one of the two entries; the next
+   setup resumes. A Netvue Bridge entry that does not contain
+   all the cameras of the old one receives nothing from it (repair
    `old_entry_left`).
 
-D'autres chantiers ont aussi déplacé des réglages : [#52](https://github.com/mtx26/netvue-bridge/issues/52) (pont, référence
-des caméras, 0.24.0), [#53](https://github.com/mtx26/netvue-bridge/issues/53) (TURN retiré, 0.24.0), [#15](https://github.com/mtx26/netvue-bridge/issues/15) (instance Frigate
-choisie dans l'intégration, 0.25.0), [#26](https://github.com/mtx26/netvue-bridge/issues/26) (IA réglée dans Frigate, 0.22.0),
-[#34](https://github.com/mtx26/netvue-bridge/issues/34) (marquage des faux positifs, BP1) et [#25](https://github.com/mtx26/netvue-bridge/issues/25) (notifications, BP2,
-0.23.0). L'inventaire ci-dessous donne l'ancien et le nouvel emplacement de
-chacun.
+Other work also moved settings: [#52](https://github.com/mtx26/netvue-bridge/issues/52) (bridge, camera
+reference, 0.24.0), [#53](https://github.com/mtx26/netvue-bridge/issues/53) (TURN removed, 0.24.0), [#15](https://github.com/mtx26/netvue-bridge/issues/15) (Frigate instance
+chosen in the integration, 0.25.0), [#26](https://github.com/mtx26/netvue-bridge/issues/26) (AI set in Frigate, 0.22.0),
+[#34](https://github.com/mtx26/netvue-bridge/issues/34) (false positive marking, BP1) and [#25](https://github.com/mtx26/netvue-bridge/issues/25) (notifications, BP2,
+0.23.0). The inventory below gives the old and new location of
+each.
 
-### Règles
+### Rules
 
-- Le domaine change une seule fois, de `netvue_local` vers `netvue_bridge`.
-  Les identifiants des appareils, les `entity_id`, les noms personnalisés et
-  les noms de flux RTSP sont préservés.
-- En cas de conflit, la migration s'arrête avant toute perte, dit ce qui
-  reste à corriger et reprend vers `netvue_bridge` ; à l'issue, seul
-  `netvue_bridge` reste actif.
-- Une seule source pilote chaque réglage ; l'autre côté le lit ou le reçoit.
-- Une migration est rejouable : relancée, elle ne change rien
+- The domain changes only once, from `netvue_local` to `netvue_bridge`.
+  Device identifiers, `entity_id`s, custom names and
+  RTSP stream names are preserved.
+- On conflict, the migration stops before any loss, says what
+  remains to be fixed and resumes toward `netvue_bridge`; at the end, only
+  `netvue_bridge` stays active.
+- A single source drives each setting; the other side reads or receives it.
+- A migration is replayable: rerun, it changes nothing
   (`tests/ha/test_migration.py`).
-- Aucune automatisation, aucun tableau de bord externe n'est modifié
-  automatiquement. Rien n'est supprimé dans Frigate.
-- Une ancienne option et son code ne sont retirés qu'après validation du
-  remplacement ; s'il manque un comportement indispensable, l'option reste et
-  l'écart est noté dans la [roadmap](./roadmap.md).
+- No automation and no external dashboard is modified
+  automatically. Nothing is deleted in Frigate.
+- An old option and its code are removed only after the replacement is
+  validated; if an indispensable behavior is missing, the option stays and
+  the gap is noted in the [roadmap](./roadmap.md).
 
-### Inventaire (Netvue Local 0.21.0, entrée version 2.2)
+### Inventory (Netvue Local 0.21.0, entry version 2.2)
 
-| Réglage | Ancien emplacement | Copie ou lecteur | Emplacement actuel (version) | Reprise |
+| Setting | Old location | Copy or reader | Current location (version) | Takeover |
 |---|---|---|---|---|
-| Entrée « Netvue Bridge » | Entrée HA, version 2.2 (`config_flow.py`) | — | Inchangée | Sauvegarde HA |
-| Caméras : adresse, qualité HD/SD, nom affiché | Sous-entrées `camera` de HA (`unique_id` = IPv4) jusqu'à 0.23.0 | Fichier du pont `NETVUE_CAMERAS_FILE` (`/data/cameras.json`) | #52 fait (0.24.0) : le pont tient la liste, HA la suit dans les deux sens (`unique_id` = nom de flux) | À la mise à jour, HA donne au pont le titre (ou le nom de l'appareil) de chaque caméra sans nom, sans action ; garder le volume `/data` (avec `bridge_id`) : un pont vidé reçoit les caméras de HA |
-| Numéro de série | Sous-entrée (`serial_number`), appris du pont | Pont (métadonnées LAN) | Inchangé | Réappris au rafraîchissement |
-| Nom de flux RTSP (`stream_name`, `_sd`) | Sous-entrée, fixé à l'ajout (migration 2.2 pour les anciennes) | Fichier du pont ; Frigate et go2rtc le lisent | Inchangé, jamais renommé | — |
-| Identifiants appareils et entités | `(netvue_local, <subentry_id>)`, `<subentry_id><suffixe>` | Registres HA, automatisations | Réassociés à `netvue_bridge` (#21), `entity_id` et identifiants préservés | Sauvegarde HA ; migration relancée |
-| TURN Cloudflare | `data` de l'entrée (`turn_key_id`, `turn_api_token`), ou variables `NETVUE_CLOUDFLARE_TURN_*` de la stack, jusqu'à 0.23.0 | Pont, en mémoire seulement | #53 fait (0.24.0) : retiré de Netvue ; relais distant réglé dans HA ([Accès distant](./acces-distant.md)) | Clés `turn_*` retirées au premier chargement, sans action |
-| Liaison Frigate | Sous-entrée (`frigate_offered`, `frigate_camera`) ; caméra et flux go2rtc écrits dans Frigate à l'ajout, `friendly_name` suivi ; jusqu'à 0.24, première entrée Frigate de HA | Configuration de Frigate | #15 fait (0.25.0) : instance choisie dans l'entrée (`frigate_entry`), seule écrivaine ; la liaison du pont (0.24, `NETVUE_FRIGATE_URL`) est retirée | Au premier chargement de 0.25.0, la seule entrée Frigate est choisie ; avec plusieurs, réparation pour choisir. Rien n'est supprimé dans Frigate |
-| IA de Frigate : objets, prompt, schéma JSON | Configuration de Frigate (écrite par Netvue Local jusqu'à 0.21 ; depuis 0.22.0, réglée par l'utilisateur) | Fournisseur choisi dans Frigate | #26 fait : l'intégration n'écrit plus, les réglages déjà écrits restent dans Frigate | Sauvegarder la configuration de Frigate avant la mise à jour |
-| Alertes : téléphones, caméras, objets, heures, absence, délai, attente IA, page | `options` de l'entrée (`alert_*`) jusqu'à 0.22.0 | MQTT de Frigate, services `notify` | #25 fait (0.23.0) : BP2 « Frigate Smart Notifications » de [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints), seul ou avec BP1 (#34). L'intégration n'envoie plus rien | Options `alert_*` supprimées au premier chargement de 0.23.0 et non reprises de Netvue Local : régler BP2 |
-| « Fausse alerte » en sous-étiquette | Écrite dans l'objet Frigate par les alertes jusqu'à 0.22.0 | Frigate, galerie ([#33](https://github.com/mtx26/netvue-bridge/issues/33)) | BP1 (#34), seul à écrire la marque | Marques déjà écrites gardées dans Frigate |
-| Alertes de perte et retour du flux | Netvue Local et Netvue Bridge jusqu'à 0.22.0 | Services `notify` | Retirées en 0.23.0 : automatisation sur le capteur **Caméra indisponible** ([exemple](./home-assistant.md#exemple--alerte--caméra-indisponible-)) | — |
-| Variables du pont (`NETVUE_SUB_STREAM`, `NETVUE_SOURCE`…) | Stack Portainer | — | [#16](https://github.com/mtx26/netvue-bridge/issues/16) : exemples publics, valeurs réelles dans le dépôt privé `mtx26-home-assistant/infrastructure` ([#22](https://github.com/mtx26/netvue-bridge/issues/22)) | Version précédente de la stack |
+| "Netvue Bridge" entry | HA entry, version 2.2 (`config_flow.py`) | — | Unchanged | HA backup |
+| Cameras: address, HD/SD quality, displayed name | HA `camera` subentries (`unique_id` = IPv4) up to 0.23.0 | Bridge file `NETVUE_CAMERAS_FILE` (`/data/cameras.json`) | #52 done (0.24.0): the bridge holds the list, HA follows it in both directions (`unique_id` = stream name) | On update, HA gives the bridge the title (or device name) of each unnamed camera, with no action; keep the `/data` volume (with `bridge_id`): an emptied bridge receives the cameras from HA |
+| Serial number | Subentry (`serial_number`), learned from the bridge | Bridge (LAN metadata) | Unchanged | Learned again on refresh |
+| RTSP stream name (`stream_name`, `_sd`) | Subentry, set when added (migration 2.2 for the old ones) | Bridge file; Frigate and go2rtc read it | Unchanged, never renamed | — |
+| Device and entity identifiers | `(netvue_local, <subentry_id>)`, `<subentry_id><suffix>` | HA registries, automations | Reassociated to `netvue_bridge` (#21), `entity_id` and identifiers preserved | HA backup; migration rerun |
+| Cloudflare TURN | `data` of the entry (`turn_key_id`, `turn_api_token`), or the stack's `NETVUE_CLOUDFLARE_TURN_*` variables, up to 0.23.0 | Bridge, in memory only | #53 done (0.24.0): removed from Netvue; remote relay set in HA ([Remote access](./remote-access.md)) | `turn_*` keys removed at first load, no action |
+| Frigate link | Subentry (`frigate_offered`, `frigate_camera`); camera and go2rtc stream written to Frigate on addition, `friendly_name` followed; up to 0.24, first Frigate entry in HA | Frigate configuration | #15 done (0.25.0): instance chosen in the entry (`frigate_entry`), the only writer; the bridge link (0.24, `NETVUE_FRIGATE_URL`) is removed | At the first load of 0.25.0, the only Frigate entry is chosen; with several, a repair to choose. Nothing is deleted in Frigate |
+| Frigate AI: objects, prompt, JSON schema | Frigate configuration (written by Netvue Local up to 0.21; since 0.22.0, set by the user) | Provider chosen in Frigate | #26 done: the integration no longer writes, settings already written stay in Frigate | Back up the Frigate configuration before the update |
+| Alerts: phones, cameras, objects, hours, absence, delay, AI wait, page | `options` of the entry (`alert_*`) up to 0.22.0 | Frigate MQTT, `notify` services | #25 done (0.23.0): BP2 "Frigate Smart Notifications" from [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints), alone or with BP1 (#34). The integration no longer sends anything | `alert_*` options removed at first load of 0.23.0 and not taken over from Netvue Local: set up BP2 |
+| "Fausse alerte" as a sub-label | Written to the Frigate object by the alerts up to 0.22.0 | Frigate, gallery ([#33](https://github.com/mtx26/netvue-bridge/issues/33)) | BP1 (#34), the only one writing the mark | Marks already written kept in Frigate |
+| Stream loss and recovery alerts | Netvue Local and Netvue Bridge up to 0.22.0 | `notify` services | Removed in 0.23.0: automation on the **Camera unavailable** sensor ([example](./home-assistant.md#example-camera-unavailable-alert)) | — |
+| Bridge variables (`NETVUE_SUB_STREAM`, `NETVUE_SOURCE`…) | Portainer stack | — | [#16](https://github.com/mtx26/netvue-bridge/issues/16): public examples, real values in the private repository `mtx26-home-assistant/infrastructure` ([#22](https://github.com/mtx26/netvue-bridge/issues/22)) | Previous version of the stack |
 
-Les entrées d'avant 0.6 (une par caméra, version 1) ne sont plus fusionnées
-par Netvue Bridge : Netvue Local 0.21.0 les convertit d'abord. Les noms de
-flux d'avant 0.18 (version 2.1) sont fixés pendant la migration.
+Entries from before 0.6 (one per camera, version 1) are no longer merged
+by Netvue Bridge: Netvue Local 0.21.0 converts them first. Stream names from
+before 0.18 (version 2.1) are fixed during the migration.
 
-### Avant de déplacer un autre réglage
+### Before moving another setting
 
-1. Sauvegarder HA (entrées, registres), le volume `/data` du pont et la
-   configuration de Frigate.
-2. Écrire le test de la bascule : installation neuve, mise à niveau
-   multicaméra, rechargement, redémarrage, migration rejouée, sans Frigate,
-   MQTT ni TURN.
-3. Vérifier qu'une activité ne produit qu'une alerte et que les noms ne sont
-   écrits qu'une fois dans Frigate.
-4. Documenter ici l'ancien et le nouvel emplacement, puis la procédure de
-   reprise après incident.
+1. Back up HA (entries, registries), the bridge `/data` volume and the
+   Frigate configuration.
+2. Write the switchover test: fresh install, multi-camera upgrade, reload,
+   restart, migration replayed, without Frigate, MQTT or TURN.
+3. Check that one activity produces only one alert and that names are
+   written only once in Frigate.
+4. Document here the old and new location, then the recovery
+   procedure after an incident.

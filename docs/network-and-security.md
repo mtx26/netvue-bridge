@@ -1,0 +1,176 @@
+# Network and security
+
+This page says who can reach the bridge, and how to open it to another
+machine: Home Assistant elsewhere than on the bridge, or a player, NAS or
+recorder that reads the streams. The options mentioned are described in
+[Go bridge](./bridge.md#options-and-variables).
+
+## By default: loopback only
+
+The bridge's API (`8765`) and RTSP (`8554`) listen only on `127.0.0.1`,
+without authentication. Any process on the machine's host network can
+therefore call them: Home Assistant, Frigate, but also any other container on
+the host network. A camera it deletes from the bridge also disappears from
+HA, with its device and entities.
+
+Without a token, the API rejects a request whose `Host` header is not
+`127.0.0.1`, `localhost` or `[::1]` (421): a web page whose name points to the
+loopback interface (DNS rebinding) cannot use it from the browser of the
+bridge's machine.
+
+Never publish these ports on the Internet, and never relay them from the
+bridge's machine (proxy, port forwarding): the relay would be a local reader,
+exempt from credentials.
+
+## Listening and authentication
+
+| Setting | API (`--listen`) | RTSP (`--rtsp-listen`) | Who can read |
+|---|---|---|---|
+| No token (default) | `127.0.0.1:<port>` only; loopback `Host` header | `127.0.0.1:8554` only | Any process on the machine |
+| With `NETVUE_API_TOKEN_FILE` | `127.0.0.1` or all interfaces (`0.0.0.0`, `::`); `Authorization: Bearer <token>` required everywhere, loopback included (401 otherwise) | `127.0.0.1:8554` or all interfaces, port 8554 imposed | Loopback: without credentials. Elsewhere: user `netvue` and a password derived from the token |
+
+- The token is a file, preferably a Docker secret, of at least 16
+  characters. The bridge refuses to start otherwise.
+- The image's health check queries `127.0.0.1:8765` with this same file: hence
+  the choice between `127.0.0.1` and all interfaces, with no intermediate
+  address.
+- The token and the RTSP password travel in clear text: between two machines,
+  go through a TLS reverse proxy (`https://` URL in HA) or a VPN. RTSP is not
+  encrypted: LAN or VPN only.
+
+## Bridge on another machine than Home Assistant
+
+1. Create the token in a Docker secret. In Portainer: **Secrets → Add
+   secret**, name `netvue_api_token`, value taken from `openssl rand -hex 32`.
+2. In the stack, give the secret to the bridge and open its listeners:
+
+   ```yaml
+   services:
+     netvue-bridge:
+       command:
+         - serve
+         - --source
+         - ${NETVUE_SOURCE:?set the host LAN IPv4 address}
+         - --listen
+         - 0.0.0.0:8765
+         - --rtsp-listen
+         - 0.0.0.0:8554
+       environment:
+         NETVUE_CAMERAS_FILE: /data/cameras.json
+         NETVUE_API_TOKEN_FILE: /run/secrets/netvue_api_token
+       secrets: [netvue_api_token]
+   secrets:
+     netvue_api_token:
+       external: true
+   ```
+
+   The rest of the service does not change. A Swarm secret is readable by the
+   bridge's user (mode 0444 by default). This stack file was only tried in an
+   isolated equivalent (`scripts/remote-rtsp-check.sh`, token mounted as a
+   file): check that the service starts. With Docker Compose, declare the
+   secret with `file:`.
+3. In Home Assistant, **Netvue Bridge → Reconfigure → Connection to the
+   bridge**: the URL (`http://<bridge IPv4>:8765`, or `https://` behind a TLS
+   reverse proxy on the bridge's machine) and the content of the token file.
+   Cameras, entities and stream names are kept: the new bridge receives HA's
+   cameras; the old one keeps its own.
+
+HA then reads the streams on `rtsp://<bridge host>:8554`, with the
+credentials derived from the token, which it computes by itself. A 401 from
+the bridge (token changed) appears as an unreachable bridge: enter the token
+again with **Reconfigure**.
+
+Frigate receives the cameras with the same address as HA
+([automatic addition](./frigate.md#automatic-camera-addition)). With a
+bridge on HA's machine, without **Connection to the bridge**, this address is
+`127.0.0.1`: only a Frigate on the network of the bridge's machine can read
+it. For a Frigate elsewhere, set **Connection to the bridge** as above.
+A camera already offered keeps its old source in Frigate: fix it by hand.
+
+## Players and recorders on another machine
+
+With the token and `--rtsp-listen 0.0.0.0:8554` (previous section), a NAS,
+VLC or another Frigate reads the streams over RTSP/TCP, with no go2rtc relay
+or API access:
+
+- HD: `rtsp://netvue:<password>@<bridge IPv4>:8554/<stream name>`;
+- SD: the same path followed by `_sd` (the stream name appears in the
+  camera's diagnostics and in the bridge's web interface, which copies these
+  URLs).
+
+The password is the first 32 hexadecimal characters of
+`HMAC-SHA256(token, "netvue-bridge rtsp")`. Compute it from the token file:
+
+```bash
+printf 'netvue-bridge rtsp' | openssl dgst -sha256 -hmac "$(tr -d '[:space:]' < /path/to/token)" | awk '{print substr($NF, 1, 32)}'
+```
+
+The bridge accepts Basic and Digest authentication. This password:
+
+- does not allow administering the bridge (the API rejects it);
+- gives reading **and** the backchannel of the main stream: its holder can
+  speak through the camera's speaker. A player that does not request the
+  backchannel does not take the microphone;
+- is shared by all remote players: to revoke it, change the bridge's token,
+  then enter it again in Home Assistant;
+- may appear in the URL shown by FFmpeg's debug log in HA.
+
+Only hand it to trusted players.
+
+Generic example for Frigate, with a camera whose stream is called `front`, as
+Netvue Bridge offers it (validated in real use). On the bridge's machine, the
+address is `127.0.0.1`, without credentials; elsewhere,
+`netvue:<password>@<bridge IPv4>`:
+
+```yaml
+cameras:
+  front:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/front_sd
+          roles: [detect]
+        - path: rtsp://127.0.0.1:8554/front
+          roles: [record]
+      output_args:
+        record: preset-record-generic-audio-copy
+    detect:
+      enabled: true # off by default since Frigate 0.18
+      width: 640
+      height: 360
+      fps: 5
+    objects:
+      track: [person, car, dog, cat]
+    motion:
+      mask: # clock and logo of the image
+        timestamp:
+          coordinates: 0.02,0.02,0.37,0.02,0.37,0.13,0.02,0.13
+        logo:
+          coordinates: 0.8,0.02,0.98,0.02,0.98,0.13,0.8,0.13
+```
+
+go2rtc, MediaMTX, VLC and recorders (Agent DVR, ZoneMinder, Shinobi,
+motionEye, Scrypted): proven settings and limits in
+[Recorders and other software](./recorders.md).
+
+## Web interface open to the LAN
+
+The web interface follows the API's listener: with the token and
+`--listen 0.0.0.0:8765`, it is reachable from the LAN. Creating the
+administrator account then requires the token. Between two machines, put it
+behind a TLS proxy. Account protections: [Go bridge](./bridge.md#web-interface).
+
+## Cameras and container
+
+- The observed Netvue protocol is not encrypted: the local key sent at login
+  can be seen on the LAN. Use a trusted network.
+- The bridge logs neither camera key, nor token, nor raw data; it logs the
+  cameras' IPv4 addresses and their stream names.
+- The bridge's container runs unprivileged (`cap_drop: ALL`), with a
+  read-only root and a non-root user (10001).
+
+## See also
+
+- [Installation](./installation.md)
+- [Go bridge: options, API and ports](./bridge.md)
+- [Remote access](./remote-access.md)
+- [Troubleshooting: connection refused](./troubleshooting.md#connection-refused-401-421)

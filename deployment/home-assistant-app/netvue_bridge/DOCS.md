@@ -20,4 +20,4 @@ integration of Home Assistant. No Netvue account or cloud is used.
   this combination is not supported.
 - The bridge's web page is not offered (no ingress).
 
-Full guide: <https://github.com/mtx26/netvue-bridge/blob/main/docs/en/README.md>
+Full guide: <https://github.com/mtx26/netvue-bridge/blob/main/docs/README.md>

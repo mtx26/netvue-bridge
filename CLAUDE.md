@@ -2,65 +2,64 @@
 
 # Claude Code
 
-Règles communes : `AGENTS.md`, importé ci-dessus. Ce fichier ne contient que
-ce qui est propre à Claude Code.
+Shared rules: `AGENTS.md`, imported above. This file contains only what is
+specific to Claude Code.
 
-## Outils du projet
+## Project tools
 
-| Besoin | Outil |
+| Need | Tool |
 |---|---|
-| Localiser du code, ses relations | `graphify query/path/explain`, puis LSP gopls pour le Go (`findReferences`, `goToDefinition`, `incomingCalls`) |
-| Vérifier un changement | `/verify` (contrôles CI choisis selon les fichiers modifiés), `/verify full` avant un changement à risque |
-| Question ou changement protocole/médias | agent `netvue-protocol` (lecture seule, preuves graduées) |
-| Revue indépendante | agent `netvue-reviewer` ; `/code-review` pour une chasse aux bugs supplémentaire |
-| Documentation d'une bibliothèque (gortsplib, pion, HA…) | skill `find-docs` |
+| Locate code and its relations | `graphify query/path/explain`, then the gopls LSP for Go (`findReferences`, `goToDefinition`, `incomingCalls`) |
+| Verify a change | `/verify` (CI checks chosen according to the modified files), `/verify full` before a risky change |
+| Protocol/media question or change | `netvue-protocol` agent (read-only, graded evidence) |
+| Independent review | `netvue-reviewer` agent; `/code-review` for an additional bug hunt |
+| Documentation of a library (gortsplib, pion, HA…) | `find-docs` skill |
 
 ## Workflows
 
-- **Debugging** : `superpowers:systematic-debugging`. Reproduire d'abord par
-  un test (simulateur `netvuetest`, injection de pannes, fuzz, `-race`),
-  localiser la première étape où le comportement diverge, confier les
-  hypothèses protocole/vidéo à `netvue-protocol`. Corriger la cause, garder
-  le test de non-régression, `/verify`.
-- **Implémentation** : chercher l'existant (graphify, LSP, dépendances,
-  `find-docs`) avant d'écrire ; REUSE → REPLACE → SIMPLIFY → IMPLEMENT ;
-  `superpowers:test-driven-development` quand le comportement est testable.
-  `superpowers:brainstorming` et `superpowers:writing-plans` seulement si la
-  conception est ouverte ou la tâche multi-étapes, pas pour un correctif
-  localisé. Puis `/verify`, `netvue-reviewer`, docs et roadmap.
-- **Refactoring** : caractériser le comportement par des tests avant de
-  modifier ; trouver tous les appelants avec LSP `findReferences` ; petites
-  étapes vérifiées ; supprimer l'ancien code ; `/simplify` sur le diff ;
-  `/verify full`.
-- **Revue** : `netvue-reviewer` sur le diff, dans un contexte vierge. Traiter
-  ses retours avec `superpowers:receiving-code-review` : vérifier chaque
-  constat avant de l'appliquer.
+- **Debugging**: `superpowers:systematic-debugging`. Reproduce first with a
+  test (`netvuetest` simulator, fault injection, fuzz, `-race`), locate the
+  first step where the behavior diverges, hand protocol/video hypotheses to
+  `netvue-protocol`. Fix the cause, keep the regression test, `/verify`.
+- **Implementation**: look for what exists (graphify, LSP, dependencies,
+  `find-docs`) before writing; REUSE → REPLACE → SIMPLIFY → IMPLEMENT;
+  `superpowers:test-driven-development` when the behavior is testable.
+  `superpowers:brainstorming` and `superpowers:writing-plans` only if the
+  design is open or the task is multi-step, not for a localized fix. Then
+  `/verify`, `netvue-reviewer`, docs and roadmap.
+- **Refactoring**: characterize the behavior with tests before changing it;
+  find all callers with LSP `findReferences`; small verified steps; delete
+  the old code; `/simplify` on the diff; `/verify full`.
+- **Review**: `netvue-reviewer` on the diff, in a fresh context. Handle its
+  feedback with `superpowers:receiving-code-review`: verify each finding
+  before applying it.
 
-## Environnement : le serveur
+## Environment: the server
 
-Le dépôt est développé sur le serveur Linux qui fait aussi tourner la
-production : pile Portainer `netvue` (pont, Frigate) et Home Assistant
-(conteneur `homeassistant`).
+The repository is developed on the Linux server that also runs production:
+Portainer stack `netvue` (bridge, Frigate) and Home Assistant (container
+`homeassistant`).
 
-- Aucune règle de `.claude/settings.json` ne demande confirmation : les
-  autorisations d'`AGENTS.md` (production, caméras réelles, publication)
-  reposent sur l'agent seul.
-- Ne jamais lancer `netvue-bridge serve` ni `netvue-sim` sur l'hôte : le pont
-  de production tient le port RTSP 8554 et le simulateur prendrait le port de
-  découverte 36868. Tests réseau dans des conteneurs `--network none` ou sur
-  un réseau Docker interne.
-- Go, `gofmt` et `gopls` dans `~/.local/bin`. Ni compilateur C ni Python
-  avec Home Assistant sur l'hôte : `/verify` lance `-race` dans l'image Go du
-  `Dockerfile`, `ruff` et `pytest` dans l'image `netvue-ha-test`
-  ([docs/testing.md](docs/testing.md#tests-home-assistant)), hors réseau. Le
-  FFmpeg de l'hôte n'est pas fiable pour les tests d'intégration : ils font
-  foi en CI.
-- Hooks : `graphify update .` au démarrage de session, `gofmt -w` sur chaque
-  `.go` édité, et `pre-commit` (`core.hooksPath=.githooks`, déjà réglé) qui
-  monte la révision du pont.
-- Production en lecture passive : statut du pont
-  `127.0.0.1:8765/api/v1/status`, API interne de Frigate `127.0.0.1:5005`,
-  `docker service logs`. HA installe Netvue Bridge par son Marketplace, qui
-  suit les versions publiées sur GitHub : livrer une version, c'est monter
-  le manifeste (et l'application HA OS) sur `main` puis pousser le tag `vX.Y.Z` (la CI publie
-  l'image stable et la release), pas copier les fichiers.
+- No rule in `.claude/settings.json` asks for confirmation: the
+  authorizations of `AGENTS.md` (production, real cameras, publishing) rest
+  on the agent alone.
+- Never run `netvue-bridge serve` or `netvue-sim` on the host: the
+  production bridge holds RTSP port 8554 and the simulator would take
+  discovery port 36868. Network tests in `--network none` containers or on
+  an internal Docker network.
+- Go, `gofmt` and `gopls` in `~/.local/bin`. Neither a C compiler nor Python
+  with Home Assistant on the host: `/verify` runs `-race` in the Go image of
+  the `Dockerfile`, `ruff` and `pytest` in the `netvue-ha-test` image
+  ([docs/testing.md](docs/testing.md#home-assistant-tests)), offline. The
+  host's FFmpeg is not reliable for integration tests: they are authoritative
+  in CI.
+- Hooks: `graphify update .` at session start, `gofmt -w` on every edited
+  `.go` file, and `pre-commit` (`core.hooksPath=.githooks`, already set) which
+  bumps the bridge revision.
+- Passive read-only production access: bridge status
+  `127.0.0.1:8765/api/v1/status`, Frigate's internal API `127.0.0.1:5005`,
+  `docker service logs`. HA installs Netvue Bridge through its Marketplace,
+  which follows the versions published on GitHub: shipping a version means
+  bumping the manifest (and the HA OS app) on `main` then pushing the tag
+  `vX.Y.Z` (the CI publishes the stable image and the release), not copying
+  the files.

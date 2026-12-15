@@ -1,72 +1,76 @@
 # Netvue Bridge
 
-*English: [guide](docs/en/README.md).*
-
-Utiliser des caméras **Netvue** (Vigil) en local, sans cloud : direct, son,
-micro, détection et enregistrement.
+Use **Netvue** (Vigil) cameras locally, without the cloud: live view, sound,
+microphone, detection and recording.
 
 ```text
-Caméras Netvue ──(LAN, protocole Netvue)──► Pont Go netvue-bridge
-                                             │ liste des caméras (référence), page web
-                                             │ API  127.0.0.1:8765 ◄──► intégration HA (facultative)
-                                             │ RTSP 127.0.0.1:8554 /<flux> (1080p + son + micro), /<flux>_sd (360p)
+Netvue cameras ──(LAN, Netvue protocol)──► Go bridge netvue-bridge
+                                             │ camera list (reference), web page
+                                             │ API  127.0.0.1:8765 ◄──► HA integration (optional)
+                                             │ RTSP 127.0.0.1:8554 /<stream> (1080p + sound + microphone), /<stream>_sd (360p)
                   ┌──────────────────────────┼──────────────────────────┐
                   ▼                          ▼                          ▼
-     Frigate (détection,        Home Assistant via son go2rtc     Autres lecteurs RTSP
-     enregistrement, relecture)  (direct, micro)                  (VLC, NVR, go2rtc…)
+     Frigate (detection,         Home Assistant via its go2rtc     Other RTSP players
+     recording, playback)        (live view, microphone)           (VLC, NVR, go2rtc…)
 ```
 
-**Le pont suffit seul.** On y ajoute les caméras dans sa page web, puis on
-lit leurs flux `rtsp://<hôte>:8554/<flux>` et `…/<flux>_sd` dans Frigate,
-go2rtc, VLC, un NVR ou tout autre lecteur RTSP. Home Assistant n'est pas
-obligatoire.
+**The bridge is enough on its own.** Add the cameras in its web page, then
+read their streams `rtsp://<host>:8554/<stream>` and `…/<stream>_sd` in
+Frigate, go2rtc, VLC, an NVR or any other RTSP player. Home Assistant is not
+required.
 
-**L'intégration Home Assistant est facultative.** Elle ajoute les caméras dans
-HA (direct, micro, diagnostics) et pilote le pont par-dessus : la liste est
-synchronisée dans les deux sens, avec un seul nom par caméra. Hors du
-domicile, le relais se règle dans HA ([accès distant](docs/acces-distant.md)).
-Les alertes sur les téléphones viennent du blueprint BP2 de
+**The Home Assistant integration is optional.** It adds the cameras to HA
+(live view, microphone, diagnostics) and drives the bridge on top: the list is
+synchronized both ways, with a single name per camera. Away from home, the
+relay is set up in HA ([remote access](docs/remote-access.md)). Alerts on
+phones come from the BP2 blueprint of
 [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
 
-## Démarrage rapide
+## Quick start
 
-1. Dans Portainer, déployer [deployment/go-stack.yaml](deployment/go-stack.yaml)
-   avec `NETVUE_NODE` (nœud de HA) et `NETVUE_SOURCE` (IPv4 LAN du nœud).
-   Sans Swarm : le pont seul avec Docker Compose ; sur Home Assistant OS :
-   l'application Netvue Bridge ([Installation](docs/installation.md#2-déployer-le-pont)).
-2. Ouvrir la page web du pont, `http://127.0.0.1:8765/` sur son hôte, et
-   ajouter les caméras ([pont seul](docs/bridge.md#interface-web)).
-3. Avec Home Assistant : dans le Marketplace (ex-HACS), ajouter le dépôt
-   personnalisé `https://github.com/mtx26/netvue-bridge` (catégorie
-   Intégration), installer
-   **Netvue Bridge**, redémarrer HA, puis ajouter l'intégration :
+1. In Portainer, deploy [deployment/go-stack.yaml](deployment/go-stack.yaml)
+   with `NETVUE_NODE` (the HA node) and `NETVUE_SOURCE` (the node's LAN IPv4).
+   Without Swarm: the bridge alone with Docker Compose; on Home Assistant OS:
+   the Netvue Bridge app ([Installation](docs/installation.md#2-deploy-the-bridge)).
+2. Open the bridge's web page, `http://127.0.0.1:8765/` on its host, and add
+   the cameras ([bridge alone](docs/bridge.md#web-interface)).
+3. With Home Assistant: in the Marketplace (formerly HACS), add the custom
+   repository `https://github.com/mtx26/netvue-bridge` (category
+   Integration), install
+   **Netvue Bridge**, restart HA, then add the integration:
 
-   [![Ajouter l'intégration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=netvue_bridge)
+   [![Add the integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=netvue_bridge)
 
-   Les caméras du pont y apparaissent seules ; **Ajouter une caméra** en
-   ajoute d'autres, au pont aussi.
+   The bridge's cameras appear on their own; **Add camera** adds others, to
+   the bridge too.
 
-Guide détaillé : [Installation](docs/installation.md).
+Detailed guide: [Installation](docs/installation.md).
 
 ## Documentation
 
-Tout est dans le **[wiki](docs/README.md)** : installation, utilisation dans
-Home Assistant, réseau et sécurité, accès distant, Frigate, dépannage,
-fonctionnement, pont Go, tests et protocole.
+Everything is in the **[wiki](docs/README.md)**: installation, use in Home
+Assistant, network and security, remote access, Frigate, troubleshooting, how
+it works, Go bridge, tests and protocol.
 
 ## Licence
 
-[MIT](LICENSE) : réutilisation libre, y compris commerciale, en conservant la
-mention de copyright et la licence. Les composants tiers gardent leur licence
-(bibliothèques Go MIT ou BSD, FFmpeg de l'image sous LGPL 2.1+, base Debian avec ses licences, Home
-Assistant, Frigate et go2rtc à part) : détail dans le
-[guide anglais](docs/en/README.md#licence).
+Netvue Bridge is released under the [MIT licence](LICENSE). You may reuse it,
+commercially too, if you keep the copyright and licence notice.
 
-## Sécurité
+Third-party components keep their own licences:
 
-Par défaut, l'API et le RTSP du pont écoutent sur `127.0.0.1` sans
-authentification ; hors de la boucle locale, ils exigent un jeton
-([Réseau et sécurité](docs/reseau-et-securite.md)).
-Le protocole Netvue observé n'est pas chiffré : utiliser un LAN de confiance
-et ne jamais exposer ces ports. Les tests synthétiques ne prouvent ni la
-compatibilité avec tous les modèles ni la stabilité prolongée.
+- Go libraries: gortsplib, mediacommon, pion, astits and go-astikit under MIT;
+  Google uuid, gorilla/websocket and golang.org/x under BSD.
+- The bridge image ships FFmpeg, built without GPL parts, under the LGPL 2.1
+  or later, on a Debian `bookworm-slim` base with its own package licences.
+- Home Assistant, Frigate and go2rtc are separate projects with their own
+  licences.
+
+## Security
+
+By default, the bridge's API and RTSP listen on `127.0.0.1` without
+authentication; outside the loopback interface, they require a token
+([Network and security](docs/network-and-security.md)).
+The observed Netvue protocol is not encrypted: use a trusted LAN and never
+expose these ports. Synthetic tests prove neither compatibility with all
+models nor long-term stability.

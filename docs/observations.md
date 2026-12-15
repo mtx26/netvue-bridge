@@ -1,44 +1,43 @@
-# Observations historiques
+# Historical observations
 
-Faits rapportés par le propriétaire ; ils ne décrivent pas nécessairement
-l'état actuel des appareils ou du réseau.
+Facts reported by the owner; they do not necessarily describe the current
+state of the devices or the network.
 
-## Appareils et réseau
+## Devices and network
 
-- Au premier scan, deux caméras annoncées comme Netvue Vigil ; références
-  inconnues. Aucune carte microSD installée. Leurs firmwares ont été relevés
-  ensuite (phase 71, voir [commandes](./netvue-commands.md)).
-- Toutes deux étaient accessibles sur le LAN lors du premier scan. Un scan
-  TCP complet (1–65535) n'a observé que `5555/tcp` ouvert ; `23/tcp` et le
-  RTSP standard `554/tcp` étaient fermés.
-- `nmap -sV --version-light` n'a identifié aucun protocole sur 5555 ;
-  `freeciv?` n'était qu'une supposition du nom de service. Une caméra ne
-  répondait temporairement plus lors d'un contrôle ultérieur : cela ne prouve
-  pas une panne.
-- HA tourne sous Debian/Docker. Son accès réseau ne donne pas
-  automatiquement accès au trafic unicast mobile-caméra.
+- At the first scan, two cameras were announced as Netvue Vigil; model
+  references unknown. No microSD card installed. Their firmware versions were
+  read afterwards (phase 71, see [commands](./netvue-commands.md)).
+- Both were reachable on the LAN during the first scan. A full TCP scan
+  (1-65535) found only `5555/tcp` open; `23/tcp` and the standard RTSP port
+  `554/tcp` were closed.
+- `nmap -sV --version-light` identified no protocol on 5555; `freeciv?` was
+  only a guess of the service name. One camera temporarily stopped responding
+  during a later check: this does not prove a failure.
+- HA runs on Debian/Docker. Its network access does not automatically give
+  access to the unicast mobile-to-camera traffic.
 
-## Hypothèses et pistes non démontrées
+## Hypotheses and unproven leads
 
-- Certaines Vigil de première génération seraient basées sur Goke GK7101,
-  sans preuve pour ces appareils : [comparatif Netvue](https://www.netvue.com/blogs/netvue-blog/compare-netvue-cameras).
+- Some first-generation Vigil cameras would be based on Goke GK7101, with no
+  proof for these devices: [Netvue comparison](https://www.netvue.com/blogs/netvue-blog/compare-netvue-cameras).
 - [CamStream GK7101](https://github.com/Nicooow/netvue-camstream-GK7101)
-  dépend d'un tampon d'enregistrement sur SD et d'un accès root Linux ;
-  indisponible dans la situation décrite.
-- [Netvue-Hacks](https://github.com/WelterRocks/Netvue-Hacks) nécessite aussi
-  un accès Linux préalable ; aucune prise en charge directe de 5555 démontrée.
-- Les dépôts [Netvue](https://github.com/netvue) et leur
-  [page de versions Android](https://resource.netvue.com/android/netvue/release.html)
-  ne prouvent pas l'existence d'une API vidéo publique.
+  depends on a recording buffer on an SD card and on Linux root access;
+  unavailable in the situation described.
+- [Netvue-Hacks](https://github.com/WelterRocks/Netvue-Hacks) also requires
+  prior Linux access; no direct support for 5555 demonstrated.
+- The [Netvue](https://github.com/netvue) repositories and their
+  [Android release page](https://resource.netvue.com/android/netvue/release.html)
+  do not prove that a public video API exists.
 
-## Questions résolues depuis
+## Questions resolved since
 
-TCP/5555 porte le protocole LAN classique (login, LIVE, talkback) ; une voie
-sans root ni carte SD existe : ce pont. Reste ouverte : la compatibilité
-d'autres générations et modèles. Les faits de protocole et leurs limites sont
-dans [netvue-protocol.md](./netvue-protocol.md).
+TCP/5555 carries the classic LAN protocol (login, LIVE, talkback); a route
+with no root access and no SD card exists: this bridge. Still open: the
+compatibility of other generations and models. The protocol facts and their
+limits are in [netvue-protocol.md](./netvue-protocol.md).
 
-## Voir aussi
+## See also
 
-- [Protocole LAN Netvue](./netvue-protocol.md)
-- [Accueil du wiki](./README.md)
+- [Netvue LAN protocol](./netvue-protocol.md)
+- [Wiki home](./README.md)

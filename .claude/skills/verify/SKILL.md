@@ -1,36 +1,36 @@
 ---
 name: verify
-description: Vérifie localement les changements du dépôt Netvue avec les contrôles rapides de la CI (gofmt, go vet/test/-race, ruff, pytest HA, tests de la carte, actionlint, config Portainer), choisis selon les fichiers modifiés. À utiliser avant d'affirmer qu'un changement fonctionne, avant un commit et pendant une revue. `full` ajoute -race complet et fuzzing court.
+description: Locally verifies changes to the Netvue repository with the CI's fast checks (gofmt, go vet/test/-race, ruff, HA pytest, card tests, actionlint, Portainer config), chosen according to the modified files. Use before claiming that a change works, before a commit and during a review. `full` adds the complete -race and short fuzzing.
 argument-hint: "[quick|full] [--base <ref>]"
 ---
 
-# Vérification locale
+# Local verification
 
-Lancer depuis la racine du dépôt, avec un timeout Bash de 600000 ms :
+Run from the repository root, with a Bash timeout of 600000 ms:
 
 ```bash
 bash .claude/skills/verify/check.sh $ARGUMENTS
 ```
 
-- Sans argument (`quick`) : zones touchées par les changements non commités
-  (fichiers non suivis inclus), ou toutes les zones si rien n'a changé.
-- `--base origin/main` : zones touchées par la branche depuis `origin/main`.
-- `full` : toutes les zones, `go test -race ./...` et fuzz `10000x` par cible.
-  Environ 25 minutes : le lancer en arrière-plan (`run_in_background`).
-- Les tests d'intégration Go (FFmpeg, MediaMTX, E2E) ne tournent qu'en CI.
-- Sans Python local avec Home Assistant, ruff et pytest tournent dans l'image
-  `netvue-ha-test` (à construire selon `docs/testing.md`, `NETVUE_HA_IMAGE`
-  pour une autre) ; sans compilateur C, `-race` tourne dans l'image Go du
-  `Dockerfile` (déjà téléchargée, hors réseau).
+- With no argument (`quick`): areas touched by uncommitted changes
+  (untracked files included), or all areas if nothing changed.
+- `--base origin/main`: areas touched by the branch since `origin/main`.
+- `full`: all areas, `go test -race ./...` and fuzz `10000x` per target.
+  About 25 minutes: run it in the background (`run_in_background`).
+- Go integration tests (FFmpeg, MediaMTX, E2E) run only in CI.
+- Without a local Python with Home Assistant, ruff and pytest run in the
+  `netvue-ha-test` image (to build per `docs/testing.md`, `NETVUE_HA_IMAGE`
+  for another); without a C compiler, `-race` runs in the `Dockerfile`'s Go
+  image (already downloaded, offline).
 
-Le script n'affiche que les échecs, puis un résumé `ok` / `FAIL` / `skip`.
+The script prints only the failures, then an `ok` / `FAIL` / `skip` summary.
 
-## Interpréter
+## Interpreting
 
-- `FAIL` : lire la sortie, corriger la cause, relancer la même commande.
-- `skip` ou tests ignorés : l'étape n'a pas prouvé le comportement ; le dire.
-- `note` : intégration Go, image Docker, rendu de la stack Portainer et E2E
-  HA↔Go ne tournent qu'en CI ; ne pas les déclarer vérifiés localement.
-- Ne jamais affirmer « vérifié » avec un `FAIL`, une étape `skip` pertinente
-  ou une zone modifiée non couverte. Un échec préexistant reste un échec :
-  le signaler avec la commande qui le reproduit, sans le masquer.
+- `FAIL`: read the output, fix the cause, rerun the same command.
+- `skip` or ignored tests: the step did not prove the behavior; say so.
+- `note`: Go integration, Docker image, Portainer stack rendering and HA↔Go
+  E2E run only in CI; do not declare them verified locally.
+- Never claim "verified" with a `FAIL`, a relevant `skip` step or a
+  modified area that is not covered. A pre-existing failure remains a
+  failure: report it with the command that reproduces it, without hiding it.

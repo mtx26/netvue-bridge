@@ -1,5 +1,5 @@
-# Netvue — instructions Copilot
+# Netvue — Copilot instructions
 
-Les instructions communes à tous les agents sont dans [AGENTS.md](../AGENTS.md),
-que Copilot charge automatiquement. Ne pas les dupliquer ici : n'ajouter dans
-ce fichier que des consignes propres à Copilot.
+The instructions shared by all agents are in [AGENTS.md](../AGENTS.md),
+which Copilot loads automatically. Do not duplicate them here: add to this
+file only Copilot-specific guidance.

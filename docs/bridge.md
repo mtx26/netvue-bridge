@@ -1,30 +1,30 @@
-# Pont Netvue Go
+# Netvue Go bridge
 
-Référence du programme `netvue-bridge` : commandes, options, ports, API HTTP,
-interface web, serveur RTSP et limites vidéo. Pour l'installer, voir
-[Installation](./installation.md) ; pour comprendre son rôle,
-[Fonctionnement](./fonctionnement.md).
+Reference for the `netvue-bridge` program: commands, options, ports, HTTP
+API, web interface, RTSP server and video limits. To install it, see
+[Installation](./installation.md); to understand its role, see
+[How it works](./how-it-works.md).
 
-## Compiler et tester
+## Build and test
 
-Go 1.26+, depuis la racine :
+Go 1.26+, from the repository root:
 
 ```sh
 go build ./cmd/netvue-bridge
 go test ./...
 ```
 
-Stratégie de tests complète : [Tests et développement](./testing.md). Aucun
-test ne doit recevoir l'adresse d'une caméra réelle.
+Full test strategy: [Tests and development](./testing.md). No test may
+receive the address of a real camera.
 
-## Commandes
+## Commands
 
-| Commande | Usage |
+| Command | Use |
 |---|---|
-| `serve` | Production : API HTTP, page web, serveur RTSP ; par caméra, deux sessions en qualité `hd`, une en `sd` |
-| `run` | Une caméra supervisée jusqu'à Ctrl+C ou SIGTERM, servie à l'adresse `--rtsp` |
-| `test` | Session bornée par `--duration` |
-| `healthcheck` | Contrôle de santé de l'image ([détail](#version-et-contrôle-de-santé)) |
+| `serve` | Production: HTTP API, web page, RTSP server; per camera, two sessions in `hd` quality, one in `sd` |
+| `run` | One camera supervised until Ctrl+C or SIGTERM, served at the `--rtsp` address |
+| `test` | Session bounded by `--duration` |
+| `healthcheck` | Image health check ([details](#version-and-health-check)) |
 
 ```text
 netvue-bridge serve --source 192.168.1.10 --listen 127.0.0.1:8765
@@ -34,83 +34,83 @@ netvue-bridge run --source 192.168.1.10 --camera 192.168.1.20 \
   --rtsp rtsp://127.0.0.1:8560/netvue_test
 ```
 
-- `test` et `run` contactent une **caméra réelle** : à n'utiliser
-  qu'avec autorisation, jamais en parallèle d'un `serve` qui gère la même
-  caméra, et sur un autre port que 8554.
-- La durée de `test` inclut découverte, authentification et publication ; la
-  première image vidéo doit arriver dans les 15 s.
-- `run` et `serve` réessaient les erreurs récupérables sans limite de
-  nombre, de plus en plus espacées jusqu'à 30 s, et de nouveau après 2 s
-  quand la session coupée avait publié au moins 30 s de vidéo
-  ([délais](./netvue-connections-and-reconnection.md#reconnexion)) ; une
-  erreur fatale arrête `run`, comme `test`.
-- Le micro passe par le backchannel RTSP de `serve`.
+- `test` and `run` contact a **real camera**: use them only with
+  authorization, never in parallel with a `serve` that manages the same
+  camera, and on a port other than 8554.
+- The duration of `test` includes discovery, authentication and publication;
+  the first video frame must arrive within 15 s.
+- `run` and `serve` retry recoverable errors with no limit on the number of
+  attempts, spaced further and further apart up to 30 s, and again after 2 s
+  when the dropped session had published at least 30 s of video
+  ([delays](./netvue-connections-and-reconnection.md#reconnection)); a fatal
+  error stops `run`, as it does `test`.
+- The microphone goes through the RTSP backchannel of `serve`.
 
-## Options et variables
+## Options and variables
 
-| Option | Commandes | Défaut | Rôle |
+| Option | Commands | Default | Role |
 |---|---|---|---|
-| `--source` | `serve`, `run`, `test` | obligatoire | IPv4 locale sur le réseau des caméras : interface de découverte |
-| `--listen` | `serve` | `127.0.0.1:8765` | API et page web ; `127.0.0.1` ou toutes les interfaces (`0.0.0.0`, `::`), ces dernières seulement avec le jeton. Le contrôle de santé de l'image interroge `127.0.0.1:8765` |
-| `--rtsp-listen` | `serve` | `127.0.0.1:8554` | RTSP ; `127.0.0.1` ou toutes les interfaces, port 8554 imposé ; toutes les interfaces seulement avec le jeton |
-| `--camera` | `run`, `test` | obligatoire | IPv4 de la caméra |
-| `--rtsp` | `run`, `test` | obligatoire | URL de publication : hôte de boucle locale, port explicite, chemin |
-| `--duration` | `test` | obligatoire, positive | Durée de la session |
+| `--source` | `serve`, `run`, `test` | required | Local IPv4 on the cameras' network: discovery interface |
+| `--listen` | `serve` | `127.0.0.1:8765` | API and web page; `127.0.0.1` or all interfaces (`0.0.0.0`, `::`), the latter only with the token. The image health check queries `127.0.0.1:8765` |
+| `--rtsp-listen` | `serve` | `127.0.0.1:8554` | RTSP; `127.0.0.1` or all interfaces, port 8554 required; all interfaces only with the token |
+| `--camera` | `run`, `test` | required | Camera IPv4 |
+| `--rtsp` | `run`, `test` | required | Publication URL: loopback host, explicit port, path |
+| `--duration` | `test` | required, positive | Session duration |
 
-| Variable | Défaut | Rôle |
+| Variable | Default | Role |
 |---|---|---|
-| `NETVUE_CAMERAS_FILE` | aucune : caméras oubliées au redémarrage, pas de page web | Liste des caméras (`/data/cameras.json` dans la stack, volume `netvue-bridge-data`) ; `admin.json` et `bridge_id` sont à côté |
-| `NETVUE_API_TOKEN_FILE` | aucune : boucle locale seulement | Fichier du jeton d'API, 16 caractères au moins ; exigé pour écouter hors de la boucle locale ([Réseau et sécurité](./reseau-et-securite.md)) |
-| `NETVUE_SUB_STREAM` | sous-flux actif | `0` désactive le sous-flux `_sd` : une session par caméra (scénario E2E de la CI) |
+| `NETVUE_CAMERAS_FILE` | none: cameras forgotten at restart, no web page | Camera list (`/data/cameras.json` in the stack, volume `netvue-bridge-data`); `admin.json` and `bridge_id` sit next to it |
+| `NETVUE_API_TOKEN_FILE` | none: loopback only | API token file, at least 16 characters; required to listen outside loopback ([Network and security](./network-and-security.md)) |
+| `NETVUE_SUB_STREAM` | substream enabled | `0` disables the `_sd` substream: one session per camera (CI E2E scenario) |
 
-Les variables de test (`NETVUE_TEST_*`, `NETVUE_REQUIRE_INTEGRATION`) sont
-dans [Tests](./testing.md#tests-go). Le pont n'a pas de réglage TURN : voir
-[Accès distant](./acces-distant.md).
+The test variables (`NETVUE_TEST_*`, `NETVUE_REQUIRE_INTEGRATION`) are in
+[Tests](./testing.md#go-tests). The bridge has no TURN setting: see
+[Remote access](./remote-access.md).
 
 ## Ports
 
-| Port | Protocole | Sens | Rôle |
+| Port | Protocol | Direction | Role |
 |---|---|---|---|
-| 8765 | TCP | entrant | API et page web (`--listen`) |
-| 8554 | TCP | entrant | RTSP (`--rtsp-listen`) ; pas d'UDP |
-| 36868 | UDP | diffusion sortante, réponses entrantes | Découverte des caméras |
-| annoncé par la caméra (5555 observé) | TCP | sortant | Session caméra : login, LIVE, médias, micro |
+| 8765 | TCP | inbound | API and web page (`--listen`) |
+| 8554 | TCP | inbound | RTSP (`--rtsp-listen`); no UDP |
+| 36868 | UDP | outbound broadcast, inbound replies | Camera discovery |
+| announced by the camera (5555 observed) | TCP | outbound | Camera session: login, LIVE, media, microphone |
 
-Qui peut joindre l'API et le RTSP, jeton et identifiants des lecteurs
-distants : [Réseau et sécurité](./reseau-et-securite.md).
+Who can reach the API and RTSP, token and credentials of remote players:
+[Network and security](./network-and-security.md).
 
-## API HTTP (`serve`)
+## HTTP API (`serve`)
 
-Écoute sur `--listen`, JSON. `{host}` est l'IPv4 de la caméra. Avec un jeton,
-chaque requête porte `Authorization: Bearer <jeton>`.
+Listens on `--listen`, JSON. `{host}` is the camera IPv4. With a token, every
+request carries `Authorization: Bearer <token>`.
 
-| Méthode et chemin | Rôle |
+| Method and path | Role |
 |---|---|
-| `GET /api/v1/status` | `{"version": "…", "revision": <entier>, "instance_id": "…", "cameras": [...]}` : version du pont, révision de son code, identité et état de toutes les caméras |
-| `GET /api/v1/cameras/{host}` | État d'une caméra (404 si absente) |
-| `POST /api/v1/cameras` | Ajoute `{host, stream_name, quality, name}` et démarre. Idempotent : 202 si ajoutée ; 200 si déjà présente avec le même nom de flux et la même qualité, son `name` alors appliqué ; 409 si présente avec un autre nom de flux ou une autre qualité, ou si le nom de flux est pris |
-| `PATCH /api/v1/cameras/{host}` | Modifie sur place `{host, quality, name}`, chacun facultatif : nouvelle adresse ou qualité, la session redémarre ; le nom de flux reste. 200 ; 404 si absente ; 409 si l'adresse est prise |
-| `POST /api/v1/cameras/{host}/start` | Relance une session arrêtée ou en échec : 202 si elle redémarre, 200 sinon |
-| `POST /api/v1/cameras/{host}/stop` | Arrête la session sans retirer la caméra |
-| `DELETE /api/v1/cameras/{host}` | Arrête et retire la caméra : `{"status": "deleted"}`, 404 si absente |
-| `GET /api/v1/cameras/{host}/live.mp4` | Direct en MP4 fragmenté (`?quality=sd` : sous-flux), copié par FFmpeg sans réencodage ; 4 directs au plus (503 au-delà), 502 si le flux RTSP manque |
-| `POST /api/v1/discovery` | Diffusion UDP sur le réseau de `--source`, 2 s d'écoute ; `{"cameras": [{"host": "…", "connection_port": 5555, "metadata": {…}}]}` ; 409 si une recherche est déjà en cours |
+| `GET /api/v1/status` | `{"version": "…", "revision": <integer>, "instance_id": "…", "cameras": [...]}`: bridge version, revision of its code, identity and state of all cameras |
+| `GET /api/v1/cameras/{host}` | State of one camera (404 if absent) |
+| `POST /api/v1/cameras` | Adds `{host, stream_name, quality, name}` and starts it. Idempotent: 202 if added; 200 if already present with the same stream name and quality, its `name` then applied; 409 if present with another stream name or quality, or if the stream name is taken |
+| `PATCH /api/v1/cameras/{host}` | Edits `{host, quality, name}` in place, each optional: new address or quality, the session restarts; the stream name stays. 200; 404 if absent; 409 if the address is taken |
+| `POST /api/v1/cameras/{host}/start` | Restarts a stopped or failed session: 202 if it restarts, 200 otherwise |
+| `POST /api/v1/cameras/{host}/stop` | Stops the session without removing the camera |
+| `DELETE /api/v1/cameras/{host}` | Stops and removes the camera: `{"status": "deleted"}`, 404 if absent |
+| `GET /api/v1/cameras/{host}/live.mp4` | Live view as fragmented MP4 (`?quality=sd`: substream), copied by FFmpeg without re-encoding; at most 4 live views (503 beyond), 502 if the RTSP stream is missing |
+| `POST /api/v1/discovery` | UDP broadcast on the `--source` network, listening for 2 s; `{"cameras": [{"host": "…", "connection_port": 5555, "metadata": {…}}]}`; 409 if a search is already running |
 
-Règles de validation des corps :
+Body validation rules:
 
-| Champ | Règle | Erreur |
+| Field | Rule | Error |
 |---|---|---|
-| `host` | IPv4 privée (ou de boucle locale), différente de `--source` | 400 |
-| `stream_name` | Obligatoire à l'ajout ; 1 à 128 caractères `A-Z a-z 0-9 _ -` ; ne finit pas par `_sd` ; jamais modifiable (`PATCH` le refuse) | 400 ; 409 si déjà pris |
-| `quality` | `hd` (défaut) ou `sd` | 400 |
-| `name` | Nom affiché, 64 caractères au plus, sans caractère de contrôle ; absent : inchangé | 400 |
-| Corps | Un seul objet JSON, 4 Kio au plus, aucun champ inconnu | 400 |
+| `host` | Private (or loopback) IPv4, different from `--source` | 400 |
+| `stream_name` | Required when adding; 1 to 128 characters `A-Z a-z 0-9 _ -`; does not end in `_sd`; never editable (`PATCH` refuses it) | 400; 409 if already taken |
+| `quality` | `hd` (default) or `sd` | 400 |
+| `name` | Display name, at most 64 characters, no control character; absent: unchanged | 400 |
+| Body | A single JSON object, at most 4 KiB, no unknown field | 400 |
 
-Autres erreurs, toujours avec `{"error": "…"}` : 503 gestionnaire arrêté, ou
-requête abandonnée par le client pendant une autre opération sur la caméra ;
-500 pour toute autre erreur.
+Other errors, always with `{"error": "…"}`: 503 manager stopped, or request
+abandoned by the client during another operation on the camera; 500 for any
+other error.
 
-État d'une caméra :
+Camera state:
 
 ```json
 {
@@ -120,7 +120,7 @@ requête abandonnée par le client pendant une autre opération sur la caméra ;
   "quality": "hd",
   "name": "Garage",
   "state": "supervising",
-  "error": "…seulement en échec…",
+  "error": "…only when failed…",
   "connection_port": 5555,
   "metadata": {"serial_number": "…", "firmware_version": "…",
                "wifi_ssid": "…",
@@ -134,206 +134,204 @@ requête abandonnée par le client pendant une autre opération sur la caméra ;
 }
 ```
 
-`state` vaut `supervising`, `stopping`, `stopped` ou `failed` ;
-`health.state` vaut `connected`, `degraded`, `reconnecting`, `unavailable` ou
-`recovered` ; `sub_stream.state` vaut `connecting`, `connected` ou
-`unavailable`. `sub_stream` est absent si le sous-flux est désactivé ou si
-la caméra est en `sd`. Les champs `metadata`, `health`, `sub_stream`,
-`connection_port`, `error`, `last_error` et `name` sont
-facultatifs.
+`state` is `supervising`, `stopping`, `stopped` or `failed`; `health.state`
+is `connected`, `degraded`, `reconnecting`, `unavailable` or `recovered`;
+`sub_stream.state` is `connecting`, `connected` or `unavailable`.
+`sub_stream` is absent if the substream is disabled or the camera is in `sd`.
+The fields `metadata`, `health`, `sub_stream`, `connection_port`, `error`,
+`last_error` and `name` are optional.
 
-`connection_port` et `metadata` viennent de la découverte LAN de la session ;
-une recherche (`POST /api/v1/discovery`) les rafraîchit. `metadata` ne
-contient que le numéro de série, le firmware, le SSID et les capacités
-`audio`, `flip`, `light`, `sd_card` : jamais la clé de la caméra ni ses autres
-champs de découverte. Série et firmware gardent leur dernière valeur non vide ;
-SSID et capacités suivent la dernière réponse valide et disparaissent si elle
-les omet (un `false` reçu est gardé).
+`connection_port` and `metadata` come from the session's LAN discovery; a
+search (`POST /api/v1/discovery`) refreshes them. `metadata` holds only the
+serial number, the firmware, the SSID and the capabilities `audio`, `flip`,
+`light`, `sd_card`: never the camera key or its other discovery fields.
+Serial number and firmware keep their last non-empty value; SSID and
+capabilities follow the last valid reply and disappear if it omits them (a
+received `false` is kept).
 
-Un nom de flux est unique, ne peut pas finir par `_sd` et ne change plus
-après l'ajout : Frigate, go2rtc et les autres lecteurs lisent la caméra par
-lui.
+A stream name is unique, cannot end in `_sd` and no longer changes after the
+camera is added: Frigate, go2rtc and the other players read the camera by
+it.
 
-**Une seule liste de caméras, celle du pont.** Elle est gardée dans
-`NETVUE_CAMERAS_FILE` avec, à côté, l'identité du pont (`bridge_id`,
-`instance_id` du statut) : un fichier illisible empêche le pont de démarrer,
-car un pont reparti sans ses caméras les ferait retirer de Home Assistant.
-Sans cette variable, le pont oublie ses caméras à chaque redémarrage et
-prend une nouvelle identité. Restaurer une sauvegarde de `/data` garde
-l'identité : Home Assistant suit le pont restauré et retire les caméras
-ajoutées depuis la sauvegarde. Le champ `managed_by` des versions 0.23 et
-antérieures est ignoré à la lecture. Tout client de l'API (page web, Home
-Assistant, script) ajoute, modifie ou supprime n'importe quelle caméra ; la
-dernière écriture l'emporte. Avec [Home Assistant](./home-assistant.md#gérer-les-caméras),
-une caméra ajoutée, modifiée ou supprimée par l'API l'est aussi dans HA à sa
-mise à jour suivante (30 s au plus).
+**A single camera list, the bridge's.** It is kept in `NETVUE_CAMERAS_FILE`
+with, next to it, the bridge identity (`bridge_id`, `instance_id` in the
+status): an unreadable file stops the bridge from starting, because a bridge
+that restarted without its cameras would have them removed from Home
+Assistant. Without this variable, the bridge forgets its cameras at every
+restart and takes a new identity. Restoring a backup of `/data` keeps the
+identity: Home Assistant follows the restored bridge and removes the cameras
+added since the backup. The `managed_by` field of versions 0.23 and earlier
+is ignored when reading. Any API client (web page, Home Assistant, script)
+adds, edits or deletes any camera; the last write wins. With
+[Home Assistant](./home-assistant.md#managing-cameras), a camera added,
+edited or deleted through the API is also added, edited or deleted in HA at
+its next update (30 s at most).
 
-## Interface web
+## Web interface
 
-`http://<adresse de --listen>/` ouvre une interface en français ou en anglais
-(selon le navigateur, puis le choix FR | EN de l'en-tête, retenu par le navigateur),
-avec ou sans Home Assistant. Un œil dans chaque champ de mot de passe affiche la
-saisie. Chaque caméra y a sa carte, avec une pastille
-(en ligne, instable, hors ligne) ; sa dernière erreur n'est affichée que
-tant qu'elle ne va pas bien. L'interface permet de :
+`http://<--listen address>/` opens an interface in French or English
+(according to the browser, then the FR | EN choice in the header, remembered
+by the browser), with or without Home Assistant. An eye in each password field
+shows what is typed. Each camera has its own card, with a badge
+(online, unstable, offline); its last error is shown only while it is not
+doing well. The interface lets you:
 
-- rechercher les caméras du réseau, en ajouter, modifier leur adresse, leur
-  nom affiché ou leur qualité, les relancer et les supprimer (après
-  confirmation) ;
-- voir l'état et le diagnostic de chaque caméra ;
-- ouvrir le direct HD ou SD ;
-- copier les URL RTSP. Hors boucle locale, ces URL portent l'utilisateur
-  `netvue` et son mot de passe dérivé du jeton, qui permet aussi de parler
-  par la caméra (backchannel).
+- search for the cameras on the network, add them, edit their address,
+  display name or quality, restart them and delete them (after
+  confirmation);
+- see the state and diagnostics of each camera;
+- open the HD or SD live view;
+- copy the RTSP URLs. Outside loopback, these URLs carry the user `netvue`
+  and its password derived from the token, which also lets you talk through
+  the camera (backchannel).
 
-À l'ajout, le nom de flux proposé est `netvue_` suivi de l'adresse
-(`netvue_192_168_1_20`), modifiable dans **Avancé** ; il ne change plus
-ensuite.
+When adding, the proposed stream name is `netvue_` followed by the address
+(`netvue_192_168_1_20`), editable under **Advanced**; it no longer changes
+afterwards.
 
-Elle demande `NETVUE_CAMERAS_FILE` (posé par la stack). Sans ce fichier, `/`
-répond 404.
+It requires `NETVUE_CAMERAS_FILE` (set by the stack). Without this file, `/`
+answers 404.
 
-**Compte** : un seul administrateur, créé à la première visite.
+**Account**: a single administrator, created on the first visit.
 
-- Avec `NETVUE_API_TOKEN_FILE`, la création demande aussi le jeton.
-- Sans jeton, l'API n'écoute que la boucle locale, ouverte à tout processus
-  de la machine (Home Assistant, Frigate) : le compte protège l'interface et
-  le direct, pas le reste de l'API.
-- Le mot de passe (8 caractères au moins) est conservé haché
-  (PBKDF2-SHA256, 600 000 itérations) dans `admin.json`, à côté de
-  `NETVUE_CAMERAS_FILE`. Supprimer ce fichier puis redémarrer le pont
-  réinitialise le compte. Un fichier illisible empêche le pont de démarrer.
-- Les sessions durent sept jours, 16 au plus, et sont gardées en mémoire : un
-  redémarrage déconnecte.
-- Le cookie est `HttpOnly` et `SameSite=Strict`, et `Secure` derrière un
-  proxy HTTPS (`X-Forwarded-Proto`).
-- Une modification venue de la page d'un autre site est refusée (403,
-  `http.CrossOriginProtection` de Go), avec ou sans jeton.
-- Une vérification de mot de passe à la fois : les suivantes reçoivent 429.
-- Chaque connexion, création du compte et refus (mot de passe ou jeton faux,
-  vérification déjà en cours) est journalisé avec l'adresse du client, jamais
-  le mot de passe ; `X-Forwarded-For` est seulement recopié à côté.
-- Changer le mot de passe ferme les autres sessions.
-- Déconnecté, le navigateur n'a plus accès au direct (401). Avec un jeton,
-  il n'a plus accès non plus au reste de l'API.
-- L'API accepte toujours le jeton : Home Assistant n'est pas concerné.
+- With `NETVUE_API_TOKEN_FILE`, creation also asks for the token.
+- Without a token, the API listens only on loopback, open to any process on
+  the machine (Home Assistant, Frigate): the account protects the interface
+  and the live view, not the rest of the API.
+- The password (at least 8 characters) is stored hashed (PBKDF2-SHA256,
+  600,000 iterations) in `admin.json`, next to `NETVUE_CAMERAS_FILE`.
+  Deleting this file and restarting the bridge resets the account. An
+  unreadable file stops the bridge from starting.
+- Sessions last seven days, 16 at most, and are kept in memory: a restart
+  logs everyone out.
+- The cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` behind an
+  HTTPS proxy (`X-Forwarded-Proto`).
+- A change coming from another site's page is refused (403,
+  `http.CrossOriginProtection` in Go), with or without a token.
+- One password check at a time: the following ones receive 429.
+- Every login, account creation and refusal (wrong password or token, check
+  already running) is logged with the client address, never the password;
+  `X-Forwarded-For` is only copied alongside.
+- Changing the password closes the other sessions.
+- Logged out, the browser no longer has access to the live view (401). With a
+  token, it no longer has access to the rest of the API either.
+- The API always accepts the token: Home Assistant is not affected.
 
-Toutes les caméras se modifient et se suppriment depuis l'interface, quel que
-soit le client qui les a ajoutées. **Modifier** change sur place l'adresse, la
-qualité et le nom affiché (`PATCH`) ; le nom de flux n'y est
-pas modifiable.
+All cameras can be edited and deleted from the interface, whichever client
+added them. **Edit** changes the address, the quality and the display name in
+place (`PATCH`); the stream name cannot be changed there.
 
-**Accès** : par défaut, l'interface n'écoute que la boucle locale, comme
-l'API. Pour l'ouvrir au LAN : `--listen 0.0.0.0:8765` avec le jeton, et un
-proxy TLS entre deux machines ([Réseau et sécurité](./reseau-et-securite.md#interface-web-ouverte-au-lan)).
+**Access**: by default, the interface listens on loopback only, like the API.
+To open it to the LAN: `--listen 0.0.0.0:8765` with the token, and a TLS
+proxy between two machines
+([Network and security](./network-and-security.md#web-interface-open-to-the-lan)).
 
-**Direct** : le FFmpeg de l'image copie le flux RTSP de la boucle locale en
-MP4 fragmenté pour l'élément `<video>`, sans réencodage.
+**Live view**: the image's FFmpeg copies the loopback RTSP stream to
+fragmented MP4 for the `<video>` element, without re-encoding.
 
-- Il se ferme avec la vue, et la vue reprend seule si le flux revient.
-- Il s'arrête aussi si le navigateur ne lit plus pendant 10 s (onglet
-  suspendu), ou si le flux n'envoie plus rien pendant 10 s.
-- Le navigateur doit décoder le H.264 en MP4 fragmenté continu. Chrome, Edge
-  et Firefox sont attendus, mais pas le Chromium libre (sans H.264). Safari et
-  iOS ne sont pas vérifiés : ce flux sans fin, sans requêtes partielles,
-  risque de leur échapper.
+- It closes with the view, and the view resumes by itself if the stream
+  returns.
+- It also stops if the browser stops reading for 10 s (suspended tab), or if
+  the stream sends nothing for 10 s.
+- The browser must decode H.264 in continuous fragmented MP4. Chrome, Edge
+  and Firefox are expected to work, but not open-source Chromium (no H.264).
+  Safari and iOS are not verified: this endless stream, without partial
+  requests, may not work for them.
 
-## Version et contrôle de santé
+## Version and health check
 
-`version` est fixée à la compilation (`X.Y.Z` pour une release, le commit
-pour `edge`, `dev` sinon) et journalisée au démarrage. `revision` (entier,
-`revision` dans `internal/manager/http.go`) augmente de un à chaque version du code du pont
-(fichiers Go hors tests sous `cmd/` et `internal/`), d'elle-même avec le hook
-`pre-commit` (voir [Tests](testing.md#démarrer)) ; Netvue Bridge demande la
-révision avec laquelle il a été écrit (`BRIDGE_REVISION`, égale) et signale un
-pont plus ancien par la réparation **Pont Netvue à mettre à jour**. La CI
-vérifie les deux règles (voir [Tests](testing.md#ce-que-vérifie-la-ci)).
+`version` is set at build time (`X.Y.Z` for a release, the commit for `edge`,
+`dev` otherwise) and logged at startup. `revision` (integer, `revision` in
+`internal/manager/http.go`) increases by one with each version of the bridge
+code (non-test Go files under `cmd/` and `internal/`), by itself with the
+`pre-commit` hook (see [Tests](testing.md#getting-started)); Netvue Bridge asks for
+the revision it was written with (`BRIDGE_REVISION`, equal) and reports an
+older bridge with the repair **Netvue bridge outdated**. CI checks both rules
+(see [Tests](testing.md#what-ci-checks)).
 
-`netvue-bridge healthcheck` interroge `GET /api/v1/status` sur
-`127.0.0.1:8765`, avec le jeton s'il y en a un (3 s au plus) :
-c'est le contrôle de santé de l'image, qui fait remplacer par Swarm un pont
-dont l'API ne répond plus. Si le serveur RTSP s'arrête de lui-même (sa
-bibliothèque l'arrête à la première erreur d'acceptation de connexion),
-`serve` se termine en erreur. La stack relance le pont sans limite de
-tentatives.
+`netvue-bridge healthcheck` queries `GET /api/v1/status` on
+`127.0.0.1:8765`, with the token if there is one (3 s at most): this is the
+image health check, which makes Swarm replace a bridge whose API no longer
+answers. If the RTSP server stops by itself (its library stops it at the
+first connection accept error), `serve` exits with an error. The stack
+restarts the bridge with no limit on attempts.
 
 ## Frigate
 
-Le pont ne connaît pas Frigate : il sert des flux RTSP, que Frigate lit comme
-ceux d'une caméra IP. L'ajout des caméras à Frigate et leurs noms relèvent de
-l'intégration Home Assistant ([frigate.md](frigate.md)). La liaison Frigate du
-pont (0.24, `NETVUE_FRIGATE_URL`) est retirée en 0.25 : la variable n'est
-plus lue, et les champs `frigate`, `frigate_name` et `frigate_key` d'un
-`NETVUE_CAMERAS_FILE` antérieur sont ignorés au chargement, puis effacés au
-prochain enregistrement. Rien n'est retiré de Frigate.
+The bridge does not know Frigate: it serves RTSP streams, which Frigate reads
+like those of an IP camera. Adding the cameras to Frigate and their names are
+handled by the Home Assistant integration ([frigate.md](frigate.md)). The
+bridge's Frigate link (0.24, `NETVUE_FRIGATE_URL`) is removed in 0.25: the
+variable is no longer read, and the `frigate`, `frigate_name` and
+`frigate_key` fields of an earlier `NETVUE_CAMERAS_FILE` are ignored at load,
+then erased at the next save. Nothing is removed from Frigate.
 
-## Serveur RTSP
+## RTSP server
 
-`127.0.0.1:8554` (ou toutes les interfaces avec `--rtsp-listen`), TCP
-seulement, comme une caméra IP :
+`127.0.0.1:8554` (or all interfaces with `--rtsp-listen`), TCP only, like an
+IP camera:
 
-- `/<stream_name>` : H.264 1080p (360p en qualité `sd`), son, et backchannel
-  ONVIF Opus offert aux lecteurs qui le demandent (seulement si la caméra a
-  du son) ;
-- `/<stream_name>_sd` : H.264 360p, vidéo seule ; en qualité `sd`, le même
-  flux que `/<stream_name>` (une seule session caméra) ;
-- 404 pour un chemin inconnu ; aucune publication acceptée.
+- `/<stream_name>`: H.264 1080p (360p in `sd` quality), sound, and an ONVIF
+  Opus backchannel offered to players that ask for it (only if the camera has
+  sound);
+- `/<stream_name>_sd`: H.264 360p, video only; in `sd` quality, the same
+  stream as `/<stream_name>` (a single camera session);
+- 404 for an unknown path; no publication accepted.
 
-Au démarrage, le pont attend jusqu'à 30 s que le port 8554 se libère. Depuis
-0.25.1, chaque réponse 400 (requête RTSP invalide) part après 1 s : un client
-qui se reconnecte aussitôt en boucle, comme go2rtc 1.10.0 dans le cas décrit
-dans [Compatibilité](./compatibility.md#relais), est ralenti à une tentative
-par seconde.
+At startup, the bridge waits up to 30 s for port 8554 to be released. Since
+0.25.1, each 400 response (invalid RTSP request) is sent after 1 s: a client
+that reconnects immediately in a loop, such as go2rtc 1.10.0 in the case
+described in [Compatibility](./compatibility.md#relays), is slowed to one
+attempt per second.
 
-## Diagnostics et journaux
+## Diagnostics and logs
 
-Les erreurs distinguent protocole, trame média, traitement H.264, connexion et
-publication, avec une étape et une raison prédéfinies. Chaque nouvel essai
-récupérable est précédé d'un avertissement indiquant le délai. Une erreur
-fatale (protocole, trame, login refusé) termine le superviseur de la session,
-sans les essais rapides : la caméra passe en `failed` (`health.state` =
-`unavailable`). En `serve`, le gestionnaire la relance une fois par minute,
-sans limite, car la cause peut disparaître (limite de sessions, application
-Netvue ouverte) ; `run` et `test` s'arrêtent
-([détail](./netvue-connections-and-reconnection.md#reconnexion)). Les journaux ne contiennent ni données
-brutes, ni clé caméra, ni erreur système reçue ; ils contiennent l'IPv4 des
-caméras.
+Errors distinguish protocol, media frame, H.264 processing, connection and
+publication, with a predefined step and reason. Each new recoverable attempt
+is preceded by a warning giving the delay. A fatal error (protocol, frame,
+login refused) ends the session supervisor, without the quick retries: the
+camera goes to `failed` (`health.state` = `unavailable`). In `serve`, the
+manager restarts it once a minute, with no limit, because the cause may go
+away (session limit, Netvue app open); `run` and `test` stop
+([details](./netvue-connections-and-reconnection.md#reconnection)). Logs
+contain no raw data, no camera key and no received system error; they do
+contain the cameras' IPv4 addresses.
 
-Une erreur signalée par la caméra (`A=11`) en réponse à la demande LIVE
-arrête aussitôt la session, sans attendre l'échéance de démarrage, avec le
-diagnostic `Camera reported an error [LIVE response]` suivi du code nommé
-(par exemple `camera session limit reached (SESSIONS_LIMIT_EXCESS)`) ; elle
-reste réessayée comme une coupure. Une `A=11` reçue pendant un LIVE établi
-est ignorée.
+An error reported by the camera (`A=11`) in reply to the LIVE request stops
+the session immediately, without waiting for the startup deadline, with the
+diagnostic `Camera reported an error [LIVE response]` followed by the named
+code (for example `camera session limit reached (SESSIONS_LIMIT_EXCESS)`); it
+is still retried like a drop. An `A=11` received during an established LIVE
+is ignored.
 
-Les messages d'une session portent `camera` (IPv4) et `stream` (chemin RTSP,
-`/<stream_name>` ou `/<stream_name>_sd`). Chaque connexion journalise sa
-première image publiée (`Netvue camera stream published`, avec la
-résolution) : une reprise après des essais en échec y est visible.
+A session's messages carry `camera` (IPv4) and `stream` (RTSP path,
+`/<stream_name>` or `/<stream_name>_sd`). Each connection logs its first
+published frame (`Netvue camera stream published`, with the resolution): a
+recovery after failed attempts is visible there.
 
-## Limites vidéo
+## Video limits
 
-- Démarrage après SPS, PPS et IDR. Le SPS est vérifié avant et après
-  recadrage, avec calculs bornés. En cas de changement de paramètres, la
-  publication reste ouverte et la vidéo attend l'IDR suivant avec les
-  nouveaux SPS/PPS ; l'audio continue. Plusieurs SPS/PPS contradictoires dans
-  une même unité d'accès sont rejetés. Validé synthétiquement avec FFmpeg et
-  lors d'un changement réel 640×360 → 1920×1080 (alors via MediaMTX).
-- Annex B, SPS et limites de résolution sont vérifiés ; les images ne sont pas
-  décodées en production. B-frames et fragments répartis sur plusieurs
-  paquets restent non vérifiés.
-- L'horloge RTP accepte le wrap naturel 32 bits. Timestamp dupliqué, retour
-  arrière ou saut de plus de 10 s : incrément de 1 ms (90 ticks), sans
-  inférer la cadence. Cela garantit l'ordre de sortie, pas la continuité
-  temporelle réelle. Un DTS non monotone signalé par FFmpeg lors du changement
-  de résolution réel reste d'origine inconnue.
-- La stabilité prolongée et la compatibilité d'autres modèles ne sont pas
-  établies par les tests synthétiques.
+- Start after SPS, PPS and IDR. The SPS is checked before and after cropping,
+  with bounded calculations. On a parameter change, the publication stays
+  open and the video waits for the next IDR with the new SPS/PPS; audio
+  continues. Several contradictory SPS/PPS in one access unit are rejected.
+  Validated synthetically with FFmpeg and during a real change from 640×360
+  to 1920×1080 (then through MediaMTX).
+- Annex B, SPS and resolution limits are checked; frames are not decoded in
+  production. B-frames and fragments spread over several packets remain
+  unverified.
+- The RTP clock accepts the natural 32-bit wrap. Duplicate timestamp,
+  backward step or jump of more than 10 s: increment of 1 ms (90 ticks),
+  without inferring the frame rate. This guarantees output order, not real
+  temporal continuity. A non-monotonic DTS reported by FFmpeg during the real
+  resolution change remains of unknown origin.
+- Long-term stability and compatibility with other models are not
+  established by synthetic tests.
 
-## Voir aussi
+## See also
 
-- [Fonctionnement](./fonctionnement.md)
-- [Réseau et sécurité](./reseau-et-securite.md)
-- [Connexions et reconnexions](./netvue-connections-and-reconnection.md)
-- [Protocole LAN Netvue](./netvue-protocol.md)
-- [Tests et développement](./testing.md)
+- [How it works](./how-it-works.md)
+- [Network and security](./network-and-security.md)
+- [Connections and reconnections](./netvue-connections-and-reconnection.md)
+- [Netvue LAN protocol](./netvue-protocol.md)
+- [Tests and development](./testing.md)

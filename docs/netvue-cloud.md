@@ -1,128 +1,129 @@
-# Cloud Netvue et mise en service : spécification pour se passer de l'application
+# Netvue cloud and commissioning: specification for doing without the application
 
-Ce document répond à [#58](https://github.com/mtx26/netvue-bridge/issues/58).
-Il décrit ce que fait l'application Android Netvue 5.27.0 pour mettre en
-service une caméra, la lier au compte, la régler et la maintenir, avec assez
-de détails pour le refaire dans le pont ou dans Home Assistant. Le LAN est
-décrit dans [le protocole](./netvue-protocol.md) et
-[les commandes](./netvue-commands.md).
+This document answers [#58](https://github.com/mtx26/netvue-bridge/issues/58).
+It describes what the Netvue Android application 5.27.0 does to commission a
+camera, bind it to the account, configure it and maintain it, in enough detail
+to redo it in the bridge or in Home Assistant. The LAN is described in
+[the protocol](./netvue-protocol.md) and
+[the commands](./netvue-commands.md).
 
-**Niveau de preuve.** Tout vient de l'analyse statique de l'APK, décompilée
-par jadx le 15/12 : **APK** dans les tableaux, sauf mention **Réel**
-(observé sur les caméras ou le compte du propriétaire), **Indice** (nom
-sans appelant) ou **Hypothèse**. L'essai 1 du 15/12 (lecture seule, voir la
-fin) a confirmé la connexion, la signature, la liste, le STS et la lecture
-du shadow. Les valeurs secrètes intégrées à l'APK
-(identifiant d'application, clé SmartLink) ne sont pas recopiées ici.
+**Level of evidence.** Everything comes from the static analysis of the APK,
+decompiled by jadx on 2026-12-15: **APK** in the tables, unless marked **Real**
+(observed on the owner's cameras or account), **Hint** (name with no caller)
+or **Hypothesis**. Test 1 of 2026-12-15 (read-only, see the end) confirmed the
+login, the signature, the list, the STS and the shadow read. The secret values
+embedded in the APK (application identifier, SmartLink key) are not copied
+here.
 
-## Qui fait quoi
+## Who does what
 
-Nos Vigil annoncent `clientVersion` 104 dans la découverte (`P[7]`, Réel).
-Toute caméra à 100 ou plus est « IoT » pour l'application : elle la règle
-par AWS IoT, jamais par `Q6`/`Q7` (qui ne répondent d'ailleurs pas, Réel).
-L'aiguillage est `NvCameraControlServiceFactory.createService` : IoT →
-`NvCameraIoTControlService` (cloud), sinon `NvCameraLiveControlService`
-(LAN, dont redémarrage, firmware et formatage lèvent « Only for IoT
-device! »). Aucun autre chemin local n'existe pour une caméra installée :
-mode point d'accès, BLE (classes AddX) et SmartLink ne servent qu'à la mise
-en service, et les bibliothèques natives ne portent que les médias (APK).
+Our Vigil units report `clientVersion` 104 in discovery (`P[7]`, Real).
+Any camera at 100 or more is "IoT" for the application: it configures it
+through AWS IoT, never through `Q6`/`Q7` (which do not answer anyway, Real).
+The dispatch is `NvCameraControlServiceFactory.createService`: IoT →
+`NvCameraIoTControlService` (cloud), otherwise `NvCameraLiveControlService`
+(LAN, where reboot, firmware and formatting throw "Only for IoT
+device!"). No other local path exists for an installed camera: access point
+mode, BLE (AddX classes) and SmartLink are used only for commissioning, and
+the native libraries carry only the media (APK).
 
-| Besoin | Chemin | Sans cloud ? |
+| Need | Path | Without cloud? |
 |---|---|---|
-| Wi-Fi d'une caméra neuve | QR affiché par le téléphone (SmartLink en parallèle) | Oui |
-| Liaison au compte, renommage, déliaison | REST | Non |
-| Direct, son, micro | LAN (`Q1`, `Q3`, `Q5`) | Oui (le pont le fait) |
-| Réglages (retournement, vision nocturne, voyant, bip, volume, codec, plages de veille, détection) | Shadow AWS IoT | Non |
-| Veille, lumière, exposition, redémarrage, firmware, formatage SD, liste et changement de Wi-Fi | Commande MQTT AWS IoT | Non |
-| Fuseau horaire | REST | Non |
-| Réinitialisation d'usine | Bouton de la caméra (Indice) | Oui |
+| Wi-Fi of a new camera | QR displayed by the phone (SmartLink in parallel) | Yes |
+| Binding to the account, rename, unbinding | REST | No |
+| Live view, sound, microphone | LAN (`Q1`, `Q3`, `Q5`) | Yes (the bridge does it) |
+| Settings (flip, night vision, status light, beep, volume, codec, sleep ranges, detection) | AWS IoT shadow | No |
+| Sleep, light, exposure, reboot, firmware, SD formatting, Wi-Fi list and change | AWS IoT MQTT command | No |
+| Time zone | REST | No |
+| Factory reset | Camera button (Hint) | Yes |
 
-## Mise en service d'une Vigil
+## Commissioning a Vigil
 
-Parcours décrit par l'asset `assets/ui/models/Netvue_Vigil.json` :
+Flow described by the asset `assets/ui/models/Netvue_Vigil.json`:
 
-1. **Numéro de série** : QR de l'étiquette, 16 chiffres (`^\d{16}$`), les
-   4 premiers donnent le modèle.
-2. **Adresses MAC** : `GET {api2}/devices/{sn}/mac`, affichage seulement ;
-   un échec ne bloque pas.
-3. **Filaire** : l'application vérifie seulement le Wi-Fi du téléphone, puis
-   passe à la découverte. Pas de QR ni de mot de passe.
-4. **Wi-Fi** : bouton Wi-Fi de la caméra (voyant vert clignotant), puis le
-   téléphone affiche un QR UTF-8, marge 0 :
+1. **Serial number**: QR on the label, 16 digits (`^\d{16}$`), the first 4
+   give the model.
+2. **MAC addresses**: `GET {api2}/devices/{sn}/mac`, display only; a failure
+   does not block.
+3. **Wired**: the application only checks the phone's Wi-Fi, then moves on to
+   discovery. No QR and no password.
+4. **Wi-Fi**: camera Wi-Fi button (flashing green light), then the phone
+   displays a UTF-8 QR, margin 0:
 
    ```
-   SSID\nMOTDEPASSE\nLANGUE\n
+   SSID\nPASSWORD\nLANGUAGE\n
    ```
 
-   `LANGUE` ∈ {en, zh, de, es, fr, it, ja, pt, ru}, sinon vide ; pas d'espace
-   dans le mot de passe ; 5 GHz refusé si le modèle ne le gère pas. La caméra
-   annonce « ding-dong » quand elle l'a lu. Aucun jeton ni identifiant de
-   compte n'y figure : **le Wi-Fi se fait sans cloud**.
-5. **Découverte LAN** : `Q8` en broadcast `255.255.255.255:36868`, un paquet
-   par seconde, jusqu'à la réponse dont `P[0]` est le numéro de série
-   (120 s en Wi-Fi, 60 s en filaire). L'application garde `ip:port`,
-   `offlineToken` (`P[8]`) et le SSID (`P[5][4]`).
-6. **Liaison** (`DeviceBindingTask`), 120 s au plus :
-   - `POST {local}/v1/device/0/v2`, corps
-     `{"serialNumber","name","token","key"}` :
-     - `token` = `token1(offlineToken)`, fonction native, `null` si
-       `offlineToken` n'a pas 8 caractères. Une version Java de la même
-       dérivation existe : `hh` = heures depuis l'époque Unix sur 6 chiffres
-       hexadécimaux, `token = hh + offlineToken[0:4] +
-       hex(HMAC(clé=hh, offlineToken))[0:4]` (14 caractères) ;
-       l'équivalence des deux est une Hypothèse ;
-     - `key` = `MD5(SSID + "ip:port")`, jeton d'enregistrement, pas la clé
-       locale ;
-   - erreurs : réseau, 3 essais à 2 s ; `ret=28` (déjà à ce compte) : relire
-     la liste ; `ret=12` (autre compte) : abandon ;
-   - repli si la réponse est vide : `GET {wep}/v1/device/open/v2?serialNumber=`
-     toutes les 3 s jusqu'à `online`, puis `POST {wep}/v1/device/0` avec
-     `{platform, serialNumber, key}` (lecture du décompilé incertaine) ;
-   - succès : `POST /v1/device/{sn}/timezone`
-     `{timezoneName, timezone = décalage en heures × 100}`, échec ignoré.
-7. **Nom** : `PUT {wep}/v1/device/{deviceID}` `{"name"}`.
+   `LANGUAGE` ∈ {en, zh, de, es, fr, it, ja, pt, ru}, otherwise empty; no
+   space in the password; 5 GHz refused if the model does not support it. The
+   camera announces "ding-dong" when it has read it. No token or account
+   identifier appears in it: **Wi-Fi setup works without the cloud**.
+5. **LAN discovery**: `Q8` in broadcast `255.255.255.255:36868`, one packet
+   per second, until the reply whose `P[0]` is the serial number (120 s on
+   Wi-Fi, 60 s wired). The application keeps `ip:port`, `offlineToken`
+   (`P[8]`) and the SSID (`P[5][4]`).
+6. **Binding** (`DeviceBindingTask`), 120 s at most:
+   - `POST {local}/v1/device/0/v2`, body
+     `{"serialNumber","name","token","key"}`:
+     - `token` = `token1(offlineToken)`, native function, `null` if
+       `offlineToken` is not 8 characters long. A Java version of the same
+       derivation exists: `hh` = hours since the Unix epoch on 6 hexadecimal
+       digits, `token = hh + offlineToken[0:4] +
+       hex(HMAC(key=hh, offlineToken))[0:4]` (14 characters); the equivalence
+       of the two is a Hypothesis;
+     - `key` = `MD5(SSID + "ip:port")`, registration token, not the local
+       key;
+   - errors: network, 3 attempts at 2 s; `ret=28` (already on this account):
+     read the list again; `ret=12` (other account): give up;
+   - fallback if the reply is empty: `GET {wep}/v1/device/open/v2?serialNumber=`
+     every 3 s until `online`, then `POST {wep}/v1/device/0` with
+     `{platform, serialNumber, key}` (reading of the decompiled code is
+     uncertain);
+   - success: `POST /v1/device/{sn}/timezone`
+     `{timezoneName, timezone = offset in hours × 100}`, failure ignored.
+7. **Name**: `PUT {wep}/v1/device/{deviceID}` `{"name"}`.
 
-**SmartLink** (Elian MediaTek, `libelianjni.so` 5.1.1) tourne tant que le
-QR est affiché : UDP port 8888, données chiffrées en AES-128 ECB avec une
-clé fixe intégrée, codées dans les adresses multicast `234.x.y.z` (V1, V2)
-ou dans la longueur des datagrammes en broadcast (non décodé). Inutile pour
-la Vigil, qui lit le QR ; on ne sait pas si son firmware l'écoute.
+**SmartLink** (Elian MediaTek, `libelianjni.so` 5.1.1) runs as long as the QR
+is displayed: UDP port 8888, data encrypted with AES-128 ECB using a fixed
+embedded key, encoded in the multicast addresses `234.x.y.z` (V1, V2) or in
+the length of broadcast datagrams (not decoded). Useless for the Vigil, which
+reads the QR; it is not known whether its firmware listens to it.
 
-**Clé locale** (`P[4]` de la découverte) : la caméra l'annonce ; le client la
-renvoie en `P[0]` du login `Q1`. L'application la lit aussi dans le shadow
-(`reported.localKey`) et, en repli, dans le champ `KEY` de l'ancienne liste REST (absent de `devices/v3`, Réel).
-Elle ne la fournit jamais à la caméra ; son origine, sa stabilité et sa
-présence sur une caméra jamais liée sont inconnues. L'APK accepte une clé
-vide, le pont la refuse.
+**Local key** (`P[4]` of discovery): the camera announces it; the client sends
+it back in `P[0]` of the `Q1` login. The application also reads it from the
+shadow (`reported.localKey`) and, as a fallback, from the `KEY` field of the
+old REST list (absent from `devices/v3`, Real).
+It never provides it to the camera; its origin, its stability and its
+presence on a camera that was never bound are unknown. The APK accepts an
+empty key, the bridge refuses it.
 
-## API REST
+## REST API
 
-Hôtes de production (défauts de `EndpointPreferences`, remplacés par le
-manifeste) :
+Production hosts (defaults of `EndpointPreferences`, overridden by the
+manifest):
 
-| Service | Hôte | Usage |
+| Service | Host | Usage |
 |---|---|---|
-| `local` | `https://localweb.nvts.co` | `/v1/...` : liste, STS, liaison, jeton |
-| `api2` | `https://api2.nvts.co` | connexion, MAC, réglages d'alertes |
+| `local` | `https://localweb.nvts.co` | `/v1/...`: list, STS, binding, token |
+| `api2` | `https://api2.nvts.co` | login, MAC, alert settings |
 
-`{wep}` est le `webEndpoint` de la caméra (champ de la liste), `local` par
-défaut. Corps JSON, champs `null` omis ; 30 s de délai, 60 s pour la liste
-et la liaison.
+`{wep}` is the camera's `webEndpoint` (list field), `local` by default. JSON
+body, `null` fields omitted; 30 s timeout, 60 s for the list and the binding.
 
-**En-têtes** de chaque requête :
+**Headers** of every request:
 
-| En-tête | Valeur |
+| Header | Value |
 |---|---|
-| `x-nvs-ucid` | Identifiant de l'application (méta-donnée `UNIQUE_CLIENT_APP_ID` du manifeste), le même pour toutes les installations |
-| `x-nvs-udid` | Identifiant d'installation : MD5 hexadécimal de `ucid\|android_id\|empreinte`, stable ; un UDID aléatoire de 32 caractères hexadécimaux est accepté (Réel) |
-| `x-nvs-uuid` | UUID aléatoire par requête |
-| `x-nvs-time` | Heure en ms, recalée sur le serveur après `ret=84` |
+| `x-nvs-ucid` | Application identifier (manifest metadata `UNIQUE_CLIENT_APP_ID`), the same for all installations |
+| `x-nvs-udid` | Installation identifier: hexadecimal MD5 of `ucid\|android_id\|fingerprint`, stable; a random UDID of 32 hexadecimal characters is accepted (Real) |
+| `x-nvs-uuid` | Random UUID per request |
+| `x-nvs-time` | Time in ms, resynchronized with the server after `ret=84` |
 | `x-nvs-version` | `{"signature":2}` |
-| `x-nvs-userid`, `x-nvs-signature` | Requêtes authentifiées |
+| `x-nvs-userid`, `x-nvs-signature` | Authenticated requests |
 | `Content-Type`, `Accept` | `application/json` |
 
-**Signature** : `H(msg, clé)` = HMAC-SHA256 rendu en hexadécimal minuscule ;
-la clé de l'étape suivante est cette chaîne hexadécimale.
+**Signature**: `H(msg, key)` = HMAC-SHA256 rendered as lowercase hexadecimal;
+the key of the next step is that hexadecimal string.
 
 ```
 k1 = H(ucid, "nvs1" + token)
@@ -132,119 +133,118 @@ k4 = H(x-nvs-time, k3)
 x-nvs-signature = H("nvs1_request", k4)
 ```
 
-Ni la méthode, ni le chemin, ni le corps ne sont signés ; le secret est le
-`token` de l'utilisateur : aucun secret d'application.
+Neither the method, nor the path, nor the body is signed; the secret is the
+user's `token`: no application secret.
 
-**Connexion** : `POST {api2}/users/login`, non signée, corps
-`{"username": e-mail, "password": MD5 hexadécimal du mot de passe}` ;
-réponse `userId`, `token`, `refreshToken`, `region`, `localEndpoint` (Réel :
-`region` `eu-central-1`, `localEndpoint` `https://eu-central-1-localweb.nvts.co` ;
-liste et STS répondent sur ce dernier comme sur `local`). Cette
-empreinte vaut le mot de passe : la garder dans un secret Docker.
+**Login**: `POST {api2}/users/login`, unsigned, body
+`{"username": e-mail, "password": hexadecimal MD5 of the password}`;
+reply `userId`, `token`, `refreshToken`, `region`, `localEndpoint` (Real:
+`region` `eu-central-1`, `localEndpoint` `https://eu-central-1-localweb.nvts.co`;
+list and STS answer on the latter as on `local`). This hash is equivalent to
+the password: keep it in a Docker secret.
 
-**Erreurs** : corps `{"ret", "msg"}` hors HTTP 200/204 :
+**Errors**: body `{"ret", "msg"}` other than HTTP 200/204:
 
-| `ret` | Sens | Action de l'application |
+| `ret` | Meaning | Application action |
 |---|---|---|
-| 84 | Heure invalide (`msg` = `{"time": ms}`) | Recaler l'heure, rejouer une fois |
-| 73, 113 | Signature invalide, jeton expiré | `POST {local}/v1/auth/refreshtoken` `{"token","refreshToken"}`, signé par l'ancien jeton, puis rejouer |
-| 117, 118, 128 | Jeton de rafraîchissement invalide | Nouvelle connexion |
-| 12, 13, 14, 18, 28 | Caméra à un autre compte, inexistante, pas au compte, hors ligne, déjà au compte | — |
+| 84 | Invalid time (`msg` = `{"time": ms}`) | Resynchronize the time, replay once |
+| 73, 113 | Invalid signature, expired token | `POST {local}/v1/auth/refreshtoken` `{"token","refreshToken"}`, signed with the old token, then replay |
+| 117, 118, 128 | Invalid refresh token | New login |
+| 12, 13, 14, 18, 28 | Camera on another account, nonexistent, not on the account, offline, already on the account | — |
 
-**Opérations** (signées) :
+**Operations** (signed):
 
-| Opération | Requête | Réponse |
+| Operation | Request | Reply |
 |---|---|---|
-| Liste des caméras | `GET {local}/v1/devices/v3?type=all` | `{"devices":[…]}` (Réel, objet `NVDevice`) : `serialNumber`, `deviceID`, `deviceName`, `groupId`, `iotRegion`, `iotEndpoint`, `onIot`, `ownerID`, `ownerName`, `ownerEmail`, `webEndpoint`, `region`, `timezone`, `currentFirmware`, `newestFirmware` (entiers en texte), `ability` (JSON `{"CN","CN2","VI"}`), `productCode`, `libVersion`, `enabled`, `rtsaAvailable`, `onAddx`, compartiments S3. Ni `clientVersion` ni clé locale |
-| Identifiants AWS | `GET {local}/v1/sts/client?groupId={groupId}&area={global\|cn}&type={1 propriétaire, 2 partage}` | `accessKeyId`, `secretAccessKey`, `sessionToken`, `expireTime` (durée en s, Réel : 3600) ; renouveler quand il reste moins de `min(20 %, 10 min)` |
-| Fuseau horaire | `GET`/`POST {wep}/v1/device/{DSN}/timezone` | `{timezoneName, timezone}` |
-| Renommage | `PUT {wep}/v1/device/{deviceID}` | `{"name"}` |
-| Déliaison | `DELETE {wep}/v1/device/{deviceID}?type=owned` | — |
-| Réglages d'alertes cloud | `GET`/`PUT {api2}/devices/{sn}/settings` | `motion.cooldownInS`, `push.*` (noms : Hypothèse forte) |
+| Camera list | `GET {local}/v1/devices/v3?type=all` | `{"devices":[…]}` (Real, `NVDevice` object): `serialNumber`, `deviceID`, `deviceName`, `groupId`, `iotRegion`, `iotEndpoint`, `onIot`, `ownerID`, `ownerName`, `ownerEmail`, `webEndpoint`, `region`, `timezone`, `currentFirmware`, `newestFirmware` (integers as text), `ability` (JSON `{"CN","CN2","VI"}`), `productCode`, `libVersion`, `enabled`, `rtsaAvailable`, `onAddx`, S3 buckets. Neither `clientVersion` nor local key |
+| AWS credentials | `GET {local}/v1/sts/client?groupId={groupId}&area={global\|cn}&type={1 owner, 2 share}` | `accessKeyId`, `secretAccessKey`, `sessionToken`, `expireTime` (duration in s, Real: 3600); renew when less than `min(20%, 10 min)` remains |
+| Time zone | `GET`/`POST {wep}/v1/device/{DSN}/timezone` | `{timezoneName, timezone}` |
+| Rename | `PUT {wep}/v1/device/{deviceID}` | `{"name"}` |
+| Unbinding | `DELETE {wep}/v1/device/{deviceID}?type=owned` | — |
+| Cloud alert settings | `GET`/`PUT {api2}/devices/{sn}/settings` | `motion.cooldownInS`, `push.*` (names: strong Hypothesis) |
 
 ## AWS IoT
 
-Les identifiants STS signent en SigV4 (service `iotdata`, région
-`iotRegion`) deux canaux de l'API AWS standard, sans certificat ni code
-natif : les bibliothèques AWS officielles suffisent.
+The STS credentials sign with SigV4 (service `iotdata`, region `iotRegion`)
+two channels of the standard AWS API, with no certificate or native code: the
+official AWS libraries are enough.
 
-**Shadow** (sans nom) : `GET` et `POST https://{iotEndpoint}/things/{DSN}/shadow`, `{DSN}` étant le `serialNumber` de la liste.
+**Shadow** (unnamed): `GET` and `POST https://{iotEndpoint}/things/{DSN}/shadow`, `{DSN}` being the `serialNumber` from the list.
 
-- Lecture (Réel, compte partagé, STS de type 2 ; le type 1 répond 403
-  `ForbiddenException` à un compte non propriétaire) : `state.reported` est l'état ; l'application affiche `desired`
-  s'il existe, sinon `reported`.
-- Écriture : `{"state":{"desired":{…}}}` ; le succès est le HTTP 200, la
-  caméra applique ensuite et met `reported` à jour (délai inconnu).
-- Énumérations écrites par leur rang, objets `speaker`, `video`, `time`
-  aplatis à la racine (`speakerVolume`, pas `speaker.volume`).
+- Read (Real, shared account, STS type 2; type 1 answers 403
+  `ForbiddenException` to a non-owner account): `state.reported` is the state; the application displays `desired`
+  if it exists, otherwise `reported`.
+- Write: `{"state":{"desired":{…}}}`; success is HTTP 200, the camera then
+  applies it and updates `reported` (delay unknown).
+- Enumerations are written by their rank, `speaker`, `video`, `time` objects
+  flattened at the root (`speakerVolume`, not `speaker.volume`).
 
-| Clé | Type | Sens | Écrite par l'application |
+| Key | Type | Meaning | Written by the application |
 |---|---|---|---|
-| `flip` | bool | Retournement (fausse les zones de Frigate) | Oui |
-| `nightVisionMode` | int | 0 auto, 1 toujours, 2 jamais | Oui |
-| `statusLight` | bool | Voyant | Oui |
-| `startUpTone` | bool | Bip de démarrage | Oui |
-| `ldc` | bool | Correction de distorsion | Oui |
-| `speakerVolume` | int | Volume (bornes inconnues) | Oui |
-| `vcodec` | int | 1 H.265, sinon H.264 (**H.265 casse le pont** ; Réel : 0, `reported` seulement) | Oui |
-| `sleepTimer`, `switchTimer` | chaîne | Plages : enregistrements de 8 chiffres hexadécimaux | Oui |
-| `motion{…}`, `soundDetect{…}`, `lightTimer{…}`, `chime{…}` | objet | Détection et accessoires du cloud | Oui |
-| `sleep`, `light` | bool | État des commandes | Non |
-| `extStorage{status,totalSize,freeSize,recordedSize}` | objet | Carte SD : 0 absente, 1 normale, 2 échec de montage, 3 à 5 formatage | Non |
-| `netStatus{wifiSsid,wifiIp,wifiSignalStrength,…}` | objet | Réseau | Non |
-| `romVersion`, `upgradeState` | chaîne, int | Firmware ; 0 rien, 1 téléchargement, 2 et 4 redémarrage, 3 mise à jour, 5 vérification, 6 redémarrage final, −1 échec | Non |
-| `localKey` | chaîne | Clé locale (secret) | Non |
-| `connected`, `lightBrightness`, `gitSha`, `libVersion`, `extStorageAvailable` | — | Vus en réel, sens non analysé | — |
-| `ability`, `protocolVersion` | objet | Capacités, version | Non |
+| `flip` | bool | Flip (skews Frigate zones) | Yes |
+| `nightVisionMode` | int | 0 auto, 1 always, 2 never | Yes |
+| `statusLight` | bool | Status light | Yes |
+| `startUpTone` | bool | Startup beep | Yes |
+| `ldc` | bool | Distortion correction | Yes |
+| `speakerVolume` | int | Volume (bounds unknown) | Yes |
+| `vcodec` | int | 1 H.265, otherwise H.264 (**H.265 breaks the bridge**; Real: 0, `reported` only) | Yes |
+| `sleepTimer`, `switchTimer` | string | Ranges: records of 8 hexadecimal digits | Yes |
+| `motion{…}`, `soundDetect{…}`, `lightTimer{…}`, `chime{…}` | object | Cloud detection and accessories | Yes |
+| `sleep`, `light` | bool | Command state | No |
+| `extStorage{status,totalSize,freeSize,recordedSize}` | object | SD card: 0 absent, 1 normal, 2 mount failure, 3 to 5 formatting | No |
+| `netStatus{wifiSsid,wifiIp,wifiSignalStrength,…}` | object | Network | No |
+| `romVersion`, `upgradeState` | string, int | Firmware; 0 nothing, 1 download, 2 and 4 reboot, 3 update, 5 verification, 6 final reboot, −1 failure | No |
+| `localKey` | string | Local key (secret) | No |
+| `connected`, `lightBrightness`, `gitSha`, `libVersion`, `extStorageAvailable` | — | Seen on real cameras, meaning not analyzed | — |
+| `ability`, `protocolVersion` | object | Capabilities, version | No |
 
-**MQTT** : `wss://{iotEndpoint}:443/mqtt` présigné SigV4, MQTT 3.1.1, client
-id `{username}:NNNNNNNN`, keepalive 300 s, session propre ; STS de type 1
-(propriétaire) ou 2 (partage), comme le shadow.
-Abonnements `cs/{username}/#` et `cd/{username}/#` (pushes du shadow,
-réponses, erreurs `{"ret","message"}`). Commandes en QoS 0, enveloppe :
+**MQTT**: `wss://{iotEndpoint}:443/mqtt` presigned with SigV4, MQTT 3.1.1,
+client id `{username}:NNNNNNNN`, keepalive 300 s, clean session; STS type 1
+(owner) or 2 (share), like the shadow.
+Subscriptions `cs/{username}/#` and `cd/{username}/#` (shadow pushes,
+replies, errors `{"ret","message"}`). Commands at QoS 0, envelope:
 
 ```json
 {"clientId":"…","messageId":"<uuid>","replyTo":"","version":"1",
  "payload":{"token":"<localKey>", …}}
 ```
 
-| Topic (`clientVersion` ≥ 102) | `payload` en plus de `token` | Réponse |
+| Topic (`clientVersion` ≥ 102) | `payload` in addition to `token` | Reply |
 |---|---|---|
-| `dc/{DSN}/control` | `sleep`, `light`, `exposure{x,y}` ou `wifi{ssid,pwd}` (mot de passe en clair) | Aucune ; l'état revient par le shadow |
-| `dc/{DSN}/reboot` | `username` | Aucune |
-| `dc/{DSN}/sysupgrade` | `username` | `cd/{username}/sysupgrade/…` (15 s), puis `upgradeState` |
+| `dc/{DSN}/control` | `sleep`, `light`, `exposure{x,y}` or `wifi{ssid,pwd}` (clear-text password) | None; the state comes back through the shadow |
+| `dc/{DSN}/reboot` | `username` | None |
+| `dc/{DSN}/sysupgrade` | `username` | `cd/{username}/sysupgrade/…` (15 s), then `upgradeState` |
 | `dc/{DSN}/extformat` | `username` | `extStorage.status` |
 | `dc/{DSN}/wifilist` | `username` | `cd/{username}/wifilist/…` (15 s) |
 
-Reboot, firmware et formatage sont réservés au propriétaire par
-l'application ; ce qu'impose en plus la politique IAM du STS est inconnu.
+Reboot, firmware and formatting are reserved to the owner by the application;
+what the STS IAM policy imposes on top of that is unknown.
 
-## Inconnus
+## Unknowns
 
-- Écriture du shadow et commandes MQTT avec un compte partagé : la
-  politique du STS de type 2 les permet-elle ? (Réel, essai 1 : la lecture
-  oui ; `desired` contient `connected`, `flip`, `motion`, `nightVisionMode`,
-  `sleepTimer`, `speakerVolume`, `startUpTone`, `statusLight`.)
-- Un login depuis le pont déconnecte-t-il le téléphone ? (aucune
-  vérification par e-mail demandée à l'essai 1)
-- Égalité de `reported.localKey` et de `P[4]`.
-- Délai d'application d'un `desired`, effacement de `desired` par la caméra.
-- Caméra jamais liée : a-t-elle une clé locale, fonctionne-t-elle en LAN ?
-- SmartLink en broadcast, `Q9` sur UDP 36869 (récepteur jamais lancé par
-  l'application).
+- Shadow write and MQTT commands with a shared account: does the type 2 STS
+  policy allow them? (Real, test 1: the read does; `desired` contains
+  `connected`, `flip`, `motion`, `nightVisionMode`, `sleepTimer`,
+  `speakerVolume`, `startUpTone`, `statusLight`.)
+- Does a login from the bridge disconnect the phone? (no e-mail verification
+  was requested in test 1)
+- Equality of `reported.localKey` and `P[4]`.
+- Delay before a `desired` is applied, clearing of `desired` by the camera.
+- Camera never bound: does it have a local key, does it work over the LAN?
+- SmartLink in broadcast, `Q9` on UDP 36869 (receiver never started by the
+  application).
 
-## Essais réels proposés
+## Proposed real tests
 
-Chacun demande une autorisation explicite ; aucun secret journalisé.
+Each one requires explicit authorization; no secret is logged.
 
-1. **Lecture seule** (fait le 15/12, quatre passages bornés ; shadow lu au
-   quatrième avec le type 2) : connexion au compte, liste des caméras (relever `CTV`,
-   `onIot`, la présence de `iotEndpoint`), STS du type du compte (1 propriétaire, 2 partage), lecture du shadow
-   d'une caméra (noms de clés et valeurs non sensibles). Aucune écriture.
-2. **Réglage réversible** : `statusLight` inversé dans `desired`, relecture
-   jusqu'à `reported` (30 s au plus) et constat du voyant, puis retour à la
-   valeur initiale. Jamais `vcodec` ni `flip`.
-3. **Écoute MQTT** pendant l'essai 2, 60 s, sans publication.
-4. **Caméra de test réinitialisée** : QR produit localement, puis
-   découverte : clé présente ? login et direct de 20 s ? Elle sortirait du
-   compte Netvue.
+1. **Read-only** (done on 2026-12-15, four bounded passes; shadow read on the
+   fourth with type 2): account login, camera list (note `CTV`,
+   `onIot`, the presence of `iotEndpoint`), STS of the account's type (1 owner, 2 share), read of a camera's shadow
+   (key names and non-sensitive values). No write.
+2. **Reversible setting**: `statusLight` inverted in `desired`, read back
+   until `reported` (30 s at most) and observation of the light, then return
+   to the initial value. Never `vcodec` or `flip`.
+3. **MQTT listening** during test 2, 60 s, no publication.
+4. **Reset test camera**: QR produced locally, then discovery: key present?
+   login and 20 s live view? It would leave the Netvue account.

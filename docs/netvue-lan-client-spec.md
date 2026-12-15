@@ -1,452 +1,452 @@
-# Spécification de reconstruction du client LAN
+# LAN client reconstruction specification
 
-> Référence développeur — voir l'[accueil du wiki](./README.md).
+> Developer reference - see the [wiki home](./README.md).
 
-## Objectif et limites
+## Purpose and limits
 
-Ce document permet de reconstruire un client **LAN classique** capable de
-découvrir une caméra compatible, de s'authentifier, de recevoir vidéo et
-audio et de tenter l'envoi audio. Il décrit les données et le comportement,
-sans reproduire le code de l'application. Ce n'est pas une spécification
-officielle ni une garantie de fonctionnement sur toutes les caméras.
+This document allows a **classic LAN** client to be rebuilt: one able to
+discover a compatible camera, authenticate, receive video and audio, and
+attempt to send audio. It describes the data and the behavior, without
+reproducing the application code. It is not an official specification nor a
+guarantee that it works on all cameras.
 
-L'APK local étudié est Netvue Android 5.27.0, versionCode 121868, SHA-256
+The local APK studied is Netvue Android 5.27.0, versionCode 121868, SHA-256
 `9907dbd62af295dd3bb2b17209edb1f2f87172b749079c27b1d9902ba44ef2be`.
-La décompilation par JADX 1.5.6 comportait 155 erreurs : les conclusions s'appliquent aux chemins
-inspectés, pas nécessairement à toute l'application.
+The JADX 1.5.6 decompilation had 155 errors: the conclusions apply to the
+paths inspected, not necessarily to the whole application.
 
-Niveaux de preuve (définis dans la [page protocole](./netvue-protocol.md)) :
+Levels of evidence (defined in the [protocol page](./netvue-protocol.md)):
 
-- **APK** : comportement du code Android examiné statiquement.
-- **Réel** : observation sur un exemplaire précis, pas une preuve pour tous
-  les modèles.
-- **Go** : choix de l'implémentation actuelle, couverts par des tests locaux ;
-  une limite Go n'est pas forcément une limite imposée par la caméra.
-- **Hypothèse** : interprétation vérifiée ni dans l'APK ni sur caméra.
+- **APK**: behavior of the Android code, examined statically.
+- **Real**: observation on one specific unit, not proof for all models.
+- **Go**: choices of the current implementation, covered by local tests; a
+  Go limit is not necessarily a limit imposed by the camera.
+- **Hypothesis**: interpretation verified neither in the APK nor on a camera.
 
-Cette page est une recette de reconstruction : les messages et leurs preuves
-sont dans la [page protocole](./netvue-protocol.md), les délais du pont dans
-[Connexions et reconnexions](./netvue-connections-and-reconnection.md), le
-détail des analyses dans les
-[phases 40](../findings/phase40-analyse-protocole-lan.md) et
+This page is a reconstruction recipe: the messages and their evidence are in
+the [protocol page](./netvue-protocol.md), the bridge delays in
+[Connections and reconnection](./netvue-connections-and-reconnection.md), and
+the details of the analyses in
+[phase 40](../findings/phase40-analyse-protocole-lan.md) and
 [41](../findings/phase41-detail-protocole-lan.md).
 
-## 1. Architecture et composants
+## 1. Architecture and components
 
-### Chemin étudié
+### Path studied
 
 ```text
-Découverte UDP → adresse, port TCP, clé locale, capacité audio
-  → TCP → authentification → sélection LIVE vidéo/audio
-  → réception multiplexée des commandes et médias
-       ├─ vidéo H.264 → RTP/RTSP → lecteur / Home Assistant
-       └─ audio AAC ou PCM → RTP/RTSP → lecteur
-  ← microphone → encodage AAC → direction audio → médias sur le même TCP
+UDP discovery → address, TCP port, local key, audio capability
+  → TCP → authentication → LIVE video/audio selection
+  → multiplexed reception of commands and media
+       ├─ H.264 video → RTP/RTSP → player / Home Assistant
+       └─ AAC or PCM audio → RTP/RTSP → player
+  ← microphone → AAC encoding → audio direction → media on the same TCP
 ```
 
-Le service Android choisit aussi d'autres branches, notamment CameraII,
-relais TCP et Agora ; elles ne sont pas interchangeables avec ce protocole
-(sélection : `NvCameraServiceCenter.java:340`).
-Il ne faut pas transposer les messages ou en-têtes CameraII ici.
+The Android service also selects other branches, notably CameraII, TCP relay
+and Agora; they are not interchangeable with this protocol (selection:
+`NvCameraServiceCenter.java:340`).
+CameraII messages or headers must not be transposed here.
 
-### Références APK par responsabilité
+### APK references by responsibility
 
-| Responsabilité | Classe ou méthode | Rôle observé |
+| Responsibility | Class or method | Observed role |
 |---|---|---|
-| Découverte | `NvCameraFinder.startSearch` (`NvCameraFinder.java:61`) | Recherche LAN et traitement des réponses. |
-| Connexion | `NvCameraLANService.onCameraServiceStart` (`NvCameraLANService.java:38`) | Obtient l'endpoint de la configuration et lance le connecteur TCP. |
-| Login | `makeLoginUnit` (`NvCameraRequestMaker.java:91`) ; `doLogin` (`NvCameraLANService.java:113`) | Prépare puis envoie la commande locale. |
-| Encadrement | `NetviewPacketHead` ; `NvMINADecoderTCP` | En-tête et décodage TCP. |
-| LIVE | `doSelectChannelAndReadPlugins` (`NvCameraServiceTpl.java:358`) ; `makeSelectChannel` (`NvCameraRequestMaker.java:111`) | Prépare la sélection et des commandes de réglage/lecture de plugins. |
-| Réception | `onCameraPacketReceived` (`NvCameraLANService.java:97`) ; `handleCameraDataPacket` (`NvCameraServiceTpl.java:459`) | Distingue commande et média, puis transmet les trames. |
-| Trames | `NvCameraMediaFrame.decode` (`NvCameraMediaFrame.java:142`) | Interprète type, flags, PTS et charge utile. |
-| Direction audio | `handleCameraSelectedChannels` (`NvCameraServiceTpl.java:532`) | Demande la direction bidirectionnelle après sélection audio. |
-| Microphone | `AndroidAECVoiceService` (`AndroidAECVoiceService.java:321`) ; `NVAudioHandlerV2` (`NVAudioHandlerV2.java:294`) | Capture Android, découpage et encodage AAC natif. |
-| Envoi média | `onAudioRecorded` (`NVCameraPlayerImpl.java:88`) ; `sendMediaFrame` (`NvCameraServiceTpl.java:185`) | Construit une trame AAC et la transmet au service actif. |
-| Arrêt | `stop` (`NvCameraServiceTpl.java:193`) ; `onCameraDisconnected` (`NvCameraLANService.java:109`) | Arrête le service et ferme le connecteur. |
+| Discovery | `NvCameraFinder.startSearch` (`NvCameraFinder.java:61`) | LAN search and processing of the responses. |
+| Connection | `NvCameraLANService.onCameraServiceStart` (`NvCameraLANService.java:38`) | Gets the endpoint from the configuration and starts the TCP connector. |
+| Login | `makeLoginUnit` (`NvCameraRequestMaker.java:91`); `doLogin` (`NvCameraLANService.java:113`) | Prepares then sends the local command. |
+| Framing | `NetviewPacketHead`; `NvMINADecoderTCP` | Header and TCP decoding. |
+| LIVE | `doSelectChannelAndReadPlugins` (`NvCameraServiceTpl.java:358`); `makeSelectChannel` (`NvCameraRequestMaker.java:111`) | Prepares the selection and some setting/plugin-reading commands. |
+| Reception | `onCameraPacketReceived` (`NvCameraLANService.java:97`); `handleCameraDataPacket` (`NvCameraServiceTpl.java:459`) | Tells commands from media, then forwards the frames. |
+| Frames | `NvCameraMediaFrame.decode` (`NvCameraMediaFrame.java:142`) | Interprets type, flags, PTS and payload. |
+| Audio direction | `handleCameraSelectedChannels` (`NvCameraServiceTpl.java:532`) | Requests the bidirectional direction after audio selection. |
+| Microphone | `AndroidAECVoiceService` (`AndroidAECVoiceService.java:321`); `NVAudioHandlerV2` (`NVAudioHandlerV2.java:294`) | Android capture, chunking and native AAC encoding. |
+| Media sending | `onAudioRecorded` (`NVCameraPlayerImpl.java:88`); `sendMediaFrame` (`NvCameraServiceTpl.java:185`) | Builds an AAC frame and passes it to the active service. |
+| Stop | `stop` (`NvCameraServiceTpl.java:193`); `onCameraDisconnected` (`NvCameraLANService.java:109`) | Stops the service and closes the connector. |
 
-Les classes citées viennent de la décompilation locale de l'APK
-(`decompiled/`, non suivie par Git) : ce sont des repères, pas des liens.
-Ce sont des composants Android internes, certains non publics, utilisant
-notamment les classes Android, Apache MINA et des bibliothèques natives.
-Leur présence ne prouve pas qu'on puisse les importer comme un JAR autonome
-dans un programme Go ou Java SE.
+The classes cited come from the local decompilation of the APK
+(`decompiled/`, not tracked by Git): they are landmarks, not links.
+They are internal Android components, some of them non-public, using in
+particular the Android classes, Apache MINA and native libraries.
+Their presence does not prove that they can be imported as a standalone JAR
+into a Go or Java SE program.
 
-## 2. Sécurité et prérequis
+## 2. Security and prerequisites
 
-- Utiliser uniquement une caméra et un réseau pour lesquels on est autorisé.
-  Disposer d'une adresse locale et de la capacité à recevoir la réponse UDP ;
-  la clé locale et le port sont fournis par la découverte ou par une
-  configuration déjà autorisée.
-- Le login LAN observé n'a pas de chiffrement applicatif apparent. La clé peut
-  être visible par un observateur du réseau ; limiter ce transport à un LAN
-  de confiance. Ajouter du TLS seulement si les deux extrémités le prennent en
-  charge : l'imposer unilatéralement casserait l'interopérabilité.
-- Ne pas publier ni journaliser la clé, les identifiants, les JSON bruts de
-  découverte/login, les médias ou les captures. Le `doLogin` Android examiné
-  contient lui-même un appel de journalisation de champs sensibles : le
-  réutiliser directement sans maîtriser ses logs peut exposer des secrets.
-- Ne pas exposer RTSP ou une interface de contrôle sur Internet par défaut.
-  Préférer un réseau isolé et une authentification adaptée au déploiement.
-- Les noms d'utilisateur et adresses dans les exemples suivants sont
-  **fictifs**. Ne pas remplacer ces exemples par des données réelles dans les
-  tests ou dans le dépôt.
+- Use only a camera and a network that you are authorized to use.
+  Have a local address and the ability to receive the UDP response; the local
+  key and the port are provided by discovery or by an already authorized
+  configuration.
+- The observed LAN login has no apparent application-level encryption. The key
+  may be visible to a network observer; limit this transport to a trusted
+  LAN. Add TLS only if both ends support it: imposing it unilaterally would
+  break interoperability.
+- Do not publish or log the key, the credentials, the raw discovery/login
+  JSON, the media or the captures. The Android `doLogin` examined itself
+  contains a call that logs sensitive fields: reusing it directly without
+  controlling its logs may expose secrets.
+- Do not expose RTSP or a control interface on the Internet by default.
+  Prefer an isolated network and an authentication suited to the deployment.
+- The user names and addresses in the following examples are **fictitious**.
+  Do not replace these examples with real data in the tests or in the
+  repository.
 
-## 3. Enveloppe réseau commune
+## 3. Common network envelope
 
-Une commande ou un média est constitué d'un en-tête de 16 octets suivi du
-corps, entiers en **little-endian** ; champs et preuves :
-[Enveloppe](./netvue-protocol.md#enveloppe). Type `200` : commande JSON ;
-`201` : média. Go envoie séquence, CRC et flags à 0, et rejette des flags non
-nuls.
+A command or a media packet consists of a 16-byte header followed by the
+body, with integers in **little-endian**; fields and evidence:
+[Envelope](./netvue-protocol.md#envelope). Type `200`: JSON command;
+`201`: media. Go sends sequence, CRC and flags set to 0, and rejects non-zero
+flags.
 
-**Réel :** séquence, CRC et flags externes étaient nuls dans les
-paquets observés en phase 41. Cela ne démontre pas le comportement de la
-caméra face à des valeurs non nulles. Ne pas inventer un calcul de CRC.
+**Real:** the sequence, CRC and outer flags were zero in the packets observed
+in phase 41. This does not demonstrate the camera's behavior with non-zero
+values. Do not invent a CRC computation.
 
-**Go :** taille de corps strictement supérieure à 0 et inférieure à 1 Mio.
-Lire exactement 16 octets puis exactement la longueur annoncée ; une lecture
-TCP peut être partielle et plusieurs paquets peuvent arriver ensemble. Une
-écriture doit aussi gérer les écritures partielles. Un datagramme UDP doit
-contenir exactement un paquet complet. Valider la longueur avant allocation,
-les flags avant interprétation et le type attendu à chaque étape.
+**Go:** body size strictly greater than 0 and less than 1 MiB.
+Read exactly 16 bytes then exactly the announced length; a TCP read may be
+partial and several packets may arrive together. A write must also handle
+partial writes. A UDP datagram must contain exactly one complete packet.
+Validate the length before allocating, the flags before interpreting, and the
+expected type at each step.
 
-### Vecteur synthétique de découverte
+### Synthetic discovery vector
 
-Corps UTF-8, sans espaces : `[{"P":[],"Q":8,"V":2}]`. Il contient **22 octets**.
-Go émet les clés triées (`P`, `Q`, `V`) ; c'est cet ordre que les caméras
-testées acceptent. L'ordre `Q`, `V`, `P` a la même longueur.
-Son en-tête est :
+UTF-8 body, without spaces: `[{"P":[],"Q":8,"V":2}]`. It is **22 bytes** long.
+Go emits the keys sorted (`P`, `Q`, `V`); this is the order that the tested
+cameras accept. The order `Q`, `V`, `P` has the same length.
+Its header is:
 
 ```text
 16 00 00 00  00 00 00 00  00 00 00 00  00 00  c8 00
 ```
 
-Concaténer cet en-tête et les 22 octets UTF-8 du corps. Le nombre `0x16`
-représente la taille en octets, pas le nombre de caractères d'un JSON
-quelconque. Les commandes contiennent un **tableau** d'objets : un même
-paquet peut transporter plusieurs unités.
+Concatenate this header and the 22 UTF-8 bytes of the body. The number `0x16`
+represents the size in bytes, not the number of characters of an arbitrary
+JSON. Commands contain an **array** of objects: a single packet may carry
+several units.
 
-## 4. Découverte
+## 4. Discovery
 
-**APK :** `Q=8`, `V=2`, `P=[]` en UDP port destination **36868**, notamment en
-broadcast sur le LAN. **Go :** utilise aussi un unicast ciblé et attend jusqu'à
-2 secondes en renvoyant la requête toutes les 500 ms (pertes Wi-Fi observées) ;
-la recherche broadcast collecte les réponses pendant cette durée.
-Ces 2 secondes sont une politique client, pas un délai du protocole.
-L'APK peut aussi placer une liste d'identifiants dans `P` pour filtrer la
-recherche ; le pont envoie un tableau vide.
+**APK:** `Q=8`, `V=2`, `P=[]` over UDP to destination port **36868**, notably
+as a broadcast on the LAN. **Go:** also uses a targeted unicast and waits up
+to 2 seconds, resending the request every 500 ms (Wi-Fi losses observed); the
+broadcast search collects the responses during this time.
+These 2 seconds are a client policy, not a protocol delay.
+The APK may also put a list of identifiers in `P` to filter the search; the
+bridge sends an empty array.
 
-Une réponse utile est un paquet de commande contenant une unité `A=8`, `V=2`.
-Les positions utilisées par le pont dans son tableau `P` sont :
+A useful response is a command packet containing a unit `A=8`, `V=2`.
+The positions the bridge uses in its `P` array are:
 
-| Position | Utilisation | Précaution |
+| Position | Use | Precaution |
 |---:|---|---|
-| 0 | Série | Le parseur Android la nomme `deviceID`; Go l'expose si la chaîne est valide. |
-| 1 | Firmware annoncé | Le parseur Android la nomme `version`; Go l'expose si la chaîne est valide. |
-| 2 | Adresse IPv4 annoncée | Vérifier qu'elle correspond à l'émetteur et à la cible attendue. |
-| 3 | Port TCP annoncé | Entier de 1 à 65535 ; ne pas supposer 5555 universel. |
-| 4 | Clé locale | Chaîne non vide et sensible ; exclue de l'API et des logs. |
-| 5, indices 0–3 | Audio, flip, lumière, carte SD (état courant d'après l'APK, pas une capacité, voir [inventaire](./netvue-commands.md)) | Chaque booléen reste optionnel; absence ≠ `false`. |
-| 5, indices 4–5 | SSID et `wifiSL` | Optionnels; SSID exposé, `wifiSL` ignoré (toujours 0 en réel, phase 75). |
+| 0 | Serial number | The Android parser calls it `deviceID`; Go exposes it if the string is valid. |
+| 1 | Announced firmware | The Android parser calls it `version`; Go exposes it if the string is valid. |
+| 2 | Announced IPv4 address | Check that it matches the sender and the expected target. |
+| 3 | Announced TCP port | Integer from 1 to 65535; do not assume 5555 is universal. |
+| 4 | Local key | Non-empty and sensitive string; excluded from the API and the logs. |
+| 5, indices 0-3 | Audio, flip, light, SD card (current state according to the APK, not a capability, see [inventory](./netvue-commands.md)) | Each boolean remains optional; absent ≠ `false`. |
+| 5, indices 4-5 | SSID and `wifiSL` | Optional; SSID exposed, `wifiSL` ignored (always 0 in real use, phase 75). |
 
-Le parseur Android V2 (`NvCameraCMDBroadcastDiscoveryAckV2.java:32`)
-lit aussi dans `P[5]` les indicateurs flip, lumière, carte SD, le SSID et un
-entier nommé `wifiSL`. Les positions facultatives `P[6]`, `P[7]` et `P[8]`
-sont nommées respectivement `ability`, `clientVersion` et `offlineToken` par
-ce parseur. Le finder (`NvCameraFinder.java:136`)
-transfère ces champs dans le nœud de l'application ; leur nom ne suffit pas à
-établir leur sémantique complète côté firmware. Les champs que Go publie dans
-son API sont décrits dans [bridge.md](./bridge.md) ; la clé `P[4]`,
-`offlineToken`, `ability` et `clientVersion` ne sont pas exposés.
+The Android V2 parser (`NvCameraCMDBroadcastDiscoveryAckV2.java:32`)
+also reads in `P[5]` the flip and light indicators, the SD card, the SSID and
+an integer named `wifiSL`. The optional positions `P[6]`, `P[7]` and `P[8]`
+are named respectively `ability`, `clientVersion` and `offlineToken` by this
+parser. The finder (`NvCameraFinder.java:136`)
+copies these fields into the application's node; their name is not enough to
+establish their full semantics on the firmware side. The fields that Go
+publishes in its API are described in [bridge.md](./bridge.md); the key
+`P[4]`, `offlineToken`, `ability` and `clientVersion` are not exposed.
 
-Go accepte un résultat `C` absent dans la découverte ; s'il existe, il doit
-être un entier nul. La réponse, son adresse et sa longueur doivent être
-validées avant tout usage. Une découverte réussie ne prouve pas que le flux ou
-le talkback fonctionneront.
+Go accepts an absent result `C` in discovery; if present, it must be a zero
+integer. The response, its address and its length must be validated before any
+use. A successful discovery does not prove that the stream or the talkback
+will work.
 
-## 5. Connexion et authentification
+## 5. Connection and authentication
 
-1. Se connecter en TCP à l'adresse et au port annoncés. L'APK utilise une
-   tentative de connexion de 2 s ; Go applique aussi 2 s.
-2. Envoyer un paquet type 200 contenant une unité de la forme suivante :
+1. Connect over TCP to the announced address and port. The APK uses a 2 s
+   connection attempt; Go also applies 2 s.
+2. Send a type 200 packet containing a unit of the following form:
 
    ```json
-   [{"Q":1,"V":1,"P":["cle-fictive",123456,"localUser","192.0.2.10",12345]}]
+   [{"Q":1,"V":1,"P":["fictitious-key",123456,"localUser","192.0.2.10",12345]}]
    ```
 
-   L'adresse `192.0.2.10` est réservée à la documentation. Les champs sont,
-   dans l'ordre : clé locale, entier aléatoire signé 32 bits, utilisateur,
-   hôte et port du nœud. L'APK utilise `localUser` si le nom fourni est vide ;
-   Go utilise cette valeur. Le rôle de l'entier aléatoire côté caméra n'est
-   pas établi : ne pas le présenter comme un challenge cryptographique.
-3. Attendre une unité de réponse avec `A=1`, `V=1` ou `V=2`. Exemple fictif :
+   The address `192.0.2.10` is reserved for documentation. The fields are, in
+   order: local key, signed 32-bit random integer, user, host and port of the
+   node. The APK uses `localUser` if the supplied name is empty; Go uses this
+   value. The role of the random integer on the camera side is not
+   established: do not present it as a cryptographic challenge.
+3. Wait for a response unit with `A=1`, `V=1` or `V=2`. Fictitious example:
 
    ```json
    [{"A":1,"V":1,"C":0}]
    ```
 
-4. **Politique Go recommandée :** exiger un entier `C` explicitement présent
-   et égal à 0 avant LIVE ; un résultat différent est un refus. Le gestionnaire
-   Android examiné ne fait pas cette vérification explicite. Go borne l'attente
-   à 4 s et 8 paquets, puis ferme en cas d'échec.
+4. **Recommended Go policy:** require an integer `C` that is explicitly present
+   and equal to 0 before LIVE; any other result is a refusal. The Android
+   handler examined does not make this explicit check. Go bounds the wait to
+   4 s and 8 packets, then closes on failure.
 
-Les valeurs de login et les réponses complètes ne doivent jamais être
-imprimées. Une erreur d'authentification n'est pas un succès partiel et ne
-doit pas déclencher des tentatives illimitées.
+The login values and the complete responses must never be printed. An
+authentication error is not a partial success and must not trigger unlimited
+retries.
 
-## 6. Sélection LIVE et commandes audio
+## 6. LIVE selection and audio commands
 
-### Sélection des canaux
+### Channel selection
 
-Après succès du login, envoyer par exemple :
+After a successful login, send for example:
 
 ```json
 [{"Q":3,"V":2,"P":[1,[[1,0],[2,0]],[1700000000,1731536000]]}]
 ```
 
-Les dates sont fictives. `P[0]=1` correspond à la tâche LIVE ; `P[1]`
-contient les couples `[type,niveau]` : vidéo `1`, audio `2`. Choix Go : en
-qualité `hd`, `serve` ouvre deux sessions par caméra, le flux principal au
-niveau `1` et le sous-flux `_sd` au niveau `3`, sans audio (sauf avec
-`NETVUE_SUB_STREAM=0`) ; en qualité `sd`, une seule session au niveau `3` sert
-les deux noms. Les commandes `test` et `run` demandent le niveau `0`.
-L'audio est au niveau `0`. Le niveau est la qualité (0 AUTO, 1 HD, 2 BALANCE, 3 SD) ; sur
-les caméras testées, `1` donne 1080p, `2` et `3` 360p ; `0` démarre en 360p
-puis peut monter seul en 1080p
-([protocole, phase 71](./netvue-protocol.md)). `P[2]` contient début et fin en **secondes Unix** ; Go utilise
-maintenant et maintenant + 31 536 000 s. Le code APK convertit sa
-configuration depuis des millisecondes en secondes.
+The dates are fictitious. `P[0]=1` is the LIVE task; `P[1]` contains the
+`[type,level]` pairs: video `1`, audio `2`. Go choice: in `hd` quality,
+`serve` opens two sessions per camera, the main stream at level `1` and the
+`_sd` substream at level `3`, without audio (except with
+`NETVUE_SUB_STREAM=0`); in `sd` quality, a single session at level `3` serves
+both names. The `test` and `run` commands request level `0`.
+Audio is at level `0`. The level is the quality (0 AUTO, 1 HD, 2 BALANCE, 3
+SD); on the cameras tested, `1` gives 1080p, `2` and `3` 360p; `0` starts at
+360p then may rise to 1080p on its own
+([protocol, phase 71](./netvue-protocol.md)). `P[2]` contains start and end in
+**Unix seconds**; Go now uses now and now + 31,536,000 s. The APK code
+converts its configuration from milliseconds to seconds.
 
-Attendre `A=3`, version `1` ou `2`, avec `C=0`. Une entrée de canal décodée
-par le pont a la forme `[canal,tache,type,parametres]`. Pour l'audio, les
-paramètres sont `[frequence,samplesize,canaux]`. Sur l'exemplaire testé, ils
-étaient `[8000,1,1]` : **`samplesize=1` n'est pas démontré comme une
-profondeur de 1 bit**.
+Wait for `A=3`, version `1` or `2`, with `C=0`. A channel entry decoded by
+the bridge has the form `[channel,task,type,parameters]`. For audio, the
+parameters are `[frequency,samplesize,channels]`. On the unit tested, they
+were `[8000,1,1]`: **`samplesize=1` is not demonstrated to be a 1-bit
+depth**.
 
-Go demande l'audio si la découverte l'annonce ; si la sélection A/V est
-refusée, il essaie une fois en vidéo seule. Il exige l'ACK LIVE avant un
-paquet média et accepte d'autres unités de commande dans le flux. Un
-second ACK `A=3` arrive en cours de flux lorsque AUTO change de résolution ou
-après une re-sélection ; Go le traite comme le premier
-([protocole, phases 71 et 72](./netvue-protocol.md)).
+Go requests audio if discovery announces it; if the A/V selection is
+refused, it tries once with video only. It requires the LIVE ACK before any
+media packet and accepts other command units in the stream. A second `A=3`
+ACK arrives mid-stream when AUTO changes resolution or after a re-selection;
+Go handles it like the first
+([protocol, phases 71 and 72](./netvue-protocol.md)).
 
-### Direction audio
+### Audio direction
 
-La commande est `Q=5`, `V=1`, `P=[direction]` (valeurs APK : `0` arrêt,
-`1` caméra vers client, `2` client vers caméra, `3` bidirectionnel ; voir le
-[tableau LIVE](./netvue-protocol.md#live-sélection-et-direction-audio)). Après sélection audio, le
-chemin Android étudié envoie `[3]` sans attendre explicitement son ACK.
-Go demande `[1]` pour la réception et `[3]` lors de l'ouverture du talkback ;
-à sa fermeture, il redemande `[1]`. **Go** : une réponse `A=5` sans `C` entier
-nul désactive le talkback jusqu'à la fin de la session ; la vidéo continue.
-Une écriture réussie **ne prouve pas** l'acceptation.
-Dans l'essai historique de 3,53 s, aucun ACK `A=5` n'a été observé.
+The command is `Q=5`, `V=1`, `P=[direction]` (APK values: `0` stop,
+`1` camera to client, `2` client to camera, `3` bidirectional; see the
+[LIVE table](./netvue-protocol.md#live-selection-and-audio-direction)). After
+audio selection, the Android path studied sends `[3]` without explicitly
+waiting for its ACK.
+Go requests `[1]` for reception and `[3]` when the talkback opens;
+when it closes, it requests `[1]` again. **Go**: an `A=5` response without a
+zero integer `C` disables the talkback until the end of the session; the video
+continues.
+A successful write **does not prove** acceptance.
+In the historical 3.53 s test, no `A=5` ACK was observed.
 
-L'APK envoie aussi un réglage `Q=7`, `V=1`,
-`P=[[0,1,[true]]]`, nommé `audioOn`, avant la sélection. Son effet et sa
-persistance sont inconnus ; Go ne l'envoie pas. L'absence de Q7 n'a pas
-empêché les essais LAN rapportés pour cet exemplaire : ne pas modifier une
-configuration caméra sur simple supposition.
+The APK also sends a `Q=7`, `V=1`, `P=[[0,1,[true]]]` setting, named
+`audioOn`, before the selection. Its effect and persistence are unknown; Go
+does not send it. The absence of Q7 did not prevent the LAN tests reported for
+this unit: do not modify a camera configuration on a mere assumption.
 
-## 7. Format des médias
+## 7. Media format
 
-Le corps d'un paquet type `201` commence par un en-tête de 5 octets (type,
-indicateurs, PTS 32 bits little-endian), décrit dans
-[Paquets média](./netvue-protocol.md#paquets-média).
+The body of a type `201` packet starts with a 5-byte header (type, flags,
+32-bit little-endian PTS), described in
+[Media packets](./netvue-protocol.md#media-packets).
 
-**Go** : un type média autre que `1` (vidéo) ou `2` (audio), ou un paquet d'un
-type autre que `200`/`201` pendant le LIVE, est une erreur fatale ; en `serve`,
-la session est relancée après 1 min
-([reconnexion](./netvue-connections-and-reconnection.md#reconnexion)).
+**Go**: a media type other than `1` (video) or `2` (audio), or a packet of a
+type other than `200`/`201` during LIVE, is a fatal error; in `serve`, the
+session is restarted after 1 min
+([reconnection](./netvue-connections-and-reconnection.md#reconnection)).
 
-L'APK traite le type vidéo LAN classique comme H.264 et l'audio comme PCM si
-le bit `0x02` est présent, AAC sinon. Les charges utiles vides ou tronquées
-doivent être rejetées avant d'être traitées. Le PTS semble correspondre à des
-millisecondes dans les chemins et observations disponibles, mais ce n'est pas
-une garantie pour tous les firmwares. À 1 ms par unité, un compteur 32 bits
-reboucle après environ 49,7 jours ; une remise à zéro et un retour d'horloge
-ne sont pas nécessairement un rebouclage naturel.
+The APK treats the classic LAN video type as H.264 and the audio as PCM if
+bit `0x02` is set, AAC otherwise. Empty or truncated payloads must be
+rejected before being processed. The PTS appears to be in milliseconds in the
+available paths and observations, but this is not a guarantee for all
+firmware versions. At 1 ms per unit, a 32-bit counter wraps after about 49.7
+days; a reset to zero and a clock going backwards are not necessarily a
+natural wraparound.
 
-### Vidéo H.264
+### H.264 video
 
-- Le pont actuel interprète chaque charge utile vidéo comme une unité
-  d'accès H.264 Annex B, avec délimiteurs NAL. Cette hypothèse fonctionne sur
-  l'exemplaire testé, pas nécessairement sur tous les modèles ou fragments.
-- Lire les NAL, conserver SPS et PPS, attendre une image IDR avant de
-  démarrer ; déterminer l'IDR depuis le type NAL, pas uniquement le flag
-  Netvue. Rejeter les NAL invalides ou trop grands.
-- Pour RTP H.264, l'horloge standard utilisée est de 90 kHz. Go applique
-  `delta_ms × 90` ; il avance de 1 ms pour une collision, un retour ou un
-  saut de plus de 10 s. C'est une politique de récupération du pont, pas une
-  propriété démontrée du protocole. Gérer aussi les changements SPS/PPS et
-  attendre une nouvelle IDR.
-- La conversion WebRTC éventuelle est faite par go2rtc, en aval du RTSP du
-  pont ; elle ne modifie ni ce flux ni les commandes caméra.
-- **Réel :** H.264 a été décodé depuis une caméra ; une transition
-  PTS non croissante a aussi été constatée. Les B-frames, fragments génériques
-  et l'endurance ne sont pas entièrement établis.
+- The current bridge interprets each video payload as an H.264 Annex B access
+  unit, with NAL delimiters. This hypothesis works on the unit tested, not
+  necessarily on all models or fragments.
+- Read the NALs, keep SPS and PPS, wait for an IDR picture before starting;
+  determine the IDR from the NAL type, not only from the Netvue flag. Reject
+  invalid or oversized NALs.
+- For RTP H.264, the standard clock used is 90 kHz. Go applies
+  `delta_ms × 90`; it advances by 1 ms for a collision, a backwards step or a
+  jump of more than 10 s. This is a recovery policy of the bridge, not a
+  demonstrated property of the protocol. Also handle SPS/PPS changes and wait
+  for a new IDR.
+- Any WebRTC conversion is done by go2rtc, downstream of the bridge's RTSP;
+  it changes neither this stream nor the camera commands.
+- **Real:** H.264 was decoded from a camera; a non-increasing PTS transition
+  was also observed. B-frames, generic fragments and endurance are not fully
+  established.
 
-### Audio reçu
+### Received audio
 
-- **Réel :** AAC-LC/ADTS mono 8 kHz a été décodé simultanément avec
-  H.264. Cela ne prouve pas le codec de chaque modèle.
-- Pour AAC/ADTS, vérifier les en-têtes, extraire fréquence, nombre de canaux et
-  unités AAC ; comparer fréquence/canaux à la sélection si elle est connue.
-  Pour RTP MPEG-4 audio, utiliser une bibliothèque qui construit le SDP et la
-  fragmentation ; ne pas envoyer aveuglément l'ADTS comme paquet RTP.
-- Le pont traite le PCM comme du 16 bits et réordonne les octets pour RTP
-  L16. Le sens des octets PCM de cette caméra n'est pas validé ; ne pas le
-  déduire du champ `samplesize`.
-- Les horloges audio et vidéo doivent être reliées et monotones. L'hypothèse
-  d'une origine commune et la synchronisation perceptuelle restent à mesurer
-  sur chaque appareil ; une lecture RTSP courte ne prouve pas la stabilité.
+- **Real:** mono 8 kHz AAC-LC/ADTS was decoded simultaneously with H.264.
+  This does not prove the codec of every model.
+- For AAC/ADTS, check the headers, extract frequency, number of channels and
+  AAC units; compare frequency/channels with the selection if it is known.
+  For RTP MPEG-4 audio, use a library that builds the SDP and the
+  fragmentation; do not blindly send the ADTS as an RTP packet.
+- The bridge treats PCM as 16-bit and reorders the bytes for RTP L16. The
+  byte order of this camera's PCM is not validated; do not infer it from the
+  `samplesize` field.
+- The audio and video clocks must be linked and monotonic. The hypothesis of
+  a common origin and the perceptual synchronization remain to be measured on
+  each device; a short RTSP playback does not prove stability.
 
-## 8. Envoi microphone (réel sur Vigil ; détails APK partiels)
+## 8. Microphone sending (real on Vigil; APK details partial)
 
-### Ce que fait le chemin APK étudié
+### What the APK path studied does
 
-1. Après sélection audio, demander `Q=5`, `V=1`, `P=[3]`.
-2. Capturer le microphone Android avec `AudioRecord` ; le chemin
-   `NVAudioHandlerV2` découpe les données en blocs de 2048 octets pour son
-   traitement AAC. Cette taille est un détail de ce pipeline, pas une exigence
-   réseau prouvée.
-3. `NVAudioCodec` appelle les fonctions JNI `nvAACEncInit`,
-   `nvAACEncOneFrame` et `nvAACEncFinish`. Les analyses ARM64 ont identifié
-   une référence à FDK AAC et une configuration AAC-LC dans
-   `libmobileffmpeg.so`. Les options effectives ADTS/LATM/global-header
-   **ne sont pas établies**.
-4. Pour chaque sortie AAC, construire une trame média audio ; le premier octet
-   est `0x20`, puis les quatre octets de poids faible de l'heure courante en
-   millisecondes, little-endian, puis les octets fournis par l'encodeur.
-   L'enveloppe externe utilise le type `201`. Les écrits partagent le même
-   connecteur que les autres commandes.
+1. After audio selection, request `Q=5`, `V=1`, `P=[3]`.
+2. Capture the Android microphone with `AudioRecord`; the `NVAudioHandlerV2`
+   path splits the data into 2048-byte blocks for its AAC processing. This
+   size is a detail of this pipeline, not a proven network requirement.
+3. `NVAudioCodec` calls the JNI functions `nvAACEncInit`,
+   `nvAACEncOneFrame` and `nvAACEncFinish`. The ARM64 analyses identified a
+   reference to FDK AAC and an AAC-LC configuration in
+   `libmobileffmpeg.so`. The effective ADTS/LATM/global-header options
+   **are not established**.
+4. For each AAC output, build an audio media frame; the first byte is `0x20`,
+   then the four low-order bytes of the current time in milliseconds,
+   little-endian, then the bytes supplied by the encoder.
+   The outer envelope uses type `201`. The writes share the same connector as
+   the other commands.
 
-### Choix actuel du pont Go
+### Current choice of the Go bridge
 
-Le chemin expérimental accepte des unités **AAC-LC/ADTS** dont la fréquence
-et le nombre de canaux correspondent au canal sélectionné. Il envoie une
-trame ADTS par paquet Netvue, cadence les unités et évite les rafales de
-rattrapage. Pour une unité AAC de 1024 échantillons, la durée est
-`1024 / fréquence` secondes, soit 128 ms à 8 kHz. Le code Go vérifie
-notamment un profil AAC-LC, un seul bloc et une taille ADTS valide ; ce sont
-des limites de son implémentation, pas des exigences universelles prouvées.
+The experimental path accepts **AAC-LC/ADTS** units whose frequency and number
+of channels match the selected channel. It sends one ADTS frame per Netvue
+packet, paces the units and avoids catch-up bursts. For an AAC unit of 1024
+samples, the duration is `1024 / frequency` seconds, that is 128 ms at 8 kHz.
+The Go code checks in particular for an AAC-LC profile, a single block and a
+valid ADTS size; these are limits of its implementation, not proven universal
+requirements.
 
-Pour Home Assistant, le chemin actuel est :
+For Home Assistant, the current path is:
 
 ```text
-navigateur (WebRTC/Opus) → go2rtc de HA → backchannel RTSP du pont (RTP Opus)
-  → décodeur Opus (Go) → PCM → FFmpeg AAC-LC/ADTS → trames Netvue → TCP caméra
-audio caméra AAC/PCM → RTP RTSP du pont → go2rtc de HA (conversion WebRTC)
+browser (WebRTC/Opus) → HA go2rtc → bridge RTSP backchannel (RTP Opus)
+  → Opus decoder (Go) → PCM → FFmpeg AAC-LC/ADTS → Netvue frames → camera TCP
+camera audio AAC/PCM → bridge RTSP RTP → HA go2rtc (WebRTC conversion)
 ```
 
-Le pont ne produit jamais d'Opus. Un relais TURN, réglé dans Home Assistant,
-ne change ni ces formats ni la session LAN Netvue.
+The bridge never produces Opus. A TURN relay, configured in Home Assistant,
+changes neither these formats nor the Netvue LAN session.
 
-Le pont compte les paquets RTP uniquement constitués de bourrage dans la
-séquence, sans les décoder comme Opus ni modifier l'horloge audio. Ce cas est
-couvert synthétiquement ; les paquets vides sans bourrage restent rejetés.
+The bridge counts the RTP packets made up only of padding in the sequence,
+without decoding them as Opus or changing the audio clock. This case is
+covered synthetically; empty packets without padding remain rejected.
 
-Choix Go : le micro arrive par le backchannel RTSP du pont (voir
-[fonctionnement](./fonctionnement.md)) ; ses seuils d'ouverture et de
-fermeture sont dans
-[Connexions et reconnexions](./netvue-connections-and-reconnection.md#direct-et-push-to-talk). La caméra
-annonce une parole en alternat (`canTalk` sans `canTwoWay`) et, en réel, coupe
-son micro pendant l'émission ; le full-duplex Netvue n'est ni démontré ni
-supporté. La commande `P=3` est la seule attestée par l'APK ; la restitution
-au haut-parleur est confirmée sur caméra réelle depuis décembre 2026 (micro du
-lecteur HA, navigateur et iPhone, par le backchannel RTSP du pont). Une seule
-émission microphone est admise par caméra ;
-une reconnexion invalide l'ancienne session. Sérialiser toutes les écritures
-sur la socket.
+Go choice: the microphone arrives through the bridge's RTSP backchannel (see
+[how it works](./how-it-works.md)); its opening and closing thresholds are in
+[Connections and reconnection](./netvue-connections-and-reconnection.md#live-view-and-push-to-talk). The camera
+announces half-duplex speech (`canTalk` without `canTwoWay`) and, in real use,
+mutes its microphone during transmission; Netvue full-duplex is neither
+demonstrated nor supported. The `P=3` command is the only one attested by the
+APK; playback on the speaker is confirmed on a real camera since December 2026
+(HA player microphone, browser and iPhone, through the bridge's RTSP
+backchannel). Only one microphone transmission is allowed per camera;
+a reconnection invalidates the old session. Serialize all writes on the
+socket.
 
-**Réel :** sept trames ADTS synthétiques ont été écrites
-sur TCP après sélection audio ; aucun son au haut-parleur n'avait alors été
-confirmé (il l'a été ensuite, voir ci-dessus).
-Cela ne démontre ni l'acceptation du format, ni son caractère identique au
-flux Android. La [phase 43](../findings/phase43-microphone-ha.md) indique en outre que
-son test média FFmpeg a été ignoré dans l'environnement de cette phase.
+**Real:** seven synthetic ADTS frames were written
+over TCP after audio selection; no sound from the speaker had been confirmed
+at that time (it was confirmed afterwards, see above).
+This demonstrates neither the acceptance of the format, nor that it is
+identical to the Android stream. [Phase 43](../findings/phase43-microphone-ha.md) further states that
+its FFmpeg media test was skipped in the environment of that phase.
 
-## 9. Arrêt, délais et concurrence
+## 9. Stop, delays and concurrency
 
-- L'arrêt LAN Android étudié ferme le connecteur ; aucun envoi périodique
-  LAN de heartbeat ni envoi de fermeture `Q=13` n'a été démontré. `Q=15`
-  existe et peut être reçu ; son existence ne justifie pas un timer inventé.
-- Distinguer une **politique d'application** du protocole : les délais Go
-  (première image, silence vidéo, backoff, relance des sessions en échec) sont
-  dans [Connexions et reconnexions](./netvue-connections-and-reconnection.md).
-  L'APK configure un délai d'inactivité de lecture de 30 s. Aucun de ces
-  nombres n'est démontré obligatoire pour tous modèles.
-- Annuler les lectures et écritures bloquées en fermant la socket ; libérer
-  l'encodeur, les processus, les goroutines et le lecteur RTSP à l'arrêt.
-  Empêcher deux émetteurs talkback pour une même caméra, et isoler les états
-  de caméras différentes. La caméra accepte plusieurs sessions simultanées
-  (phase 71) ; en qualité `hd`, Go en ouvre deux par caméra, de qualités
-  différentes, dont une seule porte l'audio et le talkback ; en qualité `sd`,
-  une seule.
-- Distinguer refus d'authentification, paquet invalide, timeout, flux absent,
-  erreur audio et arrêt demandé. Borner les buffers, les allocations et les
-  files de médias ; une panne audio ne devrait pas masquer une vidéo viable.
+- The Android LAN stop studied closes the connector; no periodic LAN
+  heartbeat nor sending of a `Q=13` close was demonstrated. `Q=15`
+  exists and may be received; its existence does not justify an invented
+  timer.
+- Distinguish an **application policy** from the protocol: the Go delays
+  (first frame, video silence, backoff, restart of failed sessions) are in
+  [Connections and reconnection](./netvue-connections-and-reconnection.md).
+  The APK configures a read idle timeout of 30 s. None of these numbers is
+  demonstrated to be mandatory for all models.
+- Cancel blocked reads and writes by closing the socket; release the encoder,
+  the processes, the goroutines and the RTSP reader on stop.
+  Prevent two talkback senders for the same camera, and isolate the states of
+  different cameras. The camera accepts several simultaneous sessions
+  (phase 71); in `hd` quality, Go opens two per camera, of different
+  qualities, only one of which carries the audio and the talkback; in `sd`
+  quality, only one.
+- Distinguish authentication refusal, invalid packet, timeout, missing stream,
+  audio error and requested stop. Bound the buffers, the allocations and the
+  media queues; an audio failure should not mask a viable video.
 
-## 10. Outils et dépendances utiles
+## 10. Useful tools and dependencies
 
-| Outil | Utilisation | Limite |
+| Tool | Use | Limit |
 |---|---|---|
-| JADX 1.5.6 | Lecture statique DEX/ressources. | 155 erreurs sur cette décompilation ; ne restitue pas fidèlement tout le source initial. |
-| `javap` / JDK | Inspection d'un JAR Java distinct. | Le JAR reconstitué n'est pas le code original de l'APK et ne charge pas directement le DEX. |
-| Android ART / SDK | Exécuter expérimentalement des classes originales sur un environnement Android contrôlé. | Dépendances Android, natives, ressources, architecture CPU et initialisation à résoudre. Aucun test ART n'a été réalisé ici. |
-| Go `net`, `encoding/binary`, `encoding/json` | UDP/TCP, cadrage little-endian et commandes. | Les contrôles et les délais restent à implémenter explicitement. |
-| `gortsplib/v5`, `mediacommon/v2` | H.264, AAC et encapsulation RTP/RTSP du pont. | Ne remplacent pas le protocole Netvue. |
-| Serveur RTSP du pont (gortsplib) | Sert les flux comme une caméra IP, backchannel micro compris. | TCP seulement, port 8554 ; boucle locale par défaut, toutes interfaces seulement avec `NETVUE_API_TOKEN_FILE`, et alors avec identifiants ; aucune publication acceptée. |
-| `pion/rtp`, `pion/opus` | RTP et décodage Opus du micro reçu par backchannel. | Ne valident pas le format AAC accepté par la caméra. |
-| FFmpeg | Encodage AAC-LC/ADTS du micro ; direct de l'interface web. | Encodeur différent de celui d'Android ; exécution bornée. |
+| JADX 1.5.6 | Static reading of DEX/resources. | 155 errors on this decompilation; does not faithfully restore all of the original source. |
+| `javap` / JDK | Inspection of a separate Java JAR. | The reconstituted JAR is not the original APK code and does not load the DEX directly. |
+| Android ART / SDK | Experimentally run original classes in a controlled Android environment. | Android dependencies, native libraries, resources, CPU architecture and initialization to resolve. No ART test was performed here. |
+| Go `net`, `encoding/binary`, `encoding/json` | UDP/TCP, little-endian framing and commands. | The checks and the delays still have to be implemented explicitly. |
+| `gortsplib/v5`, `mediacommon/v2` | H.264, AAC and RTP/RTSP encapsulation of the bridge. | Do not replace the Netvue protocol. |
+| Bridge RTSP server (gortsplib) | Serves the streams like an IP camera, microphone backchannel included. | TCP only, port 8554; loopback by default, all interfaces only with `NETVUE_API_TOKEN_FILE`, and then with credentials; no publishing accepted. |
+| `pion/rtp`, `pion/opus` | RTP and Opus decoding of the microphone received through the backchannel. | Do not validate the AAC format accepted by the camera. |
+| FFmpeg | AAC-LC/ADTS encoding of the microphone; live view of the web interface. | Encoder different from Android's; bounded execution. |
 
-Les versions Go réellement utilisées sont dans [go.mod](../go.mod) ; la
-construction de l'image et son FFmpeg dans [Dockerfile](../Dockerfile).
-Les dépendances de l'APK et les ABI ARM ne deviennent pas automatiquement
-des dépendances du pont Go.
+The Go versions actually used are in [go.mod](../go.mod); the image build and
+its FFmpeg in [Dockerfile](../Dockerfile).
+The APK dependencies and the ARM ABIs do not automatically become
+dependencies of the Go bridge.
 
-## 11. Plan de reconstruction et tests
+## 11. Reconstruction plan and tests
 
-1. **Cadrage hors réseau :** implémenter et tester le vecteur de découverte
-   ci-dessus, les lectures et écritures partielles, les tailles 0/limite,
-   flags inconnus, JSON tronqué, plusieurs unités et les types inattendus.
-2. **Pair TCP/UDP fictif :** simuler découverte, login accepté/refusé, absence
-   ou mauvais type de `C`, ACK LIVE V1/V2, sélection audio rejetée, repli
-   vidéo seule, ACK répété, déconnexion et annulation. Aucun appareil réel.
-3. **Média synthétique :** tester trames tronquées, AAC/PCM invalides, Annex B,
-   SPS/PPS, IDR, changements de paramètres, horloges, reset et wrap PTS ;
-   vérifier le décodage RTP/RTSP avec le serveur RTSP du pont (gortsplib) et FFmpeg dans un environnement
-   isolé. Vérifier les délais, la fermeture et la concurrence multi-caméra.
-4. **Talkback simulé :** vérifier `Q=5`, `P=[3]`, le cadrage type 201,
-   la cadence des unités, le refus éventuel, l'exclusion mutuelle et le
-   retour en réception seule. Un simulateur valide l'implémentation du client,
-   pas la restitution physique.
-5. **Validation réelle distincte :** seulement avec une autorisation explicite
-   désignant la caméra, les opérations et les limites ; vérifier les sessions
-   existantes, borner la durée et les tentatives, utiliser un récepteur local
-   isolé et fermer proprement. Une confirmation acoustique doit être observée
-   de manière indépendante avant d'annoncer le talkback fonctionnel.
+1. **Offline framing:** implement and test the discovery vector above, partial
+   reads and writes, sizes 0/limit, unknown flags, truncated JSON, several
+   units and unexpected types.
+2. **Fictitious TCP/UDP peer:** simulate discovery, accepted/refused login,
+   absent or wrong-type `C`, LIVE ACK V1/V2, rejected audio selection,
+   video-only fallback, repeated ACK, disconnection and cancellation. No real
+   device.
+3. **Synthetic media:** test truncated frames, invalid AAC/PCM, Annex B,
+   SPS/PPS, IDR, parameter changes, clocks, reset and PTS wrap;
+   check RTP/RTSP decoding with the bridge RTSP server (gortsplib) and FFmpeg
+   in an isolated environment. Check the delays, the closing and the
+   multi-camera concurrency.
+4. **Simulated talkback:** check `Q=5`, `P=[3]`, the type 201 framing,
+   the pacing of the units, the possible refusal, the mutual exclusion and the
+   return to receive-only. A simulator validates the client implementation,
+   not the physical playback.
+5. **Separate real validation:** only with an explicit authorization
+   naming the camera, the operations and the limits; check the existing
+   sessions, bound the duration and the attempts, use an isolated local
+   receiver and close cleanly. An acoustic confirmation must be observed
+   independently before announcing the talkback as working.
 
-Le pont existant permet de repartir du code
-[`internal/netvue`](../internal/netvue/) plutôt que de recommencer ; les
-tests associés sont dans ce même dossier. Les étapes ci-dessus servent aussi
-de critères d'acceptation pour une autre implémentation.
+The existing bridge makes it possible to start from the code in
+[`internal/netvue`](../internal/netvue/) rather than starting over; the
+associated tests are in that same folder. The steps above also serve as
+acceptance criteria for another implementation.
 
-## 12. Bilan et inconnues
+## 12. Summary and unknowns
 
-Le chemin LAN classique et la réception H.264/AAC sont suffisamment décrits
-pour un prototype ciblé ; ils ne garantissent pas la prise en charge
-universelle. Les points qui empêchent une affirmation « tout fonctionne »
-sont notamment :
+The classic LAN path and the H.264/AAC reception are described well enough
+for a targeted prototype; they do not guarantee universal support. The points
+that prevent a "everything works" claim are in particular:
 
-- Génération, modèle, firmware et capacités réels de chaque caméra ; origine
-  et validité de ses informations locales.
-- Algorithme/usage du CRC et de la séquence, options et flags non nuls,
-  comportement d'autres versions de réponses et sens du second ACK LIVE.
-- Effet et persistance de Q7, signification exacte de `samplesize`, ordre PCM,
-  codecs et fréquence réellement annoncés par d'autres firmwares.
-- Unité et origine des PTS pour chaque modèle, synchronisation prolongée,
-  fragmentation H.264 et comportement sur reconnexion.
-- Encapsulation AAC effectivement produite par Android et effet des ACK audio
-  (la restitution au haut-parleur est confirmée sur les caméras de production).
+- Generation, model, firmware and real capabilities of each camera; origin
+  and validity of its local information.
+- Algorithm/use of the CRC and of the sequence, non-zero options and flags,
+  behavior of other response versions and meaning of the second LIVE ACK.
+- Effect and persistence of Q7, exact meaning of `samplesize`, PCM order,
+  codecs and frequency actually announced by other firmware versions.
+- Unit and origin of the PTS for each model, prolonged synchronization,
+  H.264 fragmentation and behavior on reconnection.
+- AAC encapsulation actually produced by Android and effect of the audio ACKs
+  (playback on the speaker is confirmed on the production cameras).

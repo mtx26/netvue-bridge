@@ -1,164 +1,165 @@
-# Netvue Bridge — instructions communes aux agents
+# Netvue Bridge — shared instructions for agents
 
-Source unique des instructions partagées par Claude Code, GitHub Copilot et
-Codex. Les fichiers propres à un outil y renvoient au lieu de les répéter.
+Single source of the instructions shared by Claude Code, GitHub Copilot and
+Codex. Tool-specific files point here instead of repeating them.
 
-## Projet
+## Project
 
-Passerelle locale Netvue Vigil LAN → serveur RTSP du pont → Home Assistant
-(go2rtc) et Frigate.
+Local Netvue Vigil LAN gateway → the bridge's RTSP server → Home Assistant
+(go2rtc) and Frigate.
 
-- Go : `cmd/netvue-bridge/` (commandes), `internal/netvue/` (protocole et
-  médias, simulateur `netvuetest`), `internal/manager/` (sessions
-  multi-caméra, API, talkback par backchannel RTSP).
-- Python : intégration HA `custom_components/netvue_bridge/` (lecteur et micro
-  natifs de HA). Détection, enregistrement et relecture : Frigate (stack).
-- Déploiement : `deployment/` (stack Portainer, Docker Compose, application
-  HA OS), `Dockerfile`.
-- Code retiré : ancienne passerelle Python, WebRTC du pont, IA et
-  enregistrement maison (dans `archive/` du tag `v0.22.0`) ; TURN du pont
-  (avant 0.24.0) et liaison Frigate du pont (avant 0.25.0), dans
-  l'historique Git.
-- `docs/` : documentation active ; `findings/` : rapports de phase.
+- Go: `cmd/netvue-bridge/` (commands), `internal/netvue/` (protocol and
+  media, `netvuetest` simulator), `internal/manager/` (multi-camera
+  sessions, API, talkback through the RTSP backchannel).
+- Python: HA integration `custom_components/netvue_bridge/` (HA's native
+  player and microphone). Detection, recording and playback: Frigate (stack).
+- Deployment: `deployment/` (Portainer stack, Docker Compose, Home Assistant
+  OS app), `Dockerfile`.
+- Removed code: the old Python gateway, the bridge's WebRTC, and the in-house
+  AI and recording (in `archive/` of tag `v0.22.0`); the bridge's TURN
+  (before 0.24.0) and the bridge's Frigate link (before 0.25.0), in the Git
+  history.
+- `docs/`: active documentation; `findings/`: phase reports.
 
-Le logiciel doit rester simple et lisible, fiable et performant, économe,
-facile à configurer et à installer (Portainer, Docker Compose, Home
-Assistant OS), multi-caméra, facile à
-maintenir et à faire évoluer.
-**Objectif : la solution la plus simple qui répond correctement au besoin ;
-qualité et fiabilité prioritaires.**
+The software must stay simple and readable, reliable and fast, frugal, easy
+to configure and to install (Portainer, Docker Compose, Home Assistant OS),
+multi-camera, and easy to maintain and extend.
+**Goal: the simplest solution that correctly meets the need; quality and
+reliability first.**
 
-## Principes de développement
+## Development principles
 
-Ordre de décision : **REUSE → REPLACE → SIMPLIFY → IMPLEMENT**.
+Decision order: **REUSE → REPLACE → SIMPLIFY → IMPLEMENT**.
 
-1. **Reuse** : réutiliser ce qui existe (code du dépôt, bibliothèque standard,
-   dépendances présentes, capacités natives de Go, HA, go2rtc, Frigate, FFmpeg).
-2. **Replace** : remplacer une logique maison complexe par une bibliothèque
-   spécialisée fiable ou une capacité native lorsque c'est plus simple.
-3. **Simplify** : examiner ce qui peut être supprimé, fusionné ou simplifié
-   avant d'ajouter quoi que ce soit.
-4. **Implement** : écrire seulement ensuite le code nécessaire, au plus simple.
+1. **Reuse**: reuse what exists (repository code, standard library, existing
+   dependencies, native capabilities of Go, HA, go2rtc, Frigate, FFmpeg).
+2. **Replace**: replace complex in-house logic with a reliable specialized
+   library or a native capability when that is simpler.
+3. **Simplify**: examine what can be removed, merged or simplified before
+   adding anything.
+4. **Implement**: only then write the necessary code, as simply as possible.
 
-- Rechercher la cause profonde ; ne pas contourner un symptôme, masquer une
-  erreur ni rendre récupérable une erreur critique sans justification.
-- Minimiser abstractions, constantes, dépendances, duplications et états.
-  Toute complexité nouvelle doit être justifiée par un besoin démontré.
-- Une seule implémentation par responsabilité : migrer les appelants puis
-  supprimer réellement l'ancien code ; pas de couche de compatibilité interne
-  permanente. Les compatibilités expérimentales ne sont pas obligatoires.
-- Ne pas refactoriser pour rendre différent : chaque changement apporte un
-  bénéfice concret (simplicité, fiabilité, performance, lisibilité,
-  maintenabilité).
-- Ne pas reproduire automatiquement les anciennes architectures, budgets,
-  superviseurs et mécanismes expérimentaux.
-- Commenter uniquement les comportements non évidents.
+- Look for the root cause; do not work around a symptom, hide an error or
+  make a critical error recoverable without justification.
+- Minimize abstractions, constants, dependencies, duplication and state.
+  Any new complexity must be justified by a demonstrated need.
+- One implementation per responsibility: migrate the callers, then really
+  delete the old code; no permanent internal compatibility layer.
+  Experimental compatibilities are not mandatory.
+- Do not refactor just to be different: every change brings a concrete
+  benefit (simplicity, reliability, performance, readability,
+  maintainability).
+- Do not automatically reproduce the old architectures, budgets,
+  supervisors and experimental mechanisms.
+- Comment only non-obvious behavior.
 
-## Tests et vérification
+## Tests and verification
 
-- Vérifier le comportement existant avant de le modifier. Un correctif
-  commence, si possible, par un test qui reproduit le défaut (simulateur
-  `internal/netvue/netvuetest`, faux gestionnaire HA de `tests/ha/harness.py`,
-  fuzzing).
-- Tester les erreurs, cas limites et comportements concurrents pertinents ;
-  vérifier l'intégration lorsque plusieurs composants sont concernés.
-- Stratégie et commandes : [docs/testing.md](docs/testing.md). Avant de
-  conclure, exécuter au minimum les contrôles CI des zones modifiées : Go
+- Check the existing behavior before changing it. A fix starts, if possible,
+  with a test that reproduces the defect (`internal/netvue/netvuetest`
+  simulator, the fake HA manager of `tests/ha/harness.py`, fuzzing).
+- Test the relevant errors, edge cases and concurrent behaviors; check the
+  integration when several components are involved.
+- Strategy and commands: [docs/testing.md](docs/testing.md). Before
+  concluding, run at least the CI checks of the modified areas: Go
   (`go vet`, `go test`, `go test -race`), HA (`ruff`, `pytest`), workflows
   (`actionlint`).
-- Ne pas ignorer un test intermittent parce qu'un rejeu réussit. Un fuzz en
-  échec conserve son entrée `testdata/fuzz/…` comme test de régression.
-- Un test synthétique ne prouve ni la compatibilité réelle ni la stabilité
-  prolongée.
+- Do not ignore an intermittent test because a rerun succeeds. A failing fuzz
+  keeps its `testdata/fuzz/…` input as a regression test.
+- A synthetic test proves neither real compatibility nor long-term
+  stability.
 
-## Autonomie
+## Autonomy
 
-Sans nouvelle confirmation, l'agent peut lire et modifier le dépôt, développer,
-créer ou supprimer des fichiers du projet, installer des outils de
-développement, faire des recherches techniques, exécuter les tests locaux et
-synthétiques, utiliser des sous-agents et corriger les problèmes identifiés.
+Without further confirmation, the agent may read and modify the repository,
+develop, create or delete project files, install development tools, do
+technical research, run local and synthetic tests, use subagents and fix the
+problems identified.
 
-- Une demande d'implémentation autorise les modifications locales
-  nécessaires : ne pas s'arrêter à un diagnostic.
-- Vérifier l'état Git avant de travailler ; préserver les changements non
-  commités de l'utilisateur.
-- Ne pas multiplier les confirmations pour les choix techniques ordinaires ;
-  poursuivre les étapes sûres et autorisées.
+- An implementation request authorizes the necessary local changes: do not
+  stop at a diagnosis.
+- Check the Git state before working; preserve the user's uncommitted
+  changes.
+- Do not multiply confirmations for ordinary technical choices; continue
+  with the safe, authorized steps.
 
-## Sécurité et opérations réelles
+## Security and real operations
 
-Protections proportionnées aux risques réels (authentification des caméras,
-secrets, réseau, sessions concurrentes, ressources, processus, erreurs
-critiques), sans protections redondantes.
+Protections proportionate to the real risks (camera authentication, secrets,
+network, concurrent sessions, resources, processes, critical errors), with
+no redundant protections.
 
-Une **autorisation explicite** est nécessaire pour :
+An **explicit authorization** is required to:
 
-- contacter une caméra réelle ou un compte/service cloud Netvue ;
-- modifier un firmware ou les paramètres permanents d'une caméra ;
-- modifier, redémarrer ou déployer un service de production (stack
-  Portainer, Docker, Home Assistant installé) ;
-- supprimer ou remplacer des données réelles ;
-- publier du code ou des images (un push sur `main` publie les images GHCR
-  `edge` ; un tag `vX.Y.Z` publie `latest` et la release que suit le
-  Marketplace de HA).
+- contact a real camera or a Netvue cloud account/service;
+- modify a camera's firmware or permanent settings;
+- modify, restart or deploy a production service (Portainer stack, Docker,
+  installed Home Assistant);
+- delete or replace real data;
+- publish code or images (a push to `main` publishes the `edge` GHCR images;
+  a `vX.Y.Z` tag publishes `latest` and the release that the HA Marketplace
+  follows).
 
-L'autorisation désigne les caméras, les opérations et les limites ; elle peut
-couvrir une tâche ou une phase. Tests réels : durée et tentatives bornées, une
-seule session à la fois, aucune reconnexion illimitée, arrêt propre.
-Diagnostics passifs du serveur via l'accès SSH configuré : lecture seule.
+The authorization names the cameras, the operations and the limits; it may
+cover a task or a phase. Real tests: bounded duration and attempts, one
+session at a time, no unlimited reconnection, clean shutdown. Passive
+server diagnostics through the configured SSH access: read-only.
 
-Ne jamais contourner une restriction d'accès, publier ou journaliser un
-secret (clés, mots de passe, jetons), exposer un flux sur Internet sans
-autorisation. Masquer identifiants, Device IDs, adresses MAC et clés dans les
-rapports. Préserver les données expérimentales tant que leur abandon n'est
-pas autorisé.
+Never bypass an access restriction, publish or log a secret (keys,
+passwords, tokens), or expose a stream on the Internet without
+authorization. Mask identifiers, Device IDs, MAC addresses and keys in
+reports. Preserve experimental data until its abandonment is authorized.
 
-## Protocole Netvue
+## Netvue protocol
 
-Références : `docs/netvue-protocol.md` (protocole, commandes, paquets,
-formats audio/vidéo), `docs/netvue-lan-client-spec.md` (spécification d'un
-client LAN), `docs/netvue-connections-and-reconnection.md`.
+References: `docs/netvue-protocol.md` (protocol, commands, packets,
+audio/video formats), `docs/netvue-lan-client-spec.md` (LAN client
+specification), `docs/netvue-connections-and-reconnection.md`.
 
-Avant toute modification touchant la découverte, l'authentification, les
-connexions TCP/UDP, le protocole, la réception audio ou vidéo, le talkback,
-la publication RTP/RTSP/WebRTC, la synchronisation, les sessions ou les
-reconnexions : lire les sections pertinentes de ces documents, les tests et
-les rapports existants. Distinguer :
+Before any change touching discovery, authentication, TCP/UDP connections,
+the protocol, audio or video reception, talkback, RTP/RTSP/WebRTC
+publishing, synchronization, sessions or reconnections: read the relevant
+sections of these documents, the tests and the existing reports.
+Distinguish:
 
-1. les comportements confirmés par l'analyse APK ;
-2. les comportements confirmés sur une caméra réelle ;
-3. les choix propres à l'implémentation Go ;
-4. les hypothèses non vérifiées.
+1. behaviors confirmed by the APK analysis;
+2. behaviors confirmed on a real camera;
+3. choices specific to the Go implementation;
+4. unverified hypotheses.
 
-Préserver les comportements de protocole vérifiés. Ne jamais remplacer une
-information vérifiée par une supposition ni inventer
-un champ, une constante ou une structure. Une chaîne trouvée dans un binaire
-est un indice, pas une communication observée. Si une découverte vérifiée
-contredit la documentation, mettre à jour les documents concernés.
+Preserve the verified protocol behaviors. Never replace verified information
+with a guess, and never invent a field, a constant or a structure. A string
+found in a binary is a clue, not an observed communication. If a verified
+finding contradicts the documentation, update the documents concerned.
 
-## Documentation et roadmap
+## Documentation and roadmap
 
-`docs/roadmap.md` est la feuille de route principale.
+`docs/roadmap.md` is the main roadmap.
 
-- La consulter avant une tâche importante ; tenir compte des fonctionnalités
-  existantes, prévues et de leurs dépendances.
-- La mettre à jour lorsque l'avancement change réellement, avec les nouveaux
-  besoins ou problèmes importants.
-- Distinguer implémenté, testé hors ligne et validé en conditions réelles ;
-  ne jamais déclarer une fonctionnalité terminée sans preuve.
-- La garder concise : état réel, pas journal des modifications.
+- Consult it before an important task; take into account existing and
+  planned features and their dependencies.
+- Update it when progress really changes, with the new needs or important
+  problems.
+- Distinguish implemented, tested offline and validated in real use; never
+  declare a feature finished without proof.
+- Keep it concise: real state, not a change log.
 
-Pour une phase importante, créer ou actualiser un seul
-`findings/phaseXX-description.md` : objectif, décisions, modifications,
-tests, état final, limites. Documentation concise, fidèle au code, sans
-répétition entre fichiers.
+For an important phase, create or update a single
+`findings/phaseXX-description.md`: goal, decisions, changes, tests, final
+state, limits. Documentation concise, faithful to the code, with no
+repetition between files.
+
+Documentation, the roadmap, findings and issues are written in English only.
+The user interfaces (integration translations, the bridge's web page, the
+Home Assistant OS app) stay bilingual: keep their French and English strings
+in sync.
 
 ## Communication
 
-Répondre en français clair. Distinguer faits vérifiés et hypothèses ; ne
-jamais inventer un résultat ni présenter un test non exécuté comme réussi.
-Bilans courts orientés résultat, avec un verdict distinct pour le code hors
-ligne et pour la validation réelle ou le déploiement.
+Reply to the user in clear French. Distinguish verified facts from
+hypotheses; never invent a result or present a test that was not run as
+successful. Short, result-oriented summaries, with a separate verdict for
+the offline code and for real validation or deployment.
 
 ## graphify
 

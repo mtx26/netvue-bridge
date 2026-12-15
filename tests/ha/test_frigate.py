@@ -334,7 +334,7 @@ class FrigateTests(HassTestCase):
         self.assertIsNone(self.refused(cam))
 
     async def test_frigate_ai_is_left_to_frigate(self):
-        """Since 0.22.0 the AI is set up in Frigate alone (docs/frigate-ia.md): Netvue
+        """Since 0.22.0 the AI is set up in Frigate alone (docs/frigate-ai.md): Netvue
         Bridge writes neither its prompt, nor its objects, nor its JSON schema."""
         await self.add_frigate_entry()
         cam = await self.create_entry(name="Entrée")

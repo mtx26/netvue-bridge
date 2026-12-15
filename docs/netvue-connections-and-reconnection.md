@@ -1,175 +1,175 @@
-# Délais de connexion et reconnexion Netvue
+# Netvue connection timeouts and reconnection
 
-> Référence développeur — voir l'[accueil du wiki](./README.md).
+> Developer reference — see the [wiki home](./README.md).
 
-Référence concise des règles utilisées par le pont Go. Ce sont des limites
-d'implémentation, sauf indication contraire.
+Concise reference of the rules used by the Go bridge. These are implementation
+limits unless stated otherwise.
 
-Références : [protocole](./netvue-protocol.md),
-[spécification LAN](./netvue-lan-client-spec.md),
-[pont](./bridge.md).
+References: [protocol](./netvue-protocol.md),
+[LAN specification](./netvue-lan-client-spec.md),
+[bridge](./bridge.md).
 
-## Connexion caméra
+## Camera connection
 
-| Étape | Délai | Règle |
+| Step | Timeout | Rule |
 |---|---:|---|
-| Découverte UDP | 2 s | `Q=8,V=2,P=[]`, port 36868 ; cible ou broadcast. |
-| TCP caméra | 2 s | Connexion à l'adresse et au port annoncés. |
-| Écriture des commandes | 2 s | LOGIN, LIVE, direction audio et talkback. |
-| LOGIN | 4 s | Au plus 8 paquets ; exigence `A=1,V=1/2,C=0`. |
-| Port RTSP local au démarrage | 30 s | Réessayé chaque seconde : l'ancien pont peut encore le tenir pendant une mise à jour de stack. |
-| Serveur RTSP (gortsplib) | 10 s | Lecture et écriture : valeurs par défaut de gortsplib. |
-| Réponse RTSP 400 | 1 s | Retenue avant l'envoi, dans la seule connexion fautive ; gortsplib ferme ensuite cette connexion. Borne la boucle de reconnexion de go2rtc 1.10 (backchannel configuré deux fois) à un essai par seconde. |
+| UDP discovery | 2 s | `Q=8,V=2,P=[]`, port 36868; target or broadcast. |
+| Camera TCP | 2 s | Connection to the announced address and port. |
+| Command write | 2 s | LOGIN, LIVE, audio direction and talkback. |
+| LOGIN | 4 s | At most 8 packets; requirement `A=1,V=1/2,C=0`. |
+| Local RTSP port at startup | 30 s | Retried every second: the old bridge may still hold it during a stack update. |
+| RTSP server (gortsplib) | 10 s | Read and write: gortsplib defaults. |
+| RTSP 400 reply | 1 s | Held back before sending, in the faulty connection only; gortsplib then closes that connection. Bounds the go2rtc 1.10 reconnection loop (backchannel configured twice) to one attempt per second. |
 
-Après LOGIN, la caméra reçoit `Q=3,V=2` avec la vidéo HD `[1,1]` (flux
-principal) ou SD `[1,3]` (sous-flux `_sd`, ou caméra réglée en qualité `sd`),
-puis audio `[2,0]` si sa découverte l'annonce, sauf pour le sous-flux. Les
-commandes `test` et `run` demandent AUTO `[1,0]`. L'intervalle LIVE est limité
-à maintenant plus un an.
+After LOGIN, the camera receives `Q=3,V=2` with HD video `[1,1]` (main stream)
+or SD `[1,3]` (`_sd` substream, or camera set to `sd` quality), then audio
+`[2,0]` if its discovery announces it, except for the substream. The `test`
+and `run` commands request AUTO `[1,0]`. The LIVE interval is limited to now
+plus one year.
 
-- En cas de refus A/V, une nouvelle demande vidéo seule est tentée une fois.
-- Aucun média n'est accepté avant `A=3,V=1/2,C=0`.
-- Après sélection audio, la direction est `P=[1]` pour la réception.
-- Talkback : `P=[3]`, puis retour à `P=[1]`.
-- Une écriture réussie de `P=[3]` ne prouve ni l'acceptation matérielle ni
-  l'émission sonore.
+- If A/V is refused, a new video-only request is tried once.
+- No media is accepted before `A=3,V=1/2,C=0`.
+- After audio selection, the direction is `P=[1]` for reception.
+- Talkback: `P=[3]`, then back to `P=[1]`.
+- A successful write of `P=[3]` proves neither hardware acceptance nor sound
+  emission.
 
-## Watchdog vidéo
+## Video watchdog
 
-| Situation | Délai | Effet |
+| Situation | Timeout | Effect |
 |---|---:|---|
-| Première image publiable | 15 s | Fermeture : démarrage vidéo impossible. |
-| Après la première image | 30 s | Fermeture : flux vidéo interrompu. |
-| Changement SPS/PPS | 15 s | Attente de la prochaine IDR. |
-| Images-clés seules (3 IDR sans image P, sur 2 s ou plus) | ~2,5 s | Renvoi du même `Q3` ; après 2 renvois sans image P, fermeture : flux vidéo interrompu. |
+| First publishable frame | 15 s | Close: video start impossible. |
+| After the first frame | 30 s | Close: video stream interrupted. |
+| SPS/PPS change | 15 s | Wait for the next IDR. |
+| Keyframes only (3 IDR without a P frame, over 2 s or more) | ~2.5 s | Same `Q3` sent again; after 2 resends without a P frame, close: video stream interrupted. |
 
-La détection porte sur la réception et la publication vidéo, pas sur l'audio.
-Après une congestion, la caméra ne transmet plus que des images-clés
-(~1 par 1,2 s) jusqu'au `Q3` suivant ; ce mode satisfait le délai de 30 s,
-d'où la re-sélection ([phase 72](../findings/phase72-fluidite-congestion.md)).
-Le statut d'une caméra expose la cadence publiée (`health.frame_rate`).
-En mode `serve` et en qualité `hd`, le pont ouvre deux sessions par caméra :
-le flux principal (1080p, son, micro) et le sous-flux 360p `_sd` (vidéo seule),
-sauf avec `NETVUE_SUB_STREAM=0`. En qualité `sd`, une seule session 360p sert
-les deux noms. Chaque session a ses propres délais et sa propre reconnexion.
-Une erreur fatale du sous-flux n'arrête pas la caméra : il est relancé
-chaque minute.
-Un paquet vidéo exactement répété avec le même PTS n'est pas republié ; un PTS
-invariant pendant 30 s interrompt la session. Une collision ponctuelle ou un
-retour de PTS reste accepté. L'APK tolère 30 s d'inactivité de lecture en LAN,
-mais cela ne démontre pas son watchdog vidéo.
+Detection covers video reception and publication, not audio. After congestion,
+the camera sends only keyframes (~1 per 1.2 s) until the next `Q3`; this mode
+satisfies the 30 s timeout, hence the re-selection
+([phase 72](../findings/phase72-fluidite-congestion.md)).
+A camera's status exposes the published frame rate (`health.frame_rate`).
+In `serve` mode and `hd` quality, the bridge opens two sessions per camera:
+the main stream (1080p, sound, microphone) and the 360p `_sd` substream
+(video only), except with `NETVUE_SUB_STREAM=0`. In `sd` quality, a single
+360p session serves both names. Each session has its own timeouts and its own
+reconnection. A fatal substream error does not stop the camera: it is
+restarted every minute.
+A video packet repeated exactly with the same PTS is not republished; a PTS
+that stays unchanged for 30 s interrupts the session. An isolated collision or
+a PTS going backwards is still accepted. The APK tolerates 30 s of read
+inactivity over the LAN, but this does not demonstrate its video watchdog.
 
-## Reconnexion
+## Reconnection
 
-La supervision découvre la caméra puis conserve en mémoire les informations
-d'une authentification réussie. Après une coupure, elle tente d'abord TCP et
-LOGIN directement ; en cas d'erreur réseau ou de refus du login, elle
-redécouvre avant de réessayer. Une découverte fraîche suivie d'un refus de
-login reste fatale. La clé n'est ni persistée ni journalisée.
+The supervisor discovers the camera, then keeps in memory the information from
+a successful authentication. After a drop, it first tries TCP and LOGIN
+directly; on a network error or a login refusal, it rediscovers before
+retrying. A fresh discovery followed by a login refusal remains fatal. The key
+is neither persisted nor logged.
 
 ```text
 2 s -> 4 s -> 8 s -> 16 s -> 30 s -> 30 s...
 ```
 
-- Maximum : 30 s, avec une variation aléatoire entre 75 % et 100 % du délai.
-- Retour à 2 s quand la session qui vient de couper a publié de la vidéo
-  pendant au moins 30 s (de la première à la dernière image) ; les échecs
-  avant publication, ou après moins de 30 s d'images, gardent l'attente
-  croissante. Seuil tiré des journaux d'une caméra au Wi-Fi faible (15/12,
-  44 sessions publiées) : les coupures en images-clés seules venaient après
-  48 s d'images ou plus ; une seule session en avait moins de 30 s (environ
-  8 s, puis 30 s de silence). Pas encore validé en réel.
-- Erreurs récupérables : découverte, réseau, EOF, connexion fermée,
-  interruption, délai dépassé, première vidéo absente, erreur caméra `A=11`
-  reçue avant l'ACK LIVE.
-- Erreurs fatales : login rejeté après une découverte fraîche, protocole ou
-  trame invalide, URL invalide, erreur vidéo fatale (écoute RTSP impossible,
-  chemin déjà servi, encodeur RTP).
-- Pas de plafond global de tentatives récupérables.
-- Annulation explicite : fermeture immédiate des sockets.
+- Maximum: 30 s, with a random variation between 75% and 100% of the delay.
+- Return to 2 s when the session that just dropped published video for at
+  least 30 s (from the first to the last frame); failures before publication,
+  or after less than 30 s of frames, keep the growing wait. Threshold taken
+  from the logs of a weak Wi-Fi camera (2026-12-15, 44 published sessions):
+  the keyframe-only drops came after 48 s of frames or more; a single session
+  had fewer than 30 s (about 8 s, then 30 s of silence). Not yet validated in
+  real use.
+- Recoverable errors: discovery, network, EOF, closed connection, interruption,
+  timeout exceeded, first video missing, camera error `A=11` received before
+  the LIVE ACK.
+- Fatal errors: login rejected after a fresh discovery, invalid protocol or
+  frame, invalid URL, fatal video error (RTSP listen impossible, path already
+  served, RTP encoder).
+- No global cap on recoverable attempts.
+- Explicit cancellation: immediate closing of the sockets.
 
-Une erreur fatale termine le superviseur de la session, sans les essais
-rapides de 2 à 30 s : la caméra passe en `failed` (`health.state` =
-`unavailable`). En mode `serve`, le gestionnaire la relance une fois par
-minute, sans limite, car la cause peut disparaître (limite de sessions,
-application Netvue ouverte). Les commandes `run` et `test` s'arrêtent.
+A fatal error ends the session's supervisor, without the quick 2 to 30 s
+attempts: the camera goes to `failed` (`health.state` = `unavailable`). In
+`serve` mode, the manager restarts it once a minute, without limit, because
+the cause may go away (session limit, Netvue application open). The `run` and
+`test` commands stop.
 
-Pendant les reprises récupérables, le champ `state` de la caméra dans l'API du
-pont reste `supervising`.
+During recoverable retries, the camera's `state` field in the bridge API stays
+`supervising`.
 
-### Santé par caméra
+### Per-camera health
 
-L'API expose séparément `health` : `connected` après publication vidéo,
-`degraded` après 10 s sans image publiée, `reconnecting` pendant les essais,
-`unavailable` après trois échecs consécutifs ou une erreur fatale, et
-`recovered` pendant 35 s après la reprise. La dégradation ne ferme pas la
-session. Le capteur **Diagnostic caméra** de HA affiche la reconnexion.
+The API exposes `health` separately: `connected` after video publication,
+`degraded` after 10 s without a published frame, `reconnecting` during
+attempts, `unavailable` after three consecutive failures or a fatal error, and
+`recovered` for 35 s after recovery. Degradation does not close the session.
+The HA **Camera diagnosis** sensor shows the reconnection.
 
-La dernière image publiée est échantillonnée au plus une fois par seconde.
-Le compteur compte les sessions récupérables échouées, pas les connexions
-réussies. La durée d'indisponibilité est celle de la coupure en cours ou de
-la dernière coupure, estimée depuis la dernière image observée. Les compteurs sont
-réinitialisés au redémarrage manuel de la supervision. La dernière erreur est
-un diagnostic assaini.
+The last published frame is sampled at most once per second. The counter
+counts failed recoverable sessions, not successful connections. The
+unavailability duration is that of the current drop or of the last drop,
+estimated from the last observed frame. The counters are reset on a manual
+restart of the supervision. The last error is a sanitized diagnostic.
 
 ## Audio
 
-- Audio demandé uniquement si annoncé dans la découverte.
-- AAC/ADTS : publié en RTP ; seul format observé en réel : AAC-LC mono 8 kHz.
-- PCM : publié en L16 16 bits ; l'ordre des octets n'est pas établi pour tous
-  les firmwares.
-- Un format invalide désactive l'audio sans fermer la vidéo.
-- Aucun watchdog séparé ne surveille le silence audio.
+- Audio requested only if announced in discovery.
+- AAC/ADTS: published as RTP; only format observed on a real camera: AAC-LC
+  mono 8 kHz.
+- PCM: published as 16-bit L16; the byte order is not established for all
+  firmwares.
+- An invalid format disables audio without closing the video.
+- No separate watchdog monitors audio silence.
 
-## Talkback Netvue
+## Netvue talkback
 
-Le micro arrive par le backchannel RTSP du flux principal (section suivante).
-Choix Go : l'Opus reçu est décodé en Go puis encodé en AAC-LC/ADTS par FFmpeg,
-au format du canal audio LIVE, et envoyé sur la session vidéo en cours entre
-`Q=5,P=[3]` (seule commande attestée par l'APK) et `Q=5,P=[1]`. Restitution
-au haut-parleur confirmée sur caméra réelle (décembre 2026).
+The microphone arrives through the RTSP backchannel of the main stream (next
+section). Go choice: the received Opus is decoded in Go, then encoded to
+AAC-LC/ADTS by FFmpeg, in the format of the LIVE audio channel, and sent on
+the running video session between `Q=5,P=[3]` (the only command attested by
+the APK) and `Q=5,P=[1]`. Playback on the speaker confirmed on a real camera
+(December 2026).
 
-| Élément | Valeur |
+| Item | Value |
 |---|---:|
-| Ouverture (envoi de `Q=5,P=[3]`, sans ACK attendu) | 5 s |
-| Écriture d'une commande ou d'une trame | 2 s |
-| Fermeture (`P=[1]`) | 4 s |
-| Cadence | 1024 échantillons par trame |
+| Opening (sending `Q=5,P=[3]`, no ACK expected) | 5 s |
+| Writing a command or a frame | 2 s |
+| Closing (`P=[1]`) | 4 s |
+| Rate | 1024 samples per frame |
 
-Les trames sont cadencées selon la fréquence annoncée, sans rattraper les
-écritures lentes par rafale ; une trame d'un autre format que le canal audio
-sélectionné est refusée. La parole est liée à la session active ; elle ne
-survit pas à une reconnexion.
+Frames are paced at the announced frequency, without catching up on slow
+writes in bursts; a frame of a format other than the selected audio channel is
+refused. Speech is tied to the active session; it does not survive a
+reconnection.
 
-## Direct et push-to-talk
+## Live view and push-to-talk
 
-La vidéo, le son et le micro du direct passent par une seule connexion WebRTC
-servie par le go2rtc intégré à Home Assistant ; ses délais sont ceux de HA et
-de go2rtc. go2rtc relaie le micro au backchannel RTSP du pont.
+Live video, sound and microphone go through a single WebRTC connection served
+by the go2rtc built into Home Assistant; its timeouts are those of HA and
+go2rtc. go2rtc relays the microphone to the bridge's RTSP backchannel.
 
-| Élément (backchannel du pont) | Valeur |
+| Item (bridge backchannel) | Value |
 |---|---:|
-| Ouverture de la parole | 200 ms de voix (10 trames de 20 ms distinctes) |
-| Fermeture après silence | 1 s sans trame de voix distincte |
-| Parole continue maximale | 60 s |
-| Locuteurs simultanés par caméra | 1 |
+| Speech opening | 200 ms of voice (10 distinct 20 ms frames) |
+| Closing after silence | 1 s without a distinct voice frame |
+| Maximum continuous speech | 60 s |
+| Simultaneous speakers per camera | 1 |
 
-Un micro coupé dans le navigateur répète la même trame de silence : elle
-compte comme du silence. Après la borne de 60 s ou une erreur, le locuteur
-reste muet jusqu'à une pause de 1 s. Aucune erreur de parole ne coupe la
-vidéo.
+A microphone muted in the browser repeats the same silence frame: it counts
+as silence. After the 60 s limit or an error, the speaker stays muted until a
+1 s pause. No speech error cuts the video.
 
-Les reprises WebRTC de la carte maison ont disparu avec elle en 0.5.0
-([archive](https://github.com/mtx26/netvue-bridge/tree/v0.22.0/archive/ha-cards/README.md)) : celles du lecteur natif sont
-celles de Home Assistant.
+The WebRTC retries of the in-house card disappeared with it in 0.5.0
+([archive](https://github.com/mtx26/netvue-bridge/tree/v0.22.0/archive/ha-cards/README.md)): those of the native player
+are those of Home Assistant.
 
 ## HTTP
 
-Les délais HTTP de l'intégration (API du pont, découverte, sonde RTSP, Frigate)
-sont dans [Home Assistant](./home-assistant.md#délais-de-lintégration).
+The integration's HTTP timeouts (bridge API, discovery, RTSP probe, Frigate)
+are in [Home Assistant](./home-assistant.md#integration-timeouts).
 
-## Arrêt
+## Shutdown
 
-L'annulation ferme les sockets Netvue et le serveur RTSP, arrête la parole en
-cours, annule les conversions FFmpeg et attend les workers. L'arrêt global possède
-une deadline de 20 s.
+Cancellation closes the Netvue sockets and the RTSP server, stops the speech
+in progress, cancels the FFmpeg conversions and waits for the workers. The
+global shutdown has a 20 s deadline.

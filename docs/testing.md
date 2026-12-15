@@ -1,39 +1,38 @@
-# Tests et développement
+# Testing and development
 
-Cette page explique comment compiler, tester et contribuer. Aucun compte
-Netvue ni caméra réelle n'est nécessaire : tout repose sur le simulateur
-synthétique ci-dessous, des ports éphémères et des réseaux isolés. Ces tests
-ne prouvent ni la compatibilité matérielle ni la stabilité prolongée ;
-expurger les journaux avant de les partager.
+This page explains how to build, test and contribute. No Netvue account or
+real camera is needed: everything relies on the synthetic simulator below,
+ephemeral ports and isolated networks. These tests prove neither hardware
+compatibility nor long-term stability; redact logs before sharing them.
 
-## Démarrer
+## Getting started
 
-Go 1.26+ et, pour l'intégration HA, Python ≥ 3.14.2 (ou Docker). Depuis la
-racine :
+Go 1.26+ and, for the HA integration, Python ≥ 3.14.2 (or Docker). From the
+root:
 
 ```sh
-git config core.hooksPath .githooks   # une fois par clone
+git config core.hooksPath .githooks   # once per clone
 go build ./cmd/netvue-bridge
 go test ./...
 ```
 
-Le hook `pre-commit` augmente de un la révision du pont (`revision` dans
-`internal/manager/http.go` et `BRIDGE_REVISION` dans l'intégration) au premier
-commit qui modifie son code depuis `origin/main` : une fois par version, sans
-autre action. Sans hook, la CI refuse le changement et dit quoi augmenter.
+The `pre-commit` hook raises the bridge revision by one (`revision` in
+`internal/manager/http.go` and `BRIDGE_REVISION` in the integration) at the
+first commit that changes its code since `origin/main`: once per version, with
+no other action. Without the hook, CI rejects the change and says what to raise.
 
-Organisation du code : [Fonctionnement](./fonctionnement.md). Règles de
-contribution (ordre REUSE → REPLACE → SIMPLIFY → IMPLEMENT, tests,
-protocole, sécurité) : [AGENTS.md](../AGENTS.md).
+Code organization: [How it works](./how-it-works.md). Contribution rules
+(REUSE → REPLACE → SIMPLIFY → IMPLEMENT order, tests, protocol, security):
+[AGENTS.md](../AGENTS.md).
 
-| Catégorie | Emplacement | Outils requis |
+| Category | Location | Required tools |
 |---|---|---|
-| Go (unitaires, concurrence, fuzzing) | `internal/`, `cmd/` | Go 1.26+ |
+| Go (unit, concurrency, fuzzing) | `internal/`, `cmd/` | Go 1.26+ |
 | Home Assistant | `tests/ha/`, `tests/test_home_assistant_*.py` | Python ≥ 3.14.2 |
-| Bout en bout | `tests/e2e/`, `internal/netvue/*_integration_test.go`, `tests/ha_go_e2e_synthetic.py` | FFmpeg (+ Docker pour HA↔Go) |
-| Endurance et performances | `internal/manager/endurance_test.go`, workflow `endurance.yml` | Go |
+| End to end | `tests/e2e/`, `internal/netvue/*_integration_test.go`, `tests/ha_go_e2e_synthetic.py` | FFmpeg (+ Docker for HA↔Go) |
+| Endurance and performance | `internal/manager/endurance_test.go`, workflow `endurance.yml` | Go |
 
-## Tests Go
+## Go tests
 
 ```sh
 go test ./...
@@ -41,36 +40,36 @@ go test -race ./...
 go vet ./...
 ```
 
-Les tests qui exigent FFmpeg sont ignorés (`SKIP`) s'il est absent. Variables :
-`NETVUE_TEST_FFMPEG`, `NETVUE_TEST_FFPROBE`. Avec `NETVUE_REQUIRE_INTEGRATION=1`, un outil manquant
-devient un échec : c'est le mode de la CI.
+Tests that require FFmpeg are skipped (`SKIP`) if it is absent. Variables:
+`NETVUE_TEST_FFMPEG`, `NETVUE_TEST_FFPROBE`. With `NETVUE_REQUIRE_INTEGRATION=1`, a missing tool
+becomes a failure: this is the CI mode.
 
-Les tests `tests/e2e` compilent le pont une seule fois en local.
-`NETVUE_TEST_GO_BRIDGE` permet de fournir un exécutable déjà construit :
-la CI utilise `/ci/netvue-bridge`, sans installer Go dans le conteneur HA.
-Un chemin explicitement configuré mais invalide fait échouer le test.
+The `tests/e2e` tests build the bridge only once locally.
+`NETVUE_TEST_GO_BRIDGE` lets you provide an already built executable:
+CI uses `/ci/netvue-bridge`, without installing Go in the HA container.
+A path that is explicitly configured but invalid makes the test fail.
 
-Fuzzing natif (toutes les cibles `Fuzz*`, durée par cible) :
+Native fuzzing (all `Fuzz*` targets, duration per target):
 
 ```sh
 bash scripts/ci/fuzz.sh 10s
 go test ./internal/netvue -run='^$' -fuzz='^FuzzParseDatagram$' -fuzztime=30s
 ```
 
-## Tests Home Assistant
+## Home Assistant tests
 
 ```sh
 python -m pip install -r tests/requirements-homeassistant.txt   # Python ≥ 3.14.2
 python -m pytest tests/ha tests/test_home_assistant_integration.py tests/test_ha_go_e2e_synthetic.py tests/test_portainer_config.py tests/test_image_tags.py -q
 ```
 
-`requirements-homeassistant.txt` épingle la version minimale supportée
-(`hacs.json`), `requirements-homeassistant-2026.12.txt` la dernière version
-testée ; chaque fichier reprend les versions de dépendances de sa version de HA
+`requirements-homeassistant.txt` pins the minimum supported version
+(`hacs.json`), `requirements-homeassistant-2026.12.txt` the latest tested
+version; each file reuses the dependency versions of its HA version
 (`package_constraints.txt`).
 
-Sans environnement Python local, utiliser l'image HA de la CI (Home Assistant
-et ses dépendances déjà installés) :
+Without a local Python environment, use the CI's HA image (Home Assistant
+and its dependencies already installed):
 
 ```sh
 cat > /tmp/Dockerfile.netvue-ha <<'DOCKERFILE'
@@ -84,188 +83,188 @@ docker run --rm --network none -v "$PWD:/repo" -w /repo \
   tests/test_ha_go_e2e_synthetic.py tests/test_portainer_config.py tests/test_image_tags.py
 ```
 
-`--network none` garantit qu'aucun test ne sort de la machine ; les tests
-n'écoutent que sur la boucle locale du conteneur.
+`--network none` guarantees that no test leaves the machine; the tests
+listen only on the container's loopback interface.
 
-`tests/ha/harness.py` démarre un vrai `HomeAssistant` par test (dossier
-temporaire, aucun listener, aucun accès à une HA de production) avec un faux
-gestionnaire HTTP local. C'est l'unique système de fixtures, avec les
-registres d'une installation Netvue Local 0.21.0
-(`tests/ha/fixtures/netvue_local_0_21_0.json`) que la migration reprend ; le
-script voisin les régénère avec le code du tag `v0.21.0`.
-`pytest-homeassistant-custom-component` n'est pas utilisé : sa dernière version
-exige `homeassistant==2026.2.3` et échoue à l'import avec 2026.11.2. À
-réévaluer à chaque montée de version HA.
+`tests/ha/harness.py` starts a real `HomeAssistant` per test (temporary
+folder, no listener, no access to a production HA) with a fake local HTTP
+manager. It is the only fixture system, together with the registries of a
+Netvue Local 0.21.0 installation
+(`tests/ha/fixtures/netvue_local_0_21_0.json`) that the migration takes over; the
+neighboring script regenerates them with the code of tag `v0.21.0`.
+`pytest-homeassistant-custom-component` is not used: its latest version
+requires `homeassistant==2026.2.3` and fails on import with 2026.11.2. To be
+re-evaluated at each HA version bump.
 
-Couverture : entrée Netvue Bridge (clés TURN d'avant 0.24 retirées), ajout
-de caméra (découverte LAN, saisie), reconfiguration, validation, entités,
-image caméra, disponibilité, panne du gestionnaire, rechargement,
-suppression, suivi de la liste du pont dans les deux sens (ajout, retrait,
-modification, renommage, migration 0.23, pont vidé ou trop ancien), direct et
-micro laissés au go2rtc de HA avec ses propres serveurs ICE, migration des
-entrées antérieures à la 0.6.0, Frigate, diagnostics.
+Coverage: Netvue Bridge entry (pre-0.24 TURN keys removed), camera add
+(LAN discovery, manual entry), reconfiguration, validation, entities,
+camera image, availability, manager outage, reload,
+removal, following the bridge's list in both directions (add, removal,
+modification, rename, 0.23 migration, emptied or too old bridge), live view and
+microphone left to HA's go2rtc with its own ICE servers, migration of
+entries older than 0.6.0, Frigate, diagnostics.
 
-## Simulateur Netvue
+## Netvue simulator
 
-Package Go [`internal/netvue/netvuetest`](../internal/netvue/netvuetest) :
-découverte UDP, authentification par clé, TCP, sélection LIVE, vidéo H.264,
-audio AAC, talkback, paquets incorrects, coupures (`Drop`), changements de
-résolution, plusieurs instances indépendantes. Fixtures déterministes. Dans un
-test Go, l'importer directement ; hors Go (HA E2E), utiliser le binaire :
+Go package [`internal/netvue/netvuetest`](../internal/netvue/netvuetest):
+UDP discovery, key authentication, TCP, LIVE selection, H.264 video,
+AAC audio, talkback, malformed packets, outages (`Drop`), resolution changes,
+several independent instances. Deterministic fixtures. In a
+Go test, import it directly; outside Go (HA E2E), use the binary:
 
 ```sh
 go build -o netvue-sim ./tests/simulator/netvue-sim
 ```
 
-## Bout en bout
+## End to end
 
 ```sh
 export NETVUE_REQUIRE_INTEGRATION=1 NETVUE_TEST_FFMPEG=$(which ffmpeg)
 go test -race -count=1 ./tests/e2e/ ./internal/netvue/
 ```
 
-`tests/e2e` vérifie pont → lecteur RTSP (vidéo et audio décodables,
-synchronisation, reconnexion, changement de résolution, nettoyage), l'isolation
-d'une panne entre deux caméras et le micro par backchannel RTSP → Go → AAC → caméra (directions
-`1 → 3 → 1`) sans nouvelle authentification ni sélection LIVE. Ces tests
-servent sur le port local 8554, qui doit être libre.
+`tests/e2e` verifies bridge → RTSP player (decodable video and audio,
+synchronization, reconnection, resolution change, cleanup), the isolation
+of an outage between two cameras and the microphone through RTSP backchannel → Go → AAC → camera (directions
+`1 → 3 → 1`) without a new authentication or LIVE selection. These tests
+serve on local port 8554, which must be free.
 
-Le scénario HA → Go → caméras simulées → RTSP → HA
-(`tests/ha_go_e2e_synthetic.py`) s'exécute dans des conteneurs sur un réseau
-Docker `--internal` ; la séquence de commandes de référence est le job
-`integration` de [ci.yml](../.github/workflows/ci.yml).
-L'injection HTTP d'une panne (`/fault-next/{stage}/{fault}`) coupe toujours la
-session courante : une nouvelle authentification est attendue avant la panne,
-y compris pour une panne média. Une reconnexion supplémentaire après une erreur
-fatale reste un échec.
+The scenario HA → Go → simulated cameras → RTSP → HA
+(`tests/ha_go_e2e_synthetic.py`) runs in containers on an `--internal`
+Docker network; the reference command sequence is the `integration` job of
+[ci.yml](../.github/workflows/ci.yml).
+HTTP fault injection (`/fault-next/{stage}/{fault}`) always cuts the
+current session: a new authentication is expected before the fault,
+including for a media fault. An extra reconnection after a fatal
+error remains a failure.
 
-Lecteur sur une autre machine (API et RTSP authentifiés, flux HD et SD) :
-`scripts/remote-rtsp-check.sh <image du pont>` place une caméra simulée, le
-pont et des lecteurs FFmpeg dans des conteneurs distincts, sur un réseau
-Docker interne, puis supprime tout.
+Player on another machine (authenticated API and RTSP, HD and SD streams):
+`scripts/remote-rtsp-check.sh <bridge image>` places a simulated camera, the
+bridge and FFmpeg players in separate containers, on an internal
+Docker network, then removes everything.
 
-Application HA OS ([#17](https://github.com/mtx26/netvue-bridge/issues/17)) : `scripts/ha-app-check.sh <image du pont>` construit
-l'application comme le Supervisor, avec un `/data` en root contenant
-`options.json` et une caméra simulée sur un réseau interne. Il vérifie que le
-pont tourne sous son propre utilisateur et que la caméra est retrouvée après
-un redémarrage.
+Home Assistant OS app ([#17](https://github.com/mtx26/netvue-bridge/issues/17)): `scripts/ha-app-check.sh <bridge image>` builds
+the app like the Supervisor, with a root-owned `/data` containing
+`options.json` and a simulated camera on an internal network. It checks that the
+bridge runs under its own user and that the camera is found again after
+a restart.
 
-Sauvegarde et restauration ([#22](https://github.com/mtx26/netvue-bridge/issues/22)) : `scripts/restore-check.sh <image du pont>`
-vérifie que l'exemple public `deployment/compose.yaml` se rend, lance le pont
-avec ses réglages (utilisateur, racine en lecture seule, volume `/data`) et deux
-caméras simulées sur un réseau interne, archive le volume, le supprime, le
-restaure dans un volume neuf, retrouve les mêmes caméras et l'administrateur,
-puis vérifie qu'une caméra supprimée après la restauration est enregistrée.
+Backup and restore ([#22](https://github.com/mtx26/netvue-bridge/issues/22)): `scripts/restore-check.sh <bridge image>`
+checks that the public example `deployment/compose.yaml` renders, starts the bridge
+with its settings (user, read-only root, `/data` volume) and two simulated
+cameras on an internal network, archives the volume, deletes it,
+restores it into a new volume, finds the same cameras and the administrator,
+then checks that a camera deleted after the restore is recorded.
 
 ## Endurance
 
-Workflow [endurance.yml](../.github/workflows/endurance.yml) (nuit ou
-`workflow_dispatch`, jamais sur PR) : race répété sur la suite générale, fuzzing
-long (`fuzztime`) et tests d'endurance multi-caméra répétés. Les tests
-`TestManagerEndurance` sont exclus du job race général et restent exécutés par
-le job multi-caméra, sans supprimer de scénario. En local :
+Workflow [endurance.yml](../.github/workflows/endurance.yml) (night or
+`workflow_dispatch`, never on a PR): repeated race on the general suite, long
+fuzzing (`fuzztime`) and repeated multi-camera endurance tests. The
+`TestManagerEndurance` tests are excluded from the general race job and are still run by
+the multi-camera job, without removing any scenario. Locally:
 
 ```sh
 go test -race -run '^TestManagerEndurance' -count=10 ./internal/manager
 ```
 
-## Interpréter les erreurs
+## Interpreting errors
 
-- `SKIP` en local : outil manquant, relancer avec les variables ci-dessus.
-- `SKIP` ou échec « required » en CI : un outil d'intégration a disparu, le test
-  n'a pas réellement tourné.
-- Échec `-race` : course de données ; le rapport donne les deux piles.
-- Un fuzz en échec écrit son entrée dans `testdata/fuzz/…` : la relancer avec
-  `go test`, corriger, conserver le fichier comme test de régression.
-- La CI rapide utilise `10000x` plutôt qu'un délai pour éviter l'échec
-  intermittent du lanceur Go à l'expiration du fuzzing
+- `SKIP` locally: missing tool, rerun with the variables above.
+- `SKIP` or "required" failure in CI: an integration tool has disappeared, the test
+  did not actually run.
+- `-race` failure: data race; the report gives the two stacks.
+- A failing fuzz writes its input to `testdata/fuzz/…`: rerun it with
+  `go test`, fix, keep the file as a regression test.
+- Fast CI uses `10000x` rather than a duration to avoid the intermittent
+  failure of the Go launcher when fuzzing expires
   ([golang/go#76901](https://github.com/golang/go/issues/76901)).
-  Les erreurs restent bloquantes et le fuzzing long conserve sa durée.
-- Tests E2E : la sortie du simulateur et du bridge est incluse dans le log.
+  Errors remain blocking and long fuzzing keeps its duration.
+- E2E tests: the simulator and bridge output is included in the log.
 
-## Docker et déploiement
+## Docker and deployment
 
-`Dockerfile` construit l'image du pont ; `.dockerignore` limite le contexte
-aux sources Go requises. `tests/test_portainer_config.py` protège les
-principaux réglages de sécurité de la stack (pont et Frigate). Le rendu de la
-stack sans déploiement est décrit dans
-[Versions et vérification](#versions-et-vérification).
+`Dockerfile` builds the bridge image; `.dockerignore` limits the context
+to the required Go sources. `tests/test_portainer_config.py` protects the
+main security settings of the stack (bridge and Frigate). Rendering the
+stack without deploying is described in
+[Versions and verification](#versions-and-verification).
 
-## Ce que vérifie la CI
+## What CI checks
 
-[ci.yml](../.github/workflows/ci.yml), jobs parallèles : `bridge_revision`
-(code du pont modifié → `revision` augmentée, `BRIDGE_REVISION` de
-l'intégration égale ; [script](../scripts/ci/bridge_revision.sh), aussi lancé
-localement par `.claude/skills/verify/check.sh` et, pour augmenter la
-révision, par le hook `pre-commit`), `go` (test, race, vet,
-build, fuzz 10 000 exécutions par cible, actionlint, `govulncheck`), `ha`
-(ruff + pytest, sous HA 2026.11 et 2026.12), `build` + `integration`
-(binaires compilés une fois ; RTSP/FFmpeg, backchannel/audio, E2E ; aucun `SKIP`
-toléré), `docker` (image construite, démarrée, `/api/v1/status`, rendu de la
-stack Portainer sans déploiement, sur amd64 et arm64). `publish` n'a lieu
-qu'après succès de tous les jobs : sur `main` (images `edge`, `sha-<commit>`)
-et sur un tag `vX.Y.Z` (image `X.Y.Z`, `latest`, puis job `release` qui crée
-la release que suit le Marketplace de HA ; voir
-[Versions et vérification](#versions-et-vérification)). Jamais sur PR, aucun
-déploiement automatique.
+[ci.yml](../.github/workflows/ci.yml), parallel jobs: `bridge_revision`
+(bridge code changed → `revision` raised, integration's `BRIDGE_REVISION`
+equal; [script](../scripts/ci/bridge_revision.sh), also run
+locally by `.claude/skills/verify/check.sh` and, to raise the
+revision, by the `pre-commit` hook), `go` (test, race, vet,
+build, fuzz 10,000 executions per target, actionlint, `govulncheck`), `ha`
+(ruff + pytest, under HA 2026.11 and 2026.12), `build` + `integration`
+(binaries built once; RTSP/FFmpeg, backchannel/audio, E2E; no `SKIP`
+tolerated), `docker` (image built, started, `/api/v1/status`, rendering of the
+Portainer stack without deploying, on amd64 and arm64). `publish` happens
+only after all jobs succeed: on `main` (images `edge`, `sha-<commit>`)
+and on a `vX.Y.Z` tag (image `X.Y.Z`, `latest`, then a `release` job that creates
+the release that HA's Marketplace follows; see
+[Versions and verification](#versions-and-verification)). Never on a PR, no automatic
+deployment.
 
-Sur une PR, les jobs `build`, `integration` et `docker` sont ignorés uniquement
-si tous les fichiers modifiés sont sous `docs/`, `findings/` ou `README.md`.
-Tout autre changement, ainsi que chaque push sur `main` et lancement manuel,
-conserve la validation complète avant publication. Les tests Go et HA rapides
-restent exécutés sur chaque PR.
+On a PR, the `build`, `integration` and `docker` jobs are skipped only
+if all modified files are under `docs/`, `findings/` or `README.md`.
+Any other change, as well as every push to `main` and manual run,
+keeps the full validation before publishing. The fast Go and HA tests
+still run on every PR.
 
-`govulncheck` échoue si du code appelé est touché par une vulnérabilité
-connue, y compris de la bibliothèque standard de la version de Go installée
-depuis `go.mod` : une nouvelle publication peut donc faire échouer la CI sans
-changement du dépôt. [Dependabot](../.github/dependabot.yml) propose chaque
-semaine une PR groupée par écosystème (actions, modules Go, images du
-`Dockerfile`, pytest) ; Home Assistant et ses dépendances épinglées, l'image
-Frigate et la version de Go de `go.mod` se mettent à jour à la main (pour
-l'image `golang`, Dependabot ne propose que les correctifs).
+`govulncheck` fails if called code is affected by a known
+vulnerability, including in the standard library of the Go version installed
+from `go.mod`: a new publication can therefore make CI fail without any
+change in the repository. [Dependabot](../.github/dependabot.yml) proposes each
+week one PR grouped by ecosystem (actions, Go modules, `Dockerfile`
+images, pytest); Home Assistant and its pinned dependencies, the Frigate
+image and the Go version in `go.mod` are updated by hand (for
+the `golang` image, Dependabot proposes only fixes).
 
-## Versions et vérification
+## Versions and verification
 
-Le [workflow CI](../.github/workflows/ci.yml) teste le Go et l'intégration HA
-avant toute publication de `ghcr.io/mtx26/netvue-bridge-go` (amd64 et arm64).
-Il y a deux canaux :
+The [CI workflow](../.github/workflows/ci.yml) tests Go and the HA integration
+before any publication of `ghcr.io/mtx26/netvue-bridge-go` (amd64 and arm64).
+There are two channels:
 
-| Canal | Déclencheur | Tags d'image | Version du pont (`/api/v1/status`) | Intégration |
+| Channel | Trigger | Image tags | Bridge version (`/api/v1/status`) | Integration |
 |---|---|---|---|---|
-| **Stable** | Tag `vX.Y.Z` sur un commit de `main`, égal à la version du manifeste | `X.Y.Z`, et `latest` s'il n'existe pas de version plus haute | `X.Y.Z` | Release GitHub `vX.Y.Z`, créée par la CI après l'image ; le Marketplace la propose |
-| **Développement** | Push sur `main` | `edge`, `sha-<commit>` | `<commit>` | Branche par défaut, si le Marketplace est réglé dessus |
+| **Stable** | Tag `vX.Y.Z` on a commit of `main`, equal to the manifest version | `X.Y.Z`, and `latest` if no higher version exists | `X.Y.Z` | GitHub release `vX.Y.Z`, created by CI after the image; the Marketplace offers it |
+| **Development** | Push to `main` | `edge`, `sha-<commit>` | `<commit>` | Default branch, if the Marketplace is set to it |
 
-Une PR ou un échec des tests ne publient rien. Un tag invalide non plus, et
-son exécution CI échoue.
+A PR or a test failure publishes nothing. Neither does an invalid tag,
+and its CI run fails.
 
-Pour **livrer** une version :
+To **ship** a version:
 
-1. Monter la version du manifeste sur `main`, et celle de l'application HA OS
-   (`deployment/home-assistant-app/netvue_bridge/config.yaml`, vérifiée par
-   un test).
-2. Pousser le tag `vX.Y.Z` juste après.
+1. Raise the manifest version on `main`, and that of the HA OS app
+   (`deployment/home-assistant-app/netvue_bridge/config.yaml`, checked by
+   a test).
+2. Push the `vX.Y.Z` tag right after.
 
-La CI publie alors l'image et la release. Côté application HA OS, le
-Supervisor construit l'application sur l'appareil à partir de l'image publiée
-`X.Y.Z` de sa version ; il lit les fichiers de l'application sur `main`
-toutes les trois heures. La nouvelle version y apparaît donc dès que le
-manifeste est monté : tant que l'image `X.Y.Z` n'est pas publiée,
-l'installation et la mise à jour échouent, mais l'ancienne version continue
-de tourner. La première version de l'application est `0.22.0`.
+CI then publishes the image and the release. On the HA OS app side, the
+Supervisor builds the app on the device from the published `X.Y.Z` image of
+its version; it reads the app files on `main`
+every three hours. The new version therefore appears there as soon as the
+manifest is raised: as long as the `X.Y.Z` image is not published,
+installation and update fail, but the old version keeps
+running. The first version of the app is `0.22.0`.
 
-Utilisateurs : mise à jour, canaux et retour arrière dans
-[Installation](./installation.md#mettre-à-jour). Pour revenir à une version
-antérieure au canal stable : `…:sha-<commit>` d'un commit poussé sur `main`
-dont la CI a réussi (vérifier sur GHCR).
+Users: update, channels and rollback in
+[Installation](./installation.md#update). To go back to a version
+older than the stable channel: `…:sha-<commit>` of a commit pushed to `main`
+whose CI succeeded (check on GHCR).
 
-Vérifier la version d'une image téléchargée (`docker pull`) avant de la
-déployer ; le label est posé par la CI depuis la première release stable :
+Check the version of a downloaded image (`docker pull`) before
+deploying it; the label is set by CI since the first stable release:
 
 ```sh
 docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' <image>
 ```
 
-Vérifier le rendu de la stack sans rien déployer, depuis la racine du dépôt :
+Check the stack rendering without deploying anything, from the repository root:
 
 ```sh
 NETVUE_NODE=validation-node \
@@ -273,24 +272,24 @@ NETVUE_SOURCE=192.168.1.10 \
 docker stack config -c deployment/go-stack.yaml
 ```
 
-Cette commande vérifie l'interpolation, pas l'accès au registre ni le
-démarrage des services.
+This command checks interpolation, not registry access or service
+startup.
 
-### Notes par version
+### Version notes
 
-Étapes propres à une version, en plus de la
-[mise à jour habituelle](./installation.md#mettre-à-jour) :
+Steps specific to a version, in addition to the
+[usual update](./installation.md#update):
 
-- **0.24.0** : mettre à jour l'intégration avant le pont. L'intégration
-  0.24.0 ne fait que lire un pont plus ancien (réparation **Pont Netvue à
-  mettre à jour**), puis suit sa liste une fois le pont mis à jour. Dans
-  l'autre ordre, l'intégration 0.23 retirerait du pont 0.24 les caméras
-  ajoutées dans sa page web. Les flux RTSP et Frigate ne s'arrêtent pas.
-- **0.25.0** : avec plusieurs instances Frigate dans HA, choisir la sienne
-  (réparation **Choisir l'instance Frigate de Netvue Bridge**).
+- **0.24.0**: update the integration before the bridge. Integration
+  0.24.0 only reads an older bridge (repair **Netvue bridge outdated**),
+  then follows its list once the bridge is updated. In the
+  other order, integration 0.23 would remove from bridge 0.24 the cameras
+  added in its web page. RTSP and Frigate streams do not stop.
+- **0.25.0**: with several Frigate instances in HA, choose its own
+  (repair **Choose the Frigate instance of Netvue Bridge**).
 
-## Voir aussi
+## See also
 
-- [Pont Go : commandes et API](./bridge.md)
-- [Fonctionnement](./fonctionnement.md)
-- [Accueil du wiki](./README.md)
+- [Go bridge: commands and API](./bridge.md)
+- [How it works](./how-it-works.md)
+- [Wiki home](./README.md)

@@ -1,0 +1,216 @@
+# Troubleshooting
+
+This page starts from a symptom and gives the probable cause and the fix. The
+states quoted are those of the **Camera diagnosis** sensor (see
+[Using Home Assistant](./home-assistant.md)).
+
+## Reading the logs
+
+| Log | Where |
+|---|---|
+| Bridge (Portainer stack) | Portainer → **Services → `netvue-bridge` → Logs**, or `docker service logs <stack>_netvue-bridge` on the node |
+| Bridge (Docker Compose) | `docker compose -f deployment/compose.yaml logs netvue-bridge`; state: `docker ps` (`healthy`) |
+| Bridge (Home Assistant OS) | **Settings → Apps → Netvue Bridge → Log** |
+| Home Assistant | **Settings → System → Logs**; filter on `netvue_bridge` |
+| Frigate | Portainer → **Services → `frigate` → Logs** |
+
+For more detail on the HA side, temporarily enable the debug level:
+
+```yaml
+logger:
+  logs:
+    custom_components.netvue_bridge: debug
+```
+
+In its errors, the bridge distinguishes protocol, media frame, H.264
+processing, connection and publication, with a step and a reason. It logs no
+raw data, camera key or token; the cameras' IPv4 address appears in it, and
+their serial number in the stream names (`netvue_<number>`). Mask addresses,
+stream names and identifiers before sharing a log, and prefer the HA
+diagnostics file (secrets already masked).
+
+## Symptoms
+
+### The integration shows "Netvue bridge unreachable" or the entry retries endlessly
+
+Diagnosis: **Netvue bridge unavailable**.
+
+- Check that the bridge is running (`netvue-bridge` service at `1/1` in
+  Portainer, container `healthy` in `docker ps`, app started on HA OS) and
+  read its log.
+- Check that HA and the bridge share the **host network** of the same node:
+  HA calls `127.0.0.1:8765`.
+- The bridge does not start if port 8554 is taken (often the old MediaMTX,
+  see below).
+
+HA automatically retries setting up the entry as long as the bridge does not
+answer. An API outage does not hide an RTSP stream that is still active.
+
+### Connection refused: 401, 421
+
+- **API, 401**: the bridge has a token (`NETVUE_API_TOKEN_FILE`) and the
+  request does not carry it, or not the right one. In HA, **Reconfigure →
+  Connection to the bridge**. In the web interface, log in again.
+- **API, 421**: the bridge has no token and the request does not target
+  `127.0.0.1`, `localhost` or `[::1]`. Use one of these addresses, or give
+  the bridge a token to open it to the network.
+- **RTSP, 401**: a player outside the bridge's machine must give the user
+  `netvue` and the password derived from the token
+  ([network and security](./network-and-security.md#players-and-recorders-on-another-machine)).
+
+### The bridge web interface answers 404, 401 or 503
+
+- **404 on `/`**: the bridge has no `NETVUE_CAMERAS_FILE` (set by the stack
+  and the Compose example); without a kept camera list, there is no web page.
+- **401**: session expired (seven days) or closed (bridge restart, password
+  changed from another session); log in again.
+- **503 on a live view**: four live views are already open (close one),
+  FFmpeg is not found in the image, or the bridge is stopping.
+- **502 on a live view**: the camera's RTSP stream is not published (see the
+  Diagnosis or the bridge log).
+
+### Port 8554 is taken / the bridge stops at startup
+
+The old `mediamtx` service from an earlier stack occupies the port. The
+bridge waits 30 s for it to be released, then fails. Remove the old services
+(see
+[Migrating from the old stack](./installation.md#migration-from-the-old-stack-before-040)).
+
+### The camera search finds nothing
+
+- `NETVUE_SOURCE` must be the node's IPv4 address **on the cameras' network**:
+  the broadcast leaves from that interface.
+- The broadcast may be filtered (VLAN, Wi-Fi isolation) or the model
+  unsupported.
+- Only one search at a time: retry a few seconds later.
+- Enter the camera's IPv4 address directly (visible in the router).
+
+### Authentication rejected
+
+The camera refused the local login. The bridge retries every minute. Check
+that it really is a compatible Netvue camera at this address (another machine
+may have taken the IPv4 address), then **Restart bridge session** so you do
+not have to wait. Fixing the cameras' IPv4 addresses in the router avoids
+this case.
+
+### Unable to connect, endless reconnections
+
+Diagnosis: **Reconnecting**, **Camera unavailable, retrying** or **Unable to
+connect to camera**.
+
+- Camera off, off Wi-Fi or moved to another address: check that it answers on
+  the LAN. A camera whose IPv4 address changed is found again by its serial
+  number within 5 minutes (warning "found at a new address" in the HA log);
+  otherwise (LAN search filtered, address still configured for another
+  camera, camera never connected since Netvue Local 0.18), ⋮ of the camera →
+  **Reconfigure**, which is also used for a camera replaced by another at the
+  same address (serial number learned again).
+- Transient errors are retried endlessly, with growing intervals
+  ([delays](./netvue-connections-and-reconnection.md#reconnection)); the
+  session stays `supervising`.
+
+### Live stream refused by the camera
+
+The camera answers the live view request with an error (`A=11`); the code is
+in the `last_error` (or `details`) attribute of the **Camera diagnosis**. Most
+often `camera session limit reached (SESSIONS_LIMIT_EXCESS)`: the camera has
+too many sessions (Netvue app open, another local client). Close the other
+client; the bridge retries on its own.
+
+### Frozen, jerky or very slow image
+
+- **Frame rate** below 3: the camera only sends keyframes after Wi-Fi
+  congestion; the bridge requests the stream again and the frame rate
+  usually comes back within a few seconds.
+- **Video delayed or interrupted**: more than 10 s without a frame. Beyond
+  30 s, the bridge closes and reconnects the session.
+- Moving the camera closer to the access point improves the bitrate (**Video
+  bitrate** sensor, disabled by default: enable it in the **Diagnostic**
+  section of the device).
+
+### Video stream unavailable while the session is running
+
+The session is `supervising` but the RTSP stream does not advertise H.264
+video: startup in progress (under 15 s), or a camera that sends no video.
+Read the bridge log. If the session fails (**Video stream interrupted or not
+ready**), the bridge restarts it every minute; fix the cause then **Restart
+bridge session** so you do not have to wait.
+
+### Camera that drops off Wi-Fi
+
+The camera disappears from the network at times, the image stutters (under 3
+frames/s) or the delay exceeds one second, while the other cameras are fine.
+Test: stop its session (`POST /api/v1/cameras/<ip>/stop`) for a few minutes
+while measuring a `ping` to the camera, then restart it (`…/start`).
+
+- Reachable without loss once stopped: its Wi-Fi link is not enough for HD
+  plus the substream (about 2.3 Mbit/s). Switch the camera to **SD only
+  (360p, weak Wi-Fi)** (⋮ → **Reconfigure**), or improve the Wi-Fi.
+- It drops even when stopped: signal or power supply (adapter, cable).
+
+A wireless Wi-Fi repeater divides the bitrate: connecting one to the router
+by cable or powerline near the camera is the most lasting solution.
+
+### Frigate detection unavailable
+
+The `_sd` substream no longer receives frames: Frigate no longer detects
+anything and no longer sends alerts, even if live view works. The camera
+often refuses a second session (Netvue app open, session limit). The bridge
+retries every minute; the cause is in the `sub_stream.error` attribute of the
+bridge status and in its log.
+
+### The player has no image
+
+- go2rtc must be active in HA (`default_config:` or a `go2rtc:` section);
+  otherwise HA only offers HLS.
+- Check that **Camera unavailable** is `off`.
+
+### No microphone button, or the microphone does not work
+
+- Enable **Settings → System → Labs → Two-way audio** (HA 2026.11 or later).
+- Open HA over **HTTPS** and allow the microphone in the browser.
+- Only one person speaks at a time: another speaker is ignored until the
+  first has paused briefly.
+- The camera mutes its own microphone while you speak (half-duplex): this is
+  normal.
+- With go2rtc 1.10.0 (HA 2026.12.2), on the third microphone on a stream
+  left open (reproduced with RTSP backchannel clients, not with the
+  browser's microphone), go2rtc may reconnect to the bridge every second
+  (`can't add track error="wrong response on SETUP"`, then `start from CONN
+  state` or `EOF`) and live view stays cut: restart go2rtc or HA. A go2rtc
+  defect, fixed after 1.10.0 ([compatibility](./compatibility.md)).
+
+### The microphone or video works on the LAN but not remotely
+
+The remote relay is set up in Home Assistant, not in Netvue: see
+[Remote access](./remote-access.md).
+
+### A camera does not appear in Frigate
+
+See the automatic addition rules in [Frigate](./frigate.md#automatic-camera-addition):
+name already taken or authenticated Frigate URL (port 8971), reported by the
+repair **_Camera_ not added to Frigate**, camera deliberately removed from
+Frigate, Frigate integration missing, or Frigate instance not chosen in
+Netvue Bridge (⋮ → **Reconfigure**, **Frigate** section; repair **Choose the
+Frigate instance of Netvue Bridge** if there are several).
+
+### The alert only shows "person" instead of the AI's sentence
+
+Frigate did not describe the person: the event has no description in Frigate
+(**Explore**). With `send_triggers.tracked_object_end: false`, a person is
+only described after 10 frames in motion; a short passage is therefore never
+described. Set `tracked_object_end: true` (configuration recommended in
+[Frigate](./frigate-ai.md)) and let BP2 wait for the description
+(`wait_for_ai`).
+
+### Frigate restarts in a loop
+
+Check that it finds its configuration (`frigate-init` must have written it)
+and that no other service occupies 5005, 1984, 8564, 8971 or 8555. Raise the
+memory limit (4 GB) if several cameras saturate it.
+
+## See also
+
+- [Using Home Assistant](./home-assistant.md)
+- [How it works](./how-it-works.md)
+- [Connection and reconnection delays](./netvue-connections-and-reconnection.md)

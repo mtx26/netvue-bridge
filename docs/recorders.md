@@ -2,15 +2,15 @@
 
 Settings tried in containers to read the bridge with a recorder, a relay or a
 player, outside Home Assistant and Frigate. Evidence level of each function:
-[compatibility matrix](../compatibility.md) (French). Isolated trials
+[compatibility matrix](./compatibility.md). Isolated trials
 (simulator, internal Docker network), not on real cameras:
-[phase 78 report](../../findings/phase78-audit-connexions.md).
+[phase 78 report](../findings/phase78-audit-connexions.md).
 
 ## Common to all
 
 For a camera whose stream is `front`, with the bridge started with
 `--rtsp-listen 0.0.0.0:8554` and a token
-([guide](./README.md#4-network-and-security)):
+([network and security](./network-and-security.md#players-and-recorders-on-another-machine)):
 
 | Stream | URL |
 |---|---|
@@ -36,7 +36,7 @@ Tried with 7.0 and 8.4.2, added through the API (encoded URLs).
 `mainstream` is recorded, `substream` is the live view:
 
 ```bash
-curl "http://<agent>/command/addCamera?name=Front&raw=1\
+curl "http://<agent>/command/addCamera?name=Entrance&raw=1\
 &mainstream=rtsp://<bridge>:8554/front&substream=rtsp://<bridge>:8554/front_sd\
 &username=netvue&password=<password>"
 ```
@@ -98,7 +98,7 @@ Tried with server 0.150. **RTSP Camera** plugin: two URLs (HD then SD), user
 - Recovery: Rebroadcast restarts the session 5 s after the outage.
 - **No microphone**: the RTSP plugin has no intercom, and the ONVIF plugin
   rejects the bridge (it has no ONVIF service). See
-  [ONVIF](../compatibility.md#onvif-20).
+  [ONVIF](./compatibility.md#onvif-20).
 - HomeKit through Scrypted needs Docker in `host` network mode (Scrypted
   documentation).
 
@@ -116,8 +116,8 @@ streams:
 ```
 
 For a single stream with live view, WebRTC sound and microphone, the
-integration writes three sources into Frigate's go2rtc 1.9.14 (validated on
-real cameras): `rtsp://…/front#backchannel=0`, `rtsp://…/front` and
+integration writes three sources into Frigate's go2rtc 1.9.14 (validated in real
+use): `rtsp://…/front#backchannel=0`, `rtsp://…/front` and
 `ffmpeg:front#audio=opus`; that go2rtc cannot add the backchannel to a
 connection already open.
 
@@ -176,6 +176,6 @@ vlc --rtsp-tcp "rtsp://netvue:<password>@<bridge>:8554/front"
 
 ## See also
 
-- [Compatibility matrix](../compatibility.md) (French)
-- [English guide](./README.md): Home Assistant, Frigate, remote readers
-- [Version française](../enregistreurs.md)
+- [Home Assistant](./home-assistant.md) and [Frigate](./frigate.md), the two
+  main paths
+- [Troubleshooting](./troubleshooting.md): refused connections (401, 421)

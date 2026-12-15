@@ -20,7 +20,7 @@ chantier.
 - HACS 2.x suit un dépôt par son identifiant GitHub et reprend son nouveau nom
   (`HacsRepositories.register`, `common_update_data` : lecture du code, pas
   d'essai). Récupération documentée dans
-  [migration-netvue-local.md](../docs/migration-netvue-local.md#procédure).
+  [migration-netvue-local.md](../docs/migration-netvue-local.md#procedure).
 - 14/12 : dépôt transféré vers `mtx26-home-assistant/netvue-bridge` puis,
   à la demande de l'utilisateur, rendu à `mtx26/netvue-bridge` (même
   identifiant GitHub ; issues, workflows et image
@@ -227,7 +227,7 @@ Frigate) ; à faire : régler BP2 en production après la mise à jour.
 
 ## #29 — Guides français et anglais (début)
 
-- `docs/en/README.md` : parcours pont seul, Portainer, HACS, HA et lecteurs
+- `docs/README.md` : parcours pont seul, Portainer, HACS, HA et lecteurs
   distants, trois parcours d'IA, dépannage, mises à jour, licence.
 - Licences tierces relevées dans le cache des modules Go (MIT ou BSD) et la
   configuration FFmpeg de l'image (sans `--enable-gpl` : LGPL 2.1+).

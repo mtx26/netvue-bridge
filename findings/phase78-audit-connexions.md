@@ -33,7 +33,7 @@ révision 3), sans production ni caméra réelle :
 Les niveaux (`réel`, `isolé`, `auto`, `doc`, `partiel`, `incompatible`,
 `non testé`) et la matrice sont dans
 [compatibility.md](../docs/compatibility.md) ; les réglages dans
-[enregistreurs.md](../docs/enregistreurs.md).
+[recorders.md](../docs/recorders.md).
 
 ## Lot rtsp
 
@@ -176,8 +176,8 @@ avec `frigate:stable` 0.18.4 sur une autre adresse que le pont.
 - **Pas de backchannel G.711** tant qu'aucun utilisateur ne le demande
   (Shinobi, Kerberos, Blue Iris).
 - Matrice de `compatibility.md` refaite par famille et par fonction ; guide
-  [enregistreurs.md](../docs/enregistreurs.md) et sa
-  [version anglaise](../docs/en/recorders.md) ; schéma 01 étendu à toutes
+  [recorders.md](../docs/recorders.md) et sa
+  [version anglaise](../docs/recorders.md) ; schéma 01 étendu à toutes
   les connexions, schéma 03 complété par la liaison Frigate.
 
 ## Limites
