@@ -69,9 +69,10 @@ journaliser la réponse `Q6`.
 (APK) : l'application lui envoie ses commandes par AWS IoT et écrit ses
 préférences dans le shadow cloud, relu ensuite comme confirmation. Les
 caméras observées annoncent 104 (Réel) : pour elles, **les réglages passent
-par le cloud**, `Q7` n'y sert qu'aux valeurs d'usine. Une caméra applique-t-elle
-quand même un `Q7` reçu en LAN, et le cloud le rétablit-il ? Inconnu : essai
-réel seulement.
+par le cloud**, `Q7` n'y sert qu'aux valeurs d'usine. Sur une Vigil (15/12), `Q6`
+reste sans réponse, seul ou groupé comme dans l'application (Réel) : aucun
+réglage n'est lisible en LAN. Un `Q7` serait appliqué à l'aveugle, sans
+relecture possible ; il n'est pas essayé.
 
 Capacités : masques de `ability` (`P[6]`, puis REST, puis shadow) :
 retournement `VI & 32`, volume `CN2 & 1024`, veille `CN2 & 2048`, vision
@@ -144,7 +145,7 @@ relevé.
 | Fonction | Commande ou message LAN | Dans le pont | Preuve | Observé sur | Test proposé |
 |---|---|---|---|---|---|
 | Liste des canaux | `Q=2` | Non | APK + Réel : pas de réponse | Caméra 2 | Réel : essayer `V=2` |
-| Lecture des plugins | `Q=6,V=1`, `P=[[],[]]` | Non | APK + Réel : pas de réponse (requête exacte de l'essai non conservée) | Caméra 2 | Réel : `P=[[],[3]]` comme l'application (pas de `V=2` dans l'APK) |
+| Lecture des plugins | `Q=6,V=1`, `P=[[],[]]` ou `[[],[types]]` | Non | APK + Réel : aucune réponse `A=6` (15/12 : `[[],[3]]` seul, `[[],[]]` seul, puis groupé avec un LIVE SD comme l'application ; seuls `Q=15` et `A=3` reviennent) | Caméras 2 et 3 (firmware IoT) | Sans objet : le firmware ne sert pas `Q6` |
 | Changement de Wi-Fi | Caméra IoT : AWS IoT `wifi {ssid, pwd}` ; LAN `Q7` `WIFI` (mot de passe en clair, sans confirmation) pour les autres ; caméra hors ligne : nouvelle mise en service | Non | APK + Réel (version 104) | — | Aucun : changement permanent, contient un secret |
 | Heure, fuseau horaire | Shadow `timezone`, `summerTimeSwitch` ; `SYNCTIME`/`TIMEZONE` sans émetteur dans l'application | Non | APK (écriture) ; relecture inconnue | — | Lecture `Q6` seule |
 | Redémarrage | AWS IoT `reboot`, propriétaire seulement ; exception en LAN | Non | Cloud seulement (APK) | — | Aucun |
@@ -182,13 +183,10 @@ Ces essais sont à autoriser un par un.
 - **Une seule famille de caméras observée.** Seules des Vigil ont été vues,
   sans sonnette, sans modèle à batterie ou à projecteur, et sans carte SD.
   Le firmware de la caméra 3 est à relever en lecture passive.
-- **Réglages par `Q6`/`Q7`.** Le format est connu (APK), mais nos caméras
-  IoT reçoivent leurs réglages par le cloud, et `Q6` n'a jamais répondu.
-  - Étape 1 : sur une caméra, une session de 20 s au plus, après le login,
-    `Q6 [[],[3]]`, puis la séquence de l'application sans `Q7` ; masquer
-    tout plugin 5 ou 9 de la réponse.
-  - Étape 2, à autoriser à part : `Q7 [[0,2,[true]]]`, observer l'image et
-    `P[5][1]`, puis rétablir `[0,2,[false]]`. Risque : le shadow cloud
-    rétablit peut-être sa valeur.
+- **Réglages par `Q6`/`Q7`.** Le format est connu (APK) ; sur Vigil, `Q6`
+  ne répond pas, même comme l'application (Réel, 15/12, une session de 15 s,
+  aucun `Q7`). Les réglages de ces caméras passent par le cloud. Un `Q7`
+  (retournement, réversible) ne se relirait que par l'image et `P[5][1]` :
+  à n'essayer que sur une demande précise, autorisé à part.
 - **Événements.** L'APK les fait passer par le cloud. Un essai passif, LIVE
   ouvert pendant un mouvement, confirmerait qu'aucun message n'arrive en LAN.
