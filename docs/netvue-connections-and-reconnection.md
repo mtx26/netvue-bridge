@@ -1,6 +1,6 @@
 # Netvue connection timeouts and reconnection
 
-> Developer reference — see the [wiki home](./README.md).
+> Developer reference — see the [documentation home](./README.md).
 
 Concise reference of the rules used by the Go bridge. These are implementation
 limits unless stated otherwise.

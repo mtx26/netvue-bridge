@@ -1,4 +1,4 @@
-# Netvue Bridge Wiki
+# Netvue Bridge documentation
 
 Documentation home: where to start depending on what you want to do.
 **Netvue Bridge** makes Netvue (Vigil) cameras usable locally, without the

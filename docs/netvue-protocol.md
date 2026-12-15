@@ -1,6 +1,6 @@
 # Netvue LAN protocol: facts and limits
 
-> Developer reference — see the [wiki home](./README.md).
+> Developer reference — see the [documentation home](./README.md).
 
 Summary of the evidence from the analyzed Android code and from earlier
 authorized tests. This is neither a manufacturer specification nor a

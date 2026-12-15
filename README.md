@@ -46,9 +46,31 @@ phones come from the BP2 blueprint of
 
 Detailed guide: [Installation](docs/installation.md).
 
+## Tested with
+
+The bridge has run every day since 2026-11-18 with:
+
+- three Netvue Vigil cameras on the LAN, one of them on weak Wi-Fi;
+- the bridge in a Portainer stack (Docker Swarm, amd64);
+- Home Assistant 2026.12 (container), with the integration installed from the
+  Marketplace: live view in its player, diagnostics, cameras added to Frigate;
+- Frigate 0.18.4: detection on the SD substream, recording, playback, AI
+  descriptions with Gemini, microphone through Frigate's go2rtc, over 4G too;
+- phone alerts on iOS and Android with the
+  [`ha-blueprints`](https://github.com/mtx26/ha-blueprints) blueprints.
+
+Tested offline only, not yet on real hardware:
+[arm64 machines](https://github.com/mtx26/netvue-bridge/issues/16),
+[the Home Assistant OS app](https://github.com/mtx26/netvue-bridge/issues/17),
+[NAS, HomeKit, Google Cast, Echo Show and OBS](https://github.com/mtx26/netvue-bridge/issues/18),
+[other Netvue models](https://github.com/mtx26/netvue-bridge/issues/19),
+[the microphone of Home Assistant 2026.12's own player](https://github.com/mtx26/netvue-bridge/issues/62),
+and the bridge on another machine than Home Assistant. Details per software:
+[compatibility](docs/compatibility.md).
+
 ## Documentation
 
-Everything is in the **[wiki](docs/README.md)**: installation, use in Home
+Everything is in the **[documentation](docs/README.md)**: installation, use in Home
 Assistant, network and security, remote access, Frigate, troubleshooting, how
 it works, Go bridge, tests and protocol.
 

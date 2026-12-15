@@ -292,4 +292,4 @@ Steps specific to a version, in addition to the
 
 - [Go bridge: commands and API](./bridge.md)
 - [How it works](./how-it-works.md)
-- [Wiki home](./README.md)
+- [Documentation home](./README.md)

@@ -12,4 +12,4 @@ or Home Assistant OS app.
 - [Use in Home Assistant](../../docs/home-assistant.md)
 - [Remote access](../../docs/remote-access.md)
 - [Troubleshooting](../../docs/troubleshooting.md)
-- [Full wiki](../../docs/README.md)
+- [Full documentation](../../docs/README.md)

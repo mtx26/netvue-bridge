@@ -40,4 +40,4 @@ limits are in [netvue-protocol.md](./netvue-protocol.md).
 ## See also
 
 - [Netvue LAN protocol](./netvue-protocol.md)
-- [Wiki home](./README.md)
+- [Documentation home](./README.md)

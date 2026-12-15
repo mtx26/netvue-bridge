@@ -1,6 +1,6 @@
 # LAN client reconstruction specification
 
-> Developer reference - see the [wiki home](./README.md).
+> Developer reference - see the [documentation home](./README.md).
 
 ## Purpose and limits
 
