@@ -145,7 +145,7 @@ relevé.
 | Fonction | Commande ou message LAN | Dans le pont | Preuve | Observé sur | Test proposé |
 |---|---|---|---|---|---|
 | Liste des canaux | `Q=2` | Non | APK + Réel : pas de réponse | Caméra 2 | Réel : essayer `V=2` |
-| Lecture des plugins | `Q=6,V=1`, `P=[[],[]]` ou `[[],[types]]` | Non | APK + Réel : aucune réponse `A=6` (15/12 : `[[],[3]]` seul, `[[],[]]` seul, puis groupé avec un LIVE SD comme l'application ; seuls `Q=15` et `A=3` reviennent) | Caméras 2 et 3 (firmware IoT) | Sans objet : le firmware ne sert pas `Q6` |
+| Lecture des plugins | `Q=6,V=1`, `P=[[],[]]` ou `[[],[types]]` | Non | APK + Réel : aucune réponse `A=6` (15/12 : `[[],[3]]` seul, `[[],[]]` seul, puis groupé avec un LIVE SD comme l'application ; seuls `Q=15` et `A=3` reviennent) | Caméra 2 ; caméra « Jardin » le 15/12 (`clientVersion` 104) | Sans objet : le firmware ne sert pas `Q6` |
 | Changement de Wi-Fi | Caméra IoT : AWS IoT `wifi {ssid, pwd}` ; LAN `Q7` `WIFI` (mot de passe en clair, sans confirmation) pour les autres ; caméra hors ligne : nouvelle mise en service | Non | APK + Réel (version 104) | — | Aucun : changement permanent, contient un secret |
 | Heure, fuseau horaire | Shadow `timezone`, `summerTimeSwitch` ; `SYNCTIME`/`TIMEZONE` sans émetteur dans l'application | Non | APK (écriture) ; relecture inconnue | — | Lecture `Q6` seule |
 | Redémarrage | AWS IoT `reboot`, propriétaire seulement ; exception en LAN | Non | Cloud seulement (APK) | — | Aucun |
