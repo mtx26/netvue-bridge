@@ -69,7 +69,11 @@ func TestWebAdministratorSetupLoginLogoutAndPassword(t *testing.T) {
 	if body := client.do("GET", "/ui/session", "", false).Body.String(); !strings.Contains(body, `"setup":true,"token_required":true`) {
 		t.Fatalf("session before setup = %s", body)
 	}
-	client.want("GET", "/", "", false, http.StatusOK)
+	if page := client.do("GET", "/", "", false); page.Code != http.StatusOK ||
+		!strings.Contains(page.Header().Get("Content-Security-Policy"), "img-src blob:") {
+		// The Wi-Fi QR code is shown from a blob URL.
+		t.Fatalf("page: status %d, policy %q", page.Code, page.Header().Get("Content-Security-Policy"))
+	}
 	// The setup proves access to the bridge's token file; another site cannot send it.
 	client.want("POST", "/ui/setup", `{"password":"long enough","api_token":"`+webTestToken+`"}`, true, http.StatusForbidden)
 	client.want("POST", "/ui/setup", `{"password":"long enough","api_token":"wrong"}`, false, http.StatusUnauthorized)
