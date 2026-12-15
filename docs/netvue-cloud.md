@@ -11,8 +11,8 @@ décrit dans [le protocole](./netvue-protocol.md) et
 par jadx le 15/12 : **APK** dans les tableaux, sauf mention **Réel**
 (observé sur les caméras ou le compte du propriétaire), **Indice** (nom
 sans appelant) ou **Hypothèse**. L'essai 1 du 15/12 (lecture seule, voir la
-fin) a confirmé la connexion, la signature, la liste et le STS ; la lecture
-du shadow y a été refusée. Les valeurs secrètes intégrées à l'APK
+fin) a confirmé la connexion, la signature, la liste, le STS et la lecture
+du shadow. Les valeurs secrètes intégrées à l'APK
 (identifiant d'application, clé SmartLink) ne sont pas recopiées ici.
 
 ## Qui fait quoi
@@ -164,7 +164,8 @@ natif : les bibliothèques AWS officielles suffisent.
 
 **Shadow** (sans nom) : `GET` et `POST https://{iotEndpoint}/things/{DSN}/shadow`, `{DSN}` étant le `serialNumber` de la liste.
 
-- Lecture : `state.reported` est l'état ; l'application affiche `desired`
+- Lecture (Réel, compte partagé, STS de type 2 ; le type 1 répond 403
+  `ForbiddenException` à un compte non propriétaire) : `state.reported` est l'état ; l'application affiche `desired`
   s'il existe, sinon `reported`.
 - Écriture : `{"state":{"desired":{…}}}` ; le succès est le HTTP 200, la
   caméra applique ensuite et met `reported` à jour (délai inconnu).
@@ -179,7 +180,7 @@ natif : les bibliothèques AWS officielles suffisent.
 | `startUpTone` | bool | Bip de démarrage | Oui |
 | `ldc` | bool | Correction de distorsion | Oui |
 | `speakerVolume` | int | Volume (bornes inconnues) | Oui |
-| `vcodec` | int | 1 H.265, sinon H.264 (**H.265 casse le pont**) | Oui |
+| `vcodec` | int | 1 H.265, sinon H.264 (**H.265 casse le pont** ; Réel : 0, `reported` seulement) | Oui |
 | `sleepTimer`, `switchTimer` | chaîne | Plages : enregistrements de 8 chiffres hexadécimaux | Oui |
 | `motion{…}`, `soundDetect{…}`, `lightTimer{…}`, `chime{…}` | objet | Détection et accessoires du cloud | Oui |
 | `sleep`, `light` | bool | État des commandes | Non |
@@ -187,10 +188,12 @@ natif : les bibliothèques AWS officielles suffisent.
 | `netStatus{wifiSsid,wifiIp,wifiSignalStrength,…}` | objet | Réseau | Non |
 | `romVersion`, `upgradeState` | chaîne, int | Firmware ; 0 rien, 1 téléchargement, 2 et 4 redémarrage, 3 mise à jour, 5 vérification, 6 redémarrage final, −1 échec | Non |
 | `localKey` | chaîne | Clé locale (secret) | Non |
+| `connected`, `lightBrightness`, `gitSha`, `libVersion`, `extStorageAvailable` | — | Vus en réel, sens non analysé | — |
 | `ability`, `protocolVersion` | objet | Capacités, version | Non |
 
 **MQTT** : `wss://{iotEndpoint}:443/mqtt` présigné SigV4, MQTT 3.1.1, client
-id `{username}:NNNNNNNN`, keepalive 300 s, session propre ; STS de type 1.
+id `{username}:NNNNNNNN`, keepalive 300 s, session propre ; STS de type 1
+(propriétaire) ou 2 (partage), comme le shadow.
 Abonnements `cs/{username}/#` et `cd/{username}/#` (pushes du shadow,
 réponses, erreurs `{"ret","message"}`). Commandes en QoS 0, enveloppe :
 
@@ -212,13 +215,10 @@ l'application ; ce qu'impose en plus la politique IAM du STS est inconnu.
 
 ## Inconnus
 
-- **Lecture du shadow refusée** (Réel, essai 1) : `GET https://{iotEndpoint}/things/{serialNumber}/shadow`
-  signé SigV4 (`iotdata`, `iotRegion`) avec un STS de type 1 frais répond
-  HTTP 403 `ForbiddenException`, message nul : la signature est acceptée,
-  la politique IAM refuse. Pistes : compte partagé plutôt que propriétaire
-  (type 2, choisi par l'application si `ownerName` diffère de l'utilisateur),
-  politique limitée au canal MQTT, ou condition liée à l'installation
-  (UDID). Tant que ce point n'est pas levé, aucun réglage par le cloud.
+- Écriture du shadow et commandes MQTT avec un compte partagé : la
+  politique du STS de type 2 les permet-elle ? (Réel, essai 1 : la lecture
+  oui ; `desired` contient `connected`, `flip`, `motion`, `nightVisionMode`,
+  `sleepTimer`, `speakerVolume`, `startUpTone`, `statusLight`.)
 - Un login depuis le pont déconnecte-t-il le téléphone ? (aucune
   vérification par e-mail demandée à l'essai 1)
 - Égalité de `reported.localKey` et de `P[4]`.
@@ -231,8 +231,9 @@ l'application ; ce qu'impose en plus la politique IAM du STS est inconnu.
 
 Chacun demande une autorisation explicite ; aucun secret journalisé.
 
-1. **Lecture seule** (fait le 15/12, trois passages bornés) : connexion au compte, liste des caméras (relever `CTV`,
-   `onIot`, la présence de `iotEndpoint`), STS de type 1, lecture du shadow
+1. **Lecture seule** (fait le 15/12, quatre passages bornés ; shadow lu au
+   quatrième avec le type 2) : connexion au compte, liste des caméras (relever `CTV`,
+   `onIot`, la présence de `iotEndpoint`), STS du type du compte (1 propriétaire, 2 partage), lecture du shadow
    d'une caméra (noms de clés et valeurs non sensibles). Aucune écriture.
 2. **Réglage réversible** : `statusLight` inversé dans `desired`, relecture
    jusqu'à `reported` (30 s au plus) et constat du voyant, puis retour à la
