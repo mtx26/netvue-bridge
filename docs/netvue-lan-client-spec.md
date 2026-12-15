@@ -147,7 +147,7 @@ Les positions utilisées par le pont dans son tableau `P` sont :
 | 2 | Adresse IPv4 annoncée | Vérifier qu'elle correspond à l'émetteur et à la cible attendue. |
 | 3 | Port TCP annoncé | Entier de 1 à 65535 ; ne pas supposer 5555 universel. |
 | 4 | Clé locale | Chaîne non vide et sensible ; exclue de l'API et des logs. |
-| 5, indices 0–3 | Audio, flip, lumière, carte SD (capacité ou état : non établi, voir [inventaire](./netvue-commands.md)) | Chaque booléen reste optionnel; absence ≠ `false`. |
+| 5, indices 0–3 | Audio, flip, lumière, carte SD (état courant d'après l'APK, pas une capacité, voir [inventaire](./netvue-commands.md)) | Chaque booléen reste optionnel; absence ≠ `false`. |
 | 5, indices 4–5 | SSID et `wifiSL` | Optionnels; SSID exposé, `wifiSL` ignoré (toujours 0 en réel, phase 75). |
 
 Le parseur Android V2 (`NvCameraCMDBroadcastDiscoveryAckV2.java:32`)
