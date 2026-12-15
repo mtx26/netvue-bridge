@@ -37,10 +37,10 @@ L'APK emploie une enveloppe de 16 octets : longueur de corps 32 bits
 little-endian à l'offset 0, séquence 32 bits à l'offset 4, CRC à l'offset 8,
 flags 16 bits à l'offset 12 et type 16 bits à l'offset 14. Les commandes sont
 de type 200 et les paquets média de type 201. Les types et offsets sont
-étayés par [NetviewPacketHead.java](./decompiled/sources/com/netviewtech/client/packet/common/NetviewPacketHead.java#L30),
-[NetviewType.java](./decompiled/sources/com/netviewtech/client/utils/NetviewType.java#L157),
-[NvCameraCommandPacket.java](./decompiled/sources/com/netviewtech/client/packet/camera/NvCameraCommandPacket.java#L18)
-et [NvCameraDataPacket.java](./decompiled/sources/com/netviewtech/client/packet/camera/NvCameraDataPacket.java#L10).
+étayés par NetviewPacketHead.java (`sources/com/netviewtech/client/packet/common/NetviewPacketHead.java:30`),
+NetviewType.java (`sources/com/netviewtech/client/utils/NetviewType.java:157`),
+NvCameraCommandPacket.java (`sources/com/netviewtech/client/packet/camera/NvCameraCommandPacket.java:18`)
+et NvCameraDataPacket.java (`sources/com/netviewtech/client/packet/camera/NvCameraDataPacket.java:10`).
 
 L'APK utilise une limite de 1 Mio dans un parseur de paquets, mais le décodeur
 TCP n'établit pas cette même limite. Go borne le corps à moins de 1 Mio,
@@ -53,15 +53,15 @@ de la séquence restent inconnus. Référence Go :
 
 | État | Échange / preuve | Correspondance Go |
 |---|---|---|
-| Découverte | `NvCameraFinder` diffuse la demande V2 UDP/36868; réponse d'action 8, version 2. Le nœud local est construit depuis la réponse. [NvCameraFinder.java](./decompiled/sources/com/netviewtech/client/discover/camera/NvCameraFinder.java#L40) | Découverte UDP sur l'interface configurée, adresse/émetteur vérifiés; récupération de l'endpoint TCP et capacités. [discovery.go](../internal/netvue/discovery.go) |
-| Connexion | `NvCameraLANService` connecte l'endpoint du nœud en TCP, avec délai de connexion de 2 s. [NvCameraLANService.java](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraLANService.java#L39) | TCP vers le port fourni par la réponse; aucun port universel n'est codé. |
-| Login | Requête `Q=1,V=1`; `P` contient clé locale, entier aléatoire, utilisateur et endpoint. [NvCameraRequestMaker.java](./decompiled/sources/com/netviewtech/client/service/camera/utils/NvCameraRequestMaker.java#L91), [NvCameraCMDClientLoginReq.java](./decompiled/sources/com/netviewtech/client/packet/camera/cmd/req/NvCameraCMDClientLoginReq.java#L37) | Même famille de champs et délai borné. Aucun secret réel n'est publié. [authentication.go](../internal/netvue/authentication.go) |
-| ACK login | Les objets ACK peuvent conserver un résultat par défaut si `C` manque; le gestionnaire LAN étudié traite l'ACK sans vérification explicite de `C`. [BasicCMDUnitACK.java](./decompiled/sources/com/netviewtech/client/packet/camera/cmd/BasicCMDUnitACK.java#L20), [NvCameraServiceTpl.java](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java#L479) | Go requiert `A=1`, `V=1/2` et un entier `C`; seul `C=0` autorise LIVE. C'est une validation volontairement plus stricte. |
-| Sélection LIVE | Requête `Q=3,V=2` contenant la tâche LIVE, les canaux et une plage temporelle. [NvCameraCMDSelectChannelReqV2.java](./decompiled/sources/com/netviewtech/client/packet/camera/cmd/req/NvCameraCMDSelectChannelReqV2.java#L20) | Go demande vidéo `[1,0]`, et éventuellement audio `[2,0]`, avec intervalle en secondes Unix. |
-| ACK LIVE | La fabrique sélectionne un décodeur selon `V=1/2`; l'entrée de canal comprend canal, tâche, type et paramètres. [NvCameraCMDPacketFactory.java](./decompiled/sources/com/netviewtech/client/packet/camera/cmd/NvCameraCMDPacketFactory.java#L58), [NvCameraChannelInfo.java](./decompiled/sources/com/netviewtech/client/packet/camera/cmd/params/channel/NvCameraChannelInfo.java#L14) | Go accepte les deux versions, exige `C=0`, rejette versions/résultats invalides et attend l'ACK avant les médias. |
-| Médias | Type 201; en-tête média 5 octets : type dans le demi-octet haut, bit `0x01` image-clé, bit `0x02` OSD/PCM, PTS 32 bits little-endian, charge utile. La voie LAN classique traite la vidéo comme H.264 et l'audio sans bit PCM comme AAC. [NvCameraMediaFrame.java](./decompiled/sources/com/netviewtech/client/packet/camera/data/NvCameraMediaFrame.java#L142) | Go sépare audio/vidéo, parse Annex B et publie H.264/RTSP; l'horloge vidéo est convertie en 90 kHz. |
-| Direction audio | `Q=5,V=1,P=[3]` après sélection audio pour le talkback, sans attente explicite d'ACK. [NvCameraServiceTpl.java](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java#L532) L'ACK `A=5` est décodé puis logué comme commande inconnue; la réponse après `P=[1]` est non vérifiée. | Go demande `P=[1]` pour réception; le mode expérimental envoie `P=[3]`. Il ne réagit à un refus `A=5` que dans le mode talkback. |
-| Fermeture | Le chemin LAN ferme le connecteur à l'arrêt; aucun envoi périodique LAN de heartbeat n'a été démontré. [NvCameraServiceTpl.java](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java#L193), [NvCameraLANService.java](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraLANService.java#L109) | Go ferme la connexion TCP à la fin/erreur; pas de commande logout ni heartbeat applicatif. |
+| Découverte | `NvCameraFinder` diffuse la demande V2 UDP/36868; réponse d'action 8, version 2. Le nœud local est construit depuis la réponse. NvCameraFinder.java (`sources/com/netviewtech/client/discover/camera/NvCameraFinder.java:40`) | Découverte UDP sur l'interface configurée, adresse/émetteur vérifiés; récupération de l'endpoint TCP et capacités. [discovery.go](../internal/netvue/discovery.go) |
+| Connexion | `NvCameraLANService` connecte l'endpoint du nœud en TCP, avec délai de connexion de 2 s. NvCameraLANService.java (`sources/com/netviewtech/client/service/camera/NvCameraLANService.java:39`) | TCP vers le port fourni par la réponse; aucun port universel n'est codé. |
+| Login | Requête `Q=1,V=1`; `P` contient clé locale, entier aléatoire, utilisateur et endpoint. NvCameraRequestMaker.java (`sources/com/netviewtech/client/service/camera/utils/NvCameraRequestMaker.java:91`), NvCameraCMDClientLoginReq.java (`sources/com/netviewtech/client/packet/camera/cmd/req/NvCameraCMDClientLoginReq.java:37`) | Même famille de champs et délai borné. Aucun secret réel n'est publié. [authentication.go](../internal/netvue/authentication.go) |
+| ACK login | Les objets ACK peuvent conserver un résultat par défaut si `C` manque; le gestionnaire LAN étudié traite l'ACK sans vérification explicite de `C`. BasicCMDUnitACK.java (`sources/com/netviewtech/client/packet/camera/cmd/BasicCMDUnitACK.java:20`), NvCameraServiceTpl.java (`sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java:479`) | Go requiert `A=1`, `V=1/2` et un entier `C`; seul `C=0` autorise LIVE. C'est une validation volontairement plus stricte. |
+| Sélection LIVE | Requête `Q=3,V=2` contenant la tâche LIVE, les canaux et une plage temporelle. NvCameraCMDSelectChannelReqV2.java (`sources/com/netviewtech/client/packet/camera/cmd/req/NvCameraCMDSelectChannelReqV2.java:20`) | Go demande vidéo `[1,0]`, et éventuellement audio `[2,0]`, avec intervalle en secondes Unix. |
+| ACK LIVE | La fabrique sélectionne un décodeur selon `V=1/2`; l'entrée de canal comprend canal, tâche, type et paramètres. NvCameraCMDPacketFactory.java (`sources/com/netviewtech/client/packet/camera/cmd/NvCameraCMDPacketFactory.java:58`), NvCameraChannelInfo.java (`sources/com/netviewtech/client/packet/camera/cmd/params/channel/NvCameraChannelInfo.java:14`) | Go accepte les deux versions, exige `C=0`, rejette versions/résultats invalides et attend l'ACK avant les médias. |
+| Médias | Type 201; en-tête média 5 octets : type dans le demi-octet haut, bit `0x01` image-clé, bit `0x02` OSD/PCM, PTS 32 bits little-endian, charge utile. La voie LAN classique traite la vidéo comme H.264 et l'audio sans bit PCM comme AAC. NvCameraMediaFrame.java (`sources/com/netviewtech/client/packet/camera/data/NvCameraMediaFrame.java:142`) | Go sépare audio/vidéo, parse Annex B et publie H.264/RTSP; l'horloge vidéo est convertie en 90 kHz. |
+| Direction audio | `Q=5,V=1,P=[3]` après sélection audio pour le talkback, sans attente explicite d'ACK. NvCameraServiceTpl.java (`sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java:532`) L'ACK `A=5` est décodé puis logué comme commande inconnue; la réponse après `P=[1]` est non vérifiée. | Go demande `P=[1]` pour réception; le mode expérimental envoie `P=[3]`. Il ne réagit à un refus `A=5` que dans le mode talkback. |
+| Fermeture | Le chemin LAN ferme le connecteur à l'arrêt; aucun envoi périodique LAN de heartbeat n'a été démontré. NvCameraServiceTpl.java (`sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java:193`), NvCameraLANService.java (`sources/com/netviewtech/client/service/camera/NvCameraLANService.java:109`) | Go ferme la connexion TCP à la fin/erreur; pas de commande logout ni heartbeat applicatif. |
 
 ### Champs et réglages audio
 
@@ -74,7 +74,7 @@ généralise pas aux autres appareils.
 
 L'APK ajoute `Q=7,V=1,P=[[0,1,[true]]]` (`audioOn=true`) avant la sélection
 LIVE dans le même tableau de commandes
-([NvCameraServiceTpl.java](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java#L358)).
+(NvCameraServiceTpl.java (`sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java:358`)).
 Son effet matériel, sa persistance et sa nécessité ne sont pas établis. Go ne
 l'envoie pas, car il pourrait modifier une configuration de la caméra.
 
@@ -84,19 +84,19 @@ les encapsule en type 201. `nvAACEncInit` est présent à `0x18a4b0` dans
 branches conditionnelles ADTS/LATM/global-header du wrapper FDK (`0x4cdeb0`).
 Le réglage effectif des options et le format réellement émis restent inconnus.
 Une restitution audible du talkback n'a pas été confirmée par les observations historiques, cf.
-[phase39-talkback.md](./phase39-talkback.md).
+[phase39-talkback.md](https://github.com/mtx26/netvue-bridge/blob/d8601d61c3ff76d6c0942ab318397b02053d62a2/findings/phase39-talkback.md).
 
 ### Heartbeat, timeouts et reconnexion
 
 Le connecteur Android LAN classique a un délai d'inactivité de lecture de
-30 s ([NvIoConnectorFactory.java](./decompiled/sources/com/netviewtech/client/connection/camera/NvIoConnectorFactory.java#L39)).
+30 s (NvIoConnectorFactory.java (`sources/com/netviewtech/client/connection/camera/NvIoConnectorFactory.java:39`)).
 `Q=15` est reconnu à réception et journalisé
-([NvCameraServiceTpl.java](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java#L525));
+(NvCameraServiceTpl.java (`sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java:525`));
 l'envoi périodique trouvé concerne Agora, pas le LAN classique. Le choix entre
 LAN, Agora et relais ainsi que les reconnexions dépendent de l'état de login,
 du transport et du compteur d'échecs
-([NvCameraServiceTpl.java](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java#L245),
-[NvCameraServiceCenter.java](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceCenter.java#L643));
+(NvCameraServiceTpl.java (`sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java:245`),
+NvCameraServiceCenter.java (`sources/com/netviewtech/client/service/camera/NvCameraServiceCenter.java:643`));
 les règles de `TCP_TRAN_RING` ne doivent pas être appliquées au LAN classique.
 
 Les classes d'ACK LIVE V1/V2 ont des parents inversés, mais leur lecture

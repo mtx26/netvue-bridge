@@ -138,7 +138,7 @@ en b, 3 s après en c, et un talkback était actif en c.
 ## Déploiement (à faire, autorisation requise)
 
 1. Fusionner et pousser sur `main` : la CI publie les images GHCR.
-2. Mettre à jour la stack Portainer ([procédure](../deployment/go-portainer.md)),
+2. Mettre à jour la stack Portainer ([procédure](../docs/installation.md)),
    puis l'intégration HA par HACS.
 3. Vérifier : `health.frame_rate` proche de 12 dans
    `GET /api/v1/cameras/{host}` ; journal du pont, message

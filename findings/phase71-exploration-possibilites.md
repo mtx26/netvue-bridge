@@ -57,11 +57,11 @@ sur les caméras), **Go** (choix de l'implémentation actuelle), **Hypothèse**.
 - Caméra : scan TCP complet à 150 paquets/s maximum ; sondes UDP ciblées,
   revérifiées port par port avec 1 s d'intervalle (limitation ICMP) ; sondes
   multicast WS-Discovery, SSDP et mDNS.
-- Sessions : [`tools/phase71_probe.py`](../tools/phase71_probe.py). La sonde
+- Sessions : `tools/phase71_probe.py` (script local, non publié). La sonde
   refuse toute commande hors `Q2/Q3/Q5[1]/Q6`, masque la clé, le SSID, les
   tokens et les plugins Wi-Fi, et ne conserve aucun média (seulement tailles,
   PTS et SPS). Chaque session dure 20 s au plus.
-- Production : [`tools/phase71_prodwatch.py`](../tools/phase71_prodwatch.py)
+- Production : `tools/phase71_prodwatch.py` (script local, non publié)
   lit l'API loopback MediaMTX pendant chaque essai. **0 blocage
   (« stall ») et 0 chemin tombé** sur l'ensemble des essais.
 - Aucune commande `Q7` (réglage), `Q12` (Wi-Fi), `Q13`, `Q14` ni mise à jour de
@@ -70,7 +70,7 @@ sur les caméras), **Go** (choix de l'implémentation actuelle), **Hypothèse**.
   - métadonnées seulement (résolution, nombre d'images, durée, taille) des
     enregistrements MediaMTX existants, lues avec ffprobe en lecture seule ;
   - observation passive de 6 s de la connexion de production
-    ([`tools/phase71_flowheaders.py`](../tools/phase71_flowheaders.py)) :
+    (`tools/phase71_flowheaders.py` (script local, non publié)) :
     réassemblage TCP en mémoire, décodage des seuls en-têtes Netvue et média,
     sans fichier ni contenu ; le login datant de 23 h, aucun secret n'était en
     transit ;

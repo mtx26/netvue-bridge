@@ -13,27 +13,27 @@ l'APK 5.27.0 / 121868, empreinte SHA-256
 `9907dbd62af295dd3bb2b17209edb1f2f87172b749079c27b1d9902ba44ef2be`.
 JADX a signalé 155 erreurs; la décompilation n'est donc pas exhaustive.
 Les chemins cités sont sous
-[`decompiled/sources/com/netviewtech/client/`](./decompiled/sources/com/netviewtech/client/).
+`decompiled/sources/com/netviewtech/client/` (`sources/com/netviewtech/client/`).
 
 ## 1. Séquence et CRC de l'en-tête
 
 ### Construction et interprétation Java
 
-[`NetviewPacketHead.java`](./decompiled/sources/com/netviewtech/client/packet/common/NetviewPacketHead.java#L41)
+`NetviewPacketHead.java` (`sources/com/netviewtech/client/packet/common/NetviewPacketHead.java:41`)
 lit et écrit la séquence comme entier little-endian aux octets 4–7. Les octets
 8–11 sont nommés CRC : `setHeadCrc(null)` les met à zéro; une valeur non nulle
 est copiée en ordre inversé. Le getter effectue l'opération inverse. Cela
 établit le nom, l'emplacement et l'ordre de copie, mais pas un calcul CRC, son
 polynôme, sa couverture ni son rôle.
 
-[`NvProtocolPacket.withEmptyHead`](./decompiled/sources/com/netviewtech/client/packet/common/NvProtocolPacket.java#L32)
+`NvProtocolPacket.withEmptyHead` (`sources/com/netviewtech/client/packet/common/NvProtocolPacket.java:32`)
 alloue un en-tête de 16 octets initialement nul. Les chemins d'encodage
-[`NetviewAbstractPacket.encode`](./decompiled/sources/com/netviewtech/client/packet/common/NetviewAbstractPacket.java#L32)
+`NetviewAbstractPacket.encode` (`sources/com/netviewtech/client/packet/common/NetviewAbstractPacket.java:32`)
 et des paquets commande/média renseignent la longueur, le type et les flags;
 aucun calcul de séquence ou CRC n'y apparaît.
 
 À la réception, le décodeur TCP classique
-[`NvMINADecoderTCP`](./decompiled/sources/com/netviewtech/client/connection/camera/codec/NvMINADecoderTCP.java#L20)
+`NvMINADecoderTCP` (`sources/com/netviewtech/client/connection/camera/codec/NvMINADecoderTCP.java:20`)
 lit le type et la longueur. `NvProtocolPacket.read` fait de même; le parseur
 `parseFromBytes` contrôle la taille du corps, mais aucun de ces chemins
 n'appelle les getters de séquence ou CRC et ne les valide.
@@ -74,10 +74,10 @@ La chaîne statique est :
 `NvCameraCommandPacket.wrapCommand` → `AbsNvIoConnector.write` →
 encodeur du connecteur TCP.
 
-Références : [`NvCameraLANService.java`](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraLANService.java#L39),
-[`NvCameraRequestMaker.java`](./decompiled/sources/com/netviewtech/client/service/camera/utils/NvCameraRequestMaker.java#L91),
-[`NvCameraCMDClientLoginReq.java`](./decompiled/sources/com/netviewtech/client/packet/camera/cmd/req/NvCameraCMDClientLoginReq.java#L30)
-et [`AbsNvIoConnector.java`](./decompiled/sources/com/netviewtech/client/connection/camera/AbsNvIoConnector.java#L114).
+Références : `NvCameraLANService.java` (`sources/com/netviewtech/client/service/camera/NvCameraLANService.java:39`),
+`NvCameraRequestMaker.java` (`sources/com/netviewtech/client/service/camera/utils/NvCameraRequestMaker.java:91`),
+`NvCameraCMDClientLoginReq.java` (`sources/com/netviewtech/client/packet/camera/cmd/req/NvCameraCMDClientLoginReq.java:30`)
+et `AbsNvIoConnector.java` (`sources/com/netviewtech/client/connection/camera/AbsNvIoConnector.java:114`).
 
 Le chemin classique envoie `Q=1,V=1`; `P` contient la clé locale, un entier
 signé obtenu depuis un `Random` initialisé à partir de l'heure, l'utilisateur
@@ -103,7 +103,7 @@ gestionnaire LAN étudié ne vérifie pas explicitement `C` avant de marquer le
 login réussi et de poursuivre vers la sélection LIVE.
 
 L'ACK V2 lit deux chaînes décrites comme aléatoire et MD5
-([`NvCameraCMDLoginToCameraAckV2.java`](./decompiled/sources/com/netviewtech/client/packet/camera/cmd/ack/NvCameraCMDLoginToCameraAckV2.java#L18)).
+(`NvCameraCMDLoginToCameraAckV2.java` (`sources/com/netviewtech/client/packet/camera/cmd/ack/NvCameraCMDLoginToCameraAckV2.java:18`)).
 Aucune comparaison, validation cryptographique ni utilisation ultérieure de
 ces valeurs n'a été repérée dans les sources examinées. Ce constat ne permet
 pas de conclure à leur inutilité dans le firmware ou dans d'autres versions.
@@ -139,10 +139,10 @@ côté client sur cette caméra, sans conclusion pour d'autres modèles.
 existe. Dans le dispatch LAN classique, un heartbeat reçu est journalisé;
 aucun envoi périodique LAN ni ACK sortant correspondant n'a été trouvé.
 L'envoi périodique retrouvé appartient à Agora et est reprogrammé à 10 s
-([`AgoraCameraService.java`](./decompiled/sources/com/netviewtech/client/service/camera/AgoraCameraService.java#L480)).
+(`AgoraCameraService.java` (`sources/com/netviewtech/client/service/camera/AgoraCameraService.java:480`)).
 
 Le connecteur LAN utilise un timeout de lecture de 30 s
-([`NvIoConnectorFactory.java`](./decompiled/sources/com/netviewtech/client/connection/camera/NvIoConnectorFactory.java#L39)).
+(`NvIoConnectorFactory.java` (`sources/com/netviewtech/client/connection/camera/NvIoConnectorFactory.java:39`)).
 Une expiration peut entraîner le chemin d'échec/rechoix de transport; les
 temporisations de `TCP_TRAN_RING` ne doivent pas lui être assimilées. Dans Go,
 l'absence de vidéo déclenche une interruption après 3 s, ou 5 s avant la

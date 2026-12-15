@@ -29,14 +29,14 @@ privée n'a été contacté.
 
 ### Choix initial de live — preuve APK, confiance forte pour le code
 
-[`LivePlayerPresenter.doStartCameraPlaying`](./decompiled/sources/com/netviewtech/mynetvue4/ui/device/player/live/LivePlayerPresenter.java#L54)
+`LivePlayerPresenter.doStartCameraPlaying` (`sources/com/netviewtech/mynetvue4/ui/device/player/live/LivePlayerPresenter.java:54`)
 transmet qualité et préférence à `device.live`. Puis
-[`NvCameraServiceCenter.start`](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceCenter.java#L340)
+`NvCameraServiceCenter.start` (`sources/com/netviewtech/client/service/camera/NvCameraServiceCenter.java:340`)
 applique ces tests ordonnés :
 
 1. `isCameraII()` choisit CameraII avant tous les autres chemins. Ce test
    dépend de motifs de version firmware, pas du nom commercial
-   ([`NvCameraFirmwareUtils`](./decompiled/sources/com/netviewtech/client/packet/camera/utils/NvCameraFirmwareUtils.java#L30)).
+   (`NvCameraFirmwareUtils` (`sources/com/netviewtech/client/packet/camera/utils/NvCameraFirmwareUtils.java:30`)).
 2. Sinon `supportP2P()` choisit le LAN TCP classique, y compris si le nœud
    est aussi accessible par cloud. Cette propriété signifie `LOCAL` ou
    `BOTH_CLOUD_LOCAL`, et non WebRTC.
@@ -48,13 +48,13 @@ applique ces tests ordonnés :
    demander autre chose.
 4. Sinon, aucun service. `supportRelay()` exige `online` et l'état `CLOUD`
    ou `BOTH_CLOUD_LOCAL`
-   ([`NVLocalDeviceNode`](./decompiled/sources/com/netviewtech/client/packet/rest/local/device/NVLocalDeviceNode.java#L1037)).
+   (`NVLocalDeviceNode` (`sources/com/netviewtech/client/packet/rest/local/device/NVLocalDeviceNode.java:1037`)).
    L'objet Agora dépend aussi de l'initialisation SDK
-   ([`AgoraRTSA.blockUntilInitialized`](./decompiled/sources/com/netviewtech/client/service/camera/AgoraRTSA.java#L114)).
+   (`AgoraRTSA.blockUntilInitialized` (`sources/com/netviewtech/client/service/camera/AgoraRTSA.java:114`)).
 
 ### Bascule après échec — preuve APK, confiance forte sur les conditions
 
-[`onConnectionFailed`](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceCenter.java#L640)
+`onConnectionFailed` (`sources/com/netviewtech/client/service/camera/NvCameraServiceCenter.java:640`)
 ne traite que `CAMERA_CONNECTION_FAILED` hors CameraII. Il incrémente un
 compteur partagé initialisé par `start` ; un login réussi mémorise si le
 transport était `TCP_TRAN`. `z` ci-dessous désigne le succès de login
@@ -69,54 +69,54 @@ antérieur du service actif, non l'affichage d'une image.
 | TCP_TRAN, compteur > 3 ou autre type | Aucune cible. |
 
 Une cible TCP_TRAN passe ensuite par
-[`selectServiceByTaskType`](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceCenter.java#L740) :
+`selectServiceByTaskType` (`sources/com/netviewtech/client/service/camera/NvCameraServiceCenter.java:740`) :
 en LIVE, les préférences `LAN_ONLY` et `AGORA_ONLY` peuvent substituer leur
 service ou produire `null`. Il n'existe donc pas ici de séquence universelle
 LAN → Agora → relais. `changeConnection` arrête l'ancien service et lance le
 nouveau dans un thread ; l'absence de cible laisse remonter l'échec.
-[`onCameraConnectionFailed`](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java#L425)
+`onCameraConnectionFailed` (`sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java:425`)
 notifie avant d'effacer `hasLoggedInSuccess`. La perte LAN signale un échec
 si `canReconnect()`, sinon suit la fermeture héritée
-([`NvCameraLANService`](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraLANService.java#L71)).
+(`NvCameraLANService` (`sources/com/netviewtech/client/service/camera/NvCameraLANService.java:71`)).
 Les chemins d'événements ne garantissent pas qu'une coupure déclenche
 toujours la même bascule. Les délais 2, 4, 4, 6 secondes de
-[`onCameraReconnecting`](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java#L246)
+`onCameraReconnecting` (`sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java:246`)
 concernent `TCP_TRAN_RING`, pas le live LAN classique.
 
 Pour CameraII,
-[`connect`](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraIIService.java#L463)
+`connect` (`sources/com/netviewtech/client/service/camera/NvCameraIIService.java:463`)
 essaie `TCP_LAN`, `UDP_PUNCH`, `TCP_TRAN` tant qu'un canal retourné est
 non connecté ; un canal `null`, notamment après interruption, termine
 immédiatement la boucle. `onConnectionLost` y est vide : une reprise complète
 après perte de média n'est pas démontrée. Le
-[socket LAN II](./decompiled/sources/com/netviewtech/client/service/camera/ii/NvCameraIILANSocket.java#L48)
+socket LAN II (`sources/com/netviewtech/client/service/camera/ii/NvCameraIILANSocket.java:48`)
 obtient un ACK de login et une session puis ouvre un socket média ; le
-[socket NAT](./decompiled/sources/com/netviewtech/client/service/camera/ii/NvCameraIINATSocket.java#L62)
+socket NAT (`sources/com/netviewtech/client/service/camera/ii/NvCameraIINATSocket.java:62`)
 effectue une traversée UDP ; le
-[relais II](./decompiled/sources/com/netviewtech/client/service/camera/ii/NvCameraIIRelaySocket.java#L94)
+relais II (`sources/com/netviewtech/client/service/camera/ii/NvCameraIIRelaySocket.java:94`)
 ouvre un socket TCP. Ce protocole est distinct du LAN classique.
 
 ### Authentification et média — preuve APK, confiance forte pour les chemins cités
 
-- La [découverte UDP/36868](./decompiled/sources/com/netviewtech/client/discover/camera/NvCameraFinder.java#L100)
+- La découverte UDP/36868 (`sources/com/netviewtech/client/discover/camera/NvCameraFinder.java:100`)
   renseigne endpoint, clé et firmware. Le
-  [LAN classique](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraLANService.java#L39)
+  LAN classique (`sources/com/netviewtech/client/service/camera/NvCameraLANService.java:39`)
   ouvre TCP sur l'endpoint fourni et utilise `makeLoginUnit`. Un ACK login
   reconnu déclenche la sélection LIVE ; le
-  [gestionnaire](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java#L475)
+  gestionnaire (`sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java:475`)
   ne vérifie pas explicitement `C`. Les paquets type 201 deviennent des
   trames média. Aucun chiffrement applicatif du login n'est apparent.
 - `NvIoTAuthManager` → `requestPlayTicket` → `NvIoTClientImpl.getPlayTicket`
   utilise AWS IoT/MQTT pour la signalisation, sans établir un média MQTT. Le
-  [relais classique](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraRelayServiceTpl.java#L130)
+  relais classique (`sources/com/netviewtech/client/service/camera/NvCameraRelayServiceTpl.java:130`)
   demande un ticket, choisit hôte/port et connecteur SSL ou non selon la
   configuration, puis utilise le ticket pour son login. La
-  [branche Agora](./decompiled/sources/com/netviewtech/client/service/camera/AgoraCameraService.java#L125)
+  branche Agora (`sources/com/netviewtech/client/service/camera/AgoraCameraService.java:125`)
   demande son ticket et joint le canal SDK.
 - `CameraServiceHandler.onCameraServiceData` alimente le lecteur ;
-  [`NVVideoHandler`](./decompiled/sources/com/netviewtech/client/media/video/NVVideoHandler.java#L50)
+  `NVVideoHandler` (`sources/com/netviewtech/client/media/video/NVVideoHandler.java:50`)
   analyse les NAL et décode H.264 ou HEVC via
-  [`NVVideoCodec` JNI](./decompiled/sources/com/netviewtech/client/media/NVVideoCodec.java#L4).
+  `NVVideoCodec` JNI (`sources/com/netviewtech/client/media/NVVideoCodec.java:4`).
   Les bibliothèques Agora, IJK/FFmpeg, RTMP, Jingle/WebRTC et propriétaires
   sont présentes ; leur inclusion ne prouve pas leur usage pour Vigil.
   Les marqueurs WebRTC, ICE, STUN, TURN ou RTSP ne prouvent pas de session.
@@ -128,7 +128,7 @@ ouvre un socket TCP. Ce protocole est distinct du LAN classique.
 Les essais réels antérieurs autorisés, distincts de cette session statique,
 documentent sur la caméra 2 une découverte annonçant TCP/5555, login et LIVE
 réussis, H.264 reçu puis décodage RTSP via le pont
-([protocole](../docs/netvue-protocol.md), [phase 36](./phase36-validation-reelle.md)).
+([protocole](../docs/netvue-protocol.md), [phase 36](https://github.com/mtx26/netvue-bridge/blob/d8601d61c3ff76d6c0942ab318397b02053d62a2/findings/phase36-validation-reelle.md)).
 5555 n'est pas établi comme universel ; RTSP est la sortie du pont, pas le
 protocole natif prouvé de ce port. La caméra 1 et les choix effectifs de
 l'application Android ne sont pas validés par ces essais.
@@ -202,20 +202,20 @@ La mise à jour ci-dessous remplace le blocage initial par les résultats statiq
 
 - La page [Android Release Netvue](https://resource.netvue.com/android/netvue/release.html) répertorie **Netvue_5.27.0_121868.apk** ; l’URL directe est [resource.netvue.com/release/Netvue_5.27.0_121868.apk](https://resource.netvue.com/release/Netvue_5.27.0_121868.apk).
 - Vérification de l’URL par requête HTTPS HEAD : `200 OK`, type `application/vnd.android.package-archive`, longueur annoncée **152 491 597 octets**, dernière modification serveur **21 octobre 2025**. Le téléchargement local a cette taille et la signature ZIP `PK`. Aucun checksum éditeur pour l’APK n’a été trouvé/vérifié ; le SHA-256 ci-dessus est l’empreinte locale de référence.
-- Le manifeste décodé confirme `package="com.netviewtech"`, `versionName="5.27.0"`, `versionCode="121868"` : [AndroidManifest.xml](./decompiled/resources/AndroidManifest.xml#L2).
+- Le manifeste décodé confirme `package="com.netviewtech"`, `versionName="5.27.0"`, `versionCode="121868"` : AndroidManifest.xml (`resources/AndroidManifest.xml:2`).
 - [Inventaire JSON](./apk-inventory.json) produit par `scripts/apk_inventory.py` : **5 457** entrées, **9 DEX**, bibliothèques natives pour `arm64-v8a` et `armeabi-v7a`. Il avertit que les domaines extraits sont des indices statiques et que son échantillonnage est limité à 80 entrées de 4 MiB.
 - Python 3.13.1 et Java 25 étaient déjà disponibles. JADX **1.5.6** a été téléchargé depuis la publication officielle [skylot/jadx](https://github.com/skylot/jadx/releases/tag/v1.5.6), puis son archive vérifiée avec le SHA-256 publié `545ea2be9c242511bc145755cf4bda2485ade42966e096f8b4d3da2a230e8974`. Aucun outil n’a été installé au niveau système.
 - La commande de décompilation `jadx -d findings/decompiled input/netvue.apk` a généré les dossiers `sources/` et `resources/`, mais JADX a terminé avec **155 erreurs** (code retour 1, progression jusqu’à 99 %). Les classes citées ci-dessous sont présentes et lisibles ; l’analyse n’est donc pas exhaustive. Les sources décompilées restent des artefacts privés, non reproduits dans ce rapport.
 
 ### Graphe observé du live view
 
-1. **Entrée UI.** [LivePlayerActivity](./decompiled/sources/com/netviewtech/mynetvue4/ui/device/player/live/LivePlayerActivity.java#L106) crée un `LivePlayerPresenter`. Sa méthode `doStartCameraPlaying` lit les préférences de qualité/méthode puis appelle `device.live(...)` ([LivePlayerPresenter.java](./decompiled/sources/com/netviewtech/mynetvue4/ui/device/player/live/LivePlayerPresenter.java#L54)). Le présentateur prépare une configuration de tâche `LIVE` / `CLIENT_CALL` ([CameraPlayerPresenter.java](./decompiled/sources/com/netviewtech/mynetvue4/ui/device/player/CameraPlayerPresenter.java#L232)).
-2. **Choix du transport.** `NvCameraServiceCenter.start` distingue une branche `CameraII`, une branche LAN si `supportP2P()`, et la branche à relais. Pour un live compatible, le code peut choisir LAN ou `AGORA_RTSA` selon les capacités de l’appareil et la préférence de transport ([NvCameraServiceCenter.java](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceCenter.java#L340)). `NVLocalDeviceNode.supportP2P()` dépend de l’état `LOCAL` ou `BOTH_CLOUD_LOCAL`; `canPlayWithRTSA()` dépend des indicateurs de support/ disponibilité ([NVLocalDeviceNode.java](./decompiled/sources/com/netviewtech/client/packet/rest/local/device/NVLocalDeviceNode.java#L1037)). Ces propriétés ne sont pas connues pour les deux exemplaires du propriétaire.
-3. **Voie cloud/MQTT et ticket.** `NvIoTClientManagerImpl.requestPlayTicket` attend un client IoT connecté et lui demande un ticket de lecture ([NvIoTClientManagerImpl.java](./decompiled/sources/com/netviewtech/client/amazon/iot/NvIoTClientManagerImpl.java#L133)). `NvIoTClientImpl.getPlayTicket` construit une requête `NvIoTPlayRequest` avec type de fournisseur/version, puis l’envoie via le client MQTT ([NvIoTClientImpl.java](./decompiled/sources/com/netviewtech/client/amazon/iot/NvIoTClientImpl.java#L161)). `NvIoTMQTTClient` crée un `AWSIotMqttManager`, le connecte avec un fournisseur STS et s’abonne aux topics construits par le client ([NvIoTMQTTClient.java](./decompiled/sources/com/netviewtech/client/amazon/iot/NvIoTMQTTClient.java#L133)). Le chemin `NvIoTAuthManager.asyncRefreshAuthToken` demande ce play ticket et transforme la réponse en `NvCameraAuthResponse` ([NvIoTAuthManager.java](./decompiled/sources/com/netviewtech/client/auth/NvIoTAuthManager.java#L34)). **Cela établit un chemin de signalisation/authentification par MQTT pour les appareils qui utilisent ce gestionnaire ; cela ne démontre pas que la vidéo passe par MQTT.**
-4. **Relais TCP.** `NvCameraRelayServiceTpl` demande une autorisation avec un fournisseur de lecture et les métadonnées de l’appareil, récupère un ticket, puis utilise l’hôte et le port contenus dans ce ticket pour créer un connecteur TCP ([NvCameraRelayServiceTpl.java](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraRelayServiceTpl.java#L130), [même fichier](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraRelayServiceTpl.java#L162)). Son `doLogin` envoie au relais une requête avec identifiant client et ticket ; les valeurs sensibles ne sont pas reprises ici ([même fichier](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraRelayServiceTpl.java#L195)).
-5. **Agora RTSA.** `AgoraCameraService` demande un ticket via le fournisseur `AGORA_RTSA`, lit le canal et le token du ticket et appelle `AgoraRTSA.API.joinChannel(...)` ([AgoraCameraService.java](./decompiled/sources/com/netviewtech/client/service/camera/AgoraCameraService.java#L125), [même fichier](./decompiled/sources/com/netviewtech/client/service/camera/AgoraCameraService.java#L151)). La voie est conditionnelle ; la présence du SDK Agora n’implique pas que les Vigil du propriétaire l’utilisent.
-6. **Voie locale/propriétaire.** `NvCameraLANService` se connecte au host/port du `P2PServer` fourni dans les données de l’appareil, avec un délai de deux secondes, puis prépare une commande de login locale ([NvCameraLANService.java](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraLANService.java#L39), [même fichier](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraLANService.java#L113)). `NvCameraRequestMaker.makeLoginUnit` forme le login à partir de la clé locale ou de la clé du nœud et de l’adresse du nœud ([NvCameraRequestMaker.java](./decompiled/sources/com/netviewtech/client/service/camera/utils/NvCameraRequestMaker.java#L91)). Pour la branche `CameraII`, le client tente dans l’ordre `TCP_LAN`, `UDP_PUNCH`, `TCP_TRAN` sur l’adresse du serveur fournie par le nœud ([NvCameraIIService.java](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraIIService.java#L463)). Cette branche de code ne permet pas de classer ces Vigil sans leur révision/firmware.
-7. **Images et décodage.** `NvCameraServiceCenter` transmet les `NvCameraMediaFrame` au callback du lecteur, et `CameraServiceHandler.onCameraServiceData` les fournit au lecteur ([CameraServiceHandler.java](./decompiled/sources/com/netviewtech/mynetvue4/ui/device/player/CameraServiceHandler.java#L190)). `NVVideoCodec` déclare les codecs H.264 et HEVC et appelle des fonctions JNI de décodage/encodage ([NVVideoCodec.java](./decompiled/sources/com/netviewtech/client/media/NVVideoCodec.java#L5)). Ce code établit les capacités de l’application, pas le codec effectivement émis par ces caméras.
+1. **Entrée UI.** LivePlayerActivity (`sources/com/netviewtech/mynetvue4/ui/device/player/live/LivePlayerActivity.java:106`) crée un `LivePlayerPresenter`. Sa méthode `doStartCameraPlaying` lit les préférences de qualité/méthode puis appelle `device.live(...)` (LivePlayerPresenter.java (`sources/com/netviewtech/mynetvue4/ui/device/player/live/LivePlayerPresenter.java:54`)). Le présentateur prépare une configuration de tâche `LIVE` / `CLIENT_CALL` (CameraPlayerPresenter.java (`sources/com/netviewtech/mynetvue4/ui/device/player/CameraPlayerPresenter.java:232`)).
+2. **Choix du transport.** `NvCameraServiceCenter.start` distingue une branche `CameraII`, une branche LAN si `supportP2P()`, et la branche à relais. Pour un live compatible, le code peut choisir LAN ou `AGORA_RTSA` selon les capacités de l’appareil et la préférence de transport (NvCameraServiceCenter.java (`sources/com/netviewtech/client/service/camera/NvCameraServiceCenter.java:340`)). `NVLocalDeviceNode.supportP2P()` dépend de l’état `LOCAL` ou `BOTH_CLOUD_LOCAL`; `canPlayWithRTSA()` dépend des indicateurs de support/ disponibilité (NVLocalDeviceNode.java (`sources/com/netviewtech/client/packet/rest/local/device/NVLocalDeviceNode.java:1037`)). Ces propriétés ne sont pas connues pour les deux exemplaires du propriétaire.
+3. **Voie cloud/MQTT et ticket.** `NvIoTClientManagerImpl.requestPlayTicket` attend un client IoT connecté et lui demande un ticket de lecture (NvIoTClientManagerImpl.java (`sources/com/netviewtech/client/amazon/iot/NvIoTClientManagerImpl.java:133`)). `NvIoTClientImpl.getPlayTicket` construit une requête `NvIoTPlayRequest` avec type de fournisseur/version, puis l’envoie via le client MQTT (NvIoTClientImpl.java (`sources/com/netviewtech/client/amazon/iot/NvIoTClientImpl.java:161`)). `NvIoTMQTTClient` crée un `AWSIotMqttManager`, le connecte avec un fournisseur STS et s’abonne aux topics construits par le client (NvIoTMQTTClient.java (`sources/com/netviewtech/client/amazon/iot/NvIoTMQTTClient.java:133`)). Le chemin `NvIoTAuthManager.asyncRefreshAuthToken` demande ce play ticket et transforme la réponse en `NvCameraAuthResponse` (NvIoTAuthManager.java (`sources/com/netviewtech/client/auth/NvIoTAuthManager.java:34`)). **Cela établit un chemin de signalisation/authentification par MQTT pour les appareils qui utilisent ce gestionnaire ; cela ne démontre pas que la vidéo passe par MQTT.**
+4. **Relais TCP.** `NvCameraRelayServiceTpl` demande une autorisation avec un fournisseur de lecture et les métadonnées de l’appareil, récupère un ticket, puis utilise l’hôte et le port contenus dans ce ticket pour créer un connecteur TCP (NvCameraRelayServiceTpl.java (`sources/com/netviewtech/client/service/camera/NvCameraRelayServiceTpl.java:130`), même fichier (`sources/com/netviewtech/client/service/camera/NvCameraRelayServiceTpl.java:162`)). Son `doLogin` envoie au relais une requête avec identifiant client et ticket ; les valeurs sensibles ne sont pas reprises ici (même fichier (`sources/com/netviewtech/client/service/camera/NvCameraRelayServiceTpl.java:195`)).
+5. **Agora RTSA.** `AgoraCameraService` demande un ticket via le fournisseur `AGORA_RTSA`, lit le canal et le token du ticket et appelle `AgoraRTSA.API.joinChannel(...)` (AgoraCameraService.java (`sources/com/netviewtech/client/service/camera/AgoraCameraService.java:125`), même fichier (`sources/com/netviewtech/client/service/camera/AgoraCameraService.java:151`)). La voie est conditionnelle ; la présence du SDK Agora n’implique pas que les Vigil du propriétaire l’utilisent.
+6. **Voie locale/propriétaire.** `NvCameraLANService` se connecte au host/port du `P2PServer` fourni dans les données de l’appareil, avec un délai de deux secondes, puis prépare une commande de login locale (NvCameraLANService.java (`sources/com/netviewtech/client/service/camera/NvCameraLANService.java:39`), même fichier (`sources/com/netviewtech/client/service/camera/NvCameraLANService.java:113`)). `NvCameraRequestMaker.makeLoginUnit` forme le login à partir de la clé locale ou de la clé du nœud et de l’adresse du nœud (NvCameraRequestMaker.java (`sources/com/netviewtech/client/service/camera/utils/NvCameraRequestMaker.java:91`)). Pour la branche `CameraII`, le client tente dans l’ordre `TCP_LAN`, `UDP_PUNCH`, `TCP_TRAN` sur l’adresse du serveur fournie par le nœud (NvCameraIIService.java (`sources/com/netviewtech/client/service/camera/NvCameraIIService.java:463`)). Cette branche de code ne permet pas de classer ces Vigil sans leur révision/firmware.
+7. **Images et décodage.** `NvCameraServiceCenter` transmet les `NvCameraMediaFrame` au callback du lecteur, et `CameraServiceHandler.onCameraServiceData` les fournit au lecteur (CameraServiceHandler.java (`sources/com/netviewtech/mynetvue4/ui/device/player/CameraServiceHandler.java:190`)). `NVVideoCodec` déclare les codecs H.264 et HEVC et appelle des fonctions JNI de décodage/encodage (NVVideoCodec.java (`sources/com/netviewtech/client/media/NVVideoCodec.java:5`)). Ce code établit les capacités de l’application, pas le codec effectivement émis par ces caméras.
 
 ### Bibliothèques et verdict sur les protocoles
 
@@ -250,46 +250,46 @@ la décompilation antérieure, dont les 155 erreurs limitent l'exhaustivité.
 Cette vérification n'a exécuté ni l'APK ni son code natif.
 
 - **Capture, confiance forte pour le code :** `AndroidAECVoiceService.initAndStartRecord`
-  et sa boucle de lecture ([lignes 321–364](./decompiled/sources/com/netviewtech/client/media/audio/AndroidAECVoiceService.java#L321))
+  et sa boucle de lecture (lignes 321–364 (`sources/com/netviewtech/client/media/audio/AndroidAECVoiceService.java:321`))
   utilisent `AudioRecord` puis `onChunkRec`. `NVCameraPlayerImpl.initAudioHandler`
-  ([ligne 545](./decompiled/sources/com/netviewtech/client/player/NVCameraPlayerImpl.java#L545))
+  (ligne 545 (`sources/com/netviewtech/client/player/NVCameraPlayerImpl.java:545`))
   configure fréquence et canaux à partir des paramètres audio sélectionnés.
 - **Encodage et émission, confiance forte pour le code :** `NVAudioHandlerV2.init`
   et `SimpleVoiceServiceCallback.onChunkRec` initialisent l'encodeur AAC JNI,
   fractionnent les données en blocs de 2048 octets et transmettent les sorties
-  encodées ([lignes 62–85 et 294–310](./decompiled/sources/com/netviewtech/client/media/audio/NVAudioHandlerV2.java#L62)).
+  encodées (lignes 62–85 et 294–310 (`sources/com/netviewtech/client/media/audio/NVAudioHandlerV2.java:62`)).
   `NVCameraPlayerImpl.onAudioRecorded` envoie les trames AAC si le micro est
   activé, ou pendant 400 ms après son arrêt, avec l'horloge système ; la méthode
   alternative basée sur le PTS de l'appareil existe mais n'est pas appelée par
-  ce callback ([lignes 88–121](./decompiled/sources/com/netviewtech/client/player/NVCameraPlayerImpl.java#L88)).
+  ce callback (lignes 88–121 (`sources/com/netviewtech/client/player/NVCameraPlayerImpl.java:88`)).
   Le profil et l'encapsulation exacte produits par l'encodeur natif restent à
   établir : la réception ADTS ne prouve pas l'ADTS en émission.
 - **Cadrage et transport, confiance forte pour le chemin classique :**
   `NvCameraServiceTpl.sendMediaFrame` encapsule dans `NvCameraDataPacket`
-  de type 201 ([service](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java#L185),
-  [paquet](./decompiled/sources/com/netviewtech/client/packet/camera/NvCameraDataPacket.java#L10)) ;
+  de type 201 (service (`sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java:185`),
+  paquet (`sources/com/netviewtech/client/packet/camera/NvCameraDataPacket.java:10`)) ;
   `NvCameraMediaFrame.encode` construit un en-tête de cinq octets, dont un PTS
-  32 bits little-endian ([ligne 218](./decompiled/sources/com/netviewtech/client/packet/camera/data/NvCameraMediaFrame.java#L218)).
+  32 bits little-endian (ligne 218 (`sources/com/netviewtech/client/packet/camera/data/NvCameraMediaFrame.java:218`)).
   Le LAN utilise le connecteur TCP fourni par l'appareil
-  ([NvCameraLANService](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraLANService.java#L39)).
+  (NvCameraLANService (`sources/com/netviewtech/client/service/camera/NvCameraLANService.java:39`)).
   `NvCameraIIService.sendMediaFrame` emploie au contraire un cadrage différent
-  ([ligne 286](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraIIService.java#L286)) ;
+  (ligne 286 (`sources/com/netviewtech/client/service/camera/NvCameraIIService.java:286`)) ;
   `AgoraChannel.send` passe par l'API audio Agora
-  ([ligne 92](./decompiled/sources/com/netviewtech/client/service/camera/AgoraChannel.java#L92)).
+  (ligne 92 (`sources/com/netviewtech/client/service/camera/AgoraChannel.java:92`)).
   Aucun de ces chemins statiques ne prouve lequel utilise une Vigil précise.
 - **Direction, confiance forte pour le code :** après sélection d'un canal audio,
   `NvCameraServiceTpl.handleCameraSelectedChannels` demande `TWOWAY=3`
-  ([ligne 532](./decompiled/sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java#L532)) ;
+  (ligne 532 (`sources/com/netviewtech/client/service/camera/NvCameraServiceTpl.java:532`)) ;
   `NvCameraCMDUpdateAudioDirectionReq` construit la commande 5
-  ([ligne 10](./decompiled/sources/com/netviewtech/client/packet/camera/cmd/req/NvCameraCMDUpdateAudioDirectionReq.java#L10)).
+  (ligne 10 (`sources/com/netviewtech/client/packet/camera/cmd/req/NvCameraCMDUpdateAudioDirectionReq.java:10`)).
   Ce n'est pas une confirmation d'acceptation par une caméra.
 - **Réception et synchronisation :** le parseur classique distingue AAC et PCM
-  par un bit ([`NvCameraMediaFrame.decode`](./decompiled/sources/com/netviewtech/client/packet/camera/data/NvCameraMediaFrame.java#L142)) ;
+  par un bit (`NvCameraMediaFrame.decode` (`sources/com/netviewtech/client/packet/camera/data/NvCameraMediaFrame.java:142`)) ;
   un autre parseur reconnaît aussi PCMU et AAC/ADTS
-  ([`NVTFrameKt.parserFromNVTFrame`](./decompiled/sources/com/netviewtech/sdk/avframe/nvt3/NVTFrameKt.java#L53)).
+  (`NVTFrameKt.parserFromNVTFrame` (`sources/com/netviewtech/sdk/avframe/nvt3/NVTFrameKt.java:53`)).
   Dans `NVAudioHandlerV2.onAudioDataSunk`, le PTS reçu n'est pas utilisé pour
   cadencer l'audio ; les données sont décodées puis placées dans un tampon
-  ([ligne 203](./decompiled/sources/com/netviewtech/client/media/audio/NVAudioHandlerV2.java#L203)).
+  (ligne 203 (`sources/com/netviewtech/client/media/audio/NVAudioHandlerV2.java:203`)).
   Le pont Go calcule ses timestamps audio RTP à partir de l'origine vidéo
   ([`video.go:246`](../internal/netvue/video.go#L246)) ; la phase 37 ne rapporte
   qu'une validation synthétique. Confiance forte pour ces chemins de code,
@@ -327,11 +327,11 @@ Settings → General Settings → Device Information
   → DeviceInfoModel → Data Binding → lignes visibles/masquées
 ```
 
-Le parcours et les libellés sont dans [GeneralSettingPresenter](./decompiled/sources/com/netviewtech/mynetvue4/ui/device/preference/general/GeneralSettingPresenter.java#L299),
-[BaseMediaActivity](./decompiled/sources/com/netviewtech/mynetvue4/di/base/BaseMediaActivity.java#L42),
-[DeviceInfoActivity](./decompiled/sources/com/netviewtech/mynetvue4/ui/device/preference/info/DeviceInfoActivity.java#L53),
-[layout](./decompiled/resources/res/layout/activity_device_info.xml#L10) et
-[strings](./decompiled/resources/res/values/strings.xml#L527).
+Le parcours et les libellés sont dans GeneralSettingPresenter (`sources/com/netviewtech/mynetvue4/ui/device/preference/general/GeneralSettingPresenter.java:299`),
+BaseMediaActivity (`sources/com/netviewtech/mynetvue4/di/base/BaseMediaActivity.java:42`),
+DeviceInfoActivity (`sources/com/netviewtech/mynetvue4/ui/device/preference/info/DeviceInfoActivity.java:53`),
+layout (`resources/res/layout/activity_device_info.xml:10`) et
+strings (`resources/res/values/strings.xml:527`).
 `BaseMediaActivity` résout le numéro de série dans `DeviceNodeManager`; la page
 ne lance pas elle-même une requête qui recrée toute la fiche. Le gestionnaire
 peut toutefois avoir déjà chargé ou rafraîchi le nœud.
@@ -358,13 +358,13 @@ possibilité constatée dans le protocole de ce que Home Assistant récupère d�
 | **Batterie, localisation, fuseau, signal** | Absents de cette page récente; présents dans l'autre écran `com.ai.addxsettings` « device info ». | Selon données/réponses de cette branche. | Non établi ici. | Écrans distincts; ne pas mélanger leurs champs avec `Device Information`. |
 | **Image, badge et conseil firmware** | Image modèle chargée avec le type et la série. Le badge/texte de mise à jour dépend du propriétaire, du support IoT, du type et de la comparaison `currentFirmware`/`newestFirmware`; le texte automatique est une indication UI. | État de firmware cloud/shadow possible. | L'image n'est pas un champ caméra; firmware peut être annoncé en découverte. | Confirmé comme affichage conditionnel, pas comme preuve d'une mise à jour planifiée ou exécutée. |
 
-Sources détaillées : [DeviceInfoModel](./decompiled/sources/com/netviewtech/mynetvue4/ui/device/preference/info/DeviceInfoModel.java#L27),
-[DeviceInfoPresenter](./decompiled/sources/com/netviewtech/mynetvue4/ui/device/preference/info/DeviceInfoPresenter.java#L35),
-[DeviceInfo binding](./decompiled/sources/com/netviewtech/mynetvue4/databinding/ActivityDeviceInfoBindingImpl.java#L512),
-[NVLocalDeviceNode](./decompiled/sources/com/netviewtech/client/packet/rest/local/device/NVLocalDeviceNode.java#L383),
-[DeviceType](./decompiled/sources/com/netviewtech/client/ui/device/add/DeviceType.java#L242),
-[NvCameraFinder](./decompiled/sources/com/netviewtech/client/discover/camera/NvCameraFinder.java#L100),
-[DeviceUtils](./decompiled/sources/com/netviewtech/client/packet/rest/local/device/DeviceUtils.java#L14).
+Sources détaillées : DeviceInfoModel (`sources/com/netviewtech/mynetvue4/ui/device/preference/info/DeviceInfoModel.java:27`),
+DeviceInfoPresenter (`sources/com/netviewtech/mynetvue4/ui/device/preference/info/DeviceInfoPresenter.java:35`),
+DeviceInfo binding (`sources/com/netviewtech/mynetvue4/databinding/ActivityDeviceInfoBindingImpl.java:512`),
+NVLocalDeviceNode (`sources/com/netviewtech/client/packet/rest/local/device/NVLocalDeviceNode.java:383`),
+DeviceType (`sources/com/netviewtech/client/ui/device/add/DeviceType.java:242`),
+NvCameraFinder (`sources/com/netviewtech/client/discover/camera/NvCameraFinder.java:100`),
+DeviceUtils (`sources/com/netviewtech/client/packet/rest/local/device/DeviceUtils.java:14`).
 
 ### C. Inventaire des requêtes confirmées dans le code
 
@@ -382,21 +382,21 @@ l'URL effective d'une session n'est pas prouvée.
 | Snapshot de shadow | HTTPS **GET** logique `<iotEndpoint>/things/<serialNumber>/shadow`, via `getThingShadow(thingName=serialNumber)`. Aucun `shadowName`/query n'est envoyé; pas de corps. | Le SDK renvoie le corps dans `payload` (ByteBuffer), décodé en JSON. Le parseur Netvue attend les propriétés racine `state`, `metadata`, `version`, `timestamp`, puis traite `state.reported` et `state.desired`. | Signature AWS4 du SDK avec credentials STS; header `Content-Type: application/x-amz-json-1.0`. L'endpoint dépend de la région et peut être remplacé par celui du nœud; sa valeur effective n'est pas connue. |
 | Push de shadow | MQTT sur WebSocket sécurisé signé IAM, connexion AWS IoT, port 443. Souscriptions QoS 0 `cs/<user>/#` et `cd/<user>/#`. | Le topic est interprété comme `<direction>/<user>/<action>/<serial>/…`; actions `shadow_update_document` et `shadow` sélectionnent le parseur. Le payload interprété contient `messageId`, `version`, `payload.current.state.reported`, `desired`, `metadata`, et éventuellement `previous`. | Connexion via credentials STS temporaires. Structure déduite des classes de parsing, pas d'une capture réseau réelle. Le producteur et sa provenance éventuelle d'un topic AWS Shadow ne sont pas établis. Aucun polling périodique régulier n'a été démontré. |
 
-Références : [NVHTTPRestClient](./decompiled/sources/com/netviewtech/client/service/rest/httpclient/NVHTTPRestClient.java#L334),
-[EndpointPreferences](./decompiled/sources/com/netviewtech/client/service/rest/httpclient/EndpointPreferences.java#L65),
-[DeviceManagerImpl](./decompiled/sources/com/netviewtech/client/api/DeviceManagerImpl.java#L77),
-[NVBaseHttpClient](./decompiled/sources/com/netviewtech/client/service/rest/httpclient/NVBaseHttpClient.java#L33),
-[NvCommonHttpRequestInterceptor](./decompiled/sources/com/netviewtech/client/connection/http/NvCommonHttpRequestInterceptor.java#L117),
-[GetDeviceMacResponse](./decompiled/sources/com/netviewtech/client/packet/rest/local/response/GetDeviceMacResponse.java#L9),
-[NvDeviceBusiness.updateMac](./decompiled/sources/com/netviewtech/client/business/NvDeviceBusiness.java#L66),
-[requête STS](./decompiled/sources/com/netviewtech/client/service/rest/httpclient/NVHTTPRestClient.java#L877),
-[modèle STS](./decompiled/sources/com/netviewtech/client/packet/rest/local/response/NVLocalWebGetClientSTSResponse.java#L9),
-[signataire HMAC](./decompiled/sources/com/netviewtech/client/service/rest/NvSignerJavaImpl.java#L7),
-[NvSTSAuthManager](./decompiled/sources/com/netviewtech/client/auth/NvSTSAuthManager.java#L58),
-[GetThingShadow marshaller](./decompiled/sources/com/amazonaws/services/iotdata/model/transform/GetThingShadowRequestMarshaller.java#L14),
-[NvIoTClientImpl](./decompiled/sources/com/netviewtech/client/amazon/iot/NvIoTClientImpl.java#L329),
-[push MQTT](./decompiled/sources/com/netviewtech/client/amazon/iot/NvIoTMQTTClient.java#L165),
-[parser de topic](./decompiled/sources/com/netviewtech/client/packet/iot/NvIoTPacketFactory.java#L73).
+Références : NVHTTPRestClient (`sources/com/netviewtech/client/service/rest/httpclient/NVHTTPRestClient.java:334`),
+EndpointPreferences (`sources/com/netviewtech/client/service/rest/httpclient/EndpointPreferences.java:65`),
+DeviceManagerImpl (`sources/com/netviewtech/client/api/DeviceManagerImpl.java:77`),
+NVBaseHttpClient (`sources/com/netviewtech/client/service/rest/httpclient/NVBaseHttpClient.java:33`),
+NvCommonHttpRequestInterceptor (`sources/com/netviewtech/client/connection/http/NvCommonHttpRequestInterceptor.java:117`),
+GetDeviceMacResponse (`sources/com/netviewtech/client/packet/rest/local/response/GetDeviceMacResponse.java:9`),
+NvDeviceBusiness.updateMac (`sources/com/netviewtech/client/business/NvDeviceBusiness.java:66`),
+requête STS (`sources/com/netviewtech/client/service/rest/httpclient/NVHTTPRestClient.java:877`),
+modèle STS (`sources/com/netviewtech/client/packet/rest/local/response/NVLocalWebGetClientSTSResponse.java:9`),
+signataire HMAC (`sources/com/netviewtech/client/service/rest/NvSignerJavaImpl.java:7`),
+NvSTSAuthManager (`sources/com/netviewtech/client/auth/NvSTSAuthManager.java:58`),
+GetThingShadow marshaller (`sources/com/amazonaws/services/iotdata/model/transform/GetThingShadowRequestMarshaller.java:14`),
+NvIoTClientImpl (`sources/com/netviewtech/client/amazon/iot/NvIoTClientImpl.java:329`),
+push MQTT (`sources/com/netviewtech/client/amazon/iot/NvIoTMQTTClient.java:165`),
+parser de topic (`sources/com/netviewtech/client/packet/iot/NvIoTPacketFactory.java:73`).
 
 Les erreurs REST sont transformées par les intercepteurs/réponses communs;
 renouvellement d'auth et nouvelle tentative existent pour certains états de
@@ -405,10 +405,10 @@ le nœud applicatif : `DeviceNodeManagerImpl` fusionne les nouvelles données,
 et `NVApplication`/`PreferencesUtils` sérialisent et restaurent la liste via
 SharedPreferences. Une valeur conservée peut donc être ancienne; le code ne
 prouve pas une sauvegarde après chaque mutation shadow. Les sources sont
-[intercepteur de réponse](./decompiled/sources/com/netviewtech/client/connection/http/NvCommonHttpResponseInterceptor.java#L67),
-[DeviceNodeManagerImpl](./decompiled/sources/com/netviewtech/client/api/DeviceNodeManagerImpl.java#L141),
-[cache application](./decompiled/sources/com/netviewtech/mynetvue4/base/NVApplication.java#L713)
-et [PreferencesUtils](./decompiled/sources/com/netviewtech/mynetvue4/utils/PreferencesUtils.java#L418).
+intercepteur de réponse (`sources/com/netviewtech/client/connection/http/NvCommonHttpResponseInterceptor.java:67`),
+DeviceNodeManagerImpl (`sources/com/netviewtech/client/api/DeviceNodeManagerImpl.java:141`),
+cache application (`sources/com/netviewtech/mynetvue4/base/NVApplication.java:713`)
+et PreferencesUtils (`sources/com/netviewtech/mynetvue4/utils/PreferencesUtils.java:418`).
 
 ### D. Cycle de vie du Device Shadow
 
@@ -447,15 +447,15 @@ et `DeviceInfoModel` pour les champs réseau lors d'un callback; le binding du
 texte firmware n'est pas toujours explicitement notifié dans ce callback,
 d'où une actualisation visuelle immédiate non garantie.
 
-Références : [DeviceNodeManagerImpl shadow callback](./decompiled/sources/com/netviewtech/client/api/DeviceNodeManagerImpl.java#L78),
-[gestionnaire IoT](./decompiled/sources/com/netviewtech/client/amazon/iot/NvIoTClientManagerImpl.java#L66),
-[client MQTT](./decompiled/sources/com/netviewtech/client/amazon/iot/NvIoTMQTTClient.java#L130),
-[client shadow](./decompiled/sources/com/netviewtech/client/amazon/iot/NvIoTClientImpl.java#L329),
-[marshaller GetThingShadow](./decompiled/sources/com/amazonaws/services/iotdata/model/transform/GetThingShadowRequestMarshaller.java#L14),
-[factory packet IoT](./decompiled/sources/com/netviewtech/client/packet/iot/NvIoTPacketFactory.java#L26),
-[message shadow](./decompiled/sources/com/netviewtech/client/packet/iot/message/NvIoTShadowUpdate.java#L17),
-[assignFromIoT](./decompiled/sources/com/netviewtech/client/packet/rest/local/device/NVLocalDeviceNode.java#L643),
-[présentateur page](./decompiled/sources/com/netviewtech/mynetvue4/ui/device/preference/info/DeviceInfoPresenter.java#L68).
+Références : DeviceNodeManagerImpl shadow callback (`sources/com/netviewtech/client/api/DeviceNodeManagerImpl.java:78`),
+gestionnaire IoT (`sources/com/netviewtech/client/amazon/iot/NvIoTClientManagerImpl.java:66`),
+client MQTT (`sources/com/netviewtech/client/amazon/iot/NvIoTMQTTClient.java:130`),
+client shadow (`sources/com/netviewtech/client/amazon/iot/NvIoTClientImpl.java:329`),
+marshaller GetThingShadow (`sources/com/amazonaws/services/iotdata/model/transform/GetThingShadowRequestMarshaller.java:14`),
+factory packet IoT (`sources/com/netviewtech/client/packet/iot/NvIoTPacketFactory.java:26`),
+message shadow (`sources/com/netviewtech/client/packet/iot/message/NvIoTShadowUpdate.java:17`),
+assignFromIoT (`sources/com/netviewtech/client/packet/rest/local/device/NVLocalDeviceNode.java:643`),
+présentateur page (`sources/com/netviewtech/mynetvue4/ui/device/preference/info/DeviceInfoPresenter.java:68`).
 
 ### E. Faisabilité sans cloud / protocole LAN
 
@@ -503,7 +503,7 @@ Sources LAN : [spécification protocol](../docs/netvue-protocol.md#L70),
 [login Go](../internal/netvue/authentication.go#L15),
 [contrat API Go](../internal/manager/http.go#L20),
 [Camera API model](../internal/manager/manager.go#L31),
-[DeviceConfigViewModel AP](./decompiled/sources/com/ai/addxsettings/viewmodel/DeviceConfigViewModel.java#L834).
+DeviceConfigViewModel AP (`sources/com/ai/addxsettings/viewmodel/DeviceConfigViewModel.java:834`).
 Les tests et anciens rapports cités dans les documents sont historiques; aucune
 caméra n'a été contactée pour cette enquête.
 
@@ -547,8 +547,8 @@ pont local par simple réutilisation d'URL trouvée statiquement.
 Dans l'état actuel, l'intégration HA stocke l'hôte/nom/URL et interroge le
 gestionnaire Go en loopback; l'API manager publie `host`, stream et état de
 session, et la découverte retourne seulement `host`. Elle n'a donc pas de
-source de série ou de firmware aujourd'hui. Références : [coordinator](../custom_components/netvue_local/coordinator.py#L18),
-[client API HA](../custom_components/netvue_local/bridge_api.py#L15),
+source de série ou de firmware aujourd'hui. Références : [coordinator](../custom_components/netvue_bridge/coordinator.py#L18),
+[client API HA](../custom_components/netvue_bridge/bridge_api.py#L15),
 [API manager](../internal/manager/http.go#L20),
 [Camera JSON](../internal/manager/manager.go#L31).
 

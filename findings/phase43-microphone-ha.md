@@ -73,4 +73,4 @@
 - Complément Phase 45 : un talk direct Go de 25 s a envoyé une tonalité
   AAC-LC/ADTS 700 Hz faible. Le retour caméra présente un pic spectral supérieur
   aux contrôles sans émission, mais cette corrélation ne prouve pas une
-  restitution par le haut-parleur ; voir le [rapport Phase 45](./phase45-validation-reelle-talkback.md).
+  restitution par le haut-parleur ; voir le [rapport Phase 45](https://github.com/mtx26/netvue-bridge/blob/d8601d61c3ff76d6c0942ab318397b02053d62a2/findings/phase45-validation-reelle-talkback.md).
