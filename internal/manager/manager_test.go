@@ -1091,12 +1091,16 @@ func TestManagerHTTPRejectsInvalidRequestsAndReportsMissingDelete(t *testing.T) 
 		{"invalid stream", `{"host":"192.168.10.20","stream_name":"../invalid"}`},
 		{"unknown field", `{"host":"192.168.10.20","stream_name":"valid","extra":true}`},
 		{"trailing JSON", `{"host":"192.168.10.20","stream_name":"valid"} {"extra":true}`},
+		{"body over 4 KiB", `{"host":"192.168.10.20","stream_name":"valid"` + strings.Repeat(" ", 4096) + `}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			request(t, handler, http.MethodPost, "/api/v1/cameras", test.body, http.StatusBadRequest)
 		})
 	}
 	request(t, handler, http.MethodDelete, "/api/v1/cameras/192.168.10.20", "", http.StatusNotFound)
+	if cameras := manager.Cameras(); len(cameras) != 0 {
+		t.Fatalf("cameras added by invalid requests: %+v", cameras)
+	}
 }
 
 func TestManagerHTTPStopsAndRestartsCamera(t *testing.T) {
@@ -1136,10 +1140,8 @@ func TestManagerHasNoPersistentCameraState(t *testing.T) {
 }
 
 func TestControlAPIListensOffTheLoopbackOnlyWithAToken(t *testing.T) {
-	for _, address := range []string{"127.0.0.1:8765", "127.0.0.1:18765"} {
-		if err := validateListenAddress(address, false); err != nil {
-			t.Errorf("validateListenAddress(%q) error = %v", address, err)
-		}
+	if err := validateListenAddress("127.0.0.1:8765", false); err != nil {
+		t.Errorf("validateListenAddress(127.0.0.1:8765) error = %v", err)
 	}
 	for _, address := range []string{"0.0.0.0:8765", "[::]:8765"} {
 		if err := validateListenAddress(address, false); err == nil {
@@ -1149,12 +1151,18 @@ func TestControlAPIListensOffTheLoopbackOnlyWithAToken(t *testing.T) {
 			t.Errorf("validateListenAddress(%q, token) error = %v", address, err)
 		}
 	}
-	// The healthcheck calls 127.0.0.1: another IP would make the bridge unhealthy.
-	for _, address := range []string{"localhost:8765", "192.168.10.2", "0.0.0.0:0",
-		"192.168.10.2:8765", "[::1]:8765", "127.0.0.2:8765"} {
+	// The healthcheck calls 127.0.0.1:8765: another address would make the bridge unhealthy.
+	for _, address := range []string{"localhost:8765", "192.168.10.2", "0.0.0.0:0", "127.0.0.1:18765",
+		"0.0.0.0:8080", "192.168.10.2:8765", "[::1]:8765", "127.0.0.2:8765"} {
 		if err := validateListenAddress(address, true); err == nil {
 			t.Errorf("validateListenAddress(%q) accepted an invalid address", address)
 		}
+	}
+	// Run checks it before anything listens; run, which the tests call, takes any port.
+	t.Setenv(apiTokenFileEnv, "")
+	if err := Run(context.Background(), "192.168.10.2", "127.0.0.1:18765", "127.0.0.1:0"); err == nil ||
+		!strings.Contains(err.Error(), "control API") {
+		t.Errorf("Run() with the control API on port 18765 = %v", err)
 	}
 }
 
@@ -1289,6 +1297,36 @@ func TestRunWithATokenServesOnlyAuthenticatedRequests(t *testing.T) {
 	}
 }
 
+// With a token, the RTSP server asks readers off the loopback for credentials;
+// a loopback reader, the only one these tests have, is let in either way.
+func TestRunWithATokenRequiresRTSPCredentials(t *testing.T) {
+	type credentials struct{ user, password string }
+	required := make(chan credentials, 1)
+	previous := requireRTSPCredentials
+	requireRTSPCredentials = func(server *netvue.RTSPServer, user, password string) {
+		required <- credentials{user, password}
+		previous(server, user, password)
+	}
+	t.Cleanup(func() { requireRTSPCredentials = previous })
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // run configures the servers, then stops
+	for _, token := range []string{"", "0123456789abcdef-token"} {
+		if err := run(ctx, "192.168.10.2", "127.0.0.1:0", "127.0.0.1:0", token); err != nil {
+			t.Fatalf("run(token %q) = %v", token, err)
+		}
+		select {
+		case got := <-required:
+			if want := (credentials{RTSPUser, RTSPPassword(token)}); token == "" || got != want {
+				t.Errorf("token %q: RTSP credentials %+v, want %+v", token, got, want)
+			}
+		default:
+			if token != "" {
+				t.Error("RTSP readers off the loopback need no credentials with a token")
+			}
+		}
+	}
+}
+
 func TestRunStopsControlAPIWhenContextIsCanceled(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -1391,6 +1429,11 @@ func TestRunFailsWhenTheRTSPServerStops(t *testing.T) {
 	if err := <-result; err == nil || ctx.Err() != nil {
 		t.Fatalf("run() = %v (context %v), want an error as soon as the RTSP server stops", err, ctx.Err())
 	}
+}
+
+// AddCamera adds a camera as the API does. added is false for an existing identical camera.
+func (manager *Manager) AddCamera(host, streamName, quality string) (Camera, bool, error) {
+	return manager.addAndSaveCamera(addCameraRequest{Host: host, StreamName: streamName, Quality: quality})
 }
 
 // newTestManager runs each camera's main session as run(ctx, source, host,
@@ -1666,5 +1709,114 @@ func TestSessionLogsFollowCameraRename(t *testing.T) {
 	}
 	if text := logs.String(); !strings.Contains(text, `msg="Camera supervisor stopped" camera=Porch host=192.168.10.20 error=`) {
 		t.Fatalf("supervisor message without the camera's current name and address:\n%s", text)
+	}
+}
+
+// A change the bridge cannot save stays applied, but is answered 500: a
+// restarted bridge would lose it.
+func TestUnsavedCameraChangeAnswers500(t *testing.T) {
+	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
+		<-ctx.Done()
+		return nil
+	})
+	manager.camerasFile = filepath.Join(t.TempDir(), "cameras.json")
+	handler := manager.Handler()
+	request(t, handler, http.MethodPost, "/api/v1/cameras", `{"host":"192.168.10.20","stream_name":"garage"}`,
+		http.StatusAccepted)
+	// Saved by the addition itself, not by a later change.
+	if saved, err := os.ReadFile(manager.camerasFile); err != nil ||
+		string(saved) != `[{"host":"192.168.10.20","stream_name":"garage","quality":"hd"}]` {
+		t.Fatalf("cameras file after the first addition = %s, %v", saved, err)
+	}
+	// A directory in the temporary file's place makes every save fail, even as root.
+	if err := os.Mkdir(manager.camerasFile+".tmp", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []struct{ method, path, body string }{
+		{http.MethodPost, "/api/v1/cameras", `{"host":"192.168.10.21","stream_name":"garden"}`},
+		{http.MethodPatch, "/api/v1/cameras/192.168.10.20", `{"name":"Garage"}`},
+		{http.MethodPatch, "/api/v1/cameras/192.168.10.21", `{"quality":"sd"}`},
+		{http.MethodDelete, "/api/v1/cameras/192.168.10.21", ""},
+	} {
+		response := request(t, handler, change.method, change.path, change.body, http.StatusInternalServerError)
+		if !strings.Contains(response.Body.String(), "not saved") {
+			t.Errorf("%s %s: %s", change.method, change.path, response.Body)
+		}
+	}
+	if camera, found := manager.Camera("192.168.10.20"); !found || camera.Name != "Garage" {
+		t.Fatalf("renamed camera = %+v, found %v", camera, found)
+	}
+	if _, found := manager.Camera("192.168.10.21"); found {
+		t.Fatal("deleted camera still there")
+	}
+}
+
+// A deletion the client gives up on still finishes: the camera is not left
+// stopped in the list.
+func TestAbandonedDeleteStillDeletesTheCamera(t *testing.T) {
+	ending := make(chan struct{})
+	end := sync.OnceFunc(func() { close(ending) })
+	defer end()
+	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
+		<-ctx.Done()
+		<-ending
+		return nil
+	})
+	manager.camerasFile = filepath.Join(t.TempDir(), "cameras.json")
+	if _, _, err := manager.AddCamera("192.168.10.20", "garage", ""); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+	go func() {
+		_, err := manager.DeleteCamera(ctx, "192.168.10.20")
+		result <- err
+	}()
+	waitForState(t, manager, "192.168.10.20", stateStopping)
+	cancel()
+	select {
+	case err := <-result:
+		t.Fatalf("DeleteCamera() = %v before its session ended", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	end()
+	if err := <-result; err != nil {
+		t.Fatalf("DeleteCamera() = %v", err)
+	}
+	if camera, found := manager.Camera("192.168.10.20"); found {
+		t.Fatalf("camera left after its deletion: %+v", camera)
+	}
+	if saved, err := os.ReadFile(manager.camerasFile); err != nil || string(saved) != "[]" {
+		t.Fatalf("cameras file = %s, %v", saved, err)
+	}
+}
+
+// The end of a video gap (10 s or more without a frame) is logged with its length.
+func TestVideoGapIsLoggedWhenFramesResume(t *testing.T) {
+	var logs lockedBuffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
+		<-ctx.Done()
+		return nil
+	})
+	if _, _, err := manager.AddCamera("192.168.10.20", "garage", ""); err != nil {
+		t.Fatal(err)
+	}
+	manager.mu.RLock()
+	session := manager.cameras["192.168.10.20"]
+	done := session.done
+	manager.mu.RUnlock()
+	now := time.Now()
+	manager.observeSession(session, done, netvue.SessionEvent{FrameAt: now.Add(-15 * time.Second)})
+	manager.observeSession(session, done, netvue.SessionEvent{FrameAt: now.Add(-14 * time.Second)})
+	if text := logs.String(); strings.Contains(text, "resumed") {
+		t.Fatalf("video resumed without a gap:\n%s", text)
+	}
+	manager.observeSession(session, done, netvue.SessionEvent{FrameAt: now})
+	want := `level=INFO msg="Camera video resumed" camera=garage host=192.168.10.20 downtime=14s`
+	if text := logs.String(); !strings.Contains(text, want) {
+		t.Fatalf("logs lack %q:\n%s", want, text)
 	}
 }

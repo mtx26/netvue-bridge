@@ -114,7 +114,7 @@ func parseCommandFlags(command string, args []string) (commandConfig, error) {
 	var config commandConfig
 	flags.StringVar(&config.source, "source", "", "local LAN IPv4 address")
 	if command == "serve" {
-		flags.StringVar(&config.listenAddress, "listen", "127.0.0.1:8765", "control API address; off the loopback only with NETVUE_API_TOKEN_FILE")
+		flags.StringVar(&config.listenAddress, "listen", "127.0.0.1:8765", "control API address, port 8765; off the loopback only with NETVUE_API_TOKEN_FILE")
 		flags.StringVar(&config.rtspAddress, "rtsp-listen", "127.0.0.1:8554", "RTSP address, port 8554; off the loopback only with NETVUE_API_TOKEN_FILE")
 	} else {
 		flags.StringVar(&config.camera, "camera", "", "Netvue camera IPv4 address")
@@ -138,7 +138,8 @@ func parseCommandFlags(command string, args []string) (commandConfig, error) {
 	return config, nil
 }
 
-// healthURL is the status of the bridge served with the stack's --listen.
+// healthURL is the status of the bridge: --listen is 127.0.0.1 or all
+// interfaces, port 8765.
 var healthURL = "http://127.0.0.1:8765/api/v1/status"
 
 // checkHealth is the container healthcheck: the image has no curl, and a

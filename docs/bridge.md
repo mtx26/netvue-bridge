@@ -51,7 +51,7 @@ netvue-bridge run --source 192.168.1.10 --camera 192.168.1.20 \
 | Option | Commands | Default | Role |
 |---|---|---|---|
 | `--source` | `serve`, `run`, `test` | required | Local IPv4 on the cameras' network: discovery interface |
-| `--listen` | `serve` | `127.0.0.1:8765` | API and web page; `127.0.0.1` or all interfaces (`0.0.0.0`, `::`), the latter only with the token. The image health check queries `127.0.0.1:8765` |
+| `--listen` | `serve` | `127.0.0.1:8765` | API and web page; `127.0.0.1` or all interfaces (`0.0.0.0`, `::`), port 8765 required (the image health check queries `127.0.0.1:8765`); all interfaces only with the token |
 | `--rtsp-listen` | `serve` | `127.0.0.1:8554` | RTSP; `127.0.0.1` or all interfaces, port 8554 required; all interfaces only with the token |
 | `--camera` | `run`, `test` | required | Camera IPv4 |
 | `--rtsp` | `run`, `test` | required | Publication URL: loopback host, explicit port, path |
@@ -108,7 +108,9 @@ Body validation rules:
 
 Other errors, always with `{"error": "…"}`: 503 manager stopped, or request
 abandoned by the client during another operation on the camera; 500 for any
-other error.
+other error, among them a change applied but not saved in
+`NETVUE_CAMERAS_FILE` (volume full or not writable): a restarted bridge would
+lose it.
 
 Camera state:
 
@@ -155,9 +157,11 @@ it.
 
 **A single camera list, the bridge's.** It is kept in `NETVUE_CAMERAS_FILE`
 with, next to it, the bridge identity (`bridge_id`, `instance_id` in the
-status): an unreadable file stops the bridge from starting, because a bridge
-that restarted without its cameras would have them removed from Home
-Assistant. Without this variable, the bridge forgets its cameras at every
+status), each written whole and synced to disk: an unreadable file stops the
+bridge from starting, because a bridge that restarted without its cameras
+would have them removed from Home Assistant
+([recovery](./troubleshooting.md#the-bridge-stops-at-startup-with-an-unreadable-data-file)).
+Without this variable, the bridge forgets its cameras at every
 restart and takes a new identity. Restoring a backup of `/data` keeps the
 identity: Home Assistant follows the restored bridge and removes the cameras
 added since the backup. The `managed_by` field of versions 0.23 and earlier
@@ -295,7 +299,7 @@ manager restarts it once a minute, with no limit, because the cause may go
 away (session limit, Netvue app open); `run` and `test` stop
 ([details](./netvue-connections-and-reconnection.md#reconnection)). Logs
 contain no raw data, no camera key and no received system error; they do
-contain the cameras' IPv4 addresses.
+contain the cameras' names and IPv4 addresses.
 
 An error reported by the camera (`A=11`) in reply to the LIVE request stops
 the session immediately, without waiting for the startup deadline, with the
@@ -304,10 +308,13 @@ code (for example `camera session limit reached (SESSIONS_LIMIT_EXCESS)`); it
 is still retried like a drop. An `A=11` received during an established LIVE
 is ignored.
 
-A session's messages carry `camera` (IPv4) and `stream` (RTSP path,
-`/<stream_name>` or `/<stream_name>_sd`). Each connection logs its first
-published frame (`Netvue camera stream published`, with the resolution): a
-recovery after failed attempts is visible there.
+A camera's messages start with `camera` (its current display name, its stream
+name without one) and `host` (IPv4); those of a stream's session add `stream`
+(RTSP path, `/<stream_name>` or `/<stream_name>_sd`). Each connection logs its
+first published frame (`Netvue camera stream published`, with the
+resolution): a recovery after failed attempts is visible there. The main
+stream's frames coming back after a gap (10 s or more without a frame, or a
+reconnection) log `Camera video resumed` with the `downtime`.
 
 ## Video limits
 

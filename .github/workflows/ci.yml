@@ -263,10 +263,10 @@ jobs:
             -f s16le -ar 8000 -ac 1 -i pipe:0 -c:a aac -f adts pipe:1 > "$RUNNER_TEMP/tone.aac"
           od -An -tx1 -N2 "$RUNNER_TEMP/tone.aac" | grep -q 'ff f1'
           docker run --detach --name "$container" --network host \
-            "$image" serve --source 127.0.0.1 --listen 127.0.0.1:18765
+            "$image" serve --source 127.0.0.1 --listen 127.0.0.1:8765
 
           for ((attempt = 1; attempt <= 50; attempt++)); do
-            if response="$(curl --fail --silent http://127.0.0.1:18765/api/v1/status)"; then
+            if response="$(curl --fail --silent http://127.0.0.1:8765/api/v1/status)"; then
               printf '%s' "$response" | jq -e '.cameras == []' >/dev/null
               exit 0
             fi

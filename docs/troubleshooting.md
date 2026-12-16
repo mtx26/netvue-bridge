@@ -85,6 +85,29 @@ bridge waits 30 s for it to be released, then fails. Remove the old services
 (see
 [Migrating from the old stack](./installation.md#migration-from-the-old-stack-before-040)).
 
+### The bridge stops at startup with an unreadable data file
+
+The bridge log ends with `Netvue service stopped` and `restore the saved
+cameras: …` or `read the bridge identity …`: `cameras.json` or `bridge_id`,
+in the bridge's volume (`/data`), is empty or damaged (power cut, file edited
+by hand, incomplete restore). The bridge refuses to start rather than run
+without its cameras, which Home Assistant would then remove.
+
+1. Stop the bridge and reach its volume as for a
+   [backup](./installation.md#back-up-and-restore-the-bridge). Restoring a
+   backup instead keeps the identity, but Home Assistant then removes the
+   cameras added since that backup.
+2. Delete **both** `cameras.json` and `bridge_id`, then start the bridge. It
+   takes a new identity, and Home Assistant gives it back its cameras
+   (address, quality, name, unchanged stream name) at its next update, within
+   30 s. Without Home Assistant, add the cameras again.
+
+Never delete `cameras.json` alone: the bridge would keep its identity with an
+empty list, and Home Assistant, which follows it, would remove every camera,
+with its device and entities. An unreadable `admin.json` (`unreadable web
+administrator file …`) only concerns the web interface: delete it, and the
+page asks for a new administrator.
+
 ### The camera search finds nothing
 
 - `NETVUE_SOURCE` must be the node's IPv4 address **on the cameras' network**:

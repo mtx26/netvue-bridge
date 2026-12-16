@@ -30,7 +30,10 @@ import (
 const group = 22
 
 // The bridge serves its streams at a fixed RTSP address (defaultRTSPAddress).
-const rtspAddress = "127.0.0.1:8554"
+const (
+	rtspAddress = "127.0.0.1:8554"
+	apiAddress  = "127.0.0.1:8765" // fixed: the image health check reads this port
+)
 
 var (
 	buildOnce sync.Once
@@ -259,16 +262,6 @@ func startProcess(t *testing.T, name string, env []string, exe string, args ...s
 	return logs
 }
 
-func freePort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
-}
-
 func waitTCP(t *testing.T, address string) {
 	t.Helper()
 	ctx, cancel := netvuetest.Within(15 * time.Second)
@@ -288,19 +281,21 @@ func waitTCP(t *testing.T, address string) {
 	}
 }
 
-// StartStack launches the bridge with its control API on an ephemeral port.
-// A missing ffmpeg or a busy RTSP address follows NETVUE_REQUIRE_INTEGRATION.
+// StartStack launches the bridge on its fixed RTSP and control API ports.
+// A missing ffmpeg or a busy port follows NETVUE_REQUIRE_INTEGRATION.
 func StartStack(t *testing.T) *Stack {
 	t.Helper()
 	ffmpeg := netvuetest.Executable(t, "NETVUE_TEST_FFMPEG", "ffmpeg")
-	if l, err := net.Listen("tcp4", rtspAddress); err != nil {
-		netvuetest.RequireIntegration(t, "%s is busy: %v", rtspAddress, err)
-	} else {
-		_ = l.Close()
+	for _, address := range []string{rtspAddress, apiAddress} {
+		if l, err := net.Listen("tcp4", address); err != nil {
+			netvuetest.RequireIntegration(t, "%s is busy: %v", address, err)
+		} else {
+			_ = l.Close()
+		}
 	}
 	bridge := bridgeBinary(t)
 
-	api := fmt.Sprintf("127.0.0.1:%d", freePort(t))
+	api := apiAddress
 	path := os.Getenv("PATH") + string(os.PathListSeparator) + filepath.Dir(ffmpeg)
 	startProcess(t, "netvue-bridge", []string{
 		"PATH=" + path,

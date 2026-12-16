@@ -2,6 +2,10 @@ package manager
 
 import (
 	"context"
+	"crypto/pbkdf2"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -303,6 +307,78 @@ func TestWebLogsLoginsAndRefusals(t *testing.T) {
 	for _, secret := range []string{"long enough", "guess-1234", "bad guess", webTestToken} {
 		if strings.Contains(got, secret) {
 			t.Errorf("logs hold a secret %q", secret)
+		}
+	}
+}
+
+// fastAdmin saves an administrator whose password is hashed with a single
+// PBKDF2 iteration, so that a test can log in many times; it returns the file.
+func fastAdmin(t *testing.T, password string) string {
+	t.Helper()
+	salt := []byte("0123456789abcdef")
+	key, err := pbkdf2.Key(sha256.New, password, salt, 1, sha256.Size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(adminPassword{Salt: hex.EncodeToString(salt), Hash: hex.EncodeToString(key), Iterations: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "admin.json")
+	if err := os.WriteFile(file, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
+func TestWebLoginBeyondTheSessionLimitClosesTheOldestSession(t *testing.T) {
+	api := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	oldest := newWebTest(t, fastAdmin(t, "long enough"), api)
+	oldest.want("POST", "/ui/login", `{"password":"long enough"}`, false, http.StatusNoContent)
+	time.Sleep(time.Millisecond) // strictly the oldest session
+	var newer []*webClient
+	for range maxSessions {
+		client := &webClient{t: t, handler: oldest.handler}
+		client.want("POST", "/ui/login", `{"password":"long enough"}`, false, http.StatusNoContent)
+		newer = append(newer, client)
+	}
+	oldest.want("GET", "/api/v1/status", "", false, http.StatusUnauthorized)
+	for _, client := range newer {
+		client.want("GET", "/api/v1/status", "", false, http.StatusOK)
+	}
+}
+
+// One password check at a time: guesses sent meanwhile get 429, with no check.
+func TestWebPasswordCheckDuringAnotherGets429(t *testing.T) {
+	auth, err := newWebAuth(fastAdmin(t, "long enough"), webTestToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &webClient{t: t, handler: auth.Handler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))}
+	auth.checking.Lock() // another check in progress
+	client.want("POST", "/ui/login", `{"password":"wrong password"}`, false, http.StatusTooManyRequests)
+	client.want("POST", "/ui/login", `{"password":"long enough"}`, false, http.StatusTooManyRequests)
+	auth.checking.Unlock()
+	client.want("POST", "/ui/login", `{"password":"wrong password"}`, false, http.StatusUnauthorized)
+	client.want("POST", "/ui/login", `{"password":"long enough"}`, false, http.StatusNoContent)
+}
+
+func TestWebSessionCookieIsSecureBehindATLSProxy(t *testing.T) {
+	auth, err := newWebAuth(fastAdmin(t, "long enough"), webTestToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := auth.Handler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	for proto, secure := range map[string]bool{"": false, "http": false, "https": true, "HTTPS": true} {
+		request := httptest.NewRequest("POST", "/ui/login", strings.NewReader(`{"password":"long enough"}`))
+		if proto != "" {
+			request.Header.Set("X-Forwarded-Proto", proto)
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		cookies := response.Result().Cookies()
+		if response.Code != http.StatusNoContent || len(cookies) != 1 || cookies[0].Secure != secure {
+			t.Errorf("X-Forwarded-Proto %q: status %d, cookies %+v; want Secure %v", proto, response.Code, cookies, secure)
 		}
 	}
 }
