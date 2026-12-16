@@ -442,7 +442,9 @@ jobs:
           platforms="$(docker buildx imagetools inspect --raw "$first" \
             | jq -r '[.manifests[].platform | select(.os == "linux") | .architecture] | sort | join(",")')"
           [ "$platforms" = "amd64,arm64" ] || { echo "platforms: $platforms" >&2; exit 1; }
-          digest="$(docker buildx imagetools inspect "$first" | awk '$1 == "Digest:" {print $2; exit}')"
+          # jq reads all the output: a reader that stops early kills the buildx
+          # plugin with SIGPIPE, and docker exits 255 with no message.
+          digest="$(docker buildx imagetools inspect "$first" --format '{{json .Manifest}}' | jq -r .digest)"
           echo "Published \`$IMAGE@$digest\` ($TAGS) from commit \`$GITHUB_SHA\`." \
             >> "$GITHUB_STEP_SUMMARY"
 
