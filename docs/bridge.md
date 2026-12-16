@@ -62,6 +62,7 @@ netvue-bridge run --source 192.168.1.10 --camera 192.168.1.20 \
 | `NETVUE_CAMERAS_FILE` | none: cameras forgotten at restart, no web page | Camera list (`/data/cameras.json` in the stack, volume `netvue-bridge-data`); `admin.json` and `bridge_id` sit next to it |
 | `NETVUE_API_TOKEN_FILE` | none: loopback only | API token file, at least 16 characters; required to listen outside loopback ([Network and security](./network-and-security.md)) |
 | `NETVUE_SUB_STREAM` | substream enabled | `0` disables the `_sd` substream: one session per camera (CI E2E scenario) |
+| `TZ` | UTC | Time zone of the log times, for example `Europe/Brussels`; the image includes the zones |
 
 The test variables (`NETVUE_TEST_*`, `NETVUE_REQUIRE_INTEGRATION`) are in
 [Tests](./testing.md#go-tests). The bridge has no TURN setting: see

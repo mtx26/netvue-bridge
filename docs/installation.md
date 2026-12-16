@@ -13,7 +13,7 @@ Allow about fifteen minutes.
   on `127.0.0.1`. For a bridge on another machine, see
   [Network and security](./network-and-security.md).
 - Free local ports on this machine: `8554` (bridge RTSP) and `8765` (bridge
-  API), plus Frigate's if it is installed (see
+  API, a fixed port: the bridge refuses another one), plus Frigate's if it is installed (see
   [Frigate](./frigate.md#starting-configuration)).
 - Cameras already set up with the Netvue app and connected to the LAN. The
   app stays needed for Wi-Fi, settings and firmware; a camera never set up

@@ -299,6 +299,11 @@ Steps specific to a version, in addition to the
   stack's content with the current file (or copy its `x-logging` block and
   its two `logging: *logging` lines); Compose: `git pull` before `up -d`
   ([Update](./installation.md#update)).
+- **1.1.1**: update the bridge and the integration; integration 1.1.1 only
+  reads an older bridge (repair **Netvue bridge outdated**). The bridge's
+  `--listen` accepts only port 8765, which the image health check queries: a
+  command line with another port no longer starts. Optional `TZ` variable in
+  both deployment files for local log times.
 
 ## See also
 
