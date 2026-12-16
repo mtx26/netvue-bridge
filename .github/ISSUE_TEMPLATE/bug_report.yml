@@ -1,0 +1,46 @@
+name: Bug report
+description: The bridge, the integration or a deployment file does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [Troubleshooting](https://github.com/mtx26/netvue-bridge/blob/main/docs/troubleshooting.md) first.
+        Before pasting anything, **mask** serial numbers and device IDs (stream names `netvue_<number>` included), keys, tokens, MAC and IP addresses.
+        A security flaw is reported privately: see [SECURITY.md](https://github.com/mtx26/netvue-bridge/blob/main/SECURITY.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Bridge, integration and Home Assistant; Frigate if involved.
+      placeholder: bridge 1.1.1, integration 1.1.1, Home Assistant 2026.12.2
+    validations:
+      required: true
+  - type: dropdown
+    id: installation
+    attributes:
+      label: Installation
+      options:
+        - Portainer stack
+        - Docker Compose
+        - Home Assistant OS app
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: camera
+    attributes:
+      label: Camera model and firmware
+      placeholder: Vigil, firmware shown in the Netvue app
+  - type: textarea
+    id: logs
+    attributes:
+      label: Bridge log or Home Assistant diagnostics file (masked)
+      render: text

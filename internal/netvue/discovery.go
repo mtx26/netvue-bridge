@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 )
@@ -103,6 +104,10 @@ func openDiscoverySocket(ctx context.Context, source net.IP, target *net.UDPAddr
 		return nil, err
 	}
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: source})
+	if errors.Is(err, syscall.EADDRNOTAVAIL) {
+		// Otherwise reported like a camera that is off.
+		return nil, withReason("source address not assigned to this machine", fmt.Errorf("bind discovery socket: %w", err))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("bind discovery socket: %w", err)
 	}

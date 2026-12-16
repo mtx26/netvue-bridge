@@ -186,3 +186,13 @@ func TestDiscoverIgnoresMalformedResultCode(t *testing.T) {
 		t.Fatalf("responder failed: %v", err)
 	}
 }
+
+// A NETVUE_SOURCE that is not an address of this machine must not read
+// like a camera that is off. The bind fails at once; no packet leaves.
+func TestDiscoveryNamesASourceAddressNotOnThisMachine(t *testing.T) {
+	_, _, err := connectCamera(context.Background(), "10.254.254.254", "10.254.254.253", nil, nil)
+	const want = "Connection error [discovery]: source address not assigned to this machine"
+	if got := SessionDiagnostic(err); got != want || !retryableSessionError(err) {
+		t.Fatalf("diagnostic = %q (retryable %t, error %v), want %q, retryable", got, retryableSessionError(err), err, want)
+	}
+}

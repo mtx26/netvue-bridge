@@ -118,6 +118,9 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         self.bridge_cameras: dict[str, dict] = {}
         # Streams the bridge refused to take back (see _async_send_cameras).
         self._unsent: set[str] = set()
+        # Cameras Frigate detects on their main stream, not on the sub-stream it is
+        # given (see async_sync_frigate).
+        self.frigate_detects_main: set[str] = set()
 
     @property
     def bridge_connected(self) -> bool:
@@ -285,6 +288,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 del moves[subentry_id]
         # The bridge moves each session, its stream kept; an
         # address another moving camera still holds waits for it to leave.
+        moved: dict[str, str] = {}
         while moves:
             pending = {}
             for subentry_id, host in moves.items():
@@ -296,6 +300,8 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                     else:
                         _LOGGER.warning("Unable to move camera %s: %s",
                                         cameras[subentry_id].title, exc)
+                else:
+                    moved[subentry_id] = host
             if len(pending) == len(moves):
                 break
             moves = pending
@@ -305,18 +311,22 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 await async_delete_camera(self.hass, cameras[subentry_id].data[CONF_HOST])
             for subentry_id, host in moves.items():
                 await self._async_move(subentry_id, host, True)
+                moved[subentry_id] = host
         except BridgeError as exc:
             _LOGGER.error("Unable to swap the addresses of cameras %s: %s",
                           ", ".join(cameras[subentry_id].title for subentry_id in moves), exc)
             # Not followed until the bridge has them all back (see _async_send_cameras):
             # a camera it lost meanwhile is added again at its new address, not removed.
-            for subentry_id, host in moves.items():
-                subentry = cameras[subentry_id]
-                self.hass.config_entries.async_update_subentry(
-                    self.config_entry, subentry, data={**subentry.data, CONF_HOST: host})
+            moved.update(moves)
             self.hass.config_entries.async_update_entry(self.config_entry, data={
                 key: value for key, value in self.config_entry.data.items()
                 if key != CONF_BRIDGE_ID})
+        # Only now: a new address reloads the entry, which cancels this update. Their
+        # serial numbers stay: the entry reloads without learning them again.
+        for subentry_id, host in moved.items():
+            if (subentry := self.config_entry.subentries.get(subentry_id)) is not None:
+                self.hass.config_entries.async_update_subentry(
+                    self.config_entry, subentry, data={**subentry.data, CONF_HOST: host})
 
     async def _async_move(self, subentry_id: str, host: str, add: bool) -> None:
         subentry = self.config_entry.subentries[subentry_id]
@@ -331,9 +341,6 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 self.hass, subentry.data[CONF_HOST], stream_name, {"host": host})
         self.bridge_cameras[stream_name] = camera
         _LOGGER.warning("Camera %s found at a new address, %s; following it", subentry.title, host)
-        # Its serial number stays: the entry reloads, without learning it again.
-        self.hass.config_entries.async_update_subentry(
-            self.config_entry, subentry, data={**subentry.data, CONF_HOST: host})
 
     async def _async_update_data(self) -> dict[str, CameraData]:
         sessions: dict[str, SessionStatus] = {}
@@ -379,7 +386,8 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 except BridgeError as exc:
                     errors[subentry_id] = str(exc)
             lost = self._lost_cameras(sessions)
-            if not outdated:
+            # A reload already due would cancel the moves half-way: the next load makes them.
+            if not outdated and entry_settings(self.config_entry) == self.settings:
                 await self._async_follow(lost)
         # The RTSP probe does not need the bridge API: a live stream stays visible.
         streams = await asyncio.gather(*(

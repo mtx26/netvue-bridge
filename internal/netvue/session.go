@@ -186,18 +186,6 @@ func sendLiveRequestChannels(ctx context.Context, conn net.Conn, includeAudio bo
 	return sendSessionCommand(ctx, conn, packet, "LIVE request")
 }
 
-func sendAudioDirection(ctx context.Context, conn net.Conn) error {
-	packet, err := EncodeCommand([]map[string]any{{
-		"Q": 5,
-		"V": 1,
-		"P": []int{1},
-	}})
-	if err != nil {
-		return err
-	}
-	return sendSessionCommand(ctx, conn, packet, "audio direction request")
-}
-
 func sendSessionCommand(ctx context.Context, conn net.Conn, packet []byte, operation string) error {
 	if writer, ok := conn.(*sessionWriter); ok {
 		writer.mu.Lock()

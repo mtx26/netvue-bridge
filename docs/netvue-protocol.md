@@ -391,10 +391,19 @@ despite the observed version inconsistency.
   reject `null` as well as incomplete or unexpected packets. In discovery,
   the result remains optional, but must be a zero integer if present.
 - Do not log the local key, identifier, token, media or raw frame.
-- The observed TCP login sends the local key with no apparent
+- The camera gives its local key to anyone who asks: the discovery request
+  `Q=8,V=2,P=[]` carries no secret, and the response carries the key in
+  `P[4]` (**APK, Real**). That key alone is enough for the login, LIVE and
+  the speaker: the bridge has no other secret and does all three on real
+  cameras (**Real**, through the bridge). Any device on the camera's network
+  can therefore watch it and talk through it, with no pairing nor account,
+  without the bridge and without evicting it (five simultaneous sessions
+  were accepted, phase 71). Unknown: whether the response is unicast or
+  broadcast, and the behavior across subnets or VLANs.
+- The observed TCP login also sends the key with no apparent
   application-level encryption; the Go implementation keeps this behavior,
-  which is necessary for interoperability. The key stays in memory and out of
-  the logs, but an observer on the LAN can see it. Its reusability is not
-  established. Use only on a trusted LAN; this transport does not protect the
-  secret in transit.
+  which is necessary for interoperability. The bridge keeps the key in
+  memory, out of the logs, the files and the API: it does not widen this
+  exposure. Use only a trusted or isolated LAN: this protocol protects
+  neither the key nor the media.
 - The Go tests use crafted responses or a local peer.

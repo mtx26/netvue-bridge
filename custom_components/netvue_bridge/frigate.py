@@ -10,8 +10,9 @@ whatever its address or name. The camera's name in Frigate, given or found, is
 kept, and found again by its bridge stream each time Frigate starts, in case the
 camera was renamed there. Frigate shows each camera it reads under its name in
 Home Assistant (its friendly name): the Frigate name, which its recordings and
-entities use, stays. A camera Frigate refuses has a repair until
-it is offered: the user must act.
+entities use, stays. A camera Frigate refuses, or takes without its go2rtc
+stream, has a repair until it is offered; each load tries again. The stream
+Frigate detects each camera on is read at each Frigate start too.
 
 Frigate's AI (provider, model, prompt, JSON answer) is set in Frigate alone
 (docs/frigate.md). Nothing else is changed in Frigate.
@@ -130,6 +131,12 @@ def _camera_reading(config: dict, stream_name: str) -> str | None:
             return name
     # shortcut: a go2rtc stream stands for the camera of the same name, as
     # Frigate names a camera's live stream.
+    return _stream_reading(config, stream_name)
+
+
+def _stream_reading(config: dict, stream_name: str) -> str | None:
+    """Name of the go2rtc stream that reads the bridge stream, None if none does."""
+    paths = {f"/{stream_name}", f"/{stream_name}_sd"}
     for name, stream in ((config.get("go2rtc") or {}).get("streams") or {}).items():
         if any(_bridge_path(source) in paths
                for source in (stream if isinstance(stream, list) else [stream])):
@@ -162,14 +169,15 @@ async def _async_add_camera(
     hass: HomeAssistant, entry: ConfigEntry, camera: ConfigSubentry,
     request: Callable[..., Awaitable[dict]],
 ) -> bool:
-    """Add the camera unless Frigate reads its stream; True if Frigate got a new camera."""
+    """Add the camera, or the go2rtc stream it lacks, unless Frigate reads its stream;
+    True if Frigate got either."""
     stream_name = camera.data[CONF_STREAM_NAME]
     # Where Home Assistant reads it. shortcut: 127.0.0.1 for a bridge HA reaches on
     # its loopback, which only a Frigate on the bridge's host network can read;
     # give HA the bridge's LAN URL and token (Connection) for another Frigate.
     stream_url = bridge_api.stream_url(bridge_api.bridge_address(hass, entry.data), stream_name)
     name = frigate_name(camera)
-    created = False
+    created = completing = False
 
     def offered(in_frigate: str) -> None:
         _remember(hass, entry, camera, {CONF_FRIGATE_OFFERED: True,
@@ -178,20 +186,27 @@ async def _async_add_camera(
     try:
         async with asyncio.timeout(REQUEST_TIMEOUT):
             config = await request("GET", "config")
-            if (reading := _camera_reading(config, stream_name)) is not None:
+            streams = (config.get("go2rtc") or {}).get("streams") or {}
+            reading = _camera_reading(config, stream_name)
+            # Added under this name, but cut off before its go2rtc stream, or taken by a
+            # Frigate that answered too late: only the stream is added.
+            completing = (reading == name and name not in streams
+                          and _stream_reading(config, stream_name) is None)
+            if reading is not None and not completing:
                 offered(reading)
                 return False
-            streams = (config.get("go2rtc") or {}).get("streams") or {}
-            if name in (config.get("cameras") or {}) or name in streams:
-                raise FrigateError(f"a Frigate camera or go2rtc stream is already named {name}")
-            # The wizard's calls: the camera starts at once; go2rtc gets its first
-            # source now and all of them at Frigate's next restart.
-            await request("PUT", "config/set", json={
-                "requires_restart": 1,
-                "update_topic": f"config/cameras/{name}/add",
-                "config_data": {"cameras": {name: frigate_camera(camera.title, name, stream_url)}},
-            })
-            created = True
+            if not completing:
+                if name in (config.get("cameras") or {}) or name in streams:
+                    raise FrigateError(f"a Frigate camera or go2rtc stream is already named {name}")
+                # The wizard's calls: the camera starts at once; go2rtc gets its first
+                # source now and all of them at Frigate's next restart.
+                await request("PUT", "config/set", json={
+                    "requires_restart": 1,
+                    "update_topic": f"config/cameras/{name}/add",
+                    "config_data": {"cameras": {
+                        name: frigate_camera(camera.title, name, stream_url)}},
+                })
+                created = True
             sources = go2rtc_sources(name, stream_url)
             await request("PUT", "config/set", json={
                 "requires_restart": 0,
@@ -199,41 +214,46 @@ async def _async_add_camera(
             })
             await request("PUT", f"go2rtc/streams/{name}", params={"src": sources[0]})
     except asyncio.CancelledError:
-        # The entry unloads: a camera already created is found by its stream at the
-        # next load, which would not tell its go2rtc stream is missing.
-        if created:
+        # The entry unloads: the next load adds the missing stream.
+        if created or completing:
             _missing_stream(camera, name, "interrupted")
         raise
     except (ClientError, TimeoutError, ValueError, FrigateError) as exc:
-        if created:
-            _missing_stream(camera, name, exc)
-        else:
+        reason = str(exc) or type(exc).__name__
+        if created or completing:
+            _missing_stream(camera, name, reason)
+            _refused(hass, entry, camera, f"go2rtc {name}: {reason}")
+        elif isinstance(exc, FrigateError) and (exc.status or 0) < 500:
             # Frigate's internal port needs no login; its authenticated port is refused.
-            _LOGGER.warning(
-                "Camera %s was not added to Frigate (%s); add it with Frigate's camera wizard",
-                camera.title, exc,
-            )
-            issue_id = f"{ISSUE_FRIGATE_REFUSED}_{camera.subentry_id}"
-            if isinstance(exc, FrigateError) and (exc.status or 0) < 500:
-                ir.async_create_issue(
-                    hass, DOMAIN, issue_id, config_entry_id=entry.entry_id, is_fixable=False,
-                    severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_FRIGATE_REFUSED,
-                    translation_placeholders={"camera": camera.title, "error": str(exc)})
-            else:
-                # Starting or unreachable, Frigate tells nothing: tried again at the next load.
-                ir.async_keep_issue(hass, DOMAIN, issue_id)
-            return False
+            _LOGGER.warning("Camera %s was not added to Frigate (%s)", camera.title, reason)
+            _refused(hass, entry, camera, reason)
+        else:
+            # Starting, unreachable or too slow, Frigate tells nothing; it may even have
+            # taken the camera (see `completing`).
+            _LOGGER.warning("Camera %s is not in Frigate yet (%s); tried again at the next load",
+                            camera.title, reason)
+            ir.async_keep_issue(hass, DOMAIN, f"{ISSUE_FRIGATE_REFUSED}_{camera.subentry_id}")
+        return created
     else:
         _LOGGER.info("Camera %s added to Frigate as %s", camera.title, name)
     offered(name)
     return True
 
 
-def _missing_stream(camera: ConfigSubentry, name: str, reason) -> None:
+def _missing_stream(camera: ConfigSubentry, name: str, reason: str) -> None:
     _LOGGER.warning(
-        "Camera %s was added to Frigate as %s, but not its go2rtc stream (%s); "
-        "add the stream in Frigate's configuration", camera.title, name, reason,
+        "Camera %s is in Frigate as %s, but not its go2rtc stream (%s); "
+        "tried again at the next load", camera.title, name, reason,
     )
+
+
+def _refused(hass: HomeAssistant, entry: ConfigEntry, camera: ConfigSubentry, error: str) -> None:
+    """The camera's repair, until Frigate has it (see async_add_to_frigate)."""
+    ir.async_create_issue(
+        hass, DOMAIN, f"{ISSUE_FRIGATE_REFUSED}_{camera.subentry_id}",
+        config_entry_id=entry.entry_id, is_fixable=False, severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_FRIGATE_REFUSED,
+        translation_placeholders={"camera": camera.title, "error": error})
 
 
 async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -252,7 +272,7 @@ async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
                 _LOGGER.warning("Frigate's camera names were not checked (%s)", exc)
                 return
             await asyncio.sleep(STARTUP_RETRY_DELAY)
-    names = {}
+    names, detects_main = {}, set()
     for camera in list(entry.subentries.values()):
         if not camera.data.get(CONF_FRIGATE_OFFERED):
             continue
@@ -265,10 +285,17 @@ async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
         # Found by a go2rtc stream alone, the camera has no settings to change.
         if (settings := (config.get("cameras") or {}).get(reading)) is None:
             continue
+        if any("detect" in (item.get("roles") or [])
+               and _bridge_path(item.get("path")) == f"/{camera.data[CONF_STREAM_NAME]}"
+               for item in settings.get("ffmpeg", {}).get("inputs", [])):
+            detects_main.add(camera.subentry_id)
         # As Frigate shows a camera without a friendly name: `front_door` → "Front Door".
         shown = settings.get("friendly_name") or reading.replace("_", " ").title()
         if (name := camera_name(hass, entry, camera.subentry_id, camera.title)) != shown:
             names[reading] = {"friendly_name": name}
+    if (coordinator := entry.runtime_data).frigate_detects_main != detects_main:
+        coordinator.frigate_detects_main = detects_main
+        coordinator.async_update_listeners()
     if names:
         try:
             async with asyncio.timeout(REQUEST_TIMEOUT):

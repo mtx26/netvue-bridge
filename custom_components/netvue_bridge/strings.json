@@ -121,7 +121,7 @@
         "already_configured": "This camera is already configured.",
         "discovery_failed": "The bridge could not search the network: type the camera address.",
         "no_cameras": "No new camera found on the network: type its address.",
-        "cannot_connect": "The Netvue bridge did not take the change: check that it is running and up to date."
+        "cannot_connect": "The Netvue bridge answered with an error: {error}."
       },
       "abort": {
         "already_configured": "This camera is already configured.",
@@ -207,7 +207,7 @@
     },
     "frigate_refused": {
       "title": "{camera} not added to Frigate",
-      "description": "Frigate refused to add the camera {camera}: {error}.\n\n- HTTP 401 or 403: the Frigate integration uses Frigate's authenticated port. Set its URL to Frigate's internal port (http://127.0.0.1:5005 with the Netvue stack), then reload Netvue Bridge.\n- Name already taken: rename the camera in Home Assistant, or add it with Frigate's camera wizard.\n\nNetvue Bridge tries again at each reload; this repair goes away once the camera is in Frigate."
+      "description": "Frigate could not set up the camera {camera}: {error}.\n\n- HTTP 401 or 403: the Frigate integration uses Frigate's authenticated port. Set its URL to Frigate's internal port (http://127.0.0.1:5005 with the Netvue stack), then reload Netvue Bridge.\n- Name already taken: rename the camera in Home Assistant, or add it with Frigate's camera wizard.\n- Without its go2rtc stream: Frigate has the camera, but its live view has neither sound nor microphone.\n\nNetvue Bridge tries again at each reload; this repair goes away once Frigate has the camera and its go2rtc stream."
     },
     "old_entry_left": {
       "title": "Netvue Local entry left",

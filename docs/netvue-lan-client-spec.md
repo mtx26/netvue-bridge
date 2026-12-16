@@ -230,6 +230,12 @@ ACK arrives mid-stream when AUTO changes resolution or after a re-selection;
 Go handles it like the first
 ([protocol, phases 71 and 72](./netvue-protocol.md)).
 
+**Go**: audio parameters that are malformed (not three integers) or out of
+range (8 to 48 kHz, 1 or 2 channels) disable the audio and the video
+continues; a malformed channel list or entry ends the session. A later `A=3`
+without the audio channel stops the received audio until one lists it again,
+with a warning in the log; this has never been observed.
+
 ### Audio direction
 
 The command is `Q=5`, `V=1`, `P=[direction]` (APK values: `0` stop,
@@ -275,12 +281,17 @@ natural wraparound.
   necessarily on all models or fragments.
 - Read the NALs, keep SPS and PPS, wait for an IDR picture before starting;
   determine the IDR from the NAL type, not only from the Netvue flag. Reject
-  invalid or oversized NALs.
+  invalid or oversized NALs. Go limit: at most 50 NAL units per access unit
+  (fixed `MaxNALUsPerAccessUnit` of mediacommon); beyond, the session fails
+  with "Invalid H.264 data [H.264]: invalid Annex B access unit", retried every
+  minute. The tested cameras stay below; other models are not known.
 - For RTP H.264, the standard clock used is 90 kHz. Go applies
   `delta_ms × 90`; it advances by 1 ms for a collision, a backwards step or a
-  jump of more than 10 s. This is a recovery policy of the bridge, not a
-  demonstrated property of the protocol. Also handle SPS/PPS changes and wait
-  for a new IDR.
+  jump of more than 30 s, the video silence that ends a session. A shorter
+  gap (video stops of about 9 s were observed, phase 72) is kept: the audio,
+  which can go on while the video stops, stays aligned with it. This is a
+  recovery policy of the bridge, not a demonstrated property of the protocol.
+  Also handle SPS/PPS changes and wait for a new IDR.
 - Any WebRTC conversion is done by go2rtc, downstream of the bridge's RTSP;
   it changes neither this stream nor the camera commands.
 - **Real:** H.264 was decoded from a camera; a non-increasing PTS transition

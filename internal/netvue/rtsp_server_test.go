@@ -2,6 +2,7 @@ package netvue
 
 import (
 	"bufio"
+	"encoding/base64"
 	"errors"
 	"net"
 	"strconv"
@@ -132,7 +133,15 @@ func TestRTSPServerWaitReturnsWhenAcceptFails(t *testing.T) {
 	}
 }
 
+// setRTSPNotFoundDelay changes the delay of the 404 for one test.
+func setRTSPNotFoundDelay(t *testing.T, delay time.Duration) {
+	saved := rtspNotFoundDelay
+	rtspNotFoundDelay = delay
+	t.Cleanup(func() { rtspNotFoundDelay = saved })
+}
+
 func TestRTSPServerDescribeOfUnpublishedPathIsNotFound(t *testing.T) {
+	setRTSPNotFoundDelay(t, 0)
 	server, address := startTestRTSPServer(t)
 	publisher := publishTestStream(t, RTSPOutput{Server: server, Path: "/camera"})
 	_, err := readTestRTSP(t, address+"/other", false)
@@ -146,6 +155,7 @@ func TestRTSPServerDescribeOfUnpublishedPathIsNotFound(t *testing.T) {
 }
 
 func TestRTSPServerServesAnAliasUntilUnpublished(t *testing.T) {
+	setRTSPNotFoundDelay(t, 0)
 	server, address := startTestRTSPServer(t)
 	publisher := publishTestStream(t, RTSPOutput{Server: server, Path: "/camera", Alias: "/camera_sd"})
 	for _, path := range []string{"/camera", "/camera_sd"} {
@@ -363,13 +373,55 @@ func TestRTSPServerAsksReadersOffTheLoopbackForCredentials(t *testing.T) {
 	}
 }
 
+// A reader can skip DESCRIBE: SETUP and PLAY ask for the credentials too.
+func TestRTSPSetupAndPlayNeedCredentials(t *testing.T) {
+	server, address := startTestRTSPServer(t)
+	publishTestStream(t, RTSPOutput{Server: server, Path: "/camera"})
+	server.RequireCredentials("netvue", "reader-secret")
+	server.mu.Lock()
+	server.trustLoopback = false // as a reader on another host
+	server.mu.Unlock()
+	const transport = "RTP/AVP/TCP;unicast;interleaved=0-1"
+	response, err := dialRawRTSP(t, address).do(t, base.Setup, address+"/camera/trackID=0", transport)
+	if err != nil || response.StatusCode != base.StatusUnauthorized {
+		t.Fatalf("SETUP without credentials = %v, %v; want 401", response, err)
+	}
+	client := dialRawRTSP(t, address)
+	client.authorization = "Basic " + base64.StdEncoding.EncodeToString([]byte("netvue:reader-secret"))
+	if response, err := client.do(t, base.Setup, address+"/camera/trackID=0", transport); err != nil || response.StatusCode != base.StatusOK {
+		t.Fatalf("SETUP with credentials = %v, %v", response, err)
+	}
+	client.authorization = ""
+	if response, err := client.do(t, base.Play, address+"/camera/", ""); err != nil || response.StatusCode != base.StatusUnauthorized {
+		t.Fatalf("PLAY without credentials = %v, %v; want 401", response, err)
+	}
+}
+
+// Only a reader on this host is trusted, never one on the network.
+func TestRTSPServerTrustsOnlyLoopbackReaders(t *testing.T) {
+	for _, test := range []struct {
+		address net.Addr
+		want    bool
+	}{
+		{address: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 50000}, want: true},
+		{address: &net.TCPAddr{IP: net.IPv6loopback, Port: 50000}, want: true},
+		{address: &net.TCPAddr{IP: net.IPv4(192, 168, 1, 20), Port: 50000}},
+		{address: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 50000}},
+	} {
+		if got := loopbackReader(test.address); got != test.want {
+			t.Errorf("loopbackReader(%v %v) = %t, want %t", test.address.Network(), test.address, got, test.want)
+		}
+	}
+}
+
 // rawRTSPClient sends requests one by one, like go2rtc, to replay a sequence
 // that the gortsplib client refuses to send.
 type rawRTSPClient struct {
-	conn    net.Conn
-	reader  *bufio.Reader
-	cseq    int
-	session string
+	conn          net.Conn
+	reader        *bufio.Reader
+	cseq          int
+	session       string
+	authorization string
 }
 
 func dialRawRTSP(t *testing.T, address string) *rawRTSPClient {
@@ -398,6 +450,9 @@ func (client *rawRTSPClient) do(t *testing.T, method base.Method, rawURL, transp
 	}
 	if client.session != "" {
 		header["Session"] = base.HeaderValue{client.session}
+	}
+	if client.authorization != "" {
+		header["Authorization"] = base.HeaderValue{client.authorization}
 	}
 	request, err := base.Request{Method: method, URL: u, Header: header}.Marshal()
 	if err != nil {
@@ -476,5 +531,31 @@ func TestRTSPServerDelaysABadRequest(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed >= rtspBadRequestDelay {
 		t.Fatalf("the next connection waited %v", elapsed)
+	}
+}
+
+// While a camera reconnects, its path is not published. Frigate's
+// recording FFmpeg exits on the 404 and Frigate restarts it every second,
+// logging each failure. The 404 waits; a published path does not.
+func TestRTSPServerDelaysANotFound(t *testing.T) {
+	setRTSPNotFoundDelay(t, 300*time.Millisecond)
+	server, address := startTestRTSPServer(t)
+	publishTestStream(t, RTSPOutput{Server: server, Path: "/camera"})
+	client := dialRawRTSP(t, address)
+	for _, step := range []struct {
+		path string
+		want base.StatusCode
+	}{
+		{"/reconnecting", base.StatusNotFound},
+		{"/camera", base.StatusOK},
+	} {
+		start := time.Now()
+		response, err := client.do(t, base.Describe, address+step.path, "")
+		if err != nil || response.StatusCode != step.want {
+			t.Fatalf("DESCRIBE %s = %v, %v; want %d", step.path, response, err, step.want)
+		}
+		if elapsed := time.Since(start); (elapsed >= rtspNotFoundDelay) != (step.want == base.StatusNotFound) {
+			t.Fatalf("DESCRIBE %s answered %d after %v", step.path, step.want, elapsed)
+		}
 	}
 }

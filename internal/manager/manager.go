@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -270,6 +271,7 @@ func (manager *Manager) observeSession(session *cameraSession, done chan struct{
 	}
 	if !health.downSince.IsZero() {
 		health.downtime = event.FrameAt.Sub(health.downSince)
+		session.log().Info("Camera video resumed", "downtime", health.downtime.Round(100*time.Millisecond))
 		health.downSince = time.Time{}
 		health.state = "recovered"
 		health.recoveredUntil = event.FrameAt.Add(35 * time.Second)
@@ -413,16 +415,11 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 	return manager, nil
 }
 
-// AddCamera registers a camera. added is false for an existing identical camera.
-func (manager *Manager) AddCamera(host, streamName, quality string) (Camera, bool, error) {
-	return manager.addAndSaveCamera(addCameraRequest{Host: host, StreamName: streamName, Quality: quality})
-}
-
 func (manager *Manager) addAndSaveCamera(request addCameraRequest) (Camera, bool, error) {
 	camera, added, err := manager.addCamera(request)
 	if err == nil {
 		// Also when an existing camera got a new name.
-		manager.saveCameras()
+		err = manager.saveCameras()
 	}
 	return camera, added, err
 }
@@ -549,8 +546,7 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 	if newHost == host && quality == session.Quality {
 		camera := session.snapshot(time.Now())
 		manager.mu.Unlock()
-		manager.saveCameras()
-		return camera, nil
+		return camera, manager.saveCameras()
 	}
 	// The session reads its address and quality: they change once it ends.
 	if session.State != stateStopped {
@@ -586,7 +582,7 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 	manager.startLocked(session)
 	camera := session.snapshot(time.Now())
 	manager.mu.Unlock()
-	manager.saveCameras() // the name, applied even on a conflict
+	err = errors.Join(err, manager.saveCameras()) // the name, applied even on a conflict
 	if err != nil {
 		return Camera{}, err
 	}
@@ -653,8 +649,7 @@ func (manager *Manager) DeleteCamera(ctx context.Context, host string) (bool, er
 	if err != nil {
 		return false, err
 	}
-	manager.saveCameras()
-	return deleted, nil
+	return deleted, manager.saveCameras()
 }
 
 type savedCamera struct {
@@ -665,10 +660,10 @@ type savedCamera struct {
 }
 
 // saveCameras keeps the cameras across restarts: the bridge holds the list,
-// which Home Assistant follows.
-func (manager *Manager) saveCameras() {
+// which Home Assistant follows. On error, the change stays applied in memory.
+func (manager *Manager) saveCameras() error {
 	if manager.camerasFile == "" {
-		return
+		return nil
 	}
 	manager.saveMu.Lock()
 	defer manager.saveMu.Unlock()
@@ -682,14 +677,39 @@ func (manager *Manager) saveCameras() {
 	sort.Slice(saved, func(i, j int) bool { return saved[i].Host < saved[j].Host })
 	data, err := json.Marshal(saved)
 	if err == nil {
-		temporary := manager.camerasFile + ".tmp"
-		if err = os.WriteFile(temporary, data, 0o600); err == nil {
-			err = os.Rename(temporary, manager.camerasFile)
-		}
+		err = writeFileSynced(manager.camerasFile, data)
 	}
 	if err != nil {
 		slog.Error("Unable to save the cameras; a restarted bridge would lose the changes", "error", err)
+		return fmt.Errorf("change applied but not saved, a restarted bridge would lose it: %w", err)
 	}
+	return nil
+}
+
+// writeFileSynced replaces name whole, its data on disk before the rename: a
+// power cut must not leave an empty file, which would stop the bridge. The
+// directory is synced last, or the rename itself could be lost.
+func writeFileSynced(name string, data []byte) error {
+	temporary := name + ".tmp"
+	file, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(data)
+	if err == nil {
+		err = file.Sync()
+	}
+	if err = errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(temporary, name); err != nil {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(name))
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
 }
 
 // restoreCameras starts the cameras saved before a restart. An unreadable
@@ -729,11 +749,7 @@ func loadInstanceID(file string) (string, error) {
 	data, err := os.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
 		id := randomHex(16)
-		temporary := file + ".tmp"
-		if err = os.WriteFile(temporary, []byte(id), 0o600); err == nil {
-			err = os.Rename(temporary, file)
-		}
-		return id, err
+		return id, writeFileSynced(file, []byte(id))
 	}
 	id := strings.TrimSpace(string(data))
 	if err == nil && id == "" {
@@ -830,12 +846,8 @@ func (manager *Manager) stopSession(ctx context.Context, host string, remove boo
 	}
 	done := session.done
 	manager.mu.Unlock()
-
-	select {
-	case <-done:
-	case <-ctx.Done():
-		return Camera{}, false, ctx.Err()
-	}
+	// Not given up with ctx: the session is ending, and the operation finishes.
+	<-done
 
 	manager.mu.Lock()
 	defer manager.mu.Unlock()

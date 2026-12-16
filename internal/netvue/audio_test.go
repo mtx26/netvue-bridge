@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -64,9 +65,12 @@ func TestParseAudioParameters(t *testing.T) {
 			want: &audioParameters{sampleRate: 8000, sampleSize: 1, channels: 1},
 		},
 		{name: "null channel list", raw: `null`, wantErrors: []error{ErrProtocol}},
-		{name: "missing channel parameter", raw: `[[1,1,2,[16000,16]]]`, wantErrors: []error{ErrProtocol}},
-		{name: "null sample size", raw: `[[1,1,2,[8000,null,1]]]`, wantErrors: []error{ErrProtocol}},
-		{name: "unsupported channel count", raw: `[[1,1,2,[16000,16,3]]]`, wantErrors: []error{ErrProtocol}},
+		{name: "invalid channel entry", raw: `[[1,1,2]]`, wantErrors: []error{ErrProtocol}},
+		// Malformed audio parameters disable audio only, like unsupported ones.
+		{name: "missing channel parameter", raw: `[[1,1,2,[16000,16]]]`, wantErrors: []error{ErrProtocol, ErrUnsupportedAudioParameters}},
+		{name: "null sample size", raw: `[[1,1,2,[8000,null,1]]]`, wantErrors: []error{ErrProtocol, ErrUnsupportedAudioParameters}},
+		{name: "non-integer sample rate", raw: `[[1,1,2,[8000.5,16,1]]]`, wantErrors: []error{ErrProtocol, ErrUnsupportedAudioParameters}},
+		{name: "unsupported channel count", raw: `[[1,1,2,[16000,16,3]]]`, wantErrors: []error{ErrProtocol, ErrUnsupportedAudioParameters}},
 		{
 			name: "unsupported sample rate",
 			raw:  `[[1,1,2,[96000,16,1]]]`,
@@ -90,6 +94,11 @@ func TestParseAudioParameters(t *testing.T) {
 				if !errors.Is(err, want) {
 					t.Fatalf("parseAudioParameters() error = %v, want errors.Is(_, %v)", err, want)
 				}
+			}
+			// The other errors end the session: they concern every channel.
+			audioOnly := slices.Contains(test.wantErrors, ErrUnsupportedAudioParameters)
+			if errors.Is(err, ErrUnsupportedAudioParameters) != audioOnly {
+				t.Fatalf("parseAudioParameters() error = %v, want audio-only %t", err, audioOnly)
 			}
 		})
 	}
@@ -295,7 +304,11 @@ func TestPushAudioClassifiesMalformedFramesAsAudioOnly(t *testing.T) {
 		parameters *audioParameters
 	}{
 		{name: "empty payload", frame: audioFrame{}},
-		{name: "oversized payload", frame: audioFrame{payload: make([]byte, audioMaxSize+1)}},
+		{
+			name:       "oversized payload",
+			frame:      audioFrame{payload: make([]byte, audioMaxSize+2), pcm: true},
+			parameters: &audioParameters{sampleRate: 8000, channels: 1},
+		},
 		{name: "PCM without selected parameters", frame: audioFrame{payload: []byte{1, 2}, pcm: true}},
 	}
 	for _, test := range tests {
@@ -343,7 +356,7 @@ func TestAudioRTPClockFollowsVideoTimestampCorrections(t *testing.T) {
 	}{
 		{name: "duplicate", videoStart: 1_000, videoNext: 1_000, wantElapsed: 1},
 		{name: "regression", videoStart: 1_000, videoNext: 500, wantElapsed: 1},
-		{name: "large gap", videoStart: 1_000, videoNext: 12_001, wantElapsed: 1},
+		{name: "large gap", videoStart: 1_000, videoNext: 31_001, wantElapsed: 1},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -363,6 +376,30 @@ func TestAudioRTPClockFollowsVideoTimestampCorrections(t *testing.T) {
 				t.Fatalf("audio RTP timestamp = %d, want %d", audioTimestamp, want)
 			}
 		})
+	}
+}
+
+// The camera can stop its video for seconds while its audio goes on
+// (about 9 s observed, phase 72), and the session waits up to 30 s. The video
+// clock must keep such a gap, or audio stays ahead of video for good.
+func TestAudioStaysAlignedWithVideoAcrossAVideoGap(t *testing.T) {
+	for _, gap := range []uint32{12_100, 29_900} {
+		publisher := &videoPublisher{
+			audioTrack:    &audioTrack{sampleRate: 8000},
+			videoRTPStart: 90_000,
+		}
+		publisher.clock.update(1_000)
+		publisher.videoElapsedMSStart = publisher.clock.elapsedMS
+		audio := uint32(1_000) // AAC frames of 1024 samples, 128 ms
+		for ; audio < 1_000+gap; audio += 128 {
+			publisher.audioRTPTimestamp(audio, 1024)
+		}
+		videoRTP := 8_000 + publisher.clock.update(1_000+gap)*8/90
+		audioRTP := publisher.audioRTPTimestamp(audio, 1024)
+		if want := (audio - 1_000 - gap) * 8; audioRTP-videoRTP != want {
+			t.Fatalf("after a %d ms video gap, audio is %d samples after video, want %d",
+				gap, int32(audioRTP-videoRTP), want)
+		}
 	}
 }
 

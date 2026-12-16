@@ -43,9 +43,13 @@ otherwise Swarm would stop it every five minutes.
 3. Install the **Frigate** integration through the Marketplace (formerly HACS)
    with the URL `http://127.0.0.1:5005` (internal port; HA shares the host
    network). It creates the camera entities, the object sensors and the
-   events. Then pick this instance in Netvue Bridge (⋮ → **Reconfigure**,
-   **Frigate** section): see
-   [Automatic camera addition](#automatic-camera-addition).
+   events. Its camera entities read Frigate's go2rtc on port 8554 by
+   default, which is the bridge here: they would get a 404 in a loop. With
+   **Advanced mode** enabled in your HA user profile, open the Frigate
+   integration's options and set **RTSP URL Template** to
+   `rtsp://127.0.0.1:8564/{{ name }}` (the stack's go2rtc port). Then pick
+   this instance in Netvue Bridge (⋮ → **Reconfigure**, **Frigate**
+   section): see [Automatic camera addition](#automatic-camera-addition).
 4. Set zones and tracked objects in Frigate; for phone alerts, see
    [Phone alerts](#phone-alerts).
 
@@ -157,9 +161,13 @@ Rules:
 - an authenticated URL (port 8971) is refused: give the Frigate integration
   the internal port URL, or add the camera with Frigate's wizard;
 - a refused camera (name taken, authenticated port…) has an HA repair
-  **_Camera_ not added to Frigate**, removed once the camera is in Frigate;
-  refused, or with Frigate unreachable, it is retried at each Netvue Bridge
-  load;
+  **_Camera_ not added to Frigate**, removed once the camera and its go2rtc
+  stream are in Frigate; refused, or with Frigate unreachable, it is retried
+  at each Netvue Bridge load;
+- a camera added without its go2rtc stream (Frigate interrupted or too slow)
+  keeps that repair and gets its go2rtc stream at the next load; so does a
+  camera not yet offered that Frigate reads under exactly its Netvue name with
+  no go2rtc stream;
 - live view sound and Frigate's microphone arrive only at its next restart;
 - if the substream is disabled on the bridge (`NETVUE_SUB_STREAM=0`), fix the
   detection input in Frigate.
@@ -230,10 +238,10 @@ Ryzen 3 5400U. The default model is kept.
 Netvue Bridge has sent no notification since 0.23.0. Frigate alerts for the
 Netvue cameras are done with the **BP2 "Frigate Smart Notifications"**
 blueprint ([#25](https://github.com/mtx26/netvue-bridge/issues/25)) from [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints)
-([guide](https://github.com/mtx26/ha-blueprints/blob/main/docs/frigate_smart_notifications.fr.md)): one notification per Frigate review and per phone according to
+([guide](https://github.com/mtx26/ha-blueprints/blob/main/docs/frigate_smart_notifications.en.md)): one notification per Frigate review and per phone according to
 rules (cameras, objects, presence, schedules, delay, priorities read from
 the AI description). The **BP1** blueprint from the same repository
-([guide](https://github.com/mtx26/ha-blueprints/blob/main/docs/bp1.fr.md),
+([guide](https://github.com/mtx26/ha-blueprints/blob/main/docs/bp1.en.md),
 [#34](https://github.com/mtx26/netvue-bridge/issues/34)) marks false
 positives from the AI verdict; BP2 can rule them out. Both
 need MQTT (see [MQTT](#mqtt)) and read Frigate's AI JSON response
@@ -262,7 +270,11 @@ about 1.5 GB. Raise it if several cameras saturate it. Recordings fill the
 `frigate-media` volume; set their retention according to the disk.
 
 If the camera refuses the second session (substream), the bridge retries it
-every minute and Frigate has no detection stream in the meantime.
+every minute and Frigate has no detection stream in the meantime. The
+camera's **Frigate detection unavailable** sensor in HA then turns on: it
+watches the `_sd` substream, unless the camera's detection input in Frigate
+is the main stream (read at each Frigate start), in which case it watches
+the main stream.
 
 **Level of evidence** (details in [Compatibility](./compatibility.md#frigate)):
 

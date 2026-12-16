@@ -14,7 +14,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from homeassistant import loader
-from homeassistant.config_entries import ConfigEntry, ConfigEntryDisabler, ConfigEntryState
+from homeassistant.config_entries import (
+    ConfigEntry, ConfigEntryDisabler, ConfigEntryState, ConfigSubentry,
+)
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -125,6 +127,8 @@ class MigrationTests(HassTestCase):
         backup = json.loads(path.read_text())["data"]
         self.assertEqual(backup["old_entry"]["entry_id"], OLD_ID)
         self.assertEqual(len(backup["entities"]), 19)
+        # But the TURN key, removed in 0.24.0: no secret left behind.
+        self.assertEqual(backup["old_entry"]["data"], migration.without_turn(OLD_ENTRY["data"]))
 
         # Second pass: adding Netvue Bridge again, reloading and finishing again
         # change nothing.
@@ -165,9 +169,8 @@ class MigrationTests(HassTestCase):
         await self.hass.async_block_till_done()
         self.assertEqual(len(events), 1)
 
-    async def test_an_interrupted_migration_resumes_without_loss(self):
-        before = self.registries(OLD, OLD_ID)
-        expected_counts = len(before[0])
+    async def migrate_interrupted(self):
+        """A migration interrupted after five entities: the entry and the entities moved."""
         moved = []
         update_platform = er.EntityRegistry.async_update_entity_platform
 
@@ -180,6 +183,12 @@ class MigrationTests(HassTestCase):
         with patch.object(er.EntityRegistry, "async_update_entity_platform", fail_after_five):
             entry = await self.migrate()
         self.assertEqual(entry.state, ConfigEntryState.SETUP_RETRY)
+        return entry, moved
+
+    async def test_an_interrupted_migration_resumes_without_loss(self):
+        before = self.registries(OLD, OLD_ID)
+        expected_counts = len(before[0])
+        entry, moved = await self.migrate_interrupted()
         # Nothing lost: every entity is on one of the two entries, under its id.
         (old,) = self.hass.config_entries.async_entries(OLD)
         on_old = self.registries(OLD, OLD_ID)[0]
@@ -200,6 +209,24 @@ class MigrationTests(HassTestCase):
         await self.hass.config_entries.async_reload(entry.entry_id)
         await self.hass.async_block_till_done()
         self.assert_migrated(entry, self.expected(before, entry.entry_id))
+
+    async def test_a_camera_added_to_netvue_local_meanwhile_stops_the_migration(self):
+        """Restarted with the old folder, Netvue Local got a camera Netvue Bridge
+        lacks: removing its entry would lose it, so nothing more moves."""
+        entry, _ = await self.migrate_interrupted()
+        (old,) = self.hass.config_entries.async_entries(OLD)
+        self.hass.config_entries.async_add_subentry(old, ConfigSubentry(
+            data={"host": "192.168.10.4", "stream_name": "netvue_192_168_10_4", "quality": "hd"},
+            subentry_type="camera", title="Porte", unique_id="netvue_192_168_10_4"))
+        await self.hass.async_block_till_done()
+        on_old = self.registries(OLD, OLD_ID)
+        await self.hass.config_entries.async_reload(entry.entry_id)
+        await self.hass.async_block_till_done()
+        self.assertEqual(self.hass.config_entries.async_entries(OLD), [old])
+        self.assertIn("Porte", [subentry.title for subentry in old.subentries.values()])
+        self.assertEqual(self.registries(OLD, OLD_ID), on_old)
+        issue = ir.async_get(self.hass).async_get_issue(DOMAIN, "old_entry_left")
+        self.assertEqual(issue.config_entry_id, entry.entry_id)
 
     async def test_an_old_netvue_local_folder_left_by_hacs_keeps_the_sessions(self):
         # HACS installs custom_components/netvue_bridge and leaves netvue_local.

@@ -306,7 +306,6 @@ func (auth *webAuth) cookie(r *http.Request, value string, maxAge int) *http.Coo
 	}
 }
 
-// checkPassword answers the error itself when the password is not the administrator's.
 // checkPassword answers 401 or 429 itself, and logs the refusal of what it guards.
 func (auth *webAuth) checkPassword(w http.ResponseWriter, r *http.Request, password, what string) bool {
 	if !auth.checking.TryLock() {
@@ -351,19 +350,7 @@ func (auth *webAuth) saveLocked(admin *adminPassword) error {
 	if err != nil {
 		return err
 	}
-	temporary := auth.file + ".tmp"
-	file, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = file.Write(data)
-	if err == nil {
-		err = file.Sync() // an unreadable file would stop the bridge
-	}
-	if err = errors.Join(err, file.Close()); err != nil {
-		return err
-	}
-	if err := os.Rename(temporary, auth.file); err != nil {
+	if err := writeFileSynced(auth.file, data); err != nil {
 		return err
 	}
 	auth.admin = admin

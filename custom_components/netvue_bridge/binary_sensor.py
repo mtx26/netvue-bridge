@@ -56,7 +56,8 @@ class NetvueCameraUnavailableSensor(NetvueEntity, BinarySensorEntity):
 
 
 class NetvueDetectionUnavailableSensor(NetvueEntity, BinarySensorEntity):
-    """The SD sub-stream Frigate detects on is down while the main stream may play."""
+    """The stream Frigate detects on is down: the SD sub-stream, which the main
+    stream may outlive, unless Frigate's configuration says the main stream."""
 
     _attr_translation_key = "detection_unavailable"
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
@@ -65,8 +66,10 @@ class NetvueDetectionUnavailableSensor(NetvueEntity, BinarySensorEntity):
     def is_on(self) -> bool | None:
         # No session while the bridge itself is unreachable.
         session = self.data.session if self.data is not None else None
-        if session is not None and session.quality == QUALITY_SD:
-            # One SD session serves the main stream and the sub-stream.
+        if self.data is not None and (
+                self.subentry_id in self.coordinator.frigate_detects_main
+                # One SD session serves the main stream and the sub-stream.
+                or (session is not None and session.quality == QUALITY_SD)):
             return not self.data.rtsp_available
         if session is None or session.sub_stream is None:
             return None

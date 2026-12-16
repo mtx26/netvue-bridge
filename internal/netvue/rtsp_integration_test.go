@@ -329,7 +329,7 @@ func TestAudioVideoPublicationDecodesWithFFmpeg(t *testing.T) {
 	publisher := newVideoPublisher(RTSPOutput{Server: server, Path: "/synthetic-av"})
 	defer publisher.Close()
 
-	audioParameters := &audioParameters{sampleRate: adts[0].SampleRate, sampleSize: 16, channels: adts[0].ChannelCount}
+	audioParameters := &audioParameters{sampleRate: adts[0].SampleRate, sampleSize: 16, channels: int(adts[0].ChannelConfig)}
 
 	file, err := os.Open(videoPath)
 	if err != nil {

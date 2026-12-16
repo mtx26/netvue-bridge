@@ -122,10 +122,10 @@ The blueprints decide only on real booleans, never from the sentence. What
 each one does with each field, and the synthetic responses that check it
 (`tests/fixtures/contract-26.json`), are described in
 [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints): guides of
-[BP1](https://github.com/mtx26/ha-blueprints/blob/main/docs/bp1.fr.md#réponse-json-attendue)
+[BP1](https://github.com/mtx26/ha-blueprints/blob/main/docs/bp1.en.md#expected-json-answer)
 ([#34](https://github.com/mtx26/netvue-bridge/issues/34)), which publishes
 the verdict, and of
-[BP2](https://github.com/mtx26/ha-blueprints/blob/main/docs/frigate_smart_notifications.fr.md)
+[BP2](https://github.com/mtx26/ha-blueprints/blob/main/docs/frigate_smart_notifications.en.md)
 ([#25](https://github.com/mtx26/netvue-bridge/issues/25)), which reads it.
 
 ## Example prompt

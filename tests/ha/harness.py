@@ -56,6 +56,10 @@ class FakeBridge:
         self.discovered: list[str | dict] = []
         self.requests: list[tuple[str, str]] = []
         self.status_override: int | None = None
+        # Reason given with status_override, as the bridge's {"error": ...}.
+        self.error: str | None = None
+        # Seconds each answer waits once the request is applied, as a slow bridge.
+        self.latency = 0.0
         # Bearer token the bridge requires, as with NETVUE_API_TOKEN_FILE.
         self.api_token: str | None = None
         # Fields of GET /status naming the bridge; {} for a bridge older than them.
@@ -75,8 +79,14 @@ class FakeBridge:
             return web.json_response({"error": "missing or invalid API token"}, status=401)
         return await handler(request)
 
+    @web.middleware
+    async def _slow(self, request, handler):
+        response = await handler(request)
+        await asyncio.sleep(self.latency)
+        return response
+
     async def start(self) -> None:
-        app = web.Application(middlewares=[self._authenticate])
+        app = web.Application(middlewares=[self._authenticate, self._slow])
         base = "/api/v1/cameras"
         app.router.add_get("/api/v1/status", self._status)
         app.router.add_post("/api/v1/discovery", self._discovery)
@@ -108,6 +118,8 @@ class FakeBridge:
     def _forced(self, request):
         self.requests.append((request.method, request.path))
         if self.status_override is not None:
+            if self.error is not None:
+                return web.json_response({"error": self.error}, status=self.status_override)
             return web.Response(status=self.status_override)
         return None
 

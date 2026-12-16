@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"strings"
@@ -166,6 +167,14 @@ func TestReceiveLiveRequestsReceiveOnlyAudioForSelectedChannel(t *testing.T) {
 }
 
 func TestReceiveLiveContinuesVideoWithUnsupportedAudioParameters(t *testing.T) {
+	for _, parameters := range []string{`[96000,16,1]`, `[8000,1]`, `[8000,null,1]`, `[8000.5,1,1]`} {
+		t.Run(parameters, func(t *testing.T) {
+			testReceiveLiveContinuesVideoWithAudioParameters(t, json.RawMessage(parameters))
+		})
+	}
+}
+
+func testReceiveLiveContinuesVideoWithAudioParameters(t *testing.T, parameters json.RawMessage) {
 	client, server := testPipe(t)
 	publisher := &audioTestPublisher{}
 	result := make(chan error, 1)
@@ -174,7 +183,7 @@ func TestReceiveLiveContinuesVideoWithUnsupportedAudioParameters(t *testing.T) {
 			"A": 3, "V": 1, "C": 0,
 			"P": [][]any{
 				{0, 1, 1, []any{}},
-				{1, 1, 2, []any{96000, 16, 1}},
+				{1, 1, 2, parameters},
 			},
 		}})
 		if err == nil {
@@ -459,6 +468,51 @@ func TestReceiveLiveFallsBackToVideoWhenAudioSelectionIsRejected(t *testing.T) {
 	}
 	if publisher.CurrentPublicationFrames() == 0 {
 		t.Fatal("video was not published after the audio fallback")
+	}
+}
+
+// A truncated video frame is a media frame error, not an audio one.
+func TestHandleMediaTellsTruncatedVideoFromAudio(t *testing.T) {
+	receiver := liveReceiver{
+		ctx: context.Background(), publisher: &audioTestPublisher{}, log: slog.New(slog.DiscardHandler),
+		channelReady: true, startupTimeout: time.Minute, silenceTimeout: time.Minute,
+	}
+	const truncated = "Invalid Netvue media frame [media frame]: truncated frame header or empty payload"
+	for _, body := range [][]byte{{videoFrameType << 4, 0, 0, 0, 0}, {}} {
+		if _, err := receiver.handleMedia(body); SessionDiagnostic(err) != truncated {
+			t.Fatalf("truncated video %x: %v, diagnostic %q, want %q", body, err, SessionDiagnostic(err), truncated)
+		}
+	}
+	if _, err := receiver.handleMedia([]byte{audioFrameType << 4, 0}); err != nil || !receiver.audioDisabled {
+		t.Fatalf("truncated audio: %v, audio disabled %t; want audio disabled only", err, receiver.audioDisabled)
+	}
+}
+
+// An acknowledgement without the audio channel stops the received audio
+// until one lists it again. Never observed on a camera, hence the warning.
+func TestReceiverWarnsWhenAnAcknowledgementDropsAudio(t *testing.T) {
+	client, server := testPipe(t)
+	go func() { _, _ = io.Copy(io.Discard, server) }()
+	var logs strings.Builder
+	receiver := liveReceiver{
+		ctx: context.Background(), writer: &sessionWriter{Conn: client}, publisher: &audioTestPublisher{},
+		log: slog.New(slog.NewTextHandler(&logs, nil)), audioRequested: true,
+		startupTimeout: time.Minute, silenceTimeout: time.Minute,
+	}
+	for _, step := range []struct {
+		ack       string
+		withAudio bool
+	}{
+		{`[{"A":3,"V":1,"C":0,"P":[[0,1,1,[]],[1,1,2,[8000,1,1]]]}]`, true},
+		{`[{"A":3,"V":1,"C":0,"P":[[0,1,1,[]]]}]`, false},
+	} {
+		if err := receiver.handleCommand([]byte(step.ack)); err != nil {
+			t.Fatal(err)
+		}
+		warned := strings.Contains(logs.String(), "no longer lists audio")
+		if (receiver.selectedAudio != nil) != step.withAudio || warned == step.withAudio {
+			t.Fatalf("after %s: selected audio %+v, warned %t", step.ack, receiver.selectedAudio, warned)
+		}
 	}
 }
 

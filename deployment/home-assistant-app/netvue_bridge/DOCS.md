@@ -1,7 +1,9 @@
 # Netvue Bridge
 
 Local bridge from Netvue (Vigil) cameras to RTSP, for the Netvue Bridge
-integration of Home Assistant. No Netvue account or cloud is used.
+integration of Home Assistant. The bridge uses no Netvue account or cloud;
+the cameras must already be set up with the Netvue app. Unofficial project,
+not affiliated with Netvue.
 
 ## Setup
 
@@ -9,7 +11,7 @@ integration of Home Assistant. No Netvue account or cloud is used.
    Assistant OS host on the cameras' network, then start the app.
 2. Install the Netvue Bridge integration and add it, with no URL nor token:
    the default `http://127.0.0.1:8765` reaches this app.
-3. Add the cameras from the integration (**Add a camera**).
+3. Add the cameras from the integration (**Add camera**).
 
 ## Limits
 

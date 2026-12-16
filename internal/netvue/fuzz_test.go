@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
 	"github.com/mtx26/netvue-bridge/internal/netvue/netvuetest"
 )
 
@@ -15,11 +16,7 @@ import (
 // Two packets reach the parameter changes and the wait for an IDR.
 func FuzzHandleMedia(f *testing.F) {
 	video := func(timestamp uint32, accessUnit []byte) []byte {
-		body := make([]byte, mediaHeaderSize+len(accessUnit))
-		body[0] = videoFrameType << 4
-		binary.LittleEndian.PutUint32(body[1:], timestamp)
-		copy(body[mediaHeaderSize:], accessUnit)
-		return body
+		return mediaBody(videoFrameType<<4, timestamp, accessUnit)
 	}
 	// Small images: the fuzzer minimizes every new input, at a cost per byte.
 	small := netvuetest.SolidH264(16, 16, 255, 0, 0, 2)
@@ -54,6 +51,72 @@ func FuzzHandleMedia(f *testing.F) {
 			t.Fatalf("published a %dx%d stream", width, height)
 		}
 	})
+}
+
+// FuzzHandleMediaWithAudio sends two camera audio packets, between IDRs, on a
+// selected audio channel: ADTS, PCM, audio RTP and its clock, and the restart
+// of the publication when the audio format changes.
+func FuzzHandleMediaWithAudio(f *testing.F) {
+	adts, err := (mpeg4audio.ADTSPackets{{
+		Type: mpeg4audio.ObjectTypeAACLC, SampleRate: 8000, ChannelConfig: 1, AU: []byte{1, 2, 3},
+	}}).Marshal()
+	if err != nil {
+		f.Fatal(err)
+	}
+	aac := func(timestamp uint32, payload []byte) []byte {
+		return mediaBody(audioFrameType<<4, timestamp, payload)
+	}
+	pcm := func(timestamp uint32, payload []byte) []byte {
+		return mediaBody(audioFrameType<<4|audioPCMFlag, timestamp, payload)
+	}
+	// Small packets, as above.
+	f.Add(uint16(0), uint8(0), aac(10, adts), aac(138, adts))
+	f.Add(uint16(0), uint8(0), aac(10, append(append([]byte{}, adts...), adts...)), aac(0xffffff00, adts))
+	f.Add(uint16(8000), uint8(1), pcm(10, make([]byte, 32)), pcm(14, make([]byte, 34)))
+	f.Add(uint16(0), uint8(0), pcm(10, make([]byte, 32)), aac(138, adts))
+
+	server, err := ListenRTSP("127.0.0.1:0")
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Cleanup(server.Close)
+	discard := slog.New(slog.DiscardHandler)
+	// The type of a packet is its high nibble: make both audio.
+	audio := func(body []byte) []byte {
+		if len(body) == 0 {
+			return []byte{audioFrameType << 4}
+		}
+		return append([]byte{audioFrameType<<4 | body[0]&0x0f}, body[1:]...)
+	}
+	f.Fuzz(func(t *testing.T, rate uint16, channels uint8, first, second []byte) {
+		publisher := newVideoPublisher(RTSPOutput{Server: server, Path: "/fuzz-audio", Log: discard})
+		defer publisher.Close()
+		receiver := liveReceiver{
+			ctx: context.Background(), publisher: publisher, log: discard, channelReady: true,
+			startupTimeout: time.Minute, silenceTimeout: time.Minute,
+			// What parseAudioParameters accepts: rtplpcm divides by the
+			// channel count.
+			selectedAudio: &audioParameters{sampleRate: 8000 + int(rate)%40_001, channels: 1 + int(channels)%2},
+		}
+		first, second = audio(first), audio(second)
+		for index, body := range [][]byte{
+			first, mediaBody(videoFrameType<<4, 0, testIDR), first, second,
+			mediaBody(videoFrameType<<4, 40, testIDR), second,
+		} {
+			// Audio, valid or not, never ends the session.
+			if _, err := receiver.handleMedia(body); err != nil {
+				t.Fatalf("packet %d ended the session: %v", index, err)
+			}
+		}
+	})
+}
+
+func mediaBody(header byte, timestamp uint32, payload []byte) []byte {
+	body := make([]byte, mediaHeaderSize+len(payload))
+	body[0] = header
+	binary.LittleEndian.PutUint32(body[1:], timestamp)
+	copy(body[mediaHeaderSize:], payload)
+	return body
 }
 
 func FuzzParseAudioFrame(f *testing.F) {

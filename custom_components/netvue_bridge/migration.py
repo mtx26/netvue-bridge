@@ -4,8 +4,8 @@ Home Assistant does not move an entry between domains, and an integration
 without an entry is not loaded: the user starts the migration by adding Netvue
 Bridge, whose flow finds the old entry. Then:
 
-1. a backup of the old entry and of its devices and entities is saved
-   (`.storage/netvue_bridge.migration`), and the old entry is unloaded;
+1. a backup of the old entry (but TURN) and of its devices and entities is
+   saved (`.storage/netvue_bridge.migration`), and the old entry is unloaded;
 2. the flow creates the new entry with the same data (but TURN, see
    without_turn), options (but the phone alerts', see without_alerts) and cameras,
    under the same subentry ids: the camera unique ids do not change;
@@ -72,10 +72,10 @@ async def async_prepare(hass: HomeAssistant, old: ConfigEntry) -> dict[str, Any]
     entities = er.async_entries_for_config_entry(er.async_get(hass), old.entry_id)
     store = Store(hass, 1, _STORE, private=True)
     # A backup of this entry from an earlier, interrupted attempt is kept: it
-    # holds the state before any change.
+    # holds the state before any change, but the TURN key, a secret no longer used.
     if _backup_entry_id(await store.async_load()) != old.entry_id:
         await store.async_save({
-            "old_entry": old.as_dict(),
+            "old_entry": {**old.as_dict(), "data": without_turn(old.data)},
             "devices": [{"id": device.id, "identifiers": sorted(map(list, device.identifiers)),
                          "config_subentry_id": device.config_subentry_id,
                          "name_by_user": device.name_by_user,

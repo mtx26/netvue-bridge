@@ -18,6 +18,8 @@ services:
     environment:
       # Saved cameras restart with the bridge.
       NETVUE_CAMERAS_FILE: /data/cameras.json
+      # Time zone of the log timestamps, for example Europe/Brussels; UTC if empty.
+      TZ: ${TZ:-}
     volumes:
       - netvue-bridge-data:/data
     # Restarted when it exits; the image's healthcheck only marks a hung bridge

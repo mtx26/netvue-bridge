@@ -47,7 +47,7 @@ func TestContinuousReaderResolutionChange(t *testing.T) {
 	defer cancel()
 	publisher := newVideoPublisher(RTSPOutput{Server: server, Path: "/change"})
 	defer publisher.Close()
-	params := &audioParameters{sampleRate: adts[0].SampleRate, channels: adts[0].ChannelCount}
+	params := &audioParameters{sampleRate: adts[0].SampleRate, channels: int(adts[0].ChannelConfig)}
 	if err := publisher.PushAudio(audioFrame{payload: audioFrames[0]}, params); err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestContinuousReaderResolutionChange(t *testing.T) {
 		if desc.FindFormat(&videoFormat) == nil {
 			return fmt.Errorf("late reader has no H.264 track")
 		}
-		spsBytes, _ := videoFormat.SafeParams()
+		spsBytes := videoFormat.SPS
 		var sps h264.SPS
 		if err := sps.Unmarshal(spsBytes); err != nil || sps.Width() != 320 || sps.Height() != 180 {
 			return fmt.Errorf("late reader SPS dimensions=%dx%d error=%v", sps.Width(), sps.Height(), err)

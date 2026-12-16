@@ -185,6 +185,9 @@ func (receiver *liveReceiver) handleCommand(body []byte) error {
 			}
 			receiver.disableAudio(atStage("audio parameters", err))
 			receiver.selectedAudio = nil
+		} else if oldAudio != nil && receiver.selectedAudio == nil {
+			// Never observed on a camera; otherwise silent.
+			receiver.log.Warn("Netvue LIVE acknowledgement no longer lists audio; audio stops until it does")
 		}
 		if receiver.live != nil && receiver.liveAttached &&
 			(oldAudio == nil || receiver.selectedAudio == nil ||
@@ -195,7 +198,7 @@ func (receiver *liveReceiver) handleCommand(body []byte) error {
 			receiver.liveAttached = false
 		}
 		if receiver.selectedAudio != nil && !receiver.audioDirection {
-			if err := sendAudioDirection(receiver.ctx, receiver.writer); err != nil {
+			if err := sendLiveAudioDirection(receiver.ctx, receiver.writer); err != nil {
 				return atStage("audio direction", err)
 			}
 			receiver.audioDirection = true
@@ -233,18 +236,15 @@ func (receiver *liveReceiver) handleMedia(body []byte) (bool, error) {
 			fmt.Errorf("%w: media arrived before LIVE confirmation", ErrProtocol),
 		))
 	}
-	if receiver.audioDisabled && isAudioPacket(body) {
-		return false, nil
-	}
-	audio, isAudio, err := parseAudioFrame(body)
-	if err != nil {
-		if isAudioPacket(body) {
+	if isAudioPacket(body) {
+		if receiver.audioDisabled {
+			return false, nil
+		}
+		audio, _, err := parseAudioFrame(body)
+		if err != nil {
 			receiver.disableAudio(err)
 			return false, nil
 		}
-		return false, atStage("media frame", err)
-	}
-	if isAudio {
 		return false, receiver.handleAudio(audio)
 	}
 	frame, isVideo, err := parseMediaFrame(body)

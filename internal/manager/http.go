@@ -27,7 +27,7 @@ var Version = "dev"
 
 // revision rises with every change to the bridge's code (checked by CI): Home
 // Assistant flags a bridge older than the revision it was written with.
-const revision = 8
+const revision = 9
 
 type statusResponse struct {
 	Version  string `json:"version"`
@@ -229,8 +229,9 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 
 // Variables so that tests can shorten the retry or observe the RTSP server.
 var (
-	rtspListenRetry = 30 * time.Second
-	listenRTSP      = netvue.ListenRTSP
+	rtspListenRetry        = 30 * time.Second
+	listenRTSP             = netvue.ListenRTSP
+	requireRTSPCredentials = (*netvue.RTSPServer).RequireCredentials
 )
 
 // apiTokenFileEnv names the file (a Docker secret) holding the bearer token of
@@ -269,12 +270,19 @@ func RTSPPassword(apiToken string) string {
 	return hex.EncodeToString(mac.Sum(nil))[:32]
 }
 
-// Run serves the control API on listenAddress and the camera streams in RTSP
-// on rtspAddress (127.0.0.1:8554 by default).
+// Run serves the control API on listenAddress (127.0.0.1:8765 by default) and
+// the camera streams in RTSP on rtspAddress (127.0.0.1:8554 by default).
 func Run(ctx context.Context, source, listenAddress, rtspAddress string) error {
 	token, err := APIToken()
 	if err != nil {
 		return err
+	}
+	if err := validateListenAddress(listenAddress, token != ""); err != nil {
+		return err
+	}
+	if _, port, _ := net.SplitHostPort(listenAddress); port != "8765" {
+		slog.Warn("Control API not on port 8765: the image health check, which queries 127.0.0.1:8765, will report the bridge unhealthy",
+			"listen", listenAddress)
 	}
 	if err := validateRTSPAddress(rtspAddress, token != ""); err != nil {
 		return err
@@ -285,9 +293,6 @@ func Run(ctx context.Context, source, listenAddress, rtspAddress string) error {
 func run(ctx context.Context, source, listenAddress, rtspAddress, apiToken string) error {
 	if ctx == nil {
 		return errors.New("service context is required")
-	}
-	if err := validateListenAddress(listenAddress, apiToken != ""); err != nil {
-		return err
 	}
 	// During a stack update the previous bridge may still hold the port.
 	rtsp, err := listenRTSP(rtspAddress)
@@ -305,7 +310,7 @@ func run(ctx context.Context, source, listenAddress, rtspAddress, apiToken strin
 	// Closed after the manager: camera sessions stop publishing first.
 	defer rtsp.Close()
 	if apiToken != "" {
-		rtsp.RequireCredentials(RTSPUser, RTSPPassword(apiToken))
+		requireRTSPCredentials(rtsp, RTSPUser, RTSPPassword(apiToken))
 	}
 	manager, err := New(ctx, source, rtsp)
 	if err != nil {

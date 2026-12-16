@@ -3,6 +3,7 @@ package manager
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"io"
 	"log/slog"
 	"os"
@@ -362,6 +363,43 @@ func TestOpusRTPPaddingDoesNotInterruptMicrophone(t *testing.T) {
 	if pcm.Len() != 2*160*2 {
 		t.Fatalf("padding changed PCM output: got %d bytes, want %d", pcm.Len(), 2*160*2)
 	}
+}
+
+// FuzzReadOpusPCM decodes the microphone's RTP packets, which any backchannel
+// reader sends: whatever they hold, the decoding ends without a panic.
+// The input is packets, each preceded by its length on two bytes.
+func FuzzReadOpusPCM(f *testing.F) {
+	var seed []byte
+	for _, packet := range []*rtp.Packet{
+		{Header: rtp.Header{SequenceNumber: 1}, Payload: []byte{0xf8, 0xff, 0xfe}},
+		{Header: rtp.Header{SequenceNumber: 3, Timestamp: 1920}, Payload: []byte{0xf8, 0xff, 0xfe}},
+		{Header: rtp.Header{SequenceNumber: 2, Timestamp: 960, Padding: true}, PaddingSize: 20},
+		{Header: rtp.Header{SequenceNumber: 5, Timestamp: 9600}, Payload: []byte{0x78, 0x01, 0x02, 0x03}},
+	} {
+		data, err := packet.Marshal()
+		if err != nil {
+			f.Fatal(err)
+		}
+		seed = append(binary.BigEndian.AppendUint16(seed, uint16(len(data))), data...)
+	}
+	f.Add(seed)
+	f.Fuzz(func(t *testing.T, data []byte) {
+		source := &testAudioSource{ctx: t.Context(), packets: make(chan *rtp.Packet, len(data)/2+1)}
+		for len(data) >= 2 {
+			size := min(int(binary.BigEndian.Uint16(data)), len(data)-2)
+			var packet rtp.Packet
+			if packet.Unmarshal(data[2:2+size]) == nil {
+				source.packets <- &packet
+			}
+			data = data[2+size:]
+		}
+		close(source.packets)
+		decoder, err := opus.NewDecoderWithOutput(8000, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = readOpusPCM(t.Context(), source, &decoder, io.Discard, 8000, 1, slog.New(slog.DiscardHandler))
+	})
 }
 
 func TestOpusRTPInvalidPayloadStillFails(t *testing.T) {

@@ -27,7 +27,7 @@ from .const import (
     BRIDGE_TITLE, CONF_API_TOKEN, CONF_FRIGATE, CONF_FRIGATE_ENTRY, CONF_HOST, CONF_QUALITY,
     CONF_SERIAL, CONF_STREAM_NAME, CONF_URL, DOMAIN, QUALITY_HD, QUALITY_SD, SUBENTRY_CAMERA,
 )
-from .coordinator import bridge_settings
+from .coordinator import bridge_settings, camera_name
 from .frigate import FRIGATE_DOMAIN, ISSUE_FRIGATE_CHOICE, frigate_entries
 from .rtsp import stream_name_for_host, stream_name_for_serial, validate_host
 
@@ -205,12 +205,16 @@ class CameraSubentryFlow(ConfigSubentryFlow):
             return name, host, "already_configured"
         return name, host, None
 
-    async def _async_send(self, send) -> str | None:
-        """Error key of a change the bridge refused, None once it has it."""
+    async def _async_send(self, send, placeholders: dict[str, str]) -> str | None:
+        """Error key of a change the bridge refused, its reason in `placeholders`;
+        None once the bridge has it."""
         try:
             await send
         except BridgeError as exc:
-            return "already_configured" if exc.status == 409 else "cannot_connect"
+            if exc.status == 409:
+                return "already_configured"
+            placeholders["error"] = str(exc)
+            return "cannot_connect"
         return None
 
     def _stream_name(self, host: str) -> str:
@@ -228,7 +232,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        errors = {}
+        errors, placeholders = {}, {}
         if user_input is not None:
             name, host, error = self._check(user_input)
             if not error:
@@ -240,7 +244,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                 # The bridge holds the camera, and Home Assistant follows it.
                 error = await self._async_send(async_add_camera(
                     self.hass, host, data[CONF_STREAM_NAME], data[CONF_QUALITY],
-                    bridge_settings(name)))
+                    bridge_settings(name)), placeholders)
             if not error:
                 return self.async_create_entry(
                     title=name, unique_id=data[CONF_STREAM_NAME], data=data)
@@ -268,13 +272,14 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                 vol.Required(CONF_QUALITY, default=QUALITY_HD): _QUALITY,
                 **self._frigate_schema(True),
             }), user_input or {CONF_HOST: self._found[0] if len(self._found) == 1 else None}),
+            description_placeholders=placeholders,
         )
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         subentry = self._get_reconfigure_subentry()
-        errors = {}
+        errors, placeholders = {}, {}
         if user_input is not None:
             name, host, error = self._check(user_input, subentry.subentry_id)
             if not error:
@@ -287,7 +292,8 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                                  CONF_FRIGATE, subentry.data.get(CONF_FRIGATE, True))})
                 error = await self._async_send(async_update_camera(
                     self.hass, subentry.data[CONF_HOST], data[CONF_STREAM_NAME],
-                    {CONF_HOST: host, CONF_QUALITY: data[CONF_QUALITY], **bridge_settings(name)}))
+                    {CONF_HOST: host, CONF_QUALITY: data[CONF_QUALITY], **bridge_settings(name)}),
+                    placeholders)
             if not error:
                 return self.async_update_and_abort(
                     self._get_entry(), subentry, title=name, data=data)
@@ -300,5 +306,10 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                 vol.Required(CONF_QUALITY, default=subentry.data.get(CONF_QUALITY, QUALITY_HD)):
                     _QUALITY,
                 **self._frigate_schema(subentry.data.get(CONF_FRIGATE, True)),
-            }), user_input or {CONF_NAME: subentry.title, CONF_HOST: subentry.data[CONF_HOST]}),
+            }), user_input or {
+                # Renamed on its device page, the camera keeps that name.
+                CONF_NAME: camera_name(self.hass, self._get_entry(), subentry.subentry_id,
+                                       subentry.title),
+                CONF_HOST: subentry.data[CONF_HOST]}),
+            description_placeholders=placeholders,
         )

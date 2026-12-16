@@ -5,10 +5,12 @@
 #   quick (default)  areas touched by uncommitted changes, or by the branch since
 #                    <ref> with --base; every area when nothing changed
 #   full             every area, go test -race ./... and short fuzzing
-# Go integration tests (FFmpeg, E2E) run in CI only. Without a local Python
-# with Home Assistant or a C compiler, the HA tests and -race run in Docker
-# (images of docs/testing.md and of the Dockerfile). Only failing output is
-# printed. Exit status 1 when a step failed, 2 on usage error.
+# tests/e2e serves on 127.0.0.1:8554: never run on the host (CI runs it); the
+# other FFmpeg tests run only when FFmpeg is on PATH, and skipped tests are
+# listed. Without a local Python with Home Assistant or a C compiler, the HA
+# tests and -race run in Docker (images of docs/testing.md and of the
+# Dockerfile). Only failing output is printed. Exit status 1 when a step
+# failed, 2 on usage error.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 2
 
@@ -58,7 +60,7 @@ step() { # step <name> <command...>: run quietly, print the output only on failu
     failed=1
     results+=("FAIL  $name ($((SECONDS - start))s)")
     echo "----- FAIL: $name"
-    grep -Ev '^(ok |\? )' "$log" | tail -n 150
+    grep -Ev '^(ok |\? |=== (RUN|PAUSE|CONT|NAME)|\s*--- PASS)' "$log" | tail -n 150
   fi
   rm -f "$log"
 }
@@ -80,8 +82,9 @@ race_in_docker() { # go test -race in the Dockerfile's Go image, offline, with t
   docker run --rm --network none --pull never --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -e GOCACHE=/gocache -e GOMODCACHE=/gomod -e GOPROXY=off -e GOTOOLCHAIN=local \
     -v "$cache:/gocache" -v "$(go env GOMODCACHE):/gomod:ro" -v "$PWD:/src:ro" -w /src \
-    "$image" go test -race "$@"
+    "$image" go test -race -v "$@"
 }
+no_e2e() { grep -v 'tests/e2e$' || true; }
 gofmt_check() { # CRLF-tolerant: core.autocrlf checkouts are not a formatting error
   local f bad=0
   for f in "$@"; do
@@ -98,12 +101,16 @@ if has go; then
   # shellcheck disable=SC2086 # file and package lists are newline-separated paths without spaces
   [ -n "$go_files" ] && step gofmt gofmt_check $go_files
   step "go vet" go vet ./...
-  step "go test" go test ./...
+  # -v: the summary lists skipped tests. tests/e2e only in the offline container.
+  host_pkgs=$(go list ./... | no_e2e)
+  # shellcheck disable=SC2086
+  step "go test (without tests/e2e)" go test -v $host_pkgs
   if [ "$everything" = 1 ] || touched '^go\.(mod|sum)$' || [ -z "$go_files" ]; then race_pkgs=./...; else
     race_pkgs=$(xargs -r -n 1 dirname <<<"$go_files" | sort -u | sed 's|^|./|'); fi
   # shellcheck disable=SC2086
   if [ "$(go env CGO_ENABLED)" = 1 ] && command -v "$(go env CC)" >/dev/null; then
-    step "go test -race $(echo $race_pkgs)" go test -race $race_pkgs
+    if [ "$race_pkgs" = ./... ]; then race_host=$host_pkgs; else race_host=$(no_e2e <<<"$race_pkgs"); fi
+    [ -n "$race_host" ] && step "go test -race $(echo $race_pkgs) (without tests/e2e)" go test -race -v $race_host
   elif command -v docker >/dev/null; then
     step "go test -race $(echo $race_pkgs) (Docker)" race_in_docker $race_pkgs
   else
@@ -117,7 +124,7 @@ if has go || has ha; then
   step "bridge revision" bash scripts/ci/bridge_revision.sh "$(git merge-base "${base:-origin/main}" HEAD 2>/dev/null)"
 fi
 
-if has ha || has deploy; then
+if has ha || has deploy || has workflows; then
   if py=$(ha_python); then
     if has ha; then
       if command -v ruff >/dev/null; then ruff=(ruff); else ruff=("$py" -m ruff); fi
@@ -128,7 +135,7 @@ if has ha || has deploy; then
       step "pytest HA${xdist[*]:+ (${xdist[*]})}" "$py" -m pytest -q --show-capture=no --disable-warnings "${xdist[@]}" tests/ha \
         tests/test_home_assistant_integration.py tests/test_ha_go_e2e_synthetic.py
     fi
-    has deploy && step "Portainer stack config" "$py" -m pytest -q tests/test_portainer_config.py
+    step "stack, image tags and publication config" "$py" -m pytest -q tests/test_portainer_config.py tests/test_image_tags.py
   else
     failed=1
     results+=("FAIL  no Python with homeassistant+pytest (NETVUE_HA_PYTHON=${NETVUE_HA_PYTHON:-unset}; see docs/testing.md)")
@@ -142,8 +149,8 @@ fi
 
 echo "== summary"
 [ ${#results[@]} -gt 0 ] && printf '%s\n' "${results[@]}"
-has go && echo "note  Go integration tests (FFmpeg, E2E) skip locally and run in CI"
+has go && echo "note  tests/e2e runs in CI only (and skips in the race container, which has no FFmpeg)"
 { has go || has ha || has deploy; } &&
-  echo "note  CI only: Docker image smoke test, Portainer stack render, HA<->Go E2E in Docker containers"
+  echo "note  CI only: Docker image and HA OS app start, Portainer stack render, HA<->Go E2E in Docker containers"
 [ -z "$areas" ] && echo "no CI-checked area touched"
 exit $failed

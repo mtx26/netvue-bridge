@@ -84,6 +84,18 @@ class PublishWorkflowTest(unittest.TestCase):
         self.assertIn("github.event_name == 'push'", publish["if"])
         self.assertEqual(publish["permissions"], {"contents": "read", "packages": "write"})
 
+    def test_publish_tags_the_images_started_on_each_architecture(self):
+        # Each runner builds its architecture natively, pushes it by digest and
+        # starts the pulled image (#16); publish rebuilds nothing.
+        docker = self.jobs["docker"]
+        self.assertEqual(docker["strategy"]["matrix"]["runner"], ["ubuntu-latest", "ubuntu-24.04-arm"])
+        built = "\n".join(step.get("run", "") for step in docker["steps"])
+        self.assertIn("push-by-digest=true", built)
+        self.assertIn('docker pull "$IMAGE@$digest"', built)
+        published = "\n".join(step.get("run", "") for step in self.jobs["publish"]["steps"])
+        self.assertIn("imagetools create", published)
+        self.assertNotIn("buildx build", published)
+
     def test_the_release_follows_a_published_version_tag(self):
         release = self.jobs["release"]
         self.assertEqual(release["needs"], "publish")
@@ -102,3 +114,10 @@ class HomeAssistantAppTest(unittest.TestCase):
         self.assertIn("FROM ghcr.io/mtx26/netvue-bridge-go:${BUILD_VERSION}", (app / "Dockerfile").read_text())
         self.assertTrue(config["host_network"])
         self.assertEqual(config["environment"], {"NETVUE_CAMERAS_FILE": "/data/cameras.json"})
+
+    def test_ci_builds_and_starts_the_app_on_each_architecture(self):
+        # The app depends on the base image's sh, chown and setpriv (#17).
+        workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+        steps = "\n".join(step.get("run", "") for step in workflow["jobs"]["docker"]["steps"])
+        self.assertIn("deployment/home-assistant-app/netvue_bridge", steps)
+        self.assertIn("--env NETVUE_CAMERAS_FILE=/data/cameras.json", steps)

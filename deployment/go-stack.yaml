@@ -25,6 +25,8 @@ services:
     environment:
       # Saved cameras restart with the bridge, before Home Assistant is up.
       NETVUE_CAMERAS_FILE: /data/cameras.json
+      # Time zone of the log timestamps, for example Europe/Brussels; UTC if empty.
+      TZ: ${TZ:-}
     volumes:
       - netvue-bridge-data:/data
     stop_signal: SIGTERM
