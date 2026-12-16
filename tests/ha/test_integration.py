@@ -3,6 +3,7 @@
 Run from the repository root; see tests/ha/harness.py for the isolation model.
 """
 
+import asyncio
 import json
 from io import BytesIO
 from unittest.mock import AsyncMock, patch
@@ -24,6 +25,7 @@ from homeassistant.setup import async_setup_component
 from homeassistant.components.web_rtc import async_register_ice_servers
 from webrtc_models import RTCIceServer
 
+from custom_components import netvue_bridge as integration
 from custom_components.netvue_bridge import coordinator as coordinator_module, sensor
 from custom_components.netvue_bridge.bridge_api import BRIDGE_REVISION, BridgeError
 from custom_components.netvue_bridge.const import DOMAIN
@@ -31,6 +33,7 @@ from custom_components.netvue_bridge.diagnostics import async_get_config_entry_d
 from harness import HOST, STREAM_NAME, Camera, FakeBridge, HassTestCase
 
 OTHER_HOST = "192.168.10.3"
+THIRD_HOST = "192.168.10.4"
 REMOTE_TOKEN = "0123456789abcdef-token"
 ENTITY_SUFFIXES = [("binary_sensor", "_detection"), ("binary_sensor", "_unavailable"),
                    ("button", "_restart"), ("camera", ""),
@@ -347,7 +350,13 @@ class CameraFlowTests(HassTestCase):
         self.bridge.status_override = 503
         result = await manager.async_configure(result["flow_id"], {"name": "Séjour", "host": HOST})
         self.assertEqual(result["errors"], {"base": "cannot_connect"})
-        self.assertTrue(all((await _translated(
+        # The bridge's reason is shown, as for an address it refuses.
+        reason = "invalid camera configuration: camera and source addresses must differ"
+        self.bridge.status_override, self.bridge.error = 400, reason
+        result = await manager.async_configure(result["flow_id"], {"name": "Séjour", "host": HOST})
+        self.assertEqual((result["errors"], result["description_placeholders"]), (
+            {"base": "cannot_connect"}, {"error": f"Bridge returned HTTP 400: {reason}"}))
+        self.assertTrue(all("{error}" in text for text in (await _translated(
             self.hass, "config_subentries", "camera.error.cannot_connect")).values()))
         self.bridge.status_override = None
         self.assertEqual(cam.entry.subentries[cam.id].title, "Salon")
@@ -471,6 +480,26 @@ class BridgeListTests(HassTestCase):
         await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(len(self.bridge.updated), updates)
         self.assertEqual(devices.async_get(device.id).name_by_user, "Porte")
+
+    async def test_reconfigure_keeps_the_name_given_on_the_device_page(self):
+        cam = await self.create_entry(name="Garage")
+        devices = dr.async_get(self.hass)
+        device = devices.async_get_device_by_identifier((DOMAIN, cam.id), cam.entry.entry_id)
+        devices.async_update_device(device.id, name_by_user="Porte")
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        manager = self.hass.config_entries.subentries
+        result = await manager.async_init((cam.entry.entry_id, "camera"),
+                                          context={"source": "reconfigure", "subentry_id": cam.id})
+        name = next(field for field in _fields(result) if field["name"] == "name")
+        self.assertEqual(name["description"]["suggested_value"], "Porte")
+        # Only the quality changes.
+        await manager.async_configure(result["flow_id"], {"name": "Porte", "host": HOST,
+                                                          "quality": "sd"})
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        await self.refresh()
+        device = devices.async_get(device.id)
+        self.assertEqual((self.bridge.cameras[HOST]["name"], device.name_by_user or device.name),
+                         ("Porte", "Porte"))
 
     async def test_cameras_of_0_23_keep_their_ids_and_give_their_names_to_the_bridge(self):
         """0.23 kept the cameras in Home Assistant: unnamed in the bridge, known by
@@ -935,6 +964,25 @@ class LifecycleTests(HassTestCase):
         await self.hass.async_block_till_done()
         self.assertEqual(list(self.bridge.cameras), [HOST])
 
+    async def test_a_camera_removed_from_the_bridge_while_home_assistant_was_stopped(self):
+        cam = await self.create_entry(name="Garage")
+        other = await self.create_entry(host=OTHER_HOST, name="Jardin")
+        entry = cam.entry
+        await self.hass.config_entries.async_unload(entry.entry_id)
+        del self.bridge.cameras[OTHER_HOST]
+        await self.hass.config_entries.async_setup(entry.entry_id)
+        # And the reload the removal schedules.
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(list(entry.subentries), [cam.id])
+        self.assertIsNone(er.async_get(self.hass).async_get_entity_id(
+            "camera", DOMAIN, other.id))
+        # The entities follow the polls.
+        self.rtsp_available = False
+        await self.refresh()
+        self.assertEqual(self.state(cam, "binary_sensor", "unavailable").state, "on")
+
     async def test_an_outdated_bridge_raises_a_repair_until_it_is_updated(self):
         cam = await self.create_entry()
         issues = ir.async_get(self.hass)
@@ -1138,6 +1186,80 @@ class AddressChangeTests(HassTestCase):
                          {OTHER_HOST: STREAM_NAME, HOST: "netvue_192_168_10_3"})
         self.assertEqual(entry.subentries[jardin.id].data["host"], HOST)
         self.assertEqual(entry.data["bridge_id"], "bridge-1")
+
+    async def swap_with_a_reload(self, change) -> dict[str, str]:
+        """Garage and Jardin swap addresses while `change`, in the same poll, makes the
+        entry reload; the address of each camera then."""
+        garage = await self.create_entry(name="Garage")
+        await self.create_entry(host=OTHER_HOST, name="Jardin")
+        await self.create_entry(host=THIRD_HOST, name="Entree")
+        for host, serial in ((HOST, "SN-GARAGE"), (OTHER_HOST, "SN-JARDIN"),
+                             (THIRD_HOST, "SN-ENTREE")):
+            self.seen(host, serial)
+        await self.refresh()
+        self.seen(HOST, "SN-JARDIN")
+        self.seen(OTHER_HOST, "SN-GARAGE")
+        self.bridge.discovered = [{"host": HOST, "metadata": {"serial_number": "SN-JARDIN"}},
+                                  {"host": OTHER_HOST, "metadata": {"serial_number": "SN-GARAGE"}}]
+        change()
+        # The reload cancels the poll at its worst: while the bridge frees an address.
+        unload = integration.async_unload_entry
+
+        async def unload_while_freeing(hass, entry):
+            for _ in range(50):
+                if any(method == "DELETE" for method, _ in self.bridge.requests):
+                    break
+                await asyncio.sleep(0.01)
+            return await unload(hass, entry)
+
+        self.bridge.requests.clear()
+        self.bridge.latency = 0.05
+        entry = garage.entry
+        with patch.object(integration, "async_unload_entry", unload_while_freeing):
+            # The poll as Home Assistant runs it: a task of the entry, which unloading cancels.
+            entry.async_create_background_task(
+                self.hass, entry.runtime_data._handle_refresh_interval(), "poll")
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+            await asyncio.sleep(0.1)  # what the bridge still answers
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.bridge.latency = 0
+        await self.refresh()
+        return {subentry.title: subentry.data["host"] for subentry in entry.subentries.values()}
+
+    async def test_a_swap_is_not_cut_off_by_the_reload_a_move_causes(self):
+        def move():
+            self.bridge.cameras[THIRD_HOST]["health"] = self.UNREACHABLE
+            self.bridge.discovered.append(
+                {"host": self.NEW_HOST, "metadata": {"serial_number": "SN-ENTREE"}})
+
+        self.assertEqual(await self.swap_with_a_reload(move),
+                         {"Garage": OTHER_HOST, "Jardin": HOST, "Entree": self.NEW_HOST})
+        self.assertEqual(len(self.bridge.cameras), 3)
+
+    async def test_a_swap_waits_for_the_reload_a_bridge_change_causes(self):
+        def rename():
+            self.bridge.cameras[THIRD_HOST]["name"] = "Porte"
+
+        self.assertEqual(await self.swap_with_a_reload(rename),
+                         {"Garage": OTHER_HOST, "Jardin": HOST, "Porte": THIRD_HOST})
+        self.assertEqual(len(self.bridge.cameras), 3)
+
+    async def test_a_stream_moved_in_the_bridge_is_not_moved_back(self):
+        """Given in the bridge's page to a replacement camera, a stream stays there,
+        though its former camera is still on the LAN."""
+        cam = await self.create_entry(name="Garage")
+        self.seen(HOST, "SN-OLD")
+        await self.refresh()
+        record = self.bridge.cameras.pop(HOST)
+        self.bridge.cameras[self.NEW_HOST] = {**record, "host": self.NEW_HOST,
+                                              "metadata": {"serial_number": "SN-NEW"}}
+        self.bridge.discovered = [{"host": HOST, "metadata": {"serial_number": "SN-OLD"}}]
+        self.bridge.updated.clear()
+        await self.refresh()
+        await self.refresh()
+        self.assertEqual(self.bridge.updated, [])
+        data = cam.entry.subentries[cam.id].data
+        self.assertEqual((data["host"], data["serial_number"]), (self.NEW_HOST, "SN-NEW"))
 
 
 class _FakeGo2rtc(camera.CameraWebRTCProvider):

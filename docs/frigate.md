@@ -161,9 +161,13 @@ Rules:
 - an authenticated URL (port 8971) is refused: give the Frigate integration
   the internal port URL, or add the camera with Frigate's wizard;
 - a refused camera (name taken, authenticated port…) has an HA repair
-  **_Camera_ not added to Frigate**, removed once the camera is in Frigate;
-  refused, or with Frigate unreachable, it is retried at each Netvue Bridge
-  load;
+  **_Camera_ not added to Frigate**, removed once the camera and its go2rtc
+  stream are in Frigate; refused, or with Frigate unreachable, it is retried
+  at each Netvue Bridge load;
+- a camera added without its go2rtc stream (Frigate interrupted or too slow)
+  keeps that repair and gets its go2rtc stream at the next load; so does a
+  camera not yet offered that Frigate reads under exactly its Netvue name with
+  no go2rtc stream;
 - live view sound and Frigate's microphone arrive only at its next restart;
 - if the substream is disabled on the bridge (`NETVUE_SUB_STREAM=0`), fix the
   detection input in Frigate.
@@ -266,7 +270,11 @@ about 1.5 GB. Raise it if several cameras saturate it. Recordings fill the
 `frigate-media` volume; set their retention according to the disk.
 
 If the camera refuses the second session (substream), the bridge retries it
-every minute and Frigate has no detection stream in the meantime.
+every minute and Frigate has no detection stream in the meantime. The
+camera's **Frigate detection unavailable** sensor in HA then turns on: it
+watches the `_sd` substream, unless the camera's detection input in Frigate
+is the main stream (read at each Frigate start), in which case it watches
+the main stream.
 
 **Level of evidence** (details in [Compatibility](./compatibility.md#frigate)):
 

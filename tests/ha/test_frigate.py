@@ -300,6 +300,89 @@ class FrigateTests(HassTestCase):
                 await task
         self.assertIn("but not its go2rtc stream", logs.output[0])
 
+    async def cut_off_add(self, at: int, error: Exception):
+        """Offer a camera to Frigate, `error` raised once Frigate answered its `at`-th
+        change; the camera and the warnings."""
+        frigate_entry = await self.add_frigate_entry()
+        self.frigate.status = 503  # starting: the camera waits
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING"):
+            cam = await self.create_entry(name="Entrée")
+        self.frigate.status = 200
+        request, changes = frigate._requester(self.hass, frigate_entry), []
+
+        async def cut_off(method, path, **kwargs):
+            answer = await request(method, path, **kwargs)
+            if method != "GET":
+                changes.append(path)
+                if len(changes) == at:
+                    raise error
+            return answer
+
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING") as logs:
+            await frigate._async_add_camera(
+                self.hass, cam.entry, cam.entry.subentries[cam.id], cut_off)
+        self.assertNotIn("frigate_offered", cam.entry.subentries[cam.id].data)
+        return cam, logs.output
+
+    async def assert_stream_added_at_the_next_load(self, cam):
+        # Frigate has the camera, without its go2rtc stream.
+        self.frigate.config["cameras"]["entree"] = {"ffmpeg": {"inputs": [
+            {"path": f"{STREAM_URL}_sd", "roles": ["detect"]},
+            {"path": STREAM_URL, "roles": ["record"]}]}}
+        self.frigate.requests.clear()
+        await self.hass.config_entries.async_reload(cam.entry.entry_id)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        sources = [f"{STREAM_URL}#backchannel=0", STREAM_URL, "ffmpeg:entree#audio=opus"]
+        self.assertEqual(self.changes(), [
+            ("PUT", "config/set", {
+                "requires_restart": 0,
+                "config_data": {"go2rtc": {"streams": {"entree": sources}}},
+            }, {}),
+            ("PUT", "go2rtc/streams/entree", None, {"src": sources[0]}),
+        ])
+        self.assertEqual(cam.entry.subentries[cam.id].data["frigate_camera"], "entree")
+        self.assertIsNone(self.refused(cam))
+
+    async def test_a_camera_added_without_its_go2rtc_stream_gets_it_at_the_next_load(self):
+        cam, logs = await self.cut_off_add(2, frigate.FrigateError(
+            "PUT /api/config/set: HTTP 500", 500))
+        self.assertIn("but not its go2rtc stream (PUT /api/config/set: HTTP 500)", logs[0])
+        self.assertEqual(self.refused(cam), {
+            "camera": "Entrée",
+            "error": "added as entree, without its go2rtc stream (PUT /api/config/set: HTTP 500)"})
+        await self.assert_stream_added_at_the_next_load(cam)
+
+    async def test_a_camera_frigate_took_too_late_gets_its_go2rtc_stream_at_the_next_load(self):
+        cam, logs = await self.cut_off_add(1, TimeoutError())
+        # Frigate may have it: no advice to add it again.
+        self.assertIn("Camera Entrée is not in Frigate yet (TimeoutError)", logs[0])
+        self.assertNotIn("wizard", logs[0])
+        await self.assert_stream_added_at_the_next_load(cam)
+
+    async def test_detection_unavailable_follows_the_stream_frigate_detects_on(self):
+        await self.add_frigate_entry()
+        cam = await self.create_entry(name="Entrée")
+        detection = self.entity_id(cam, "binary_sensor", "detection")
+        self.bridge.cameras[HOST]["sub_stream"] = {"state": "unavailable"}
+        await self.refresh()
+        self.assertEqual(self.hass.states.get(detection).state, "on")
+        # Detecting on the main stream in Frigate: its sub-stream no longer matters.
+        inputs = [{"path": f"{STREAM_URL}_sd", "roles": ["detect"]},
+                  {"path": STREAM_URL, "roles": ["record"]}]
+        self.frigate.config["cameras"]["entree"] = {"ffmpeg": {"inputs": [
+            {"path": STREAM_URL, "roles": ["detect", "record"]}]}}
+        await async_sync_frigate(self.hass, cam.entry)
+        self.assertEqual(self.hass.states.get(detection).state, "off")
+        self.rtsp_available = False
+        await self.refresh()
+        self.assertEqual(self.hass.states.get(detection).state, "on")
+        # Back on the sub-stream.
+        self.rtsp_available = True
+        self.frigate.config["cameras"]["entree"]["ffmpeg"]["inputs"] = inputs
+        await async_sync_frigate(self.hass, cam.entry)
+        await self.refresh()
+        self.assertEqual(self.hass.states.get(detection).state, "on")
+
     async def test_refusing_frigate_does_not_block_the_camera(self):
         await self.add_frigate_entry()
         self.frigate.status = 401

@@ -12,7 +12,7 @@ import math
 from typing import Any, NamedTuple
 from urllib.parse import quote, urlsplit
 
-from aiohttp import ClientError
+from aiohttp import ClientError, ClientResponse
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -130,7 +130,7 @@ async def async_request(
                 if response.status == 401:
                     raise BridgeError("The bridge refused the API token", 401)
                 if response.status not in ok:
-                    raise BridgeError(f"Bridge returned HTTP {response.status}", response.status)
+                    raise BridgeError(await _refusal(response), response.status)
                 if response.content_type != "application/json":
                     return response.status, None
                 try:
@@ -139,6 +139,17 @@ async def async_request(
                     raise BridgeError("Bridge returned invalid JSON") from exc
     except (ClientError, TimeoutError) as exc:
         raise BridgeError("Cannot reach the Netvue bridge") from exc
+
+
+async def _refusal(response: ClientResponse) -> str:
+    """The status of a refused request, and the bridge's reason ({"error": ...})."""
+    message = f"Bridge returned HTTP {response.status}"
+    try:
+        body = await response.json() if response.content_type == "application/json" else None
+    except (ValueError, ClientError):
+        body = None
+    reason = body.get("error") if isinstance(body, dict) else None
+    return f"{message}: {reason}" if isinstance(reason, str) and reason else message
 
 
 def _camera_metadata(data) -> CameraMetadata | None:

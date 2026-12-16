@@ -36,9 +36,9 @@ This page first gives the procedure, then the developer reference
    it would let you add an empty Netvue Local entry.
 
 A copy of the old entry, its devices and its entities is kept in
-`.storage/netvue_bridge.migration` (readable by Home Assistant only).
-It may contain an old TURN key: delete it once the migration is
-finished. If the migration is interrupted, Netvue Bridge resumes it at each
+`.storage/netvue_bridge.migration` (readable by Home Assistant only),
+without the old TURN key. A copy made by an earlier version of Netvue Bridge
+may still contain it: delete that file once the migration is finished. If the migration is interrupted, Netvue Bridge resumes it at each
 start, without duplicates; the entities and devices all stay attached to
 one entry or the other.
 
@@ -87,7 +87,7 @@ Flow:
 1. The user adds Netvue Bridge; the wizard finds the `netvue_local` entry
    (HA does not load an integration without an entry: nothing starts on its
    own).
-2. Backup of the entry, its devices and entities
+2. Backup of the entry (without its TURN key), its devices and entities
    (`.storage/netvue_bridge.migration`, 0600), then unloading of the old
    entry: the bridge sessions continue.
 3. New entry with the same data, options and subentries (same
@@ -136,7 +136,7 @@ each.
 | Serial number | Subentry (`serial_number`), learned from the bridge | Bridge (LAN metadata) | Unchanged | Learned again on refresh |
 | RTSP stream name (`stream_name`, `_sd`) | Subentry, set when added (migration 2.2 for the old ones) | Bridge file; Frigate and go2rtc read it | Unchanged, never renamed | — |
 | Device and entity identifiers | `(netvue_local, <subentry_id>)`, `<subentry_id><suffix>` | HA registries, automations | Reassociated to `netvue_bridge` (#21), `entity_id` and identifiers preserved | HA backup; migration rerun |
-| Cloudflare TURN | `data` of the entry (`turn_key_id`, `turn_api_token`), or the stack's `NETVUE_CLOUDFLARE_TURN_*` variables, up to 0.23.0 | Bridge, in memory only | #53 done (0.24.0): removed from Netvue; remote relay set in HA ([Remote access](./remote-access.md)) | `turn_*` keys removed at first load, no action |
+| Cloudflare TURN | `data` of the entry (`turn_key_id`, `turn_api_token`), or the stack's `NETVUE_CLOUDFLARE_TURN_*` variables, up to 0.23.0 | Bridge, in memory only | #53 done (0.24.0): removed from Netvue; remote relay set in HA ([Remote access](./remote-access.md)) | `turn_*` keys removed at first load, and left out of the migration copy (`.storage/netvue_bridge.migration`); no action |
 | Frigate link | Subentry (`frigate_offered`, `frigate_camera`); camera and go2rtc stream written to Frigate on addition, `friendly_name` followed; up to 0.24, first Frigate entry in HA | Frigate configuration | #15 done (0.25.0): instance chosen in the entry (`frigate_entry`), the only writer; the bridge link (0.24, `NETVUE_FRIGATE_URL`) is removed | At the first load of 0.25.0, the only Frigate entry is chosen; with several, a repair to choose. Nothing is deleted in Frigate |
 | Frigate AI: objects, prompt, JSON schema | Frigate configuration (written by Netvue Local up to 0.21; since 0.22.0, set by the user) | Provider chosen in Frigate | #26 done: the integration no longer writes, settings already written stay in Frigate | Back up the Frigate configuration before the update |
 | Alerts: phones, cameras, objects, hours, absence, delay, AI wait, page | `options` of the entry (`alert_*`) up to 0.22.0 | Frigate MQTT, `notify` services | #25 done (0.23.0): BP2 "Frigate Smart Notifications" from [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints), alone or with BP1 (#34). The integration no longer sends anything | `alert_*` options removed at first load of 0.23.0 and not taken over from Netvue Local: set up BP2 |

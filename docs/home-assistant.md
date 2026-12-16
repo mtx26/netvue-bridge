@@ -29,6 +29,14 @@ A camera is identified by its stream name, which never changes: its entities
 and their `entity_id` stay. Adding, reconfiguring or deleting a camera in HA
 changes the bridge in place; the last write wins.
 
+A change made in HA while the bridge is unreachable (restart, update) is not
+sent again later: the bridge keeps its list, which HA follows once it
+answers, so the change is undone (a warning in the log at the time). A
+camera deleted meanwhile comes back as a new camera: its entity settings
+(names, areas, disabled entities) are lost, and it is offered to Frigate
+again, which adds it back if Frigate no longer reads its stream. A rename
+made meanwhile is reverted. Make the change again once the bridge answers.
+
 A bridge with a different identity (`instance_id`: another bridge, or a lost
 `/data` volume) first receives HA's cameras, with their names; HA neither
 deletes nor adds anything until the bridge has all of them (an address
@@ -39,7 +47,7 @@ read: **Netvue bridge outdated** repair.
 
 | Action | Where | Effect |
 |---|---|---|
-| Add | Integration page → **Add camera**, or the bridge web interface | LAN search by the bridge, list of the unconfigured cameras found; free entry of a private IPv4 address is possible; a name. The bridge adds it and starts the session; a refusal from the bridge (address already taken) is shown in the form |
+| Add | Integration page → **Add camera**, or the bridge web interface | LAN search by the bridge, list of the unconfigured cameras found; free entry of a private IPv4 address is possible; a name. The bridge adds it and starts the session; a refusal from the bridge (address already taken, invalid address) is shown in the form, with the bridge's reason |
 | Rename, change the IPv4 address or the quality | ⋮ of the camera → **Reconfigure**, the device page (name only) or the bridge web interface | The bridge changes the camera in place: same stream name, which Frigate keeps reading. The name is the same in the bridge, HA and Frigate; a name changed in the bridge replaces the one on the device page. Changing the IPv4 address or the quality restarts the session (see below) |
 | Delete | ⋮ of the camera → **Delete**, or the bridge web interface | Camera removed from the bridge, entities and device removed from HA |
 | Choose the Frigate instance | ⋮ of the Netvue Bridge entry → **Reconfigure → Frigate** | Entry of the Frigate integration that receives the cameras; empty, nothing is added or renamed in Frigate (see [Frigate](./frigate.md#automatic-camera-addition)) |
@@ -106,7 +114,7 @@ there (filtered broadcast, unsupported model): enter the address in that case.
 |---|---|---|
 | Netvue | Camera | Live view, sound and microphone through HA's go2rtc; still image. Named `Living room Netvue` (`camera.living_room_netvue`), to leave `camera.living_room` to the Frigate integration's camera |
 | Camera unavailable | Binary sensor (problem) | `on` when the bridge's RTSP stream does not advertise H.264 video: handy for alerts |
-| Frigate detection unavailable | Binary sensor (problem) | `on` when the `_sd` substream, on which Frigate detects, no longer receives frames; unknown without a substream; in SD only, follows the single stream, which also serves detection |
+| Frigate detection unavailable | Binary sensor (problem) | `on` when the stream Frigate detects on is down: the `_sd` substream, as Netvue Bridge adds the camera to Frigate (unknown without a substream), or the main stream if the camera's detection input in Frigate is the main stream (read at each Frigate start, which needs MQTT); in SD only, follows the single stream, which also serves detection |
 | Session status | Sensor (diagnostic, disabled by default) | `supervising`, `stopping`, `stopped`, `failed`; `error` attribute on failure. The Camera diagnosis already shows these states |
 | Camera diagnosis | Sensor (diagnostic) | Readable cause, see below |
 | Frame rate | Sensor | Published frame rate of the main stream; below 3, keyframes only |
@@ -121,8 +129,9 @@ reboot, privacy) is offered: none is confirmed per model on the LAN
 ([commands](./netvue-commands.md)).
 
 The binary sensor "RTSP H.264 stream available", the exact inverse of
-**Camera unavailable**, was removed: it is deleted from existing
-installations when the integration loads.
+**Camera unavailable**, was removed in Netvue Local 0.10.0, which deleted it
+from existing installations when it loaded; an installation migrated from
+Netvue Local 0.21.0 no longer has it.
 
 Thumbnails (an image requested at a given size: cards, badges) are taken by
 HA's FFmpeg on the 360p `_sd` substream as long as the bridge says it is
