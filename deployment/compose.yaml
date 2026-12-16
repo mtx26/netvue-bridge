@@ -23,6 +23,10 @@ services:
     # Restarted when it exits; the image's healthcheck only marks a hung bridge
     # unhealthy (Swarm replaces it, Docker alone does not).
     restart: unless-stopped
+    # Rotated logs: at most 3 files of 10 MB.
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
     stop_signal: SIGTERM
     stop_grace_period: 30s
 

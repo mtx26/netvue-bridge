@@ -126,7 +126,7 @@ func TestCameraSubStreamRunsAndStopsWithTheCamera(t *testing.T) {
 	t.Cleanup(func() { subStreamRetryDelay = previous })
 	started, stopped := make(chan string, 1), make(chan struct{})
 	attempts := 0
-	manager.runSubStream = func(ctx context.Context, _, _, rtspURL string, observe func(netvue.SessionEvent)) error {
+	manager.runSubStream = func(ctx context.Context, _, _, rtspURL string, _ *slog.Logger, observe func(netvue.SessionEvent)) error {
 		if attempts++; attempts == 1 {
 			// An error the supervisor does not retry must not end the sub-stream for good.
 			return netvue.ErrProtocol
@@ -168,12 +168,14 @@ func TestSDCameraServesItsSubStreamFromItsOnlySession(t *testing.T) {
 		return nil
 	})
 	qualities := make(chan string, 1)
-	manager.runSession = func(ctx context.Context, _, _, _, quality string, _ *netvue.LiveTalkback, _ func(netvue.SessionEvent)) error {
+	manager.runSession = func(
+		ctx context.Context, _, _, _, quality string, _ *netvue.LiveTalkback, _ *slog.Logger, _ func(netvue.SessionEvent),
+	) error {
 		qualities <- quality
 		<-ctx.Done()
 		return nil
 	}
-	manager.runSubStream = func(context.Context, string, string, string, func(netvue.SessionEvent)) error {
+	manager.runSubStream = func(context.Context, string, string, string, *slog.Logger, func(netvue.SessionEvent)) error {
 		t.Error("an SD camera opened a second session")
 		return nil
 	}
@@ -203,7 +205,7 @@ func TestSubStreamFailureIsReported(t *testing.T) {
 	})
 	// Unbuffered: the camera is checked before the sub-stream fails.
 	failed := make(chan struct{})
-	manager.runSubStream = func(ctx context.Context, _, _, _ string, observe func(netvue.SessionEvent)) error {
+	manager.runSubStream = func(ctx context.Context, _, _, _ string, _ *slog.Logger, observe func(netvue.SessionEvent)) error {
 		<-failed
 		observe(netvue.SessionEvent{Error: "Camera refused the session"})
 		failed <- struct{}{}
@@ -717,7 +719,8 @@ func TestManagerSessionLogsNameCameraAndStream(t *testing.T) {
 	if _, _, err := manager.AddCamera(camera.Host(), "logged", ""); err != nil {
 		t.Fatal(err)
 	}
-	published := `msg="Netvue camera stream published" camera=` + camera.Host()
+	// Without a name, the stream name names the camera.
+	published := `msg="Netvue camera stream published" camera=logged host=` + camera.Host()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		text := logs.String()
 		if strings.Contains(text, published+" stream=/logged width=") &&
@@ -1399,7 +1402,8 @@ func newTestManager(t testing.TB, run func(context.Context, string, string, stri
 		t.Fatalf("newManager() error = %v", err)
 	}
 	manager.runSession = func(
-		ctx context.Context, source, host, rtspURL, _ string, _ *netvue.LiveTalkback, _ func(netvue.SessionEvent),
+		ctx context.Context, source, host, rtspURL, _ string, _ *netvue.LiveTalkback, _ *slog.Logger,
+		_ func(netvue.SessionEvent),
 	) error {
 		return run(ctx, source, host, rtspURL)
 	}
@@ -1624,5 +1628,43 @@ func TestInstanceIDIsKeptNextToTheCameras(t *testing.T) {
 	status := request(t, manager.Handler(), http.MethodGet, "/api/v1/status", "", http.StatusOK)
 	if !strings.Contains(status.Body.String(), `"instance_id":"`+manager.instanceID+`"`) || len(manager.instanceID) != 32 {
 		t.Fatalf("status = %s", status.Body)
+	}
+}
+
+// The logs name a camera by its current name, also after a rename that keeps
+// its session running.
+func TestSessionLogsFollowCameraRename(t *testing.T) {
+	var logs lockedBuffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	stop := make(chan struct{})
+	started := make(chan struct{}, 2)
+	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
+		started <- struct{}{}
+		select {
+		case <-stop:
+			return errors.New("camera rejected")
+		case <-ctx.Done():
+			return nil
+		}
+	})
+	name, renamed := "Front door", "Porch"
+	if _, _, err := manager.addAndSaveCamera(addCameraRequest{
+		Host: "192.168.10.20", StreamName: "front_door", Name: &name,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	<-started // the session's logger exists: the rename must reach it
+	if _, err := manager.UpdateCamera(context.Background(), "192.168.10.20", updateCameraRequest{Name: &renamed}); err != nil {
+		t.Fatal(err)
+	}
+	close(stop)
+	waitForState(t, manager, "192.168.10.20", stateFailed)
+	if len(started) != 0 {
+		t.Fatal("the rename restarted the session")
+	}
+	if text := logs.String(); !strings.Contains(text, `msg="Camera supervisor stopped" camera=Porch host=192.168.10.20 error=`) {
+		t.Fatalf("supervisor message without the camera's current name and address:\n%s", text)
 	}
 }

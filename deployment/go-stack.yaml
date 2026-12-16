@@ -1,8 +1,17 @@
 version: "3.8"
 
+# Rotated logs: at most 3 files of 10 MB per container; `docker service logs`
+# and Portainer keep reading them.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   netvue-bridge:
     image: ${NETVUE_BRIDGE_IMAGE:-ghcr.io/mtx26/netvue-bridge-go:latest}
+    logging: *logging
     user: "10001:10001"
     read_only: true
     cap_drop: [ALL]
@@ -115,6 +124,7 @@ services:
 
   frigate:
     image: ${NETVUE_FRIGATE_IMAGE:-ghcr.io/blakeblackshear/frigate:stable@sha256:8fb6d291e58e6ace8bf597a88090b54a4227f01f52573f3c7aec421e3de9821b}
+    logging: *logging
     networks: [host]
     # Never start on Frigate's defaults: they bind 8554, the bridge's port.
     entrypoint:

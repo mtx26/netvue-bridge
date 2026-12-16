@@ -52,7 +52,8 @@ func RunContinuous(ctx context.Context, source, target, rtspURL string) error {
 		return err
 	}
 	defer server.Close()
-	return RunContinuousObserved(ctx, source, target, RTSPOutput{Server: server, Path: path}, nil, nil, nil, QualityAuto)
+	output := RTSPOutput{Server: server, Path: path, Log: slog.With("camera", target, "stream", path)}
+	return RunContinuousObserved(ctx, source, target, output, nil, nil, nil, QualityAuto)
 }
 
 // RunContinuousObserved binds talkback only to each active session and
@@ -66,17 +67,13 @@ func RunContinuousObserved(
 	observe func(SessionEvent),
 	quality int,
 ) error {
-	cameraLabel := "invalid address"
-	if ip, err := validateLANIPv4(target); err == nil {
-		cameraLabel = ip.String()
-	}
 	var cached camera
 	runSession := func(ctx context.Context, observe func(SessionEvent)) error {
 		return runSessionWithCachedCamera(
 			ctx, source, target, output, 0, live, onDiscovery, &cached, observe, quality, false,
 		)
 	}
-	return superviseObserved(ctx, cameraLabel, runSession, continuousRetryPolicy, waitForRetry, observe)
+	return superviseObserved(ctx, output.logger(), runSession, continuousRetryPolicy, waitForRetry, observe)
 }
 
 // RunSubStream supervises a second session of the camera: SD video only. With
@@ -88,7 +85,7 @@ func RunSubStream(ctx context.Context, source, target string, output RTSPOutput,
 			ctx, source, target, output, 0, nil, nil, &cached, observe, QualitySD, true,
 		)
 	}
-	return superviseObserved(ctx, target+" sub-stream", runSession, continuousRetryPolicy, waitForRetry, observe)
+	return superviseObserved(ctx, output.logger(), runSession, continuousRetryPolicy, waitForRetry, observe)
 }
 
 func jitterDelay(delay time.Duration) time.Duration {
@@ -101,7 +98,7 @@ func jitterDelay(delay time.Duration) time.Duration {
 
 func superviseObserved(
 	ctx context.Context,
-	target string,
+	log *slog.Logger,
 	runSession func(context.Context, func(SessionEvent)) error,
 	policy retryPolicy,
 	wait func(context.Context, time.Duration) bool,
@@ -143,7 +140,7 @@ func superviseObserved(
 		if policy.jitter != nil {
 			retryDelay = policy.jitter(delay)
 		}
-		slog.Warn("Camera session will retry", "camera", target, "error", SessionDiagnostic(err), "delay", retryDelay)
+		log.Warn("Camera session will retry", "error", SessionDiagnostic(err), "delay", retryDelay)
 		if !wait(ctx, retryDelay) {
 			return nil
 		}

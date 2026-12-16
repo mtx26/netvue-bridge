@@ -254,7 +254,9 @@ func TestSupervisorRepublishesAfterDisconnectWhenDiscoveryIsLost(t *testing.T) {
 	server, _ := startTestRTSPServer(t)
 	sim := netvuetest.Start(t, netvuetest.Options{Host: netvuetest.AllocHost(simulatorGroup)})
 	events := make(chan SessionEvent, 32)
+	var logs bytes.Buffer
 	output := RTSPOutput{Server: server, Path: "/sim"}
+	output.Log = slog.New(slog.NewTextHandler(&logs, nil)).With("camera", "Porch", "stream", output.Path)
 	stop := runContinuousObservedAsync(t, sim.Host(), output, func(event SessionEvent) {
 		select {
 		case events <- event:
@@ -294,6 +296,10 @@ func TestSupervisorRepublishesAfterDisconnectWhenDiscoveryIsLost(t *testing.T) {
 		}
 	}
 	stop()
+	// The retry message goes through the session's logger, which names the camera.
+	if !strings.Contains(logs.String(), `msg="Camera session will retry" camera=Porch stream=/sim error=`) {
+		t.Fatalf("retry message without the session's camera and stream:\n%s", logs.String())
+	}
 }
 
 func TestSupervisorRediscoveriesAfterCameraRestartChangesPort(t *testing.T) {

@@ -60,7 +60,7 @@ class PortainerConfigTest(unittest.TestCase):
         compose = yaml.safe_load((ROOT / "deployment/compose.yaml").read_text())
         bridge, stack_bridge = compose["services"]["netvue-bridge"], load_stack()["services"]["netvue-bridge"]
         self.assertEqual(set(compose["services"]), {"netvue-bridge"})
-        for key in ("image", "user", "read_only", "cap_drop", "environment", "volumes"):
+        for key in ("image", "user", "read_only", "cap_drop", "environment", "volumes", "logging"):
             self.assertEqual(bridge[key], stack_bridge[key], key)
         self.assertEqual(bridge["network_mode"], "host")
         self.assertNotIn("ports", bridge)

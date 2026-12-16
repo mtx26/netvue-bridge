@@ -14,6 +14,15 @@ states quoted are those of the **Camera diagnosis** sensor (see
 | Home Assistant | **Settings → System → Logs**; filter on `netvue_bridge` |
 | Frigate | Portainer → **Services → `frigate` → Logs** |
 
+In each camera message of the bridge, the first attributes are the camera's
+current name, its address and its stream, for example
+`INFO Camera session will retry camera=Entrance host=192.168.1.20 stream=/netvue_… error=… delay=2s`.
+A camera without a name shows its stream name. The stack and the Compose file
+keep at most three log files of 10 MB per container. Docker deletes a
+container's logs with the container: to read why a bridge stopped after Swarm
+replaced it, the node must keep old tasks (`docker swarm update
+--task-history-limit 5`, Docker's default).
+
 For more detail on the HA side, temporarily enable the debug level:
 
 ```yaml
@@ -24,9 +33,9 @@ logger:
 
 In its errors, the bridge distinguishes protocol, media frame, H.264
 processing, connection and publication, with a step and a reason. It logs no
-raw data, camera key or token; the cameras' IPv4 address appears in it, and
-their serial number in the stream names (`netvue_<number>`). Mask addresses,
-stream names and identifiers before sharing a log, and prefer the HA
+raw data, camera key or token; the cameras' names and IPv4 addresses appear in
+it, and their serial number in the stream names (`netvue_<number>`). Mask
+names, addresses, stream names and identifiers before sharing a log, and prefer the HA
 diagnostics file (secrets already masked).
 
 ## Symptoms

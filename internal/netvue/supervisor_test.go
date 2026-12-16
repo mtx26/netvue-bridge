@@ -164,7 +164,7 @@ func TestSuperviseResetsBackoffOnlyAfterPublishingRun(t *testing.T) {
 		}
 	}
 
-	if err := superviseObserved(ctx, "192.168.10.20", run, policy, wait, observe); err != nil {
+	if err := superviseObserved(ctx, slog.Default(), run, policy, wait, observe); err != nil {
 		t.Fatalf("superviseObserved() error = %v", err)
 	}
 	if attempts != 6 || observed != 4 {
@@ -252,5 +252,5 @@ func supervise(
 	wait func(context.Context, time.Duration) bool,
 ) error {
 	run := func(ctx context.Context, _ func(SessionEvent)) error { return runSession(ctx) }
-	return superviseObserved(ctx, target, run, policy, wait, nil)
+	return superviseObserved(ctx, slog.With("camera", target), run, policy, wait, nil)
 }
