@@ -1140,8 +1140,10 @@ func TestManagerHasNoPersistentCameraState(t *testing.T) {
 }
 
 func TestControlAPIListensOffTheLoopbackOnlyWithAToken(t *testing.T) {
-	if err := validateListenAddress("127.0.0.1:8765", false); err != nil {
-		t.Errorf("validateListenAddress(127.0.0.1:8765) error = %v", err)
+	for _, address := range []string{"127.0.0.1:8765", "127.0.0.1:18765"} {
+		if err := validateListenAddress(address, false); err != nil {
+			t.Errorf("validateListenAddress(%q) error = %v", address, err)
+		}
 	}
 	for _, address := range []string{"0.0.0.0:8765", "[::]:8765"} {
 		if err := validateListenAddress(address, false); err == nil {
@@ -1151,18 +1153,31 @@ func TestControlAPIListensOffTheLoopbackOnlyWithAToken(t *testing.T) {
 			t.Errorf("validateListenAddress(%q, token) error = %v", address, err)
 		}
 	}
-	// The healthcheck calls 127.0.0.1:8765: another address would make the bridge unhealthy.
-	for _, address := range []string{"localhost:8765", "192.168.10.2", "0.0.0.0:0", "127.0.0.1:18765",
-		"0.0.0.0:8080", "192.168.10.2:8765", "[::1]:8765", "127.0.0.2:8765"} {
+	// The healthcheck calls 127.0.0.1: another IP would make the bridge unhealthy.
+	for _, address := range []string{"localhost:8765", "192.168.10.2", "0.0.0.0:0",
+		"192.168.10.2:8765", "[::1]:8765", "127.0.0.2:8765"} {
 		if err := validateListenAddress(address, true); err == nil {
 			t.Errorf("validateListenAddress(%q) accepted an invalid address", address)
 		}
 	}
-	// Run checks it before anything listens; run, which the tests call, takes any port.
+}
+
+func TestRunWarnsWhenTheHealthCheckCannotReachTheAPI(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
 	t.Setenv(apiTokenFileEnv, "")
-	if err := Run(context.Background(), "192.168.10.2", "127.0.0.1:18765", "127.0.0.1:0"); err == nil ||
-		!strings.Contains(err.Error(), "control API") {
-		t.Errorf("Run() with the control API on port 18765 = %v", err)
+	// The RTSP address is refused after the check: nothing listens.
+	for listen, warned := range map[string]bool{"127.0.0.1:8765": false, "127.0.0.1:18765": true} {
+		logs.Reset()
+		if err := Run(context.Background(), "192.168.10.2", listen, "127.0.0.1:0"); err == nil ||
+			!strings.Contains(err.Error(), "RTSP") {
+			t.Fatalf("Run(%q) = %v", listen, err)
+		}
+		if got := strings.Contains(logs.String(), "health check"); got != warned {
+			t.Errorf("Run(%q) warned = %v, want %v; logs %q", listen, got, warned, logs.String())
+		}
 	}
 }
 

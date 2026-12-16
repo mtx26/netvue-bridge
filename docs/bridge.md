@@ -51,7 +51,7 @@ netvue-bridge run --source 192.168.1.10 --camera 192.168.1.20 \
 | Option | Commands | Default | Role |
 |---|---|---|---|
 | `--source` | `serve`, `run`, `test` | required | Local IPv4 on the cameras' network: discovery interface |
-| `--listen` | `serve` | `127.0.0.1:8765` | API and web page; `127.0.0.1` or all interfaces (`0.0.0.0`, `::`), port 8765 required (the image health check queries `127.0.0.1:8765`); all interfaces only with the token |
+| `--listen` | `serve` | `127.0.0.1:8765` | API and web page; `127.0.0.1` or all interfaces (`0.0.0.0`, `::`), the latter only with the token. The image health check queries `127.0.0.1:8765`: with another port the bridge logs a warning at startup and Docker reports it unhealthy |
 | `--rtsp-listen` | `serve` | `127.0.0.1:8554` | RTSP; `127.0.0.1` or all interfaces, port 8554 required; all interfaces only with the token |
 | `--camera` | `run`, `test` | required | Camera IPv4 |
 | `--rtsp` | `run`, `test` | required | Publication URL: loopback host, explicit port, path |

@@ -121,7 +121,7 @@
         "already_configured": "Cette caméra est déjà configurée.",
         "discovery_failed": "Le pont n'a pas pu chercher sur le réseau : tapez l'adresse de la caméra.",
         "no_cameras": "Aucune nouvelle caméra trouvée sur le réseau : tapez son adresse.",
-        "cannot_connect": "Le pont Netvue n'a pas pris la modification : {error}."
+        "cannot_connect": "Le pont Netvue a répondu par une erreur : {error}."
       },
       "abort": {
         "already_configured": "Cette caméra est déjà configurée.",
@@ -207,7 +207,7 @@
     },
     "frigate_refused": {
       "title": "{camera} non ajoutée à Frigate",
-      "description": "Frigate n'a pas pris la caméra {camera} : {error}.\n\n- HTTP 401 ou 403 : l'intégration Frigate utilise le port authentifié de Frigate. Donnez-lui l'URL du port interne de Frigate (http://127.0.0.1:5005 avec la stack Netvue), puis rechargez Netvue Bridge.\n- Nom déjà pris : renommez la caméra dans Home Assistant, ou ajoutez-la avec l'assistant de caméra de Frigate.\n- Sans son flux go2rtc : Frigate a la caméra, mais son direct n'a ni son ni micro.\n\nNetvue Bridge réessaie à chaque rechargement ; cette réparation disparaît une fois la caméra et son flux go2rtc dans Frigate."
+      "description": "Frigate n'a pas pu installer la caméra {camera} : {error}.\n\n- HTTP 401 ou 403 : l'intégration Frigate utilise le port authentifié de Frigate. Donnez-lui l'URL du port interne de Frigate (http://127.0.0.1:5005 avec la stack Netvue), puis rechargez Netvue Bridge.\n- Nom déjà pris : renommez la caméra dans Home Assistant, ou ajoutez-la avec l'assistant de caméra de Frigate.\n- Sans son flux go2rtc : Frigate a la caméra, mais son direct n'a ni son ni micro.\n\nNetvue Bridge réessaie à chaque rechargement ; cette réparation disparaît une fois la caméra et son flux go2rtc dans Frigate."
     },
     "old_entry_left": {
       "title": "Entrée Netvue Local restante",

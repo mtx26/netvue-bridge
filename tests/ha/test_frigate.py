@@ -349,7 +349,7 @@ class FrigateTests(HassTestCase):
         self.assertIn("but not its go2rtc stream (PUT /api/config/set: HTTP 500)", logs[0])
         self.assertEqual(self.refused(cam), {
             "camera": "Entrée",
-            "error": "added as entree, without its go2rtc stream (PUT /api/config/set: HTTP 500)"})
+            "error": "go2rtc entree: PUT /api/config/set: HTTP 500"})
         await self.assert_stream_added_at_the_next_load(cam)
 
     async def test_a_camera_frigate_took_too_late_gets_its_go2rtc_stream_at_the_next_load(self):

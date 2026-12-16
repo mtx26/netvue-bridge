@@ -222,7 +222,7 @@ async def _async_add_camera(
         reason = str(exc) or type(exc).__name__
         if created or completing:
             _missing_stream(camera, name, reason)
-            _refused(hass, entry, camera, f"added as {name}, without its go2rtc stream ({reason})")
+            _refused(hass, entry, camera, f"go2rtc {name}: {reason}")
         elif isinstance(exc, FrigateError) and (exc.status or 0) < 500:
             # Frigate's internal port needs no login; its authenticated port is refused.
             _LOGGER.warning("Camera %s was not added to Frigate (%s)", camera.title, reason)

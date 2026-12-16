@@ -26,14 +26,14 @@ exempt from credentials.
 
 | Setting | API (`--listen`) | RTSP (`--rtsp-listen`) | Who can read |
 |---|---|---|---|
-| No token (default) | `127.0.0.1:8765` only; loopback `Host` header | `127.0.0.1:8554` only | Any process on the machine |
-| With `NETVUE_API_TOKEN_FILE` | `127.0.0.1:8765` or all interfaces (`0.0.0.0`, `::`), port 8765 imposed; `Authorization: Bearer <token>` required everywhere, loopback included (401 otherwise) | `127.0.0.1:8554` or all interfaces, port 8554 imposed | Loopback: without credentials. Elsewhere: user `netvue` and a password derived from the token |
+| No token (default) | `127.0.0.1:<port>` only; loopback `Host` header | `127.0.0.1:8554` only | Any process on the machine |
+| With `NETVUE_API_TOKEN_FILE` | `127.0.0.1` or all interfaces (`0.0.0.0`, `::`); `Authorization: Bearer <token>` required everywhere, loopback included (401 otherwise) | `127.0.0.1:8554` or all interfaces, port 8554 imposed | Loopback: without credentials. Elsewhere: user `netvue` and a password derived from the token |
 
 - The token is a file, preferably a Docker secret, of at least 16
   characters. The bridge refuses to start otherwise.
 - The image's health check queries `127.0.0.1:8765` with this same file: hence
   the choice between `127.0.0.1` and all interfaces, with no intermediate
-  address, and the fixed port.
+  address.
 - The token and the RTSP password travel in clear text: between two machines,
   go through a TLS reverse proxy (`https://` URL in HA) or a VPN. RTSP is not
   encrypted: LAN or VPN only.

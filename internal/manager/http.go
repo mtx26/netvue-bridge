@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -279,6 +280,10 @@ func Run(ctx context.Context, source, listenAddress, rtspAddress string) error {
 	if err := validateListenAddress(listenAddress, token != ""); err != nil {
 		return err
 	}
+	if _, port, _ := net.SplitHostPort(listenAddress); port != "8765" {
+		slog.Warn("Control API not on port 8765: the image health check, which queries 127.0.0.1:8765, will report the bridge unhealthy",
+			"listen", listenAddress)
+	}
 	if err := validateRTSPAddress(rtspAddress, token != ""); err != nil {
 		return err
 	}
@@ -409,13 +414,17 @@ func validateRTSPAddress(address string, authenticated bool) error {
 	return nil
 }
 
-// validateListenAddress accepts 127.0.0.1 or all interfaces, port 8765, the
-// latter only with a token: the healthcheck calls 127.0.0.1:8765.
+// validateListenAddress accepts 127.0.0.1 or all interfaces, the latter only
+// with a token: the healthcheck calls 127.0.0.1.
 func validateListenAddress(address string, authenticated bool) error {
-	host, port, err := net.SplitHostPort(address)
+	host, portText, err := net.SplitHostPort(address)
+	if err != nil {
+		return fmt.Errorf("invalid control API address: %w", err)
+	}
 	ip := net.ParseIP(host)
-	if err != nil || ip == nil || port != "8765" || !readableOnLoopback(ip) {
-		return errors.New("control API must listen on 127.0.0.1 or all interfaces, port 8765")
+	port, portErr := strconv.Atoi(portText)
+	if ip == nil || portErr != nil || port < 1 || port > 65535 || !readableOnLoopback(ip) {
+		return errors.New("control API must listen on 127.0.0.1 or all interfaces, with a valid port")
 	}
 	if !ip.IsLoopback() && !authenticated {
 		return fmt.Errorf("control API off the loopback requires %s", apiTokenFileEnv)

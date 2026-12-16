@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -686,7 +687,8 @@ func (manager *Manager) saveCameras() error {
 }
 
 // writeFileSynced replaces name whole, its data on disk before the rename: a
-// power cut must not leave an empty file, which would stop the bridge.
+// power cut must not leave an empty file, which would stop the bridge. The
+// directory is synced last, or the rename itself could be lost.
 func writeFileSynced(name string, data []byte) error {
 	temporary := name + ".tmp"
 	file, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
@@ -700,7 +702,14 @@ func writeFileSynced(name string, data []byte) error {
 	if err = errors.Join(err, file.Close()); err != nil {
 		return err
 	}
-	return os.Rename(temporary, name)
+	if err := os.Rename(temporary, name); err != nil {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(name))
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
 }
 
 // restoreCameras starts the cameras saved before a restart. An unreadable
