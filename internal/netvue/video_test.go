@@ -74,9 +74,9 @@ func TestTimestampClockRecoversCollisionsAndResets(t *testing.T) {
 		{value: 1_033, want: 3_150},
 		{value: 0, want: 3_240},
 		{value: 17, want: 4_770},
-		{value: 10_017, want: 904_770},
-		{value: 20_018, want: 904_860},
-		{value: 20_019, want: 904_950},
+		{value: 30_017, want: 2_704_770},
+		{value: 60_018, want: 2_704_860},
+		{value: 60_019, want: 2_704_950},
 	} {
 		if got := clock.update(step.value); got != step.want {
 			t.Fatalf("update(%d) = %d RTP ticks, want %d", step.value, got, step.want)

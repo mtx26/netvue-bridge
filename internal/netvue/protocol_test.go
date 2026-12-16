@@ -31,6 +31,7 @@ func TestParseDatagramRejectsInvalidLengthsAndFlags(t *testing.T) {
 		{name: "zero body", packet: makePacket(0, 0, nil)},
 		{name: "oversized body", packet: makePacket(maxBody, 0, nil)},
 		{name: "mismatched body", packet: makePacket(2, 0, []byte("x"))},
+		{name: "trailing byte", packet: makePacket(1, 0, []byte("xy"))},
 		{name: "flagged", packet: makePacket(1, 1, []byte("x"))},
 	}
 	for _, test := range tests {
@@ -67,6 +68,23 @@ func TestReadPacketRejectsTruncation(t *testing.T) {
 				t.Fatalf("ReadPacket() error = %v, want ErrConnectionClosed", err)
 			}
 		})
+	}
+}
+
+// A peer on the LAN chooses the announced length: the header alone must
+// refuse an oversized one, before any allocation or read.
+func TestReadPacketBoundsTheAnnouncedLength(t *testing.T) {
+	for _, test := range []struct {
+		length uint32
+		want   error
+	}{
+		{length: maxBody - 1, want: ErrConnectionClosed},
+		{length: maxBody, want: ErrProtocol},
+		{length: 0xffffffff, want: ErrProtocol},
+	} {
+		if _, err := ReadPacket(bytes.NewReader(makePacket(test.length, 0, nil))); !errors.Is(err, test.want) {
+			t.Fatalf("header announcing %d bytes: %v, want %v", test.length, err, test.want)
+		}
 	}
 }
 

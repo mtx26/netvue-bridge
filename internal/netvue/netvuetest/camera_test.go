@@ -263,16 +263,11 @@ func TestFaultsDropAndVideoChange(t *testing.T) {
 				readUnit(t, conn)
 				send(t, conn, liveRequest(false))
 			}
-			_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-			for {
-				if _, _, _, err := ReadPacket(conn); err != nil {
-					break
-				}
+			// Some faults leave the connection open: wait for the fault itself.
+			if err := c.Wait(within(t), "fault "+stage+"/"+fault, func(s Snapshot) bool { return s.LastFault[stage] == fault }); err != nil {
+				t.Fatal(err)
 			}
 			_ = conn.Close()
-			if got := c.State().LastFault[stage]; got != fault {
-				t.Fatalf("fault %s/%s not applied (last %q)", stage, fault, got)
-			}
 		}
 	}
 	if err := c.FailNext("media", "nope"); err == nil {

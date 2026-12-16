@@ -145,6 +145,9 @@ connect to camera**.
   camera, camera never connected since Netvue Local 0.18), ⋮ of the camera →
   **Reconfigure**, which is also used for a camera replaced by another at the
   same address (serial number learned again).
+- Error "source address not assigned to this machine": `NETVUE_SOURCE` is
+  not an IPv4 address of the bridge's host (DHCP change, other server, typo).
+  Set the host's current LAN IPv4 (`ip -4 address`) and redeploy.
 - Transient errors are retried endlessly, with growing intervals
   ([delays](./netvue-connections-and-reconnection.md#reconnection)); the
   session stays `supervising`.

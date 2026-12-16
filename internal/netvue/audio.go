@@ -89,15 +89,16 @@ func parseAudioParameters(unit map[string]json.RawMessage) (*audioParameters, er
 		if mediaType != audioFrameType {
 			continue
 		}
+		// Like unsupported ones, invalid audio parameters disable the audio only.
 		var rawParameters []json.RawMessage
 		if err := json.Unmarshal(values[3], &rawParameters); err != nil || len(rawParameters) != 3 {
-			return nil, withReason("invalid audio channel parameters", fmt.Errorf("%w: invalid audio channel parameters", ErrProtocol))
+			return nil, withReason("invalid audio channel parameters", fmt.Errorf("%w: %w", ErrProtocol, ErrUnsupportedAudioParameters))
 		}
 		var parameters [3]int
 		for i, raw := range rawParameters {
 			var value *int
 			if err := json.Unmarshal(raw, &value); err != nil || value == nil {
-				return nil, withReason("invalid audio channel parameters", fmt.Errorf("%w: invalid audio channel parameters", ErrProtocol))
+				return nil, withReason("invalid audio channel parameters", fmt.Errorf("%w: %w", ErrProtocol, ErrUnsupportedAudioParameters))
 			}
 			parameters[i] = *value
 		}
@@ -144,12 +145,13 @@ func newAudioTrack(frame audioFrame, parameters *audioParameters) (audioTrack, m
 		return audioTrack{}, nil, withReason("invalid AAC/ADTS frame", fmt.Errorf("%w: parse AAC/ADTS frame: %w", ErrAudioFrame, err))
 	}
 	first := packets[0]
-	if first.SampleRate < 8000 || first.SampleRate > 48000 ||
-		first.ChannelCount < 1 || first.ChannelCount > 2 {
+	// Channel configurations 1 and 2 are 1 and 2 channels.
+	channels := int(first.ChannelConfig)
+	if first.SampleRate < 8000 || first.SampleRate > 48000 || channels < 1 || channels > 2 {
 		return audioTrack{}, nil, withReason("AAC sample format out of range", fmt.Errorf("%w: AAC sample format out of range", ErrAudioFrame))
 	}
 	if parameters != nil &&
-		(first.SampleRate != parameters.sampleRate || first.ChannelCount != parameters.channels) {
+		(first.SampleRate != parameters.sampleRate || channels != parameters.channels) {
 		return audioTrack{}, nil, withReason("AAC format does not match selected channel", fmt.Errorf("%w: AAC format does not match selected channel", ErrAudioFrame))
 	}
 	for _, packet := range packets[1:] {
@@ -165,7 +167,7 @@ func newAudioTrack(frame audioFrame, parameters *audioParameters) (audioTrack, m
 			ChannelConfig: first.ChannelConfig,
 		},
 		sampleRate: first.SampleRate,
-		channels:   first.ChannelCount,
+		channels:   channels,
 	}, packets, nil
 }
 

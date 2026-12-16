@@ -29,7 +29,10 @@ const (
 	maxCodedH264Width  = maxH264Width + 16
 	maxCodedH264Height = maxH264Height + 16
 	maxCodedH264Pixels = maxCodedH264Width * maxCodedH264Height
-	maxTimestampGap    = 10_000
+	// Milliseconds. A session ends after this long without video: a longer
+	// step is no real gap. A shorter one is kept, or the audio, which can go
+	// on during a video gap, would stay ahead of the video.
+	maxTimestampGap = uint32(videoSilenceTimeout / time.Millisecond)
 	// Covers several AAC frames (128 ms each at 8 kHz) after the first IDR.
 	firstAudioWait = time.Second
 )
@@ -238,9 +241,9 @@ func (publisher *videoPublisher) Push(accessUnit []byte, timestamp uint32) (h264
 		annexB = prependParameters(annexB, publisher.sps, publisher.pps)
 		if publisher.waitingIDR {
 			// Readers that connect later describe the new parameter sets.
-			publisher.media.Formats[0].(*format.H264).SafeSetParams(
-				append([]byte(nil), publisher.sps...), append([]byte(nil), publisher.pps...),
-			)
+			h264Format := publisher.media.Formats[0].(*format.H264)
+			h264Format.SPS = append([]byte(nil), publisher.sps...)
+			h264Format.PPS = append([]byte(nil), publisher.pps...)
 			publisher.stream.ReloadDesc()
 		}
 		publisher.waitingIDR = false

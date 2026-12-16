@@ -16,9 +16,13 @@ import (
 	"github.com/pion/rtp"
 )
 
-// rtspBadRequestDelay holds each 400 response (see OnResponse); a variable
-// for tests.
-var rtspBadRequestDelay = time.Second
+// The 400 and 404 responses wait (see OnResponse); variables for tests. The
+// 404 stays below the 4 s of the HA stream probe and the 10 s RTSP timeout of
+// Frigate's FFmpeg.
+var (
+	rtspBadRequestDelay = time.Second
+	rtspNotFoundDelay   = 3 * time.Second
+)
 
 // RTSPServer serves the bridge streams in RTSP over TCP, like an IP camera.
 // A camera session publishes each path; an unpublished path answers 404.
@@ -45,13 +49,15 @@ func (server *RTSPServer) authorized(conn *gortsplib.ServerConn, request *base.R
 	server.mu.RLock()
 	user, password, trustLoopback := server.user, server.password, server.trustLoopback
 	server.mu.RUnlock()
-	if user == "" {
-		return true
-	}
-	if address, ok := conn.NetConn().RemoteAddr().(*net.TCPAddr); ok && trustLoopback && address.IP.IsLoopback() {
+	if user == "" || (trustLoopback && loopbackReader(conn.NetConn().RemoteAddr())) {
 		return true
 	}
 	return conn.VerifyCredentials(request, user, password)
+}
+
+func loopbackReader(address net.Addr) bool {
+	tcp, ok := address.(*net.TCPAddr)
+	return ok && tcp.IP.IsLoopback()
 }
 
 // unauthorized asks for credentials, or closes a connection that gave wrong
@@ -224,14 +230,19 @@ func (server *RTSPServer) OnDecodeError(ctx *gortsplib.ServerHandlerOnDecodeErro
 	slog.Debug("RTSP backchannel decode error", "error", ctx.Error)
 }
 
-// OnResponse holds a 400 before it is sent, in the goroutine of its
-// connection only: gortsplib closes the connection after a 400, a protocol
-// error. go2rtc 1.10 sets up its backchannel twice in one session once
-// backchannel clients of its own came and went (fixed in go2rtc after
-// 1.10.0), then reconnects at once, forever: hundreds of times a second
-// without this delay, once a second with it.
+// OnResponse holds a 400 or a 404 before it is sent, in the goroutine of its
+// connection only, to slow down readers that retry at once. gortsplib closes
+// the connection after a 400, a protocol error. go2rtc 1.10 sets up its
+// backchannel twice in one session once backchannel clients of its own came
+// and went (fixed in go2rtc after 1.10.0), then reconnects at once, forever:
+// hundreds of times a second without the delay. While a camera reconnects,
+// its path answers 404, and Frigate restarts its failed recording FFmpeg
+// every second.
 func (server *RTSPServer) OnResponse(_ *gortsplib.ServerConn, response *base.Response) {
-	if response.StatusCode == base.StatusBadRequest {
+	switch response.StatusCode {
+	case base.StatusBadRequest:
 		time.Sleep(rtspBadRequestDelay)
+	case base.StatusNotFound:
+		time.Sleep(rtspNotFoundDelay)
 	}
 }

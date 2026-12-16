@@ -40,7 +40,7 @@ plus one year.
 |---|---:|---|
 | First publishable frame | 15 s | Close: video start impossible. |
 | After the first frame | 30 s | Close: video stream interrupted. |
-| SPS/PPS change | 15 s | Wait for the next IDR. |
+| SPS/PPS change | 30 s | Wait for the next IDR; none 30 s after the last published frame: close, video stream interrupted. |
 | Keyframes only (3 IDR without a P frame, over 2 s or more) | ~2.5 s | Same `Q3` sent again; after 2 resends without a P frame, close: video stream interrupted. |
 
 Detection covers video reception and publication, not audio. After congestion,
@@ -118,7 +118,8 @@ restart of the supervision. The last error is a sanitized diagnostic.
   mono 8 kHz.
 - PCM: published as 16-bit L16; the byte order is not established for all
   firmwares.
-- An invalid format disables audio without closing the video.
+- Invalid or unsupported audio, in the LIVE parameters or in the frames,
+  disables audio without closing the video.
 - No separate watchdog monitors audio silence.
 
 ## Netvue talkback
