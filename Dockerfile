@@ -14,6 +14,16 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH \
     -ldflags="-s -w -X github.com/mtx26/netvue-bridge/internal/manager.Version=${VERSION}" \
     -o /out/netvue-bridge ./cmd/netvue-bridge \
     && mkdir /out/data
+# Licence texts of what the binary holds: this project, Go's standard library
+# and each module compiled in.
+RUN mkdir -p /out/licenses/go && cp LICENSE /out/licenses/ \
+    && cp "$(go env GOROOT)/LICENSE" /out/licenses/go/ \
+    && GOOS=linux GOARCH=$TARGETARCH go list -deps \
+      -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' \
+      ./cmd/netvue-bridge > /tmp/modules \
+    && sort -u /tmp/modules | while read -r path dir; do \
+      mkdir -p "/out/licenses/$path" && cp -R "$dir"/LICENSE* "/out/licenses/$path/" || exit 1; \
+    done
 
 # Minimal static LGPL FFmpeg: the raw PCM -> AAC-LC/ADTS encode of the
 # microphone (internal/manager/opus_aac.go; Opus is decoded in Go), and the
@@ -54,7 +64,9 @@ FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad
 # A new volume on /data takes this owner: the saved cameras (NETVUE_CAMERAS_FILE).
 COPY --from=build --chown=10001:10001 /out/data /data
 COPY --from=ffmpeg /ffmpeg/ffmpeg /usr/local/bin/ffmpeg
+COPY --from=ffmpeg /ffmpeg/COPYING.LGPLv2.1 /ffmpeg/LICENSE.md /usr/share/licenses/ffmpeg/
 COPY --from=build /out/netvue-bridge /netvue-bridge
+COPY --from=build /out/licenses /usr/share/licenses/netvue-bridge
 LABEL org.opencontainers.image.source="https://github.com/mtx26/netvue-bridge"
 USER 10001:10001
 VOLUME /data

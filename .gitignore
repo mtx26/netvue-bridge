@@ -1,4 +1,4 @@
-# Les analyses restent privées ; le rapport de phase révisé est explicitement suivi.
+# Analyses stay private.
 input/
 captures/
 firmware/
@@ -15,3 +15,5 @@ __pycache__/
 decompiled/
 server/
 graphify-out/
+# Scratch analysis folders (camera images, logs): never committed.
+/tmp-*/

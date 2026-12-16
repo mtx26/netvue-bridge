@@ -196,17 +196,23 @@ stack without deploying is described in
 (bridge code changed → `revision` raised, integration's `BRIDGE_REVISION`
 equal; [script](../scripts/ci/bridge_revision.sh), also run
 locally by `.claude/skills/verify/check.sh` and, to raise the
-revision, by the `pre-commit` hook), `go` (test, race, vet,
-build, fuzz 10,000 executions per target, actionlint, `govulncheck`), `ha`
-(ruff + pytest, under HA 2026.11 and 2026.12), `build` + `integration`
-(binaries built once; RTSP/FFmpeg, backchannel/audio, E2E; no `SKIP`
-tolerated), `docker` (image built, started, `/api/v1/status`, rendering of the
-Portainer stack without deploying, on amd64 and arm64). `publish` happens
-only after all jobs succeed: on `main` (images `edge`, `sha-<commit>`)
-and on a `vX.Y.Z` tag (image `X.Y.Z`, `latest`, then a `release` job that creates
-the release that HA's Marketplace follows; see
-[Versions and verification](#versions-and-verification)). Never on a PR, no automatic
-deployment.
+revision, by the `pre-commit` hook), `go` (gofmt, test, race with
+Ubuntu's FFmpeg so that the RTSP, FFmpeg and E2E tests also run under the
+race detector, vet, build, fuzz 10,000 executions per target, actionlint,
+`govulncheck`), `ha` (ruff + pytest, under HA 2026.11 and 2026.12), `build` +
+`integration` (binaries built once; RTSP/FFmpeg, backchannel/audio, simulator,
+E2E; no `SKIP` tolerated), `docker` (on a native amd64 and arm64 runner: image
+built and started, AAC encode, `/api/v1/status`; Home Assistant OS app built
+from it and started as the Supervisor does, root-owned `/data`, healthy,
+bridge under its own user; rendering of the Portainer stack without
+deploying). On `main` and a `vX.Y.Z` tag, `docker` pushes each architecture's
+image by digest, untagged, then pulls and starts that exact image. `publish`
+happens only after all jobs succeed and rebuilds nothing: it tags the two
+tested digests, on `main` (`edge`, `sha-<commit>`) and on a `vX.Y.Z` tag
+(`X.Y.Z`, `latest`, then a `release` job that creates the release that HA's
+Marketplace follows; see
+[Versions and verification](#versions-and-verification)). No tag on a PR, no
+automatic deployment.
 
 On a PR, the `build`, `integration` and `docker` jobs are skipped only
 if all modified files are under `docs/` or `README.md`.
@@ -234,8 +240,9 @@ There are two channels:
 | **Stable** | Tag `vX.Y.Z` on a commit of `main`, equal to the manifest version | `X.Y.Z`, and `latest` if no higher version exists | `X.Y.Z` | GitHub release `vX.Y.Z`, created by CI after the image; the Marketplace offers it |
 | **Development** | Push to `main` | `edge`, `sha-<commit>` | `<commit>` | Default branch, if the Marketplace is set to it |
 
-A PR or a test failure publishes nothing. Neither does an invalid tag,
-and its CI run fails.
+A PR or a test failure publishes no tag: at most, on `main` or a version
+tag, untagged images that nothing references. An invalid tag publishes
+nothing, and its CI run fails.
 
 To **ship** a version:
 
@@ -287,6 +294,11 @@ Steps specific to a version, in addition to the
   added in its web page. RTSP and Frigate streams do not stop.
 - **0.25.0**: with several Frigate instances in HA, choose its own
   (repair **Choose the Frigate instance of Netvue Bridge**).
+- **1.1.0**: `deployment/go-stack.yaml` and `deployment/compose.yaml` rotate
+  the logs (three files of 10 MB per container). Portainer: replace the
+  stack's content with the current file (or copy its `x-logging` block and
+  its two `logging: *logging` lines); Compose: `git pull` before `up -d`
+  ([Update](./installation.md#update)).
 
 ## See also
 

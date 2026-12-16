@@ -15,9 +15,15 @@ Allow about fifteen minutes.
 - Free local ports on this machine: `8554` (bridge RTSP) and `8765` (bridge
   API), plus Frigate's if it is installed (see
   [Frigate](./frigate.md#starting-configuration)).
+- Cameras already set up with the Netvue app and connected to the LAN. The
+  app stays needed for Wi-Fi, settings and firmware; a camera never set up
+  with it has not been tested.
+- H.264 video: the bridge does not read H.265. If the Netvue app offers H.265
+  for a camera, keep H.264.
 
 No Netvue account or camera password is requested: the bridge uses the key
-that the camera announces on the LAN.
+that the camera announces on the LAN. The cameras keep their own connection
+to the Netvue cloud; cutting their Internet access has not been tested.
 
 ## 2. Deploy the bridge
 
@@ -41,6 +47,7 @@ Three ways, depending on the machine:
    | `NETVUE_SOURCE` | LAN IPv4 of this node (`ip -4 address` on the server), for example `192.168.1.10` |
    | `NETVUE_BRIDGE_IMAGE` | Optional: bridge tag or digest instead of `latest` |
    | `NETVUE_FRIGATE_IMAGE` | Optional: Frigate image; by default Frigate 0.18.4 pinned by its digest |
+   | `TZ` | Optional: time zone of the bridge's log timestamps, for example `Europe/Brussels`; UTC by default (also in `deployment/.env` with Compose) |
 
 3. **Deploy the stack**. No published port is needed.
 
@@ -49,18 +56,31 @@ The stack starts three services on this node, on the host network:
 | Service | Role |
 |---|---|
 | `netvue-bridge` | Go bridge: API `127.0.0.1:8765`, RTSP streams `127.0.0.1:8554` (0.5 CPU, 512 MB max) |
-| `frigate-init` | Writes Frigate's starting configuration once |
+| `frigate-init` | Writes Frigate's starting configuration once, then exits: `0/1` in Portainer is normal |
 | `frigate` | Detection and recording (see [Frigate](./frigate.md)) |
 
 ### Variant: the bridge alone (Docker Compose)
 
 Without Swarm or Frigate, [deployment/compose.yaml](../deployment/compose.yaml)
 starts the bridge alone, on an `amd64` server or an `arm64` device (same
-image):
+image). Clone the repository, copy `deployment/.env.example` to
+`deployment/.env` and set `NETVUE_SOURCE` in it (the host's LAN IPv4, for
+example `192.168.1.10`), then start the bridge:
 
 ```sh
-NETVUE_SOURCE=192.168.1.10 docker compose -f deployment/compose.yaml up -d
+git clone https://github.com/mtx26/netvue-bridge.git
+cd netvue-bridge
+cp deployment/.env.example deployment/.env   # then edit NETVUE_SOURCE
+docker compose -f deployment/compose.yaml up -d
 ```
+
+Run every later command (update, logs, backup) from this folder with
+`-f deployment/compose.yaml`: Compose then reads `deployment/.env`. The
+Compose project is called `deployment`, after the file's folder. Keep that
+name: under another one (`-p`), Compose would start a second bridge beside
+the first, which holds port 8554. Another Compose project started from a
+folder named `deployment` on the same machine shares the name; never use
+`--remove-orphans` there.
 
 In Portainer, the same file is deployed as a stack of a standalone Docker
 environment (**Stacks → Add stack**). The bridge is on the host network
@@ -153,22 +173,33 @@ with the BP2 blueprint of
 
 ## Update
 
-The bridge and the integration go together, at the same version `X.Y.Z`.
-**Update the integration first, then the bridge.** An integration newer than
-the bridge only reads it, with the repair **Netvue bridge outdated**, until
-the bridge is updated; the RTSP streams and Frigate do not stop. In the other
-order, an integration older than 0.24.0, Netvue Local included, silently
-removes from a 0.24.0 or later bridge the cameras added through its web
-page.
+The bridge and the integration go together, at the same version `X.Y.Z`,
+and can be updated in either order. An integration newer than the bridge
+only reads it, with the repair **Netvue bridge outdated**, until the bridge
+is updated; an integration from 0.24.0 on works with a newer bridge. The
+RTSP streams and Frigate do not stop. Only an integration older than 0.24.0,
+Netvue Local included, must be updated first: it silently removes from a
+0.24.0 or later bridge the cameras added through its web page.
 
 1. **Integration**: the Marketplace offers each published version; update,
    then restart Home Assistant.
 2. **Bridge**, depending on the installation:
    - **Portainer stack** (bridge and Frigate): `latest` does not update an
      already deployed stack. Update the stack with **Re-pull image**
-     enabled.
-   - **Bridge alone (Docker Compose)**:
-     `docker compose -f deployment/compose.yaml pull && docker compose -f deployment/compose.yaml up -d`.
+     enabled. This keeps the stack file pasted at installation: when
+     [deployment/go-stack.yaml](../deployment/go-stack.yaml) has changed
+     ([notes per version](./testing.md#version-notes)), and to get the
+     Frigate version it pins, open the stack's **Editor** instead, replace
+     its content with the current file, keep the variables, and update with
+     **Re-pull image**. Frigate keeps its configuration and recordings.
+   - **Bridge alone (Docker Compose)**, from the cloned folder:
+
+     ```sh
+     git pull
+     docker compose -f deployment/compose.yaml pull
+     docker compose -f deployment/compose.yaml up -d
+     ```
+
    - **HA OS app**: **Settings → Apps → Netvue Bridge → Update**, offered
      once the new version is published.
 
@@ -205,7 +236,8 @@ Docker secret to be backed up separately, outside Git.
 Backup (steps 1, 2 and 4) and restore (steps 1, 3 and 4) are done separately;
 in a stack, on the bridge's node (`NETVUE_NODE`), where the volume is.
 
-1. Stop the bridge: `docker compose stop`, or in a stack set the service to
+1. Stop the bridge: `docker compose -f deployment/compose.yaml stop` (from
+   the cloned folder), or in a stack set the service to
    0 (`docker service scale <stack>_netvue-bridge=0`), since Swarm would
    restart it otherwise.
 2. Archive the volume and check that the archive contains `cameras.json` (a
@@ -224,7 +256,8 @@ in a stack, on the bridge's node (`NETVUE_NODE`), where the volume is.
    docker run --rm -v "$volume:/data" -v "$PWD:/backup:ro" busybox tar -C /data -xpf /backup/netvue-bridge-data.tar
    ```
 
-4. Restart the bridge (`docker compose start`, or the service back to 1).
+4. Restart the bridge (`docker compose -f deployment/compose.yaml start`, or
+   the service back to 1).
 
 The restarted bridge finds its cameras, their names and the administrator
 again, with no duplicates, and saves its changes again

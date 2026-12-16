@@ -60,7 +60,7 @@ jobs:
         run: bash scripts/ci/bridge_revision.sh "$BASE_SHA"
 
   go:
-    name: Go (test, race, vet, build, fuzz)
+    name: Go (format, test, race with FFmpeg, vet, build, fuzz)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -71,8 +71,22 @@ jobs:
           cache: true
       - name: Lint GitHub Actions workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 .github/workflows/*.yml
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          [ -z "$unformatted" ] || { printf 'Not gofmt-formatted:\n%s\n' "$unformatted" >&2; exit 1; }
       - run: go test ./...
-      - run: go test -race ./...
+      # Installed after the plain run: the race run adds the RTSP, FFmpeg and
+      # E2E tests, which the integration job runs without the race detector.
+      - name: FFmpeg for the race run
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: go test -race, FFmpeg and E2E tests included
+        env:
+          NETVUE_REQUIRE_INTEGRATION: "1"
+          NETVUE_TEST_FFMPEG: /usr/bin/ffmpeg
+          NETVUE_TEST_FFMPEG_FULL: /usr/bin/ffmpeg
+          NETVUE_TEST_FFPROBE: /usr/bin/ffprobe
+        run: go test -race ./...
       - run: go vet ./...
       - run: go build ./...
       - name: Short fuzz of every Fuzz target
@@ -131,6 +145,7 @@ jobs:
           go build -trimpath -buildvcs=false -o bin/netvue-bridge ./cmd/netvue-bridge
           go test -c -o bin/netvue-manager.test ./internal/manager
           go test -c -o bin/netvue.test ./internal/netvue
+          go test -c -o bin/netvuetest.test ./internal/netvue/netvuetest
           go test -c -o bin/netvue-e2e.test ./tests/e2e
           go build -trimpath -buildvcs=false -o bin/netvue-sim ./tests/simulator/netvue-sim
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -162,7 +177,7 @@ jobs:
       - name: Go integration tests (no skips allowed)
         run: |
           set -euo pipefail
-          for bin in netvue-manager.test netvue.test netvue-e2e.test; do
+          for bin in netvue-manager.test netvue.test netvuetest.test netvue-e2e.test; do
             docker run --rm --network none \
               --mount "type=bind,source=$GITHUB_WORKSPACE/bin,target=/ci,readonly" \
               --env NETVUE_REQUIRE_INTEGRATION=1 \
@@ -236,34 +251,89 @@ jobs:
           fi
 
   docker:
-    name: Docker image (${{ matrix.runner }}) and Portainer stack
+    name: Docker image and HA OS app (${{ matrix.runner }}), Portainer stack
     needs: change_scope
     if: needs.change_scope.outputs.run_heavy == 'true'
     # Each architecture is built and started natively: a cross-compiled binary
-    # alone proves nothing about the image.
+    # alone proves nothing about the image. On main and version tags, the image
+    # is pushed by digest (untagged), then pulled and started: publish only
+    # tags these tested images.
     strategy:
       matrix:
         runner: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      PUBLISH: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+      IMAGE: ghcr.io/mtx26/netvue-bridge-go
+      LOCAL_IMAGE: netvue-bridge:ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Build, start and query /api/v1/status (not published)
+        with:
+          # image_tags.py reads the version tags and origin/main.
+          fetch-depth: 0
+
+      # Before the login: a tag off main, not semver or not the manifest's
+      # version publishes nothing.
+      - name: Version of a published build
+        id: tags
+        if: env.PUBLISH == 'true'
+        run: python3 scripts/ci/image_tags.py "$GITHUB_REF" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GitHub Container Registry
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io \
+            --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build the image (pushed by digest on main and version tags)
+        env:
+          VERSION: ${{ steps.tags.outputs.version || 'dev' }}
         run: |
           set -euo pipefail
-          image="netvue-bridge:ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          arch="$(dpkg --print-architecture)"
+          if [ "$PUBLISH" = true ]; then
+            output="type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true"
+          else
+            output="type=docker,name=$LOCAL_IMAGE"
+          fi
+          docker buildx create --name netvue-ci \
+            --driver-opt image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+          docker buildx build --builder netvue-ci \
+            --platform "linux/$arch" \
+            --file Dockerfile \
+            --build-arg "VERSION=$VERSION" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --metadata-file "$RUNNER_TEMP/build.json" \
+            --output "$output" .
+          if [ "$PUBLISH" = true ]; then
+            digest="$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/build.json")"
+            docker pull "$IMAGE@$digest"
+            docker tag "$IMAGE@$digest" "$LOCAL_IMAGE"
+            mkdir "$RUNNER_TEMP/digest"
+            printf '%s\n' "$digest" > "$RUNNER_TEMP/digest/$arch"
+          fi
+          [ "$(docker image inspect --format '{{.Architecture}}' "$LOCAL_IMAGE")" = "$arch" ]
+
+      - name: Start the image and query /api/v1/status
+        run: |
+          set -euo pipefail
           container="netvue-image-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
-
-          docker build --file Dockerfile --tag "$image" .
-          [ "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$(dpkg --print-architecture)" ]
           # The microphone's encoder runs on this architecture: ADTS sync word.
           head -c 16000 /dev/zero | docker run --rm -i --network none \
-            --entrypoint /usr/local/bin/ffmpeg "$image" -hide_banner -loglevel error \
+            --entrypoint /usr/local/bin/ffmpeg "$LOCAL_IMAGE" -hide_banner -loglevel error \
             -f s16le -ar 8000 -ac 1 -i pipe:0 -c:a aac -f adts pipe:1 > "$RUNNER_TEMP/tone.aac"
           od -An -tx1 -N2 "$RUNNER_TEMP/tone.aac" | grep -q 'ff f1'
           docker run --detach --name "$container" --network host \
-            "$image" serve --source 127.0.0.1 --listen 127.0.0.1:8765
+            "$LOCAL_IMAGE" serve --source 127.0.0.1 --listen 127.0.0.1:8765
 
           for ((attempt = 1; attempt <= 50; attempt++)); do
             if response="$(curl --fail --silent http://127.0.0.1:8765/api/v1/status)"; then
@@ -279,12 +349,51 @@ jobs:
           docker logs "$container"
           echo "Docker image did not serve its status API" >&2
           exit 1
+
+      - name: Build and start the Home Assistant OS app as the Supervisor does
+        run: |
+          set -euo pipefail
+          # The Supervisor builds the app FROM the image of its version, creates
+          # /data as root with options.json, and adds --init (scripts/ha-app-check.sh).
+          name="netvue-ha-app-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true; docker volume rm "$name" >/dev/null 2>&1 || true' EXIT
+          docker tag "$LOCAL_IMAGE" "$IMAGE:ci-app"
+          docker build --pull=false --build-arg BUILD_VERSION=ci-app --tag "$name" \
+            deployment/home-assistant-app/netvue_bridge
+          docker run --rm --volume "$name:/data" --entrypoint /bin/sh "$name" -c \
+            'chown 0:0 /data && echo "{\"source\": \"127.0.0.1\"}" > /data/options.json'
+          docker run --detach --init --name "$name" --network none \
+            --env NETVUE_CAMERAS_FILE=/data/cameras.json --volume "$name:/data" "$name"
+          for ((attempt = 1; attempt <= 60; attempt++)); do
+            state="$(docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$name")"
+            [ "$state" = "running healthy" ] && break
+            [ "${state%% *}" = running ] || break
+            sleep 0.5
+          done
+          if [ "$state" != "running healthy" ]; then
+            docker logs "$name"
+            echo "Home Assistant OS app: $state" >&2
+            exit 1
+          fi
+          # The bridge runs as its own user, not as root.
+          users="$(docker top "$name" -eo pid,uid,args | awk '$3 == "/netvue-bridge" && $4 == "serve" {print $2}')"
+          [ "$users" = 10001 ] || { echo "bridge user: $users" >&2; exit 1; }
+
       - name: Validate the Portainer stack (render only, no deployment)
         env:
           NETVUE_NODE: ci-runner
           NETVUE_SOURCE: 192.168.1.10
           NETVUE_BRIDGE_IMAGE: ghcr.io/mtx26/netvue-bridge-go:ci-test
         run: docker stack config --compose-file deployment/go-stack.yaml >/dev/null
+
+      - name: Hand the tested digest to publish
+        if: env.PUBLISH == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: digest-${{ runner.arch }}
+          path: ${{ runner.temp }}/digest/
+          retention-days: 1
+          if-no-files-found: error
 
   publish:
     name: Publish image (main or version tag)
@@ -300,11 +409,15 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Before the login: a tag off main, not semver or not the manifest's
-      # version publishes nothing.
       - name: Channel tags
         id: tags
         run: python3 scripts/ci/image_tags.py "$GITHUB_REF" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
 
       - name: Log in to GitHub Container Registry
         env:
@@ -313,35 +426,23 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io \
             --username "$GITHUB_ACTOR" --password-stdin
 
-      - name: Build and publish image
+      - name: Tag the images tested on each architecture
         env:
           IMAGE: ghcr.io/mtx26/netvue-bridge-go
-          VERSION: ${{ steps.tags.outputs.version }}
           TAGS: ${{ steps.tags.outputs.tags }}
         run: |
-          metadata_file="$(mktemp)"
-          trap 'rm -f "$metadata_file"' EXIT
-          tag_args=()
+          set -euo pipefail
+          tag_args=() sources=()
           for tag in $TAGS; do tag_args+=(--tag "$IMAGE:$tag"); done
-          # The default docker driver cannot build a multi-platform index.
-          docker buildx create --use --name netvue-publish \
-            --driver-opt image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
-          docker buildx build \
-            --platform linux/amd64,linux/arm64 \
-            --file Dockerfile \
-            --build-arg "VERSION=$VERSION" \
-            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --label "org.opencontainers.image.version=$VERSION" \
-            "${tag_args[@]}" \
-            --metadata-file "$metadata_file" \
-            --push .
+          for file in "$RUNNER_TEMP"/digests/*; do sources+=("$IMAGE@$(cat "$file")"); done
+          docker buildx imagetools create "${tag_args[@]}" "${sources[@]}"
 
-          digest="$(jq -er '."containerimage.digest"' "$metadata_file")"
+          first="$IMAGE:${TAGS%% *}"
           # The published index must hold both architectures.
-          platforms="$(docker buildx imagetools inspect --raw "$IMAGE@$digest" \
+          platforms="$(docker buildx imagetools inspect --raw "$first" \
             | jq -r '[.manifests[].platform | select(.os == "linux") | .architecture] | sort | join(",")')"
           [ "$platforms" = "amd64,arm64" ] || { echo "platforms: $platforms" >&2; exit 1; }
+          digest="$(docker buildx imagetools inspect "$first" | awk '$1 == "Digest:" {print $2; exit}')"
           echo "Published \`$IMAGE@$digest\` ($TAGS) from commit \`$GITHUB_SHA\`." \
             >> "$GITHUB_STEP_SUMMARY"
 

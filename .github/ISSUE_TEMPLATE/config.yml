@@ -1,0 +1,7 @@
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/mtx26/netvue-bridge/security/advisories/new
+    about: Report it privately, never in a public issue.
+  - name: Troubleshooting
+    url: https://github.com/mtx26/netvue-bridge/blob/main/docs/troubleshooting.md
+    about: Symptoms, causes and fixes.

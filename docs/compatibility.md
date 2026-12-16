@@ -31,7 +31,8 @@ bridge outage; **Simultaneous** = played at the same time as other players. An
 `isolated` cell proves neither real compatibility nor long-term stability.
 Reading the stream with FFmpeg does not mean the microphone or playback work.
 
-References: [rm] roadmap (deployment of 2026-12-08, real microphone of 2026-12-09), [77]
+References: [rm] roadmap (deployment of 2026-12-08, real microphone of 2026-12-09, web
+interface used by the owner on 2026-12-15), [77]
 phase 77 report, [53] issue #53; [R],
 [N], [E], [H] and [A] batches `rtsp`, `nvr`, `ecosystems`, `ha-frigate` and
 `architecture` of the phase 78 report (versions, commands, measurements); the
@@ -41,8 +42,8 @@ other references lead to the software's documentation.
 
 | Software | HD | SD | Audio | Microphone | Recording | Playback | Recovery | Simultaneous | Limits |
 |---|---|---|---|---|---|---|---|---|---|
-| Bridge 0.25, RTSP server | real [rm] | real [rm] | real [rm] | real [rm] | — | — | isolated [R] | real [rm] | Recovery in 3 s after an isolated outage, 27 to 29 s when outages follow each other within 5 min [R], rule changed since ([#60](https://github.com/mtx26/netvue-bridge/issues/60)); one camera session per stream, whatever the number of players [A] |
-| Bridge web interface (live MP4, Chromium) | partial [77] | partial [77] | not tested | — | — | — | not tested | isolated [A] | MP4 received, image not decoded (Chromium without H.264); Chrome and Safari not tested; 4 live views at most |
+| Bridge RTSP server | real [rm] | real [rm] | real [rm] | real [rm] | — | — | isolated [R] | real [rm] | Recovery in 3 s after an isolated outage, 27 to 29 s when outages follow each other within 5 min [R], rule changed since ([#60](https://github.com/mtx26/netvue-bridge/issues/60)); one camera session per stream, whatever the number of players [A] |
+| Bridge web interface (live MP4) | partial [77] | partial [77] | not tested | — | — | — | not tested | isolated [A] | Live view used by the owner on the real cameras on 2026-12-15 [rm] (browser and stream not recorded); in an isolated test, MP4 received but image not decoded (Chromium without H.264) [77]; 4 live views at most |
 
 Access and permissions, without a media column:
 

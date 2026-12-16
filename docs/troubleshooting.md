@@ -9,14 +9,14 @@ states quoted are those of the **Camera diagnosis** sensor (see
 | Log | Where |
 |---|---|
 | Bridge (Portainer stack) | Portainer → **Services → `netvue-bridge` → Logs**, or `docker service logs <stack>_netvue-bridge` on the node |
-| Bridge (Docker Compose) | `docker compose -f deployment/compose.yaml logs netvue-bridge`; state: `docker ps` (`healthy`) |
+| Bridge (Docker Compose) | `docker compose -f deployment/compose.yaml logs netvue-bridge`, from the cloned folder; state: `docker ps` (`healthy`) |
 | Bridge (Home Assistant OS) | **Settings → Apps → Netvue Bridge → Log** |
 | Home Assistant | **Settings → System → Logs**; filter on `netvue_bridge` |
 | Frigate | Portainer → **Services → `frigate` → Logs** |
 
 In each camera message of the bridge, the first attributes are the camera's
 current name, its address and its stream, for example
-`INFO Camera session will retry camera=Entrance host=192.168.1.20 stream=/netvue_… error=… delay=2s`.
+`WARN Camera session will retry camera=Entrance host=192.168.1.20 stream=/netvue_… error=… delay=2s`.
 A camera without a name shows its stream name. The stack and the Compose file
 keep at most three log files of 10 MB per container. Docker deletes a
 container's logs with the container: to read why a bridge stopped after Swarm
@@ -40,7 +40,7 @@ diagnostics file (secrets already masked).
 
 ## Symptoms
 
-### The integration shows "Netvue bridge unreachable" or the entry retries endlessly
+### The integration shows "Cannot reach the Netvue bridge" or the entry retries endlessly
 
 Diagnosis: **Netvue bridge unavailable**.
 
@@ -49,8 +49,7 @@ Diagnosis: **Netvue bridge unavailable**.
   read its log.
 - Check that HA and the bridge share the **host network** of the same node:
   HA calls `127.0.0.1:8765`.
-- The bridge does not start if port 8554 is taken (often the old MediaMTX,
-  see below).
+- The bridge does not start if port 8554 is taken (see below).
 
 HA automatically retries setting up the entry as long as the bridge does not
 answer. An API outage does not hide an RTSP stream that is still active.
@@ -80,9 +79,18 @@ answer. An API outage does not hide an RTSP stream that is still active.
 
 ### Port 8554 is taken / the bridge stops at startup
 
-The old `mediamtx` service from an earlier stack occupies the port. The
-bridge waits 30 s for it to be released, then fails. Remove the old services
-(see
+Another program listens on port 8554, the default RTSP port of Frigate's
+go2rtc, of a standalone go2rtc and of MediaMTX. The bridge waits 30 s for it
+to be released, then fails. Find the holder on the bridge's machine:
+
+```sh
+sudo ss -ltnp 'sport = :8554'
+```
+
+The bridge's RTSP port is fixed: move the other program's port instead, as
+the stack does for Frigate (`go2rtc: rtsp: listen: "127.0.0.1:8564"`, see
+[Frigate](./frigate.md#starting-configuration)). After an update from a stack
+older than 0.4.0, the holder is its old `mediamtx` service: remove it (see
 [Migrating from the old stack](./installation.md#migration-from-the-old-stack-before-040)).
 
 ### The bridge stops at startup with an unreadable data file
@@ -197,6 +205,18 @@ bridge status and in its log.
   otherwise HA only offers HLS.
 - Check that **Camera unavailable** is `off`.
 
+### No sound
+
+- The `_sd` substream has no sound: listen to the main stream
+  (`/<stream>`).
+- Players often start muted (browser autoplay), the bridge's web live view
+  too: unmute the player.
+- In Frigate, a camera added by Netvue Bridge has sound in live view only
+  after Frigate's next restart. WebRTC does not carry AAC: a go2rtc stream
+  added by hand needs a source that converts the sound to Opus
+  (`ffmpeg:<camera>#audio=opus`), like those Netvue Bridge adds
+  ([Frigate](./frigate.md#automatic-camera-addition)).
+
 ### No microphone button, or the microphone does not work
 
 - Enable **Settings → System → Labs → Two-way audio** (HA 2026.11 or later).
@@ -235,11 +255,26 @@ described. Set `tracked_object_end: true` (configuration recommended in
 [Frigate](./frigate-ai.md)) and let BP2 wait for the description
 (`wait_for_ai`).
 
+### Diagnosis "Invalid camera data"
+
+The camera sent data that the bridge could not read (Netvue protocol or
+H.264 video): probably a model or a setting that the bridge does not
+support. The bridge reads H.264 only: if the Netvue app offers H.265 for this
+camera, switch it back to H.264. Otherwise, report it with the bridge log
+([report a problem](#report-a-problem)).
+
 ### Frigate restarts in a loop
 
 Check that it finds its configuration (`frigate-init` must have written it)
 and that no other service occupies 5005, 1984, 8564, 8971 or 8555. Raise the
 memory limit (4 GB) if several cameras saturate it.
+
+## Report a problem
+
+Open an [issue](https://github.com/mtx26/netvue-bridge/issues/new/choose)
+with the versions, the installation path, the camera model and the masked
+log or HA diagnostics file. A security flaw is reported privately: see
+[SECURITY.md](../SECURITY.md).
 
 ## See also
 

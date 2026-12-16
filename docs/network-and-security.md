@@ -95,8 +95,8 @@ or API access:
 
 - HD: `rtsp://netvue:<password>@<bridge IPv4>:8554/<stream name>`;
 - SD: the same path followed by `_sd` (the stream name appears in the
-  camera's diagnostics and in the bridge's web interface, which copies these
-  URLs).
+  bridge's web interface, which copies these URLs, and in
+  `GET /api/v1/status`).
 
 The password is the first 32 hexadecimal characters of
 `HMAC-SHA256(token, "netvue-bridge rtsp")`. Compute it from the token file:
@@ -161,8 +161,11 @@ behind a TLS proxy. Account protections: [Go bridge](./bridge.md#web-interface).
 
 ## Cameras and container
 
-- The observed Netvue protocol is not encrypted: the local key sent at login
-  can be seen on the LAN. Use a trusted network.
+- A camera gives its local key to any device on its network that sends a
+  discovery request (UDP 36868); with it, that device can watch the camera
+  and use its speaker without the bridge, whose token protects only the
+  bridge. The protocol is not encrypted: keep the cameras on a trusted or
+  isolated network.
 - The bridge logs neither camera key, nor token, nor raw data; it logs the
   cameras' display names, IPv4 addresses and stream names.
 - The bridge's container runs unprivileged (`cap_drop: ALL`), with a
