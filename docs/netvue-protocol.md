@@ -206,9 +206,14 @@ guarantee compatibility with Vigil models.
   the A/V selection. It publishes AAC/ADTS and 16-bit PCM over RTP with the
   audio clock derived from the video time origin. The ACK does not say whether
   the audio will be AAC or PCM: when audio is selected, the bridge waits for
-  the first audio frame, at most 1 s, before publishing, so that the first RTSP
+  the first audio frame, at most 1 s after the first IDR (IDRs received
+  meanwhile are dropped), before publishing, so that the first RTSP
   description already contains the audio (Go choice: otherwise the publication
-  restarted, disconnecting go2rtc and Frigate, on every connection). The
+  restarted, disconnecting go2rtc and Frigate, on every connection). Up to
+  1.1.1 the wait started at the LIVE ACK; **real** (December 2026): on a weak
+  Wi-Fi camera the first IDR came more than 1 s after the ACK, its audio a few
+  milliseconds behind, and about one connection in two restarted the
+  publication. The
   standard Android player also uses 16-bit PCM regardless of `samplesize`; the
   PCM byte order on this camera remains unverified. The application's PCMU
   decoder is not implemented by the bridge.

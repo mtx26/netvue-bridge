@@ -480,6 +480,31 @@ func TestPublisherWaitsForSelectedAudioBeforeTheFirstDescription(t *testing.T) {
 	}
 }
 
+// As in production on weak Wi-Fi: the first IDR comes more than firstAudioWait
+// after the LIVE acknowledgement, its audio right behind it.
+func TestPublisherWaitsForAudioAfterALateFirstIDR(t *testing.T) {
+	server, _ := startTestRTSPServer(t)
+	publisher := newVideoPublisher(RTSPOutput{Server: server, Path: "/late-idr"})
+	t.Cleanup(publisher.Close)
+	parameters := &audioParameters{sampleRate: 8000, sampleSize: 1, channels: 1}
+	audio := netvuetest.SilentADTS(8000, 1, 2)
+	publisher.ExpectAudio()
+	time.Sleep(firstAudioWait + 100*time.Millisecond)
+	for i, frame := range audio {
+		timestamp := uint32(i * 1000)
+		if _, err := publisher.Push(testIDR, timestamp); err != nil {
+			t.Fatal(err)
+		}
+		if err := publisher.PushAudio(audioFrame{timestamp: timestamp + 5, payload: frame}, parameters); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if publisher.Generation() != 1 || publisher.audioMedia == nil {
+		t.Fatalf("publication with audio once: generation=%d audio=%v",
+			publisher.Generation(), publisher.audioMedia != nil)
+	}
+}
+
 func TestPublisherStartsWithoutSelectedAudioThatNeverComes(t *testing.T) {
 	server, _ := startTestRTSPServer(t)
 	publisher := newVideoPublisher(RTSPOutput{Server: server, Path: "/missing-audio"})

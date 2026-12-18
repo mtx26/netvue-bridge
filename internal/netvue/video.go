@@ -84,6 +84,7 @@ type videoPublisher struct {
 	sps                 []byte
 	pps                 []byte
 	clock               timestampClock
+	audioExpected       bool
 	audioDeadline       time.Time
 	started             bool
 	waitingIDR          bool
@@ -220,9 +221,16 @@ func (publisher *videoPublisher) Push(accessUnit []byte, timestamp uint32) (h264
 			return info, nil
 		}
 		// A first description without the selected audio would be replaced,
-		// dropping go2rtc and Frigate, as soon as the audio arrives.
-		if publisher.audioTrack == nil && time.Now().Before(publisher.audioDeadline) {
-			return info, nil
+		// dropping go2rtc and Frigate, as soon as the audio arrives. The wait
+		// starts at the first IDR: on weak Wi-Fi it can come more than
+		// firstAudioWait after the LIVE acknowledgement, its audio right behind.
+		if publisher.audioExpected && publisher.audioTrack == nil {
+			if publisher.audioDeadline.IsZero() {
+				publisher.audioDeadline = time.Now().Add(firstAudioWait)
+			}
+			if time.Now().Before(publisher.audioDeadline) {
+				return info, nil
+			}
 		}
 		if len(publisher.sps) == 0 || len(publisher.pps) == 0 {
 			return info, withReason("IDR arrived before SPS/PPS", fmt.Errorf("%w: IDR arrived before SPS/PPS", ErrVideoNotReady))
@@ -265,10 +273,10 @@ func (publisher *videoPublisher) Push(accessUnit []byte, timestamp uint32) (h264
 	return info, nil
 }
 
-// ExpectAudio delays the publication, up to firstAudioWait, until the first
-// audio frame gives its format.
+// ExpectAudio delays the publication, up to firstAudioWait after the first IDR,
+// until the first audio frame gives its format.
 func (publisher *videoPublisher) ExpectAudio() {
-	publisher.audioDeadline = time.Now().Add(firstAudioWait)
+	publisher.audioExpected = true
 }
 
 func (publisher *videoPublisher) PushAudio(frame audioFrame, parameters *audioParameters) error {
@@ -280,9 +288,13 @@ func (publisher *videoPublisher) PushAudio(frame audioFrame, parameters *audioPa
 		if err := candidate.setFormat(); err != nil {
 			return atStage("audio", err)
 		}
+		reason := "audio format changed"
+		if publisher.audioTrack == nil {
+			reason = "audio arrived after a video-only start"
+		}
 		publisher.audioTrack = &candidate
 		if publisher.started {
-			publisher.output.logger().Info("Netvue RTSP publication restarting", "reason", "audio format changed")
+			publisher.output.logger().Info("Netvue RTSP publication restarting", "reason", reason)
 			publisher.stop()
 		}
 		return nil
