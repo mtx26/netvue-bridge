@@ -8,7 +8,9 @@ import logging
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed, ConfigEntryNotReady, HomeAssistantError,
+)
 from homeassistant.helpers import config_validation as cv
 
 from .bridge_api import BridgeError, async_delete_camera, async_get_status
@@ -50,6 +52,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     try:
         await async_get_status(hass)
     except BridgeError as exc:
+        if exc.status == 401:
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN, translation_key="token_refused") from exc
         raise ConfigEntryNotReady(
             translation_domain=DOMAIN, translation_key="bridge_unavailable",
             translation_placeholders={"error": str(exc)},

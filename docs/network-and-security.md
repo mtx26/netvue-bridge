@@ -76,9 +76,10 @@ exempt from credentials.
    cameras; the old one keeps its own.
 
 HA then reads the streams on `rtsp://<bridge host>:8554`, with the
-credentials derived from the token, which it computes by itself. A 401 from
-the bridge (token changed) appears as an unreachable bridge: enter the token
-again with **Reconfigure**.
+credentials derived from the token, which it computes by itself. When the
+bridge refuses the token (401: token changed on the bridge), HA asks for the
+new one (**Authentication expired for Netvue Bridge**, under Settings →
+Devices & services), then reloads the entry with its cameras.
 
 Frigate receives the cameras with the same address as HA
 ([automatic addition](./frigate.md#automatic-camera-addition)). With a

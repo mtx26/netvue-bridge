@@ -9,6 +9,7 @@ from typing import NamedTuple
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
@@ -349,6 +350,10 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         try:
             status = await async_get_status(self.hass)
         except BridgeError as exc:
+            if exc.status == 401:
+                # Home Assistant asks for the new token (reauthentication).
+                raise ConfigEntryAuthFailed(
+                    translation_domain=DOMAIN, translation_key="token_refused") from exc
             errors = dict.fromkeys(self.cameras, str(exc))
             if self._bridge_error is None:
                 _LOGGER.warning("Netvue bridge unavailable: %s", exc)

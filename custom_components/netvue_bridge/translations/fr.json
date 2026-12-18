@@ -60,16 +60,27 @@
       "migrate": {
         "title": "Migrer Netvue Local",
         "description": "Netvue Local est installé avec {cameras} caméra(s). Netvue Bridge le remplace définitivement : l'entrée, les caméras, les appareils, les identifiants d'entités, et les noms sont repris ; automatisations et tableaux de bord continuent de fonctionner. Une copie de l'ancienne entrée est gardée dans `.storage/netvue_bridge.migration` ; faites d'abord une sauvegarde de Home Assistant. Aucun retour vers Netvue Local n'est possible. Si la migration s'arrête en route, Netvue Bridge la reprend à son prochain démarrage."
+      },
+      "reauth_confirm": {
+        "title": "Jeton du pont Netvue",
+        "description": "Le pont Netvue refuse le jeton d'API enregistré dans Home Assistant : il a été changé sur le pont, ou le pont en exige un désormais. Saisissez le nouveau jeton du pont ; les caméras restent telles quelles.",
+        "data": {
+          "api_token": "Jeton d'API du pont"
+        },
+        "data_description": {
+          "api_token": "Contenu du fichier de jeton du pont (NETVUE_API_TOKEN_FILE). Enregistré dans Home Assistant, jamais affiché."
+        }
       }
     },
     "error": {
       "cannot_connect": "Pont Netvue injoignable (par défaut 127.0.0.1:8765 sur cette machine). Vérifiez que son service tourne et, pour un pont sur une autre machine, son URL dans Connexion.",
-      "invalid_auth": "Le pont refuse le jeton d'API : copiez le contenu de son fichier de jeton dans Connexion.",
+      "invalid_auth": "Le pont refuse le jeton d'API : saisissez le contenu de son fichier de jeton (NETVUE_API_TOKEN_FILE).",
       "invalid_connection": "Saisissez l'URL du pont sous la forme http://hôte:port ou https://hôte:port, sans chemin ; le jeton d'API ne prend que des caractères imprimables."
     },
     "abort": {
       "single_instance_allowed": "Netvue Bridge est déjà configuré. Ajoutez les caméras depuis sa page.",
       "reconfigure_successful": "La reconfiguration a réussi",
+      "reauth_successful": "Le nouveau jeton est enregistré ; Netvue Bridge se recharge avec ses caméras.",
       "migration_done": "Netvue Local est déjà migré.",
       "migration_too_old": "Cette entrée Netvue Local est antérieure à 0.6 : mettez d'abord Netvue Local à jour en 0.21.0, puis ajoutez Netvue Bridge."
     }
@@ -189,6 +200,9 @@
   "exceptions": {
     "bridge_unavailable": {
       "message": "Pont Netvue indisponible : {error}"
+    },
+    "token_refused": {
+      "message": "Le pont Netvue refuse le jeton d'API : saisissez son nouveau jeton dans Paramètres → Appareils et services, Netvue Bridge."
     },
     "restart_failed": {
       "message": "Impossible de relancer la session du pont pour la caméra : {error}"

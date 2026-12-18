@@ -169,6 +169,31 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=self.add_suggested_values_to_schema(_SCHEMA, suggested),
         )
 
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The bridge refused the token: ask for its new one, for the same bridge."""
+        entry = self._get_reauth_entry()
+        errors = {}
+        if user_input is not None:
+            data, error = await _async_check_input(self.hass, {CONNECTION: {
+                CONF_URL: entry.data.get(CONF_URL, ""),
+                CONF_API_TOKEN: user_input.get(CONF_API_TOKEN, "")}}, entry.data)
+            if not error:
+                updated = {key: value for key, value in entry.data.items()
+                           if key != CONF_API_TOKEN}
+                if CONF_API_TOKEN in data:
+                    updated[CONF_API_TOKEN] = data[CONF_API_TOKEN]
+                return self.async_update_reload_and_abort(entry, data=updated)
+            errors["base"] = error
+        return self.async_show_form(
+            step_id="reauth_confirm", errors=errors,
+            data_schema=vol.Schema({vol.Required(CONF_API_TOKEN): _PASSWORD}),
+        )
+
 
 _QUALITY = SelectSelector(SelectSelectorConfig(
     options=[QUALITY_HD, QUALITY_SD], translation_key=CONF_QUALITY,

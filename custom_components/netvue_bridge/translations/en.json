@@ -60,16 +60,27 @@
       "migrate": {
         "title": "Migrate Netvue Local",
         "description": "Netvue Local is installed with {cameras} camera(s). Netvue Bridge replaces it for good: the entry, cameras, devices, entity ids, and names move over; automations and dashboards keep working. A copy of the old entry is kept in `.storage/netvue_bridge.migration`; make a Home Assistant backup first. There is no way back to Netvue Local. If the migration stops on the way, Netvue Bridge resumes it at its next start."
+      },
+      "reauth_confirm": {
+        "title": "Netvue bridge token",
+        "description": "The Netvue bridge refused the API token stored in Home Assistant: it was changed on the bridge, or the bridge now requires one. Enter the bridge's new token; the cameras stay as they are.",
+        "data": {
+          "api_token": "Bridge API token"
+        },
+        "data_description": {
+          "api_token": "Content of the bridge's token file (NETVUE_API_TOKEN_FILE). Stored in Home Assistant, never shown."
+        }
       }
     },
     "error": {
       "cannot_connect": "Cannot reach the Netvue bridge (by default 127.0.0.1:8765 on this host). Check that its service is running and, for a bridge on another host, its URL under Connection.",
-      "invalid_auth": "The bridge refused the API token: copy the content of its token file under Connection.",
+      "invalid_auth": "The bridge refused the API token: enter the content of its token file (NETVUE_API_TOKEN_FILE).",
       "invalid_connection": "Enter the bridge URL as http://host:port or https://host:port, without a path; the API token takes printable characters only."
     },
     "abort": {
       "single_instance_allowed": "Netvue Bridge is already configured. Add cameras from its page.",
       "reconfigure_successful": "Reconfiguration was successful",
+      "reauth_successful": "The new token is saved; Netvue Bridge reloads with its cameras.",
       "migration_done": "Netvue Local is already migrated.",
       "migration_too_old": "This Netvue Local entry predates 0.6: update Netvue Local to 0.21.0 first, then add Netvue Bridge."
     }
@@ -189,6 +200,9 @@
   "exceptions": {
     "bridge_unavailable": {
       "message": "Netvue bridge unavailable: {error}"
+    },
+    "token_refused": {
+      "message": "The Netvue bridge refused the API token: enter its new token under Settings → Devices & services, Netvue Bridge."
     },
     "restart_failed": {
       "message": "Unable to restart the camera's bridge session: {error}"
