@@ -74,13 +74,12 @@
     },
     "error": {
       "cannot_connect": "Pont Netvue injoignable (par défaut 127.0.0.1:8765 sur cette machine). Vérifiez que son service tourne et, pour un pont sur une autre machine, son URL dans Connexion.",
-      "invalid_auth": "Le pont refuse le jeton d'API : saisissez le contenu de son fichier de jeton (NETVUE_API_TOKEN_FILE).",
+      "invalid_auth": "Le pont refuse le jeton d'API : saisissez le contenu de son fichier de jeton (NETVUE_API_TOKEN_FILE), dans Connexion lors d'un ajout ou d'une reconfiguration.",
       "invalid_connection": "Saisissez l'URL du pont sous la forme http://hôte:port ou https://hôte:port, sans chemin ; le jeton d'API ne prend que des caractères imprimables."
     },
     "abort": {
       "single_instance_allowed": "Netvue Bridge est déjà configuré. Ajoutez les caméras depuis sa page.",
       "reconfigure_successful": "La reconfiguration a réussi",
-      "reauth_successful": "Le nouveau jeton est enregistré ; Netvue Bridge se recharge avec ses caméras.",
       "migration_done": "Netvue Local est déjà migré.",
       "migration_too_old": "Cette entrée Netvue Local est antérieure à 0.6 : mettez d'abord Netvue Local à jour en 0.21.0, puis ajoutez Netvue Bridge."
     }

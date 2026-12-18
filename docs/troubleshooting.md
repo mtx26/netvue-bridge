@@ -59,7 +59,9 @@ answer. An API outage does not hide an RTSP stream that is still active.
 - **API, 401**: the bridge has a token (`NETVUE_API_TOKEN_FILE`) and the
   request does not carry it, or not the right one. HA asks for the new token
   by itself (**Authentication expired for Netvue Bridge**, under Settings →
-  Devices & services); the cameras stay. In the web interface, log in again.
+  Devices & services); the cameras stay. A remote Frigate keeps the old RTSP
+  password ([network and security](./network-and-security.md#players-and-recorders-on-another-machine)).
+  In the web interface, log in again.
 - **API, 421**: the bridge has no token and the request does not target
   `127.0.0.1`, `localhost` or `[::1]`. Use one of these addresses, or give
   the bridge a token to open it to the network.

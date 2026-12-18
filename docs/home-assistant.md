@@ -259,6 +259,10 @@ Adapt the `entity_id` values to those shown on the camera's page.
 In **Settings → System → Repairs**, only what requires an action; each repair
 disappears on its own once the problem is fixed:
 
+- **Authentication expired for Netvue Bridge**: the bridge refused the
+  stored API token (changed on the bridge). Open it and enter the bridge's
+  new token; the cameras stay. Meanwhile the diagnosis shows the bridge
+  unavailable, and a stream the bridge still serves stays visible.
 - **Netvue bridge outdated**: the bridge is older than the integration.
   Update the bridge: Portainer stack, Docker Compose or HA OS app
   (see [Installation](./installation.md#update)).

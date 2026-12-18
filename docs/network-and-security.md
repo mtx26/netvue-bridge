@@ -113,7 +113,10 @@ The bridge accepts Basic and Digest authentication. This password:
   speak through the camera's speaker. A player that does not request the
   backchannel does not take the microphone;
 - is shared by all remote players: to revoke it, change the bridge's token,
-  then enter it again in Home Assistant;
+  then enter it again in Home Assistant (it asks for it) and in each remote
+  player. Frigate included: Netvue Bridge gives Frigate a camera's URLs only
+  once, so replace the password in its camera and go2rtc paths with the one
+  computed above;
 - may appear in the URL shown by FFmpeg's debug log in HA.
 
 Only hand it to trusted players.

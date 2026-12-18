@@ -6,7 +6,7 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.config_entries import (
-    ConfigEntry, ConfigFlow, ConfigFlowResult, ConfigSubentryFlow,
+    ConfigEntry, ConfigEntryState, ConfigFlow, ConfigFlowResult, ConfigSubentryFlow,
     SubentryFlowResult,
 )
 from homeassistant.const import CONF_NAME
@@ -160,9 +160,9 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
                         self.hass, entry.data).url:
                     # Another bridge: it gets the cameras (see NetvueCoordinator); the
                     # previous one keeps its own.
-                    return self.async_update_reload_and_abort(entry, data=data)
+                    return self._async_save(entry, data)
                 # The same bridge: still followed (CONF_BRIDGE_ID).
-                return self.async_update_and_abort(entry, data={**entry.data, **data})
+                return self._async_save(entry, {**entry.data, **data})
             errors["base"] = error
         return self.async_show_form(
             step_id="reconfigure", errors=errors,
@@ -187,12 +187,20 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
                            if key != CONF_API_TOKEN}
                 if CONF_API_TOKEN in data:
                     updated[CONF_API_TOKEN] = data[CONF_API_TOKEN]
-                return self.async_update_reload_and_abort(entry, data=updated)
+                return self._async_save(entry, updated)
             errors["base"] = error
         return self.async_show_form(
             step_id="reauth_confirm", errors=errors,
             data_schema=vol.Schema({vol.Required(CONF_API_TOKEN): _PASSWORD}),
         )
+
+    def _async_save(self, entry: ConfigEntry, data: Mapping[str, Any]) -> ConfigFlowResult:
+        """Save the entry data. A loaded entry reloads through its update listener
+        when the connection changes; one that failed to load (refused token,
+        unreachable bridge) is loaded again."""
+        if entry.state is ConfigEntryState.LOADED:
+            return self.async_update_and_abort(entry, data=data)
+        return self.async_update_reload_and_abort(entry, data=data)
 
 
 _QUALITY = SelectSelector(SelectSelectorConfig(

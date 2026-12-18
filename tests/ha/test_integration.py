@@ -140,34 +140,40 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual(list(remote.cameras), [HOST])
         self.assertEqual(self.bridge.requests, [])
 
-    async def test_a_refused_token_starts_reauthentication(self):
-        remote = await self._remote_bridge()
+    async def _remote_entry(self, remote: FakeBridge) -> Camera:
+        """The bridge entry on `remote`, with one camera."""
         flow = self.hass.config_entries.flow
         result = await flow.async_init(DOMAIN, context={"source": "user"})
         await flow.async_configure(result["flow_id"], {
             "connection": {"url": remote.url, "api_token": REMOTE_TOKEN}})
         await self.hass.async_block_till_done()
-        cam = await self.create_entry()
+        return await self.create_entry()
+
+    def _reauth_flows(self) -> list:
+        return [progress for progress in self.hass.config_entries.flow.async_progress_by_handler(
+            DOMAIN) if progress["context"]["source"] == "reauth"]
+
+    def _reauth_issue(self, entry):
+        return ir.async_get(self.hass).async_get_issue(
+            "homeassistant", f"config_entry_reauth_{DOMAIN}_{entry.entry_id}")
+
+    async def test_a_refused_token_starts_reauthentication(self):
+        remote = await self._remote_bridge()
+        cam = await self._remote_entry(remote)
         entry, before = cam.entry, self.entity_id(cam, "camera")
+        flow = self.hass.config_entries.flow
 
-        def reauth_flows():
-            return [progress for progress in flow.async_progress_by_handler(DOMAIN)
-                    if progress["context"]["source"] == "reauth"]
-
-        # The token changed on the bridge: the next update asks for the new one.
+        # The token changed on the bridge: the next update asks for the new one,
+        # once, and a stream still served stays visible meanwhile.
         remote.api_token = new_token = "fedcba9876543210-token"
         await self.refresh()
-        self.assertEqual(len(reauth_flows()), 1)
-        self.assertEqual(self.state(cam, "camera").state, "unavailable")
-        # Also at the next start, without a second request.
-        await self.hass.config_entries.async_reload(entry.entry_id)
-        await self.hass.async_block_till_done()
-        self.assertEqual(entry.state, ConfigEntryState.SETUP_ERROR)
-        self.assertEqual(len(reauth_flows()), 1)
-        self.assertTrue(all((await _translated(
-            self.hass, "exceptions", "token_refused.message")).values()))
+        await self.refresh()
+        self.assertEqual(len(self._reauth_flows()), 1)
+        self.assertIsNotNone(self._reauth_issue(entry))
+        self.assertNotEqual(self.state(cam, "camera").state, "unavailable")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "bridge_unavailable")
 
-        flow_id = reauth_flows()[0]["flow_id"]
+        flow_id = self._reauth_flows()[0]["flow_id"]
         result = await flow.async_configure(flow_id)
         self.assertEqual((result["type"], result["step_id"]), ("form", "reauth_confirm"))
         self.assertEqual([field["name"] for field in _fields(result)], ["api_token"])
@@ -181,20 +187,62 @@ class BridgeFlowTests(HassTestCase):
             with self.subTest(token=token):
                 result = await flow.async_configure(flow_id, {"api_token": token})
                 self.assertEqual(result["errors"], {"base": error})
-        result = await flow.async_configure(flow_id, {"api_token": f" {new_token} "})
-        await self.hass.async_block_till_done(wait_background_tasks=True)
+        remote.status_override = 503
+        result = await flow.async_configure(flow_id, {"api_token": new_token})
+        self.assertEqual(result["errors"], {"base": "cannot_connect"})
+        remote.status_override = None
+
+        # Reloaded once, on the same bridge, with its cameras and entities.
+        with patch.object(integration, "async_setup_entry",
+                          wraps=integration.async_setup_entry) as setup:
+            result = await flow.async_configure(flow_id, {"api_token": f" {new_token} "})
+            await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual((result["type"], result["reason"]), ("abort", "reauth_successful"))
-        self.assertTrue(all((await _translated(
-            self.hass, "config", "abort.reauth_successful")).values()))
-        # Reloaded on the same bridge, with its cameras and entities.
-        self.assertEqual(entry.data["api_token"], new_token)
-        self.assertEqual((entry.data["url"], entry.data["bridge_id"]), (remote.url, "bridge-2"))
+        self.assertEqual(setup.call_count, 1)
+        self.assertEqual(dict(entry.data), {"url": remote.url, "api_token": new_token,
+                                            "bridge_id": "bridge-2", "frigate_entry": ""})
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         self.assertEqual(list(entry.subentries), [cam.id])
         self.assertEqual(self.entity_id(cam, "camera"), before)
         self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
         self.assertEqual(list(remote.cameras), [HOST])
-        self.assertEqual(reauth_flows(), [])
+        self.assertEqual(self._reauth_flows(), [])
+        self.assertIsNone(self._reauth_issue(entry))
+
+    async def test_a_token_refused_at_start_waits_for_the_new_one(self):
+        remote = await self._remote_bridge()
+        cam = await self._remote_entry(remote)
+        entry, before = cam.entry, self.entity_id(cam, "camera")
+        flow = self.hass.config_entries.flow
+        remote.api_token = new_token = "fedcba9876543210-token"
+        await self.hass.config_entries.async_reload(entry.entry_id)
+        await self.hass.async_block_till_done()
+        self.assertEqual(entry.state, ConfigEntryState.SETUP_ERROR)
+        self.assertEqual(len(self._reauth_flows()), 1)
+        self.assertTrue(all((await _translated(
+            self.hass, "exceptions", "token_refused.message")).values()))
+        # Reauthentication, as Home Assistant offers it, loads the entry.
+        result = await flow.async_configure(self._reauth_flows()[0]["flow_id"],
+                                            {"api_token": new_token})
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(result["reason"], "reauth_successful")
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(self.entity_id(cam, "camera"), before)
+        # So does Reconfigure with the same URL and the new token.
+        remote.api_token = newer_token = "0f1e2d3c4b5a6978-token"
+        await self.hass.config_entries.async_reload(entry.entry_id)
+        await self.hass.async_block_till_done()
+        self.assertEqual(entry.state, ConfigEntryState.SETUP_ERROR)
+        result = await flow.async_init(
+            DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
+        result = await flow.async_configure(result["flow_id"], {
+            "connection": {"url": remote.url, "api_token": newer_token}})
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(result["reason"], "reconfigure_successful")
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(entry.data["api_token"], newer_token)
+        self.assertEqual(list(entry.subentries), [cam.id])
+        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
 
     async def test_another_bridge_gets_the_cameras_and_nothing_is_removed(self):
         entry = await self.setup_bridge()
