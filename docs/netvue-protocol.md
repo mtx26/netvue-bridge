@@ -210,10 +210,11 @@ guarantee compatibility with Vigil models.
   meanwhile are dropped), before publishing, so that the first RTSP
   description already contains the audio (Go choice: otherwise the publication
   restarted, disconnecting go2rtc and Frigate, on every connection). Up to
-  1.1.1 the wait started at the LIVE ACK; **real** (December 2026): on a weak
-  Wi-Fi camera the first IDR came more than 1 s after the ACK, its audio a few
-  milliseconds behind, and about one connection in two restarted the
-  publication. The
+  1.1.1 the wait started at the LIVE ACK. **Real** (production logs, December
+  2026): on a weak Wi-Fi camera, 85 of 168 publications restarted, 72 of them
+  within 5 ms of the publication. Inferred from the code (the ACK time is not
+  logged): the IDR that started them came after the 1 s window, before any
+  audio. The
   standard Android player also uses 16-bit PCM regardless of `samplesize`; the
   PCM byte order on this camera remains unverified. The application's PCMU
   decoder is not implemented by the bridge.

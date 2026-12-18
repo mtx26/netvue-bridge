@@ -510,8 +510,12 @@ func TestPublisherStartsWithoutSelectedAudioThatNeverComes(t *testing.T) {
 	publisher := newVideoPublisher(RTSPOutput{Server: server, Path: "/missing-audio"})
 	t.Cleanup(publisher.Close)
 	publisher.ExpectAudio()
-	publisher.audioDeadline = time.Now().Add(-time.Millisecond)
-	if _, err := publisher.Push(testIDR, 0); err != nil || publisher.Generation() != 1 || publisher.audioMedia != nil {
+	// The first IDR starts the wait.
+	if _, err := publisher.Push(testIDR, 0); err != nil || publisher.Generation() != 0 || publisher.audioDeadline.IsZero() {
+		t.Fatalf("first IDR during the audio wait: generation=%d err=%v", publisher.Generation(), err)
+	}
+	publisher.audioDeadline = publisher.audioDeadline.Add(-firstAudioWait - time.Millisecond)
+	if _, err := publisher.Push(testIDR, 40); err != nil || publisher.Generation() != 1 || publisher.audioMedia != nil {
 		t.Fatalf("video-only publication after the audio wait: generation=%d err=%v", publisher.Generation(), err)
 	}
 }
