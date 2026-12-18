@@ -302,8 +302,9 @@ Steps specific to a version, in addition to the
 - **1.1.1**: update the bridge and the integration; integration 1.1.1 only
   reads an older bridge (repair **Netvue bridge outdated**). Optional `TZ`
   variable in both deployment files for local log times.
-- **1.2.0**: only the integration changes; when the bridge refuses the
-  stored API token, HA asks for the new one (#75).
+- **1.2.0**: update the bridge and the integration; integration 1.2.0 only
+  reads an older bridge (repair **Netvue bridge outdated**). When the bridge
+  refuses the stored API token, HA asks for the new one (#75).
 
 ## See also
 
