@@ -29,7 +29,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.CAMERA, Platform.BINARY_SENSOR, Platform.SENSOR, Platform.BUTTON]
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     # Options of the phone alerts, removed in 0.23, go at the first setup.
     if (options := without_alerts(entry.options)) != entry.options:
         hass.config_entries.async_update_entry(entry, options=options)
@@ -81,7 +81,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # In the background: Home Assistant does not wait for a slow Frigate to start.
     entry.async_create_background_task(
         hass, async_add_to_frigate(hass, entry, cameras), f"{DOMAIN}_frigate")
-    return True
 
 
 async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -106,6 +105,6 @@ async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
         hass.config_entries.async_schedule_reload(entry.entry_id)
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     # The bridge keeps its cameras, also when the entry is removed: it holds them.
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)

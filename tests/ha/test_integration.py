@@ -983,6 +983,13 @@ class LifecycleTests(HassTestCase):
         self.assertEqual(cam.entry.state, ConfigEntryState.LOADED)
         self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
 
+    async def test_a_platform_that_fails_to_unload_fails_the_unload(self):
+        cam = await self.create_entry()
+        with patch.object(self.hass.config_entries, "async_unload_platforms",
+                          AsyncMock(return_value=False)):
+            self.assertFalse(await self.hass.config_entries.async_unload(cam.entry.entry_id))
+        self.assertEqual(cam.entry.state, ConfigEntryState.FAILED_UNLOAD)
+
     async def test_reload_and_unload_keep_the_bridge_sessions(self):
         cam = await self.create_entry()
         before = self.entity_id(cam, "camera")
