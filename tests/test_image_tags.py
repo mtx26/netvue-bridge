@@ -80,7 +80,7 @@ class PublishWorkflowTest(unittest.TestCase):
 
     def test_publish_waits_for_every_test_and_never_runs_for_a_pull_request(self):
         publish = self.jobs["publish"]
-        self.assertEqual(set(publish["needs"]), {"bridge_revision", "go", "ha", "integration", "docker"})
+        self.assertEqual(set(publish["needs"]), {"changes", "go", "ha", "integration", "e2e", "docker"})
         self.assertIn("github.event_name == 'push'", publish["if"])
         self.assertEqual(publish["permissions"], {"contents": "read", "packages": "write"})
 
@@ -88,7 +88,8 @@ class PublishWorkflowTest(unittest.TestCase):
         # Each runner builds its architecture natively, pushes it by digest and
         # starts the pulled image (#16); publish rebuilds nothing.
         docker = self.jobs["docker"]
-        self.assertEqual(docker["strategy"]["matrix"]["runner"], ["ubuntu-latest", "ubuntu-24.04-arm"])
+        self.assertEqual([(m["arch"], m["runner"]) for m in docker["strategy"]["matrix"]["include"]],
+                         [("amd64", "ubuntu-latest"), ("arm64", "ubuntu-24.04-arm")])
         built = "\n".join(step.get("run", "") for step in docker["steps"])
         self.assertIn("push-by-digest=true", built)
         self.assertIn('docker pull "$IMAGE@$digest"', built)

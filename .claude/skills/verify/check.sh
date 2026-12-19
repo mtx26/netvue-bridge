@@ -37,7 +37,7 @@ if [ "$mode" = full ] || [ -z "$changed" ]; then
 else
   everything=0 areas=
   touched '\.go$|^go\.(mod|sum)$|/testdata/|^scripts/ci/' && areas+=" go"
-  { touched '^custom_components/' || touched '^tests/.*\.py$|^tests/requirements|^scripts/.*\.py$'; } && areas+=" ha"
+  { touched '^custom_components/' || touched '^tests/.*\.py$|^tests/requirements|^scripts/.*\.py$|^ruff\.toml$'; } && areas+=" ha"
   touched '^\.github/workflows/' && areas+=" workflows"
   touched '^deployment/|^Dockerfile$|^\.dockerignore$|^tests/test_portainer_config\.py$' && areas+=" deploy"
 fi
@@ -128,7 +128,7 @@ if has ha || has deploy || has workflows; then
   if py=$(ha_python); then
     if has ha; then
       if command -v ruff >/dev/null; then ruff=(ruff); else ruff=("$py" -m ruff); fi
-      step ruff "${ruff[@]}" check --select E4,E7,E9,F --target-version py313 custom_components/netvue_bridge tests scripts
+      step ruff "${ruff[@]}" check custom_components/netvue_bridge tests scripts
       # Optional pytest-xdist; more workers make the timing-sensitive HA tests flaky on Windows.
       xdist=()
       "$py" -c 'import xdist' >/dev/null 2>&1 && xdist=(-n 4)
@@ -144,7 +144,7 @@ fi
 
 if has workflows; then
   if command -v actionlint >/dev/null; then step actionlint actionlint .github/workflows/*.yml
-  else step actionlint go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 .github/workflows/*.yml; fi
+  else step actionlint go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 .github/workflows/*.yml; fi
 fi
 
 echo "== summary"

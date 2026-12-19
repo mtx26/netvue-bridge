@@ -2,7 +2,9 @@
 name: Validate
 
 on:
+  # Branches other than main are checked by their pull request.
   push:
+    branches: [main]
   pull_request:
   schedule:
     - cron: "0 0 * * *"
@@ -13,6 +15,7 @@ permissions: {}
 jobs:
   hacs:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: hacs/action@d556e736723344f83838d08488c983a15381059a # 22.5.0
         with:
@@ -20,6 +23,9 @@ jobs:
 
   hassfest:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235
