@@ -7,7 +7,7 @@
         "sections": {
           "connection": {
             "name": "Connexion au pont",
-            "description": "Seulement pour un pont sur une autre machine ou dans un autre conteneur, lancé avec un jeton d'API (NETVUE_API_TOKEN_FILE). Laissez vide pour le pont de cette machine.",
+            "description": "Pour un pont sur une autre machine ou dans un autre conteneur, ou lancé avec un jeton d'API (NETVUE_API_TOKEN_FILE). Les deux vides : le pont de cette machine, sans jeton.",
             "data": {
               "url": "URL de l'API du pont",
               "api_token": "Jeton de l'API du pont"
@@ -35,7 +35,7 @@
         "sections": {
           "connection": {
             "name": "Connexion au pont",
-            "description": "Seulement pour un pont sur une autre machine ou dans un autre conteneur, lancé avec un jeton d'API (NETVUE_API_TOKEN_FILE). Laissez vide pour le pont de cette machine.",
+            "description": "Pour un pont sur une autre machine ou dans un autre conteneur, ou lancé avec un jeton d'API (NETVUE_API_TOKEN_FILE). Les deux vides : le pont de cette machine, sans jeton.",
             "data": {
               "url": "URL de l'API du pont",
               "api_token": "Jeton de l'API du pont"

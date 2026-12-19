@@ -7,7 +7,7 @@
         "sections": {
           "connection": {
             "name": "Connection to the bridge",
-            "description": "Only for a bridge on another host or container, started with an API token (NETVUE_API_TOKEN_FILE). Leave empty for the bridge on this host.",
+            "description": "For a bridge on another host or container, or one started with an API token (NETVUE_API_TOKEN_FILE). Both empty: the bridge on this host, without a token.",
             "data": {
               "url": "Bridge API URL",
               "api_token": "Bridge API token"
@@ -35,7 +35,7 @@
         "sections": {
           "connection": {
             "name": "Connection to the bridge",
-            "description": "Only for a bridge on another host or container, started with an API token (NETVUE_API_TOKEN_FILE). Leave empty for the bridge on this host.",
+            "description": "For a bridge on another host or container, or one started with an API token (NETVUE_API_TOKEN_FILE). Both empty: the bridge on this host, without a token.",
             "data": {
               "url": "Bridge API URL",
               "api_token": "Bridge API token"

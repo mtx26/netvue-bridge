@@ -157,6 +157,8 @@ Rules:
   bridge (the name comes back to HA) changes its displayed name in Frigate
   (`friendly_name`, applied without a restart); its Frigate name, which
   designates its recordings, entities and alerts, does not change;
+- with a bridge on another machine, the password of its URLs follows the
+  bridge's token ([New bridge token](#new-bridge-token));
 - nothing else is ever modified or deleted in Frigate;
 - an authenticated URL (port 8971) is refused: give the Frigate integration
   the internal port URL, or add the camera with Frigate's wizard;
@@ -187,6 +189,50 @@ for one minute.
 Cameras added this way have two motion masks, on the clock (top left) and the
 Netvue logo (top right): they change the image every second, and Frigate
 would take them for motion.
+
+### New bridge token
+
+With a bridge on another machine (**Connection to the bridge**), Frigate reads
+its streams with a password derived from the bridge's token
+([Network and security](./network-and-security.md#players-and-recorders-on-another-machine)).
+When the token changes, HA asks for the new one (or takes it in
+**Reconfigure**) and reloads Netvue Bridge. At that load and at each Frigate
+start (MQTT required, as above), Netvue Bridge gives the new password to the
+Frigate URLs that read the bridge streams of the cameras it offered: camera
+inputs and go2rtc sources, under any name.
+
+- Frigate 0.18 or later. Frigate restarts the FFmpeg processes of each
+  changed camera, not itself: its other cameras keep recording. An input with
+  the `audio` role (audio detection) keeps the old password until Frigate's
+  next restart. go2rtc takes each changed stream's first source at once (live
+  view), all of them (microphone, Opus sound) at Frigate's next restart.
+- Each camera and each go2rtc stream is changed on its own: one Frigate
+  refuses does not hold back the others.
+- Only URLs on the bridge's address, port 8554, user `netvue`, with a
+  password derived from another token, and only once the bridge accepts HA's
+  token: a password already set by hand for a token HA does not have yet is
+  kept.
+- Left as they are: another address for the bridge (a name instead of the
+  address HA uses), another user, a `{FRIGATE_*}` variable in a go2rtc source,
+  a camera never offered to Frigate (**Add to Frigate** unchecked), and a
+  Frigate reading the bridge's loopback (`127.0.0.1`, without credentials).
+- Frigate's API gives camera inputs with their `{FRIGATE_*}` variables
+  replaced, and a camera's inputs are written together: the bridge inputs of a
+  changed camera are written in clear, even one set with such a variable. So a
+  camera is changed only if each of its inputs is a bridge URL exactly as
+  Netvue Bridge writes it (`rtsp://netvue:<password>@<bridge>:8554/<stream>`,
+  with `_sd` or not, no options). Any other input (a microphone, a NAS,
+  Frigate's own restream, even without credentials, or a bridge URL with
+  options or a password set by hand) leaves the camera alone, with a warning
+  in the HA log, so that no other secret is written in clear: give its bridge
+  URLs the new password by hand.
+- A go2rtc `ffmpeg:` source with options Frigate 0.18 restricts (`#input=`,
+  `#raw=`) is refused once changed (warning in the HA log at each try): give
+  it the new password by hand.
+- Frigate unreachable, refusing a change, or changing a camera while Netvue
+  Bridge reads its config (warning in the HA log): tried again at its next
+  start and at the next Netvue Bridge load. The warnings give the HTTP status,
+  never the request: its URL can hold the password.
 
 ### Zones and false detections
 
@@ -284,6 +330,9 @@ the main stream.
   (passive read of production);
 - microphone through Frigate's go2rtc: real (Frigate Cameras page, over 4G,
   [#53](https://github.com/mtx26/netvue-bridge/issues/53));
+- new bridge token given to a Frigate on another machine: automated tests with
+  a fake Frigate, written against the API of Frigate 0.18.4 (its source), not
+  tried on a real Frigate ([#78](https://github.com/mtx26/netvue-bridge/issues/78));
 - automatic camera addition by the integration: covered by automated tests
   only; in production, the cameras already existed in Frigate.
 
