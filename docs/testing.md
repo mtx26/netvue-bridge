@@ -284,12 +284,14 @@ To **ship** a version:
    ```
 
    `--cleanup=verbatim` keeps the lines that start with `#`, which Git
-   otherwise drops as comments. The tag is protected: notes forgotten in it
-   cannot be added later. Release then only warns, and the notes are written
-   on the release page.
+   otherwise drops as comments. The tag is protected: notes forgotten in it,
+   or a tag made without `-a`, cannot be fixed later. Release then only
+   warns, and the notes are written on the release page.
 
 CI then publishes the image and the release, with the notes and the
-executables. On the HA OS app side, the Supervisor builds the app on the
+executables. A release that already exists, made by hand for instance,
+keeps its notes and gets the executables. A draft makes Release fail:
+delete it, then re-run the job. On the HA OS app side, the Supervisor builds the app on the
 device from the published `X.Y.Z` image of its version; it reads the app
 files on `main` every three hours. The new version therefore appears there
 as soon as the manifest is raised: as long as the `X.Y.Z` image is not

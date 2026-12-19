@@ -547,18 +547,30 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # A re-run leaves the release already created alone.
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          # Only an annotated tag holds notes: for a lightweight one, Git would
+          # give the tagged commit's message.
+          git tag -l "$GITHUB_REF_NAME" \
+            --format='%(if:equals=tag)%(objecttype)%(then)%(contents:body)%(end)' > "$RUNNER_TEMP/notes.md"
+          cd "$RUNNER_TEMP/release"
+          sha256sum netvue-bridge_linux_*.tar.gz > checksums.txt
+          # A release that already exists, from a re-run or made by hand,
+          # keeps its notes and gets the executables.
+          if draft="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            # HACS never sees a draft, such as one left by a run stopped
+            # mid-upload: a human decides what it becomes.
+            if [ "$draft" = true ]; then
+              echo "::error::Release $GITHUB_REF_NAME is a draft: delete it, then re-run this job."
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+              netvue-bridge_linux_*.tar.gz checksums.txt
             exit 0
           fi
-          git tag -l "$GITHUB_REF_NAME" --format='%(contents:body)' > "$RUNNER_TEMP/notes.md"
           # A warning, not a failure: a protected tag cannot get notes later,
           # so failing would burn the version.
           if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
-            echo "::warning::Tag $GITHUB_REF_NAME has no notes: write them on its release page."
+            echo "::warning::Tag $GITHUB_REF_NAME is not annotated or has no notes: write them on its release page."
           fi
-          cd "$RUNNER_TEMP/release"
-          sha256sum netvue-bridge_linux_*.tar.gz > checksums.txt
           # With files, gh publishes the release only once they are uploaded.
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
             --title "Netvue Bridge ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md" \
