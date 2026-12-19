@@ -337,11 +337,16 @@ async def _async_follow_token(hass: HomeAssistant, entry: ConfigEntry,
         return
     paths = {f"/{name}{suffix}" for name in offered for suffix in ("", "_sd")}
 
+    def ours(source) -> SplitResult | None:
+        """A URL of an offered camera's stream on this bridge, with the user `netvue`."""
+        url = _bridge_url(source)
+        return url if (url is not None and url.hostname == given.hostname
+                       and url.path in paths and url.username == RTSP_USER) else None
+
     def current(source) -> str | None:
         """The source with the token's password, None if it keeps its own."""
-        url = _bridge_url(source)
-        if (url is None or url.hostname != given.hostname or url.path not in paths
-                or url.username != RTSP_USER or url.password == given.password
+        url = ours(source)
+        if (url is None or url.password == given.password
                 or not _DERIVED_PASSWORD.fullmatch(url.password or "")):
             return None
         return source.replace(f"{RTSP_USER}:{url.password}@", f"{RTSP_USER}:{given.password}@", 1)
@@ -350,43 +355,70 @@ async def _async_follow_token(hass: HomeAssistant, entry: ConfigEntry,
         async with asyncio.timeout(REQUEST_TIMEOUT):
             # GET config hides the credentials; the admin's raw_paths gives them.
             raw = await request("GET", "config/raw_paths")
-            inputs, go2rtc = {}, {}
+            inputs, go2rtc, live = {}, {}, set()
             for name, camera in (raw.get("cameras") or {}).items():
                 set_paths = [item.get("path") for item in camera["ffmpeg"]["inputs"]]
-                if any(found := [current(path) for path in set_paths]):
-                    # Each input as set: its arguments too, but not the default empty ones.
-                    inputs[name] = [
-                        {**{key: value for key, value in item.items() if value != []},
-                         "path": new or path}
-                        for item, path, new in zip(config["cameras"][name]["ffmpeg"]["inputs"],
-                                                   set_paths, found, strict=True)]
+                if not any(found := [current(path) for path in set_paths]):
+                    continue
+                # A camera's inputs are written together, and raw_paths gives the value
+                # of a {FRIGATE_*} variable, in any form: never another source's secret.
+                if not all(ours(path) for path in set_paths):
+                    _LOGGER.warning("Frigate camera %s also reads another source: give its "
+                                    "bridge URLs the new RTSP password by hand", name)
+                    continue
+                # Each input as set: its arguments too, but not the default empty ones.
+                inputs[name] = [
+                    {**{key: value for key, value in item.items() if value != []},
+                     "path": new or path}
+                    for item, path, new in zip(config["cameras"][name]["ffmpeg"]["inputs"],
+                                               set_paths, found, strict=True)]
             for name, stream in ((raw.get("go2rtc") or {}).get("streams") or {}).items():
                 sources = stream if isinstance(stream, list) else [stream]
                 if any(found := [current(source) for source in sources]):
                     go2rtc[name] = [new or source for new, source in zip(found, sources)]
+                    if found[0]:
+                        live.add(name)
             if not inputs and not go2rtc:
                 return
             # Never a token the bridge refuses: Frigate may have a newer one, set by hand.
             await bridge_api.async_get_status(hass, address)
-            for name, items in inputs.items():
-                # Frigate restarts the camera's ffmpeg processes, not itself.
-                await request("PUT", "config/set", json={
-                    "requires_restart": 0, "update_topic": f"config/cameras/{name}/ffmpeg",
-                    "config_data": {"cameras": {name: {"ffmpeg": {"inputs": items}}}}})
-            if go2rtc:
-                await request("PUT", "config/set", json={
-                    "requires_restart": 0, "config_data": {"go2rtc": {"streams": go2rtc}}})
-                # go2rtc takes a stream's first source now, all at Frigate's next restart.
-                for name, sources in go2rtc.items():
-                    await request("PUT", f"go2rtc/streams/{name}", params={"src": sources[0]})
     except BridgeError:
         # Home Assistant shows the bridge unavailable, or asks for its new token.
         return
     except (ClientError, KeyError, TimeoutError, ValueError, FrigateError) as exc:
         _LOGGER.warning("Frigate did not take the bridge's new RTSP password (%s); "
-                        "tried again at its next start", exc)
+                        "tried again at its next start", str(exc) or type(exc).__name__)
         return
-    _LOGGER.info("Frigate has the bridge's new RTSP password (%s)", ", ".join([*inputs, *go2rtc]))
+
+    done, failed = [], []
+
+    async def apply(name: str, *calls: tuple[str, str, dict]) -> None:
+        """One camera or stream at a time: a change Frigate refuses holds back no other."""
+        try:
+            async with asyncio.timeout(REQUEST_TIMEOUT):
+                for method, path, kwargs in calls:
+                    await request(method, path, **kwargs)
+        except (ClientError, TimeoutError, ValueError, FrigateError) as exc:
+            failed.append(f"{name}: {str(exc) or type(exc).__name__}")
+        else:
+            done.append(name)
+
+    for name, items in inputs.items():
+        # Frigate restarts the camera's ffmpeg processes, not itself.
+        await apply(name, ("PUT", "config/set", {"json": {
+            "requires_restart": 0, "update_topic": f"config/cameras/{name}/ffmpeg",
+            "config_data": {"cameras": {name: {"ffmpeg": {"inputs": items}}}}}}))
+    for name, sources in go2rtc.items():
+        # go2rtc takes a stream's first source now, all of them at Frigate's next restart.
+        await apply(name, ("PUT", "config/set", {"json": {
+            "requires_restart": 0, "config_data": {"go2rtc": {"streams": {name: sources}}}}}),
+            *([("PUT", f"go2rtc/streams/{name}", {"params": {"src": sources[0]}})]
+              if name in live else []))
+    if failed:
+        _LOGGER.warning("Frigate did not take the bridge's new RTSP password (%s); "
+                        "tried again at its next start", "; ".join(failed))
+    if done:
+        _LOGGER.info("Frigate has the bridge's new RTSP password (%s)", ", ".join(done))
 
 
 async def async_listen_frigate_start(hass: HomeAssistant, entry: ConfigEntry) -> None:

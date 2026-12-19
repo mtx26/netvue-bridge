@@ -201,10 +201,13 @@ start (MQTT required, as above), Netvue Bridge gives the new password to the
 Frigate URLs that read the bridge streams of the cameras it offered: camera
 inputs and go2rtc sources, under any name.
 
-- Frigate restarts the FFmpeg processes of each changed camera, not itself:
-  its other cameras keep recording. go2rtc takes each changed stream's first
-  source at once (live view), all of them (microphone, Opus sound) at
-  Frigate's next restart.
+- Frigate 0.18 or later. Frigate restarts the FFmpeg processes of each
+  changed camera, not itself: its other cameras keep recording. An input with
+  the `audio` role (audio detection) keeps the old password until Frigate's
+  next restart. go2rtc takes each changed stream's first source at once (live
+  view), all of them (microphone, Opus sound) at Frigate's next restart.
+- Each camera and each go2rtc stream is changed on its own: one Frigate
+  refuses does not hold back the others.
 - Only URLs on the bridge's address, port 8554, user `netvue`, with a
   password derived from another token, and only once the bridge accepts HA's
   token: a password already set by hand for a token HA does not have yet is
@@ -212,9 +215,14 @@ inputs and go2rtc sources, under any name.
 - Left as they are: another address for the bridge (a name instead of the
   address HA uses), another user, a `{FRIGATE_*}` variable in a go2rtc source,
   a camera never offered to Frigate (**Add to Frigate** unchecked), and a
-  Frigate reading the bridge's loopback (`127.0.0.1`, without credentials). Frigate's API gives
-  camera inputs with their `{FRIGATE_*}` variables replaced: such an input
-  holding an old password gets the new one, written in clear.
+  Frigate reading the bridge's loopback (`127.0.0.1`, without credentials).
+- Frigate's API gives camera inputs with their `{FRIGATE_*}` variables
+  replaced, and a camera's inputs are written together: the bridge inputs of a
+  changed camera are written in clear, even one set with such a variable. A
+  camera with an input that does not read this bridge (a microphone, a NAS,
+  even without credentials) is left alone, with a warning in the HA log, so
+  that the secret of another source is never written in clear: give its bridge
+  URLs the new password by hand.
 - Frigate unreachable or refusing the change (warning in the HA log): tried
   again at its next start and at the next Netvue Bridge load.
 

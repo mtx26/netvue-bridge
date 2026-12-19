@@ -285,15 +285,13 @@ class FrigateTests(HassTestCase):
         old = url(old_token)
         self.assertEqual(self.changes()[0][2]["config_data"]["cameras"]["entree"]["ffmpeg"]
                          ["inputs"][1]["path"], old)
-        # Frigate as Netvue Bridge left it, with an input argument and an input added
-        # by hand; then sources Netvue Bridge leaves alone.
-        audio = {"path": "rtsp://admin:secret@192.168.1.5/audio", "roles": ["audio"]}
+        # Frigate as Netvue Bridge left it, with an input argument set by hand; then
+        # sources Netvue Bridge leaves alone.
         self.frigate.config = {"cameras": {
             "entree": {"friendly_name": "Entrée", "ffmpeg": {"inputs": [
                 {"path": f"{old}_sd", "roles": ["detect"], "global_args": [],
                  "input_args": "preset-rtsp-restream"},
-                {"path": old, "roles": ["record"], "global_args": [], "hwaccel_args": []},
-                audio]}},
+                {"path": old, "roles": ["record"], "global_args": [], "hwaccel_args": []}]}},
             # Frigate on the bridge's host reads its loopback without credentials.
             "local": {"ffmpeg": {"inputs": [
                 {"path": f"rtsp://127.0.0.1:8554/{STREAM_NAME}_sd", "roles": ["detect"]}]}},
@@ -304,6 +302,8 @@ class FrigateTests(HassTestCase):
             "secret": [f"rtsp://netvue:{{FRIGATE_NETVUE}}@127.0.0.2:8554/{STREAM_NAME}"],
             "other_host": [url(old_token, host="192.0.2.99")],
             "other_stream": [url(old_token, "netvue_other")],
+            # Its bridge URL second: go2rtc keeps the first source until Frigate restarts.
+            "mixed": ["ffmpeg:entree#audio=opus", old],
         }}}
         self.frigate.requests.clear()
         await async_sync_frigate(self.hass, cam.entry)
@@ -332,25 +332,40 @@ class FrigateTests(HassTestCase):
                 "config_data": {"cameras": {"entree": {"ffmpeg": {"inputs": [
                     {"path": f"{new}_sd", "roles": ["detect"],
                      "input_args": "preset-rtsp-restream"},
-                    {"path": new, "roles": ["record"]},
-                    audio]}}}}}, {}),
+                    {"path": new, "roles": ["record"]}]}}}}}, {}),
+            # One go2rtc stream at a time; go2rtc takes its first source at once, all of
+            # them at Frigate's next restart.
             ("PUT", "config/set", {"requires_restart": 0, "config_data": {"go2rtc": {"streams": {
-                "entree": [f"{new}#backchannel=0", new, "ffmpeg:entree#audio=opus"],
-                "copy": [f"ffmpeg:{new}#video=copy"]}}}}, {}),
-            # go2rtc takes a stream's first source at once, all at Frigate's next restart.
+                "entree": [f"{new}#backchannel=0", new, "ffmpeg:entree#audio=opus"]}}}}, {}),
             ("PUT", "go2rtc/streams/entree", None, {"src": f"{new}#backchannel=0"}),
+            ("PUT", "config/set", {"requires_restart": 0, "config_data": {"go2rtc": {"streams": {
+                "copy": [f"ffmpeg:{new}#video=copy"]}}}}, {}),
             ("PUT", "go2rtc/streams/copy", None, {"src": f"ffmpeg:{new}#video=copy"}),
+            ("PUT", "config/set", {"requires_restart": 0, "config_data": {"go2rtc": {"streams": {
+                "mixed": ["ffmpeg:entree#audio=opus", new]}}}}, {}),
         ])
 
         # Frigate has it: nothing more to change.
-        self.frigate.config["cameras"]["entree"]["ffmpeg"]["inputs"][:2] = [
+        self.frigate.config["cameras"]["entree"]["ffmpeg"]["inputs"] = inputs = [
             {"path": f"{new}_sd", "roles": ["detect"]}, {"path": new, "roles": ["record"]}]
         self.frigate.config["go2rtc"]["streams"].update(
             entree=[f"{new}#backchannel=0", new, "ffmpeg:entree#audio=opus"],
-            copy=[f"ffmpeg:{new}#video=copy"])
+            copy=[f"ffmpeg:{new}#video=copy"], mixed=["ffmpeg:entree#audio=opus", new])
         self.frigate.requests.clear()
         await async_sync_frigate(self.hass, cam.entry)
         self.assertEqual(self.changes(), [])
+
+        # An input added by hand: raw_paths gives the value of a {FRIGATE_*} variable,
+        # in any form, and a camera's inputs are written together. The camera is left
+        # to the user rather than a secret of another source written in clear.
+        inputs[1]["path"] = old
+        inputs.append({"path": "rtsp://192.168.1.5/audio?pwd=secret", "roles": ["audio"]})
+        with self.assertLogs(frigate.__name__, "WARNING") as logs:
+            await async_sync_frigate(self.hass, cam.entry)
+        self.assertIn("entree also reads another source", logs.output[0])
+        self.assertEqual(self.changes(), [])
+        inputs[1]["path"] = new
+        del inputs[2]
 
         # Frigate set by hand to a token Home Assistant does not have yet: kept, as
         # only a password the bridge accepts is written.
