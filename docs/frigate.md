@@ -313,9 +313,9 @@ blueprints of [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
 
 When updating to 0.23.0, the Netvue Bridge alert options (phones, cameras,
 objects, hours, absence, delay, wait for the AI, page) are removed at the
-first load, and "camera offline" alerts are no longer sent: set up BP2, and
-for a camera that drops, an automation on the **Camera unavailable** sensor
-([example](./home-assistant.md#example-camera-unavailable-alert)). The
+first load, and "camera offline" alerts are no longer sent: set up the smart
+notifications blueprint (BP2), and for a camera that drops, an automation on
+the **Camera unavailable** sensor ([example](./home-assistant.md#example-camera-unavailable-alert)). The
 `fausse alerte` sub-labels already written stay in Frigate.
 
 An object is seen only if Frigate tracks it (`objects.track`). The cameras

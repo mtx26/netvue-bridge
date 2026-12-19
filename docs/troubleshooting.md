@@ -261,7 +261,8 @@ Frigate instance of Netvue Bridge** if there are several).
 
 ### The alert only shows "person" instead of the AI's sentence
 
-The AI description was not there when BP2 sent the alert. Frigate's triggers:
+Frigate has no description for the object: check its event in Frigate's
+**Explore**. Frigate's triggers:
 [Example prompt](./frigate-ai.md#example-prompt). BP2's wait: its
 [guide](https://github.com/mtx26/ha-blueprints/blob/main/docs/frigate_smart_notifications.en.md#behaviour).
 

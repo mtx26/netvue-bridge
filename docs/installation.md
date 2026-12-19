@@ -211,10 +211,7 @@ Netvue Local included, must be updated first: it silently removes from a
      [deployment/go-stack.yaml](../deployment/go-stack.yaml) has changed
      ([notes per version](./testing.md#version-notes)), open the stack's
      **Editor** instead, replace its content with the current file, keep the
-     variables, and update with **Re-pull image**. A stack pasted from an
-     older file may still run Frigate, which the current file no longer
-     has: keep Frigate's services and volumes in the editor; otherwise
-     **Prune services** removes Frigate (its volumes stay).
+     variables, and update with **Re-pull image**.
    - **Bridge alone (Docker Compose)**, from the cloned folder:
 
      ```sh
