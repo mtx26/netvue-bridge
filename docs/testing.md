@@ -161,7 +161,9 @@ then checks that a camera deleted after the restore is recorded.
 
 Workflow [endurance.yml](../.github/workflows/endurance.yml) (night or
 `workflow_dispatch`, never on a PR): repeated race on the general suite, long
-fuzzing (`fuzztime`) and repeated multi-camera endurance tests. The
+fuzzing (`fuzztime`) and repeated multi-camera endurance tests. The race job
+installs Ubuntu's FFmpeg like the Go job, so the RTSP, FFmpeg and E2E tests
+are repeated too; no `SKIP` is tolerated. The
 `TestManagerEndurance` tests are excluded from the general race job and are still run by
 the multi-camera job, without removing any scenario. Locally:
 
