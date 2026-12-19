@@ -178,3 +178,5 @@ func printUsage(output *os.File) {
 	fmt.Fprintln(output, "usage: netvue-bridge <test|run|serve|healthcheck> [flags]")
 	fmt.Fprintln(output, "use `netvue-bridge <test|run|serve> --help` for options")
 }
+
+// CI probe: bridge code changed, revision deliberately not raised.
