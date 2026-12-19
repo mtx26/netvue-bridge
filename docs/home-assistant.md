@@ -307,10 +307,7 @@ file.
 
 No object detection, no recording, no playback: that is the role of
 [Frigate](./frigate.md), to which each camera is offered automatically.
-No notifications either: Frigate alerts on phones are done with the BP2
-"Frigate Smart Notifications" blueprint from
-[`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints) (see
-[Alerts on phones](./frigate.md#phone-alerts)).
+No notifications either: see [Phone alerts](./frigate.md#phone-alerts).
 
 ## See also
 

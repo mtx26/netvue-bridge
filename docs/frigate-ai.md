@@ -106,25 +106,8 @@ review summaries: do not give it the `chat` role as well, and do not enable
 
 ## JSON response read by the blueprints
 
-Frigate publishes each description on MQTT
-(`frigate/tracked_object_update`): `{"type": "description", "id",
-"description", "camera"}`, without the object label, which comes from the
-event (Frigate 0.18.4 code). The response schema set in Frigate must
-therefore produce:
-
-- `description` (text): the sentence shown in the notification;
-- one boolean per described object type (`person`, `car`…): the verdict;
-- optionally, other priority booleans, such as `delivery`.
-
-The blueprints decide only on real booleans, never from the sentence. What
-each one does with each field, and the synthetic responses that check it
-(`tests/fixtures/contract-26.json`), are described in
-[`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints): guides of
-[BP1](https://github.com/mtx26/ha-blueprints/blob/main/docs/bp1.en.md#expected-json-answer)
-([#34](https://github.com/mtx26/netvue-bridge/issues/34)), which publishes
-the verdict, and of
-[BP2](https://github.com/mtx26/ha-blueprints/blob/main/docs/frigate_smart_notifications.en.md)
-([#25](https://github.com/mtx26/netvue-bridge/issues/25)), which reads it.
+The fields the blueprints expect are in the
+[BP1 guide](https://github.com/mtx26/ha-blueprints/blob/main/docs/bp1.en.md#expected-json-answer).
 
 ## Example prompt
 
@@ -157,12 +140,6 @@ In the example schemas, `delivery` can be removed or other fields added. For
 another described object (`car`…), add its boolean to the schema and its line
 to the prompt. Only the prompt for people was tuned on the real cameras,
 with Gemini.
-
-## Since Netvue Local 0.21
-
-Netvue Local 0.21 and earlier versions wrote the prompt, the schema and
-`objects.genai.objects` into Frigate themselves. These settings stay in its
-configuration and keep working; they are now edited in Frigate's editor.
 
 ## Explore and text search
 

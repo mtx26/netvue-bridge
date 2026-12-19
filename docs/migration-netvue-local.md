@@ -142,7 +142,7 @@ each.
 | Alerts: phones, cameras, objects, hours, absence, delay, AI wait, page | `options` of the entry (`alert_*`) up to 0.22.0 | Frigate MQTT, `notify` services | #25 done (0.23.0): BP2 "Frigate Smart Notifications" from [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints), alone or with BP1 (#34). The integration no longer sends anything | `alert_*` options removed at first load of 0.23.0 and not taken over from Netvue Local: set up BP2 |
 | "Fausse alerte" as a sub-label | Written to the Frigate object by the alerts up to 0.22.0 | Frigate, gallery ([#33](https://github.com/mtx26/netvue-bridge/issues/33)) | BP1 (#34), the only one writing the mark | Marks already written kept in Frigate |
 | Stream loss and recovery alerts | Netvue Local and Netvue Bridge up to 0.22.0 | `notify` services | Removed in 0.23.0: automation on the **Camera unavailable** sensor ([example](./home-assistant.md#example-camera-unavailable-alert)) | — |
-| Bridge variables (`NETVUE_SUB_STREAM`, `NETVUE_SOURCE`…) | Portainer stack | — | [#16](https://github.com/mtx26/netvue-bridge/issues/16): public examples, real values in the private repository `mtx26-home-assistant/infrastructure` ([#22](https://github.com/mtx26/netvue-bridge/issues/22)) | Previous version of the stack |
+| Bridge variables (`NETVUE_SUB_STREAM`, `NETVUE_SOURCE`…) | Portainer stack | — | [#16](https://github.com/mtx26/netvue-bridge/issues/16): public examples, real values outside the repository ([#22](https://github.com/mtx26/netvue-bridge/issues/22)) | Previous version of the stack |
 
 Entries from before 0.6 (one per camera, version 1) are no longer merged
 by Netvue Bridge: Netvue Local 0.21.0 converts them first. Stream names from

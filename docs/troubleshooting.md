@@ -261,12 +261,9 @@ Frigate instance of Netvue Bridge** if there are several).
 
 ### The alert only shows "person" instead of the AI's sentence
 
-Frigate did not describe the person: the event has no description in Frigate
-(**Explore**). With `send_triggers.tracked_object_end: false`, a person is
-only described after 10 frames in motion; a short passage is therefore never
-described. Set `tracked_object_end: true` (configuration recommended in
-[Frigate](./frigate-ai.md)) and let BP2 wait for the description
-(`wait_for_ai`).
+The AI description was not there when BP2 sent the alert. Frigate's triggers:
+[Example prompt](./frigate-ai.md#example-prompt). BP2's wait: its
+[guide](https://github.com/mtx26/ha-blueprints/blob/main/docs/frigate_smart_notifications.en.md#behaviour).
 
 ### Diagnosis "Invalid camera data"
 

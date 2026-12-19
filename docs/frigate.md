@@ -11,10 +11,8 @@ Frigate reads the bridge streams (the 360p `_sd` substream for detection, the
 it yourself, on the bridge's host (see
 [Frigate on the bridge's host](#frigate-on-the-bridges-host)) or on another
 machine ([Network and security](./network-and-security.md#players-and-recorders-on-another-machine)).
-Zones, tracked objects, playback, clips and exports are set in Frigate; phone
-alerts are set in the blueprints of
-[`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints) (see
-[Phone alerts](#phone-alerts)).
+Zones, tracked objects, playback, clips and exports are set in Frigate; for
+phone alerts, see [Phone alerts](#phone-alerts).
 
 ## Frigate on the bridge's host
 
@@ -84,8 +82,8 @@ on the host network, and keep three points:
 
 ## MQTT
 
-Frigate publishes its events on MQTT; the Frigate integration, the BP1 and
-BP2 blueprints and Netvue Bridge (Frigate starts, see
+Frigate publishes its events on MQTT; the Frigate integration, alert
+automations and Netvue Bridge (Frigate starts, see
 [Automatic camera addition](#automatic-camera-addition)) receive them through
 the HA MQTT integration. Netvue Bridge does **not** provide a broker, and
 the example configuration above disables MQTT. With a broker already in
@@ -310,17 +308,8 @@ Ryzen 3 5400U. The default model is kept.
 
 ## Phone alerts
 
-Netvue Bridge has sent no notification since 0.23.0. Frigate alerts for the
-Netvue cameras are done with the **BP2 "Frigate Smart Notifications"**
-blueprint ([#25](https://github.com/mtx26/netvue-bridge/issues/25)) from [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints)
-([guide](https://github.com/mtx26/ha-blueprints/blob/main/docs/frigate_smart_notifications.en.md)): one notification per Frigate review and per phone according to
-rules (cameras, objects, presence, schedules, delay, priorities read from
-the AI description). The **BP1** blueprint from the same repository
-([guide](https://github.com/mtx26/ha-blueprints/blob/main/docs/bp1.en.md),
-[#34](https://github.com/mtx26/netvue-bridge/issues/34)) marks false
-positives from the AI verdict; BP2 can rule them out. Both
-need MQTT (see [MQTT](#mqtt)) and read Frigate's AI JSON response
-([AI descriptions](./frigate-ai.md#json-response-read-by-the-blueprints)).
+Netvue Bridge sends no notification: Frigate alerts on phones come from the
+blueprints of [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
 
 When updating to 0.23.0, the Netvue Bridge alert options (phones, cameras,
 objects, hours, absence, delay, wait for the AI, page) are removed at the

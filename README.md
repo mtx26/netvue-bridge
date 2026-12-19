@@ -68,7 +68,7 @@ sequenceDiagram
   ([use in Home Assistant](docs/home-assistant.md)), also away from home
   ([remote access](docs/remote-access.md)).
 - Detect, record and play back with Frigate ([Frigate](docs/frigate.md)).
-  Phone alerts come from the BP2 blueprint of
+  Phone alerts come from
   [mtx26/ha-blueprints](https://github.com/mtx26/ha-blueprints).
 
 ## Documentation

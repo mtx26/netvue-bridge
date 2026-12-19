@@ -189,9 +189,8 @@ Frigate is installed separately: on the bridge's host, move its ports first
 ([Frigate on the bridge's host](./frigate.md#frigate-on-the-bridges-host)).
 Then follow its [setup](./frigate.md#getting-started): MQTT broker, HA's
 MQTT integration, the Frigate integration, choosing this instance in Netvue
-Bridge (⋮ → **Reconfigure**, **Frigate** section), then, as you wish, alerts
-on phones with the BP2 blueprint of
-[`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
+Bridge (⋮ → **Reconfigure**, **Frigate** section), then, as you wish, phone
+alerts through [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
 
 ## Update
 
