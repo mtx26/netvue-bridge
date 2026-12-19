@@ -30,6 +30,7 @@ body:
       options:
         - Portainer stack
         - Docker Compose
+        - Executable
         - Home Assistant OS app
         - Other
     validations:

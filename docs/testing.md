@@ -202,19 +202,21 @@ others start at once.
 | Changes | Whether the PR changes more than documentation (below), and the bridge revision: bridge code changed → `revision` raised, integration's `BRIDGE_REVISION` equal ([script](../scripts/ci/bridge_revision.sh), also run by `.claude/skills/verify/check.sh` and, to raise the revision, by the `pre-commit` hook) |
 | Go | actionlint, gofmt, race with Ubuntu's FFmpeg (the RTSP, FFmpeg and E2E tests run under the race detector too), vet, build, fuzz 10,000 executions per target, `govulncheck` |
 | Home Assistant (2026.11), (2026.12) | ruff ([ruff.toml](../ruff.toml)) and pytest |
+| Validate / hacs, Validate / hassfest | The HACS and hassfest checks of [validate.yml](../.github/workflows/validate.yml), which also runs once a day |
 | Test binaries | The bridge, the simulator and the Go test binaries, built once for both Integration jobs |
 | Integration (Go tests) | The Go test binaries in the pinned HA image, with its FFmpeg: RTSP, FFmpeg, backchannel and audio, simulator, Go E2E; no `SKIP` tolerated |
 | Integration (end-to-end) | HA → Go → simulated cameras → RTSP → HA ([above](#end-to-end)) |
-| Image, one per architecture | On a native amd64 and arm64 runner: image built and started, AAC encode, `/api/v1/status`; Home Assistant OS app built from it and started as the Supervisor does (root-owned `/data`, healthy, bridge under its own user). On amd64 only: rendering of the Portainer stack without deploying |
+| Image, one per architecture | On a native amd64 and arm64 runner: image built and started, AAC encode, `/api/v1/status`; Home Assistant OS app built from it and started as the Supervisor does (root-owned `/data`, healthy, bridge under its own user). Executable archive packed from the image, its bridge and FFmpeg started outside it. On amd64 only: rendering of the Portainer stack without deploying |
 
 On `main` and a `vX.Y.Z` tag, Image pushes each architecture's image by
 digest, untagged, then pulls and starts that exact image. Publish runs only
 after every job above succeeds and rebuilds nothing. It tags the two tested
 digests: `edge` and `sha-<commit>` on `main`, `X.Y.Z` and `latest` on a
 `vX.Y.Z` tag. On a tag, Release then creates the GitHub release that HA's
-Marketplace follows, marked latest, with the executables of the published
-image (see [Versions and verification](#versions-and-verification)). No tag
-on a PR, no automatic deployment.
+Marketplace follows, marked latest, with the tag's notes and the archives
+that Image packed from the published images (see
+[Versions and verification](#versions-and-verification)). No tag on a PR, no
+automatic deployment.
 
 On a PR, Test binaries, both Integration jobs and Image are skipped only if
 every changed file is Markdown or under `docs/`: no test reads them. Any
@@ -222,9 +224,6 @@ other change, as well as every push to `main` and manual run, keeps the full
 validation before publishing. Go and Home Assistant still run on every PR.
 When Changes fails (bridge revision not raised), the jobs that need it are
 skipped too.
-
-[validate.yml](../.github/workflows/validate.yml) runs the HACS and hassfest
-checks on each PR, each push to `main` and once a day.
 
 `govulncheck` fails if called code is affected by a known
 vulnerability, including in the standard library of the Go version installed
@@ -254,15 +253,48 @@ To **ship** a version:
 1. Raise the manifest version on `main`, and that of the HA OS app
    (`deployment/home-assistant-app/netvue_bridge/config.yaml`, checked by
    a test).
-2. Push the `vX.Y.Z` tag right after.
+2. Write the release notes in a file, `notes.md`. Its first line is the
+   tag's subject, `Netvue Bridge X.Y.Z`; the rest, after a blank line,
+   becomes the release notes:
 
-CI then publishes the image and the release. On the HA OS app side, the
-Supervisor builds the app on the device from the published `X.Y.Z` image of
-its version; it reads the app files on `main`
-every three hours. The new version therefore appears there as soon as the
-manifest is raised: as long as the `X.Y.Z` image is not published,
-installation and update fail, but the old version keeps
-running. The first version of the app is `0.22.0`.
+   ```markdown
+   Netvue Bridge X.Y.Z
+
+   One sentence on what the version brings.
+
+   **Home Assistant integration**
+   - What changes for HA users.
+
+   **Bridge**
+   - What changes in the bridge.
+
+   **Update**
+   - Only a step beyond the usual update.
+
+   **Not yet checked in real use**
+   - What only the tests have shown.
+   ```
+
+   Leave out a section that has nothing to say.
+3. Tag the commit of `main` and push the tag right after:
+
+   ```sh
+   git tag -a vX.Y.Z --cleanup=verbatim -F notes.md
+   git push origin vX.Y.Z
+   ```
+
+   `--cleanup=verbatim` keeps the lines that start with `#`, which Git
+   otherwise drops as comments. The tag is protected: notes forgotten in it
+   cannot be added later. Release then only warns, and the notes are written
+   on the release page.
+
+CI then publishes the image and the release, with the notes and the
+executables. On the HA OS app side, the Supervisor builds the app on the
+device from the published `X.Y.Z` image of its version; it reads the app
+files on `main` every three hours. The new version therefore appears there
+as soon as the manifest is raised: as long as the `X.Y.Z` image is not
+published, installation and update fail, but the old version keeps running.
+The first version of the app is `0.22.0`.
 
 Users: update, channels and rollback in
 [Installation](./installation.md#update). To go back to a version

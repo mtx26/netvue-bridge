@@ -1,11 +1,11 @@
 # Checks required to list the integration in HACS's default repositories.
+# ci.yml calls them on each PR, push and tag, and its Publish job waits for
+# them: HA never gets a version that HACS or hassfest rejects. The daily run
+# warns of a change upstream before the next release meets it.
 name: Validate
 
 on:
-  # Branches other than main are checked by their pull request.
-  push:
-    branches: [main]
-  pull_request:
+  workflow_call:
   schedule:
     - cron: "0 0 * * *"
   workflow_dispatch:

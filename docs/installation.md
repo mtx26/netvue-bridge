@@ -6,8 +6,9 @@ installed separately. Allow about fifteen minutes.
 
 ## 1. Prerequisites
 
-- A Linux machine (amd64 or arm64) on the cameras' LAN, with Docker, or Home
-  Assistant OS.
+- A Linux machine (amd64 or arm64) on the cameras' LAN, with Docker or Home
+  Assistant OS; the [executable](#variant-without-docker-executable) needs
+  neither.
 - Home Assistant **2026.11** or later, with go2rtc active (the case with
   `default_config:`), on the same machine as the bridge: it reads the bridge
   on `127.0.0.1`. For a bridge on another machine, see
@@ -27,12 +28,13 @@ to the Netvue cloud; cutting their Internet access has not been tested.
 
 ## 2. Deploy the bridge
 
-Three ways, depending on the machine:
+Four ways, depending on the machine:
 
 | Installation | For |
 |---|---|
 | [Portainer stack](#portainer-stack) | A Docker Swarm node managed by Portainer, which also runs HA on the host network |
 | [Bridge alone (Docker Compose)](#variant-the-bridge-alone-docker-compose) | Docker without Swarm, with or without HA |
+| [Executable (Linux, without Docker)](#variant-without-docker-executable) | A Linux machine without Docker, with or without HA |
 | [HA OS app](#variant-home-assistant-os-app) | Home Assistant OS, without a separate Docker server; no Frigate |
 
 ### Portainer stack
@@ -93,14 +95,18 @@ another computer). The first visit creates the administrator account.
 ### Variant: without Docker (executable)
 
 Each [release](https://github.com/mtx26/netvue-bridge/releases/latest) holds
-the bridge for Linux, `netvue-bridge_<version>_linux_amd64.tar.gz` or
-`_arm64.tar.gz`: the `netvue-bridge` executable, the FFmpeg it uses for the
-microphone and the live view, and their licences (`checksums.txt` lists their
-SHA-256). Both are static: they need no library.
+the bridge for Linux, `netvue-bridge_linux_amd64.tar.gz` and
+`netvue-bridge_linux_arm64.tar.gz`: the `netvue-bridge` executable, the
+FFmpeg it uses for the microphone and the live view, and their licences.
+`checksums.txt` lists their SHA-256. Both executables are static: they need
+no library. On arm64, replace `amd64` with `arm64`:
 
 ```sh
-tar -xzf netvue-bridge_1.3.0_linux_amd64.tar.gz
-cd netvue-bridge_1.3.0_linux_amd64
+base=https://github.com/mtx26/netvue-bridge/releases/latest/download
+curl -fL -O "$base/netvue-bridge_linux_amd64.tar.gz" -O "$base/checksums.txt"
+sha256sum -c --ignore-missing checksums.txt
+tar -xzf netvue-bridge_linux_amd64.tar.gz
+cd netvue-bridge_linux_amd64
 mkdir -p "$HOME/.netvue-bridge"
 NETVUE_CAMERAS_FILE="$HOME/.netvue-bridge/cameras.json" PATH="$PWD:$PATH" \
   ./netvue-bridge serve --source 192.168.1.10
@@ -220,6 +226,10 @@ Netvue Local included, must be updated first: it silently removes from a
      docker compose -f deployment/compose.yaml up -d
      ```
 
+   - **Executable**: download the new archive as at
+     [installation](#variant-without-docker-executable), stop the bridge,
+     extract the archive in the same folder, then start the bridge again.
+     The cameras stay in `NETVUE_CAMERAS_FILE`.
    - **HA OS app**: **Settings → Apps → Netvue Bridge → Update**, offered
      once the new version is published.
 

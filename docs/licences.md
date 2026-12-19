@@ -1,7 +1,8 @@
 # Third-party licences
 
 The bridge ships third-party components under their own licences. The bridge
-image holds their texts under `/usr/share/licenses/`.
+image holds their texts under `/usr/share/licenses/`, and each release's
+executable archive under `licenses/`.
 
 | Component | Licence | Notes |
 |---|---|---|

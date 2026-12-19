@@ -80,7 +80,9 @@ class PublishWorkflowTest(unittest.TestCase):
 
     def test_publish_waits_for_every_test_and_never_runs_for_a_pull_request(self):
         publish = self.jobs["publish"]
-        self.assertEqual(set(publish["needs"]), {"changes", "go", "ha", "integration", "e2e", "docker"})
+        self.assertEqual(set(publish["needs"]), {"changes", "go", "ha", "validate", "integration", "e2e", "docker"})
+        # HACS and hassfest block the release too.
+        self.assertEqual(self.jobs["validate"]["uses"], "./.github/workflows/validate.yml")
         self.assertIn("github.event_name == 'push'", publish["if"])
         self.assertEqual(publish["permissions"], {"contents": "read", "packages": "write"})
 
