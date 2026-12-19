@@ -59,11 +59,11 @@ go test ./internal/netvue -run='^$' -fuzz='^FuzzParseDatagram$' -fuzztime=30s
 ## Home Assistant tests
 
 ```sh
-python -m pip install -r tests/requirements-homeassistant.txt   # Python ≥ 3.14.2
+python -m pip install -r tests/requirements-homeassistant-2026.11.txt   # Python ≥ 3.14.2
 python -m pytest tests/ha tests/test_home_assistant_integration.py tests/test_ha_go_e2e_synthetic.py tests/test_portainer_config.py tests/test_image_tags.py -q
 ```
 
-`requirements-homeassistant.txt` pins the minimum supported version
+`requirements-homeassistant-2026.11.txt` pins the minimum supported version
 (`hacs.json`), `requirements-homeassistant-2026.12.txt` the latest tested
 version; each file reuses the dependency versions of its HA version
 (`package_constraints.txt`).
@@ -193,9 +193,9 @@ stack without deploying is described in
 
 ## What CI checks
 
-[ci.yml](../.github/workflows/ci.yml) runs these jobs. Test binaries and
-Image wait for Changes, both Integration jobs wait for Test binaries, and the
-others start at once.
+[ci.yml](../.github/workflows/ci.yml) runs these jobs. Changes and Validate
+start at once, both Integration jobs wait for Test binaries, and the others
+wait for Changes.
 
 | Job | Checks |
 |---|---|
@@ -211,19 +211,22 @@ others start at once.
 On `main` and a `vX.Y.Z` tag, Image pushes each architecture's image by
 digest, untagged, then pulls and starts that exact image. Publish runs only
 after every job above succeeds and rebuilds nothing. It tags the two tested
-digests: `edge` and `sha-<commit>` on `main`, `X.Y.Z` and `latest` on a
-`vX.Y.Z` tag. On a tag, Release then creates the GitHub release that HA's
-Marketplace follows, marked latest, with the tag's notes and the archives
-that Image packed from the published images (see
+digests: `edge` on `main`, `X.Y.Z` and `latest` on a `vX.Y.Z` tag. Its
+summary gives the published digest. On a tag, Release then creates the
+GitHub release that HA's Marketplace follows, marked latest, with the tag's
+notes and the archives that Image packed from the published images (see
 [Versions and verification](#versions-and-verification)). No tag on a PR, no
 automatic deployment.
 
-On a PR, Test binaries, both Integration jobs and Image are skipped only if
-every changed file is Markdown or under `docs/`: no test reads them. Any
-other change, as well as every push to `main` and manual run, keeps the full
-validation before publishing. Go and Home Assistant still run on every PR.
-When Changes fails (bridge revision not raised), the jobs that need it are
-skipped too.
+CI result waits for every other job, Publish and Release included. It fails
+if one of them failed or was cancelled, and passes if they were skipped: it
+is the one check to require before a merge to `main`.
+
+On a PR where every changed file is Markdown or under `docs/`, only
+Changes, Validate and CI result run: no test reads these files. Any other
+change, as well as every push to `main` and manual run, keeps the full
+validation before publishing. When Changes fails (bridge revision not
+raised), the jobs that need it are skipped and CI result fails.
 
 `govulncheck` fails if called code is affected by a known
 vulnerability, including in the standard library of the Go version installed
@@ -299,9 +302,9 @@ published, installation and update fail, but the old version keeps running.
 The first version of the app is `0.22.0`.
 
 Users: update, channels and rollback in
-[Installation](./installation.md#update). To go back to a version
-older than the stable channel: `…:sha-<commit>` of a commit pushed to `main`
-whose CI succeeded (check on GHCR).
+[Installation](./installation.md#update). To go back to a build of `main`
+between two versions: `…@sha256:<digest>`, given by the Publish summary of
+its CI run.
 
 Check the version of a downloaded image (`docker pull`) before
 deploying it; the label is set by CI since the first stable release:

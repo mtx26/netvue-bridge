@@ -2,7 +2,8 @@
 
 Usage: image_tags.py <ref> <sha>; prints version=… and tags=… (GITHUB_OUTPUT).
 
-- refs/heads/main: development channel, `edge` and `sha-<commit>`, version <commit>.
+- refs/heads/main: development channel, `edge`, version <commit>. No tag per commit:
+  the Publish summary gives each build's digest.
 - refs/tags/vX.Y.Z: stable channel, `X.Y.Z`, version X.Y.Z, only if X.Y.Z is the
   integration's manifest version and the commit is on origin/main; `latest` too
   unless a higher version tag exists (an older tag's rerun keeps it).
@@ -22,7 +23,7 @@ def image_tags(ref: str, sha: str, root: Path = Path(".")) -> tuple[str, list[st
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError(f"not a commit: {sha!r}")
     if ref == "refs/heads/main":
-        return sha, ["edge", f"sha-{sha}"]
+        return sha, ["edge"]
     version = ref.removeprefix("refs/tags/v")
     if version == ref or not _semver(version):
         raise ValueError(f"{ref} is neither main nor a vX.Y.Z tag")
