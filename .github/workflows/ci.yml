@@ -30,8 +30,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # No test reads Markdown: a PR that only changes documentation skips the
-      # binaries, integration and image jobs.
+      # No test reads Markdown: a PR that only changes documentation skips
+      # every job but Validate and CI result.
       - name: Scope
         id: scope
         env:
@@ -55,8 +55,12 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/ci/bridge_revision.sh "$BASE_SHA"
 
+  # Go and Home Assistant also run when Changes fails on the bridge revision:
+  # their test results still come back, and CI result fails anyway.
   go:
     name: Go
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run_heavy == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -93,18 +97,20 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   ha:
-    name: Home Assistant (${{ matrix.ha }})
+    # GitHub appends the version; a skipped job reads "Home Assistant".
+    name: Home Assistant
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run_heavy == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Minimum supported version (hacs.json), same release as HA_IMAGE.
-          - ha: "2026.11"
-            requirements: tests/requirements-homeassistant.txt
-          - ha: "2026.12"
-            requirements: tests/requirements-homeassistant-2026.12.txt
+        # The minimum supported version (hacs.json), same release as HA_IMAGE,
+        # and the newest tested.
+        ha: ["2026.11", "2026.12"]
+    env:
+      REQUIREMENTS: tests/requirements-homeassistant-${{ matrix.ha }}.txt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -114,9 +120,9 @@ jobs:
           python-version: "3.14"
           cache: pip
           cache-dependency-path: |
-            ${{ matrix.requirements }}
+            ${{ env.REQUIREMENTS }}
             tests/requirements-lint.txt
-      - run: pip install -r "${{ matrix.requirements }}" -r tests/requirements-lint.txt
+      - run: pip install -r "$REQUIREMENTS" -r tests/requirements-lint.txt
       - name: Ruff (ruff.toml)
         run: ruff check custom_components/netvue_bridge tests scripts
       - run: python -m pytest tests/ha tests/test_home_assistant_integration.py tests/test_ha_go_e2e_synthetic.py tests/test_portainer_config.py tests/test_image_tags.py -q
@@ -575,3 +581,23 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
             --title "Netvue Bridge ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md" \
             netvue-bridge_linux_*.tar.gz checksums.txt
+
+  # The one check to require before a merge to main, whatever the other jobs'
+  # names and matrices. GitHub counts a skipped required check as passed:
+  # always() keeps this job from being skipped. A skipped job, such as Go on a
+  # documentation-only PR, passes.
+  result:
+    name: CI result
+    needs: [changes, go, ha, validate, build, integration, e2e, docker, publish, release]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: No job failed or was cancelled
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          if jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' <<<"$NEEDS" >/dev/null; then
+            exit 1
+          fi

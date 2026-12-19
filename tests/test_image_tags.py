@@ -40,7 +40,7 @@ class ImageTagsTest(unittest.TestCase):
         return image_tags(ref, sha or self.main, self.repo)
 
     def test_main_publishes_the_development_channel(self):
-        self.assertEqual(self.tags("refs/heads/main"), (self.main, ["edge", f"sha-{self.main}"]))
+        self.assertEqual(self.tags("refs/heads/main"), (self.main, ["edge"]))
 
     def test_a_version_tag_on_main_publishes_the_stable_channel(self):
         git(self.repo, "tag", "v0.22.0", self.main)
@@ -98,6 +98,14 @@ class PublishWorkflowTest(unittest.TestCase):
         published = "\n".join(step.get("run", "") for step in self.jobs["publish"]["steps"])
         self.assertIn("imagetools create", published)
         self.assertNotIn("buildx build", published)
+
+    def test_ci_result_fails_with_any_job(self):
+        # The check required before a merge: a job missing from its needs
+        # could fail without blocking the merge.
+        result = self.jobs["result"]
+        self.assertEqual(result["name"], "CI result")
+        self.assertEqual(set(result["needs"]), set(self.jobs) - {"result"})
+        self.assertEqual(result["if"], "always()")
 
     def test_the_release_follows_a_published_version_tag(self):
         release = self.jobs["release"]

@@ -1,6 +1,6 @@
 """Isolated Home Assistant harness: real core, real flows/registries, fake local bridge.
 
-The Home Assistant version is pinned in requirements-homeassistant.txt.
+The Home Assistant version is pinned in requirements-homeassistant-<version>.txt.
 pytest-homeassistant-custom-component is deliberately not used: its latest
 release pins homeassistant==2026.2.3 and does not import with 2026.11.x.
 Every test gets a fresh HA instance in a temporary config directory, a

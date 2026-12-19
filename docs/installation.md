@@ -241,7 +241,7 @@ A version may require one more step: see the
 | Channel | Images | Integration |
 |---|---|---|
 | **Stable** | `X.Y.Z`, and `latest` for the highest | Published version (GitHub release `vX.Y.Z`), offered by the Marketplace |
-| **Development** | `edge`, `sha-<commit>`: every commit of `main` | Default branch, if the Marketplace is set to it |
+| **Development** | `edge`: the latest commit of `main` | Default branch, if the Marketplace is set to it |
 
 - Pin or go back to a bridge version:
   `NETVUE_BRIDGE_IMAGE=ghcr.io/mtx26/netvue-bridge-go:X.Y.Z`, then update the
