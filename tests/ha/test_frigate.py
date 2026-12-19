@@ -4,9 +4,13 @@ import asyncio
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from aiohttp import ClientResponseError, InvalidURL, RequestInfo
+
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.helpers import device_registry as dr, issue_registry as ir
+from multidict import CIMultiDict, CIMultiDictProxy
+from yarl import URL
 
 from custom_components.netvue_bridge import frigate
 from custom_components.netvue_bridge.frigate import async_add_to_frigate, async_sync_frigate
@@ -278,6 +282,13 @@ class FrigateTests(HassTestCase):
             "frigate": {"frigate_entry": frigate_entry.entry_id}})
         await self.hass.async_block_till_done(wait_background_tasks=True)
         cam = await self.create_entry(name="Entrée")
+        # A camera not offered to Frigate: its stream is left alone.
+        result = await self.camera_flow({"name": "Garage", "host": "192.168.10.3",
+                                         "frigate": False})
+        self.assertEqual(result["type"], "create_entry", result)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        [garage] = [subentry.data["stream_name"] for subentry in cam.entry.subentries.values()
+                    if subentry.title == "Garage"]
 
         def url(token, stream=STREAM_NAME, host="127.0.0.2"):
             return f"rtsp://netvue:{rtsp_password(token)}@{host}:8554/{stream}"
@@ -293,26 +304,41 @@ class FrigateTests(HassTestCase):
                  "input_args": "preset-rtsp-restream"},
                 {"path": old, "roles": ["record"], "global_args": [], "hwaccel_args": []}]}},
             # A second camera of Frigate on the same stream.
-            "porche": {"ffmpeg": {"inputs": [{"path": f"{old}_sd", "roles": ["detect"]}]}},
+            "porche": {"ffmpeg": {"inputs": [
+                {"path": f"{old}_sd", "roles": ["detect"]}, {"path": old, "roles": ["record"]}]}},
             # Frigate on the bridge's host reads its loopback without credentials.
             "local": {"ffmpeg": {"inputs": [
                 {"path": f"rtsp://127.0.0.1:8554/{STREAM_NAME}_sd", "roles": ["detect"]}]}},
-            # Added to Frigate after Netvue Bridge read its config: left to the next sync.
+            # Changed in Frigate between its two reads: left to the next sync.
             "late": {"ffmpeg": {"inputs": [{"path": old, "roles": ["record"]}]}},
+            "swapped": {"ffmpeg": {"inputs": [
+                {"path": f"{old}_sd", "roles": ["detect"]}, {"path": old, "roles": ["record"]}]}},
         }, "go2rtc": {"streams": {
             "entree": [f"{old}#backchannel=0", old, "ffmpeg:entree#audio=opus"],
             "copy": f"ffmpeg:{old}#video=copy",
-            # A password Frigate reads from its own secret, another host, another stream.
+            # A password Frigate reads from its own secret or set by hand, another host,
+            # port, stream or user, a camera not offered.
             "secret": [f"rtsp://netvue:{{FRIGATE_NETVUE}}@127.0.0.2:8554/{STREAM_NAME}"],
+            "hand_set": [f"rtsp://netvue:deadbeef@127.0.0.2:8554/{STREAM_NAME}"],
             "other_host": [url(old_token, host="192.0.2.99")],
+            "other_port": [f"rtsp://netvue:{rtsp_password(old_token)}@127.0.0.2:554/{STREAM_NAME}"],
             "other_stream": [url(old_token, "netvue_other")],
             "other_user": [f"rtsp://admin:{rtsp_password(old_token)}@127.0.0.2:8554/{STREAM_NAME}"],
+            "not_offered": [url(old_token, garage)],
             # Its bridge URL second: go2rtc keeps the first source until Frigate restarts.
             "mixed": ["ffmpeg:entree#audio=opus", old],
         }}}
         masked = self.frigate._masked
-        self.frigate._masked = lambda: {**(config := masked()), "cameras": {
-            name: camera for name, camera in config["cameras"].items() if name != "late"}}
+
+        def read_before_changes():
+            """GET config, read before raw_paths: without the camera added since, and
+            with the inputs of another in their order of then."""
+            config = masked()
+            del config["cameras"]["late"]
+            config["cameras"]["swapped"]["ffmpeg"]["inputs"].reverse()
+            return config
+
+        self.frigate._masked = read_before_changes
         self.frigate.requests.clear()
         await async_sync_frigate(self.hass, cam.entry)
         self.assertEqual(self.changes(), [])
@@ -326,7 +352,9 @@ class FrigateTests(HassTestCase):
         await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(result["reason"], "reauth_successful")
         new = url(new_token)
-        expected = [
+        # One input already given the new password by hand: written as it is.
+        self.frigate.config["cameras"]["porche"]["ffmpeg"]["inputs"][0]["path"] = f"{new}_sd"
+        entree_camera, porche_camera, entree_go2rtc, entree_live, *others = expected = [
             # The camera's ffmpeg restarts with its new inputs; Frigate does not.
             ("PUT", "config/set", {
                 "requires_restart": 0, "update_topic": "config/cameras/entree/ffmpeg",
@@ -337,7 +365,8 @@ class FrigateTests(HassTestCase):
             ("PUT", "config/set", {
                 "requires_restart": 0, "update_topic": "config/cameras/porche/ffmpeg",
                 "config_data": {"cameras": {"porche": {"ffmpeg": {"inputs": [
-                    {"path": f"{new}_sd", "roles": ["detect"]}]}}}}}, {}),
+                    {"path": f"{new}_sd", "roles": ["detect"]},
+                    {"path": new, "roles": ["record"]}]}}}}}, {}),
             # One go2rtc stream at a time; go2rtc takes its first source at once, all of
             # them at Frigate's next restart.
             ("PUT", "config/set", {"requires_restart": 0, "config_data": {"go2rtc": {"streams": {
@@ -349,16 +378,19 @@ class FrigateTests(HassTestCase):
             ("PUT", "config/set", {"requires_restart": 0, "config_data": {"go2rtc": {"streams": {
                 "mixed": ["ffmpeg:entree#audio=opus", new]}}}}, {}),
         ]
-        # Frigate refusing a change: said, the others made all the same, and the refused
-        # one made at the next sync. The camera Frigate added since: said, left alone.
-        self.frigate.refusals = 1
+        # Frigate refusing both cameras and a go2rtc stream: said, the other streams
+        # changed all the same, the refused ones at the next sync. The cameras changed in
+        # Frigate meanwhile: said, left alone.
+        self.frigate.refusals = 3
         self.frigate.requests.clear()
         with self.assertLogs(frigate.__name__, "WARNING") as logs:
             await async_sync_frigate(self.hass, cam.entry)
-        self.assertEqual(self.changes(), expected)
-        self.assertTrue(any("late changed while" in line for line in logs.output), logs.output)
-        self.assertTrue(any("did not take the bridge's new RTSP password (entree:" in line
-                            for line in logs.output), logs.output)
+        self.assertEqual(self.changes(), [entree_camera, porche_camera, entree_go2rtc, *others])
+        for warning in ("late changed while", "swapped changed while",
+                        "did not take the bridge's new RTSP password (entree: PUT /api/config/set:"
+                        " HTTP 400; porche: PUT /api/config/set: HTTP 400; entree: PUT"):
+            self.assertTrue(any(warning in line for line in logs.output), (warning, logs.output))
+        self.assertNotIn(rtsp_password(new_token), "\n".join(logs.output))
         self.frigate.requests.clear()
         await async_sync_frigate(self.hass, cam.entry)
         self.assertEqual(self.changes(), expected)
@@ -366,7 +398,7 @@ class FrigateTests(HassTestCase):
         # Frigate has it: nothing more to change.
         self.frigate.config["cameras"]["entree"]["ffmpeg"]["inputs"] = inputs = [
             {"path": f"{new}_sd", "roles": ["detect"]}, {"path": new, "roles": ["record"]}]
-        self.frigate.config["cameras"]["porche"]["ffmpeg"]["inputs"][0]["path"] = f"{new}_sd"
+        self.frigate.config["cameras"]["porche"]["ffmpeg"]["inputs"][1]["path"] = new
         self.frigate.config["go2rtc"]["streams"].update(
             entree=[f"{new}#backchannel=0", new, "ffmpeg:entree#audio=opus"],
             copy=[f"ffmpeg:{new}#video=copy"], mixed=["ffmpeg:entree#audio=opus", new])
@@ -374,24 +406,61 @@ class FrigateTests(HassTestCase):
         await async_sync_frigate(self.hass, cam.entry)
         self.assertEqual(self.changes(), [])
 
-        # An input added by hand: raw_paths gives the value of a {FRIGATE_*} variable,
-        # in any form, and a camera's inputs are written together. The camera is left
-        # to the user rather than a secret of another source written in clear.
-        inputs[1]["path"] = old
-        inputs.append({"path": "rtsp://192.168.1.5/audio?pwd=secret", "roles": ["audio"]})
+        # Frigate not giving its paths: said, tried again at its next start.
+        raw_paths, self.frigate._raw_paths = self.frigate._raw_paths, lambda: 1 / 0
         with self.assertLogs(frigate.__name__, "WARNING") as logs:
             await async_sync_frigate(self.hass, cam.entry)
-        self.assertIn("entree also reads another source", logs.output[0])
-        self.assertEqual(self.changes(), [])
+        self.assertIn("did not take the bridge's new RTSP password "
+                      "(GET /api/config/raw_paths: HTTP 500)", logs.output[0])
+        self.frigate._raw_paths = raw_paths
+
+        # Inputs Netvue Bridge did not write: raw_paths gives the value of a {FRIGATE_*}
+        # variable, in any form, and a camera's inputs are written together. The camera
+        # is left to the user rather than another secret written in clear.
+        inputs[1]["path"] = old
+        for extra in ("rtsp://admin:secret@127.0.0.1:8554/entree",  # Frigate's restream
+                      "rtsp://192.168.1.5/audio?pwd=secret",  # another source
+                      f"{old}_sd?key=secret",  # a bridge URL with another secret
+                      f"rtsp://netvue:secret@127.0.0.2:8554/{STREAM_NAME}_sd"):
+            with self.subTest(extra=extra):
+                inputs.append({"path": extra, "roles": ["audio"]})
+                self.frigate.requests.clear()
+                with self.assertLogs(frigate.__name__, "WARNING") as logs:
+                    await async_sync_frigate(self.hass, cam.entry)
+                self.assertTrue(any("entree reads another source or a bridge URL set by hand"
+                                    in line for line in logs.output), logs.output)
+                self.assertEqual(self.changes(), [])
+                del inputs[2]
         inputs[1]["path"] = new
-        del inputs[2]
 
         # Frigate set by hand to a token Home Assistant does not have yet: kept, as
         # only a password the bridge accepts is written.
         remote.api_token = newer_token = "newer-token-0123456789"
         self.frigate.config["go2rtc"]["streams"]["entree"] = [url(newer_token)]
+        self.frigate.requests.clear()
         await async_sync_frigate(self.hass, cam.entry)
         self.assertEqual(self.changes(), [])
+
+        # No camera offered to Frigate any more: its paths are not even read.
+        remote.api_token = new_token
+        subentry = cam.entry.subentries[cam.id]
+        self.hass.config_entries.async_update_subentry(cam.entry, subentry, data={
+            key: value for key, value in subentry.data.items() if key != "frigate_offered"})
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.frigate.requests.clear()
+        await async_sync_frigate(self.hass, cam.entry)
+        self.assertNotIn("config/raw_paths", [path for _, path, *_ in self.frigate.requests])
+
+    def test_a_failed_frigate_call_never_tells_its_url(self):
+        """The URL of a go2rtc change carries the source (`src=`), which can hold the
+        bridge's RTSP password: the warnings and repairs give only the status."""
+        url = URL("http://frigate:5005/api/go2rtc/streams/entree").with_query(
+            src="rtsp://netvue:0123456789abcdef0123456789abcdef@192.168.1.20:8554/cam")
+        info = RequestInfo(url, "PUT", CIMultiDictProxy(CIMultiDict()), url)
+        self.assertEqual(frigate._reason(ClientResponseError(info, (), status=307)), "HTTP 307")
+        self.assertEqual(frigate._reason(InvalidURL(url)), "InvalidURL")
+        self.assertEqual(frigate._reason(frigate.FrigateError("PUT /api/x: HTTP 400", 400)),
+                         "PUT /api/x: HTTP 400")
 
     async def test_a_slow_frigate_does_not_hold_home_assistant(self):
         """Home Assistant waits for an entry's tasks before it has started: offering

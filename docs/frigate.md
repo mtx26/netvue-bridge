@@ -218,14 +218,21 @@ inputs and go2rtc sources, under any name.
   Frigate reading the bridge's loopback (`127.0.0.1`, without credentials).
 - Frigate's API gives camera inputs with their `{FRIGATE_*}` variables
   replaced, and a camera's inputs are written together: the bridge inputs of a
-  changed camera are written in clear, even one set with such a variable. A
-  camera with an input that does not read this bridge (a microphone, a NAS,
-  even without credentials) is left alone, with a warning in the HA log, so
-  that the secret of another source is never written in clear: give its bridge
+  changed camera are written in clear, even one set with such a variable. So a
+  camera is changed only if each of its inputs is a bridge URL exactly as
+  Netvue Bridge writes it (`rtsp://netvue:<password>@<bridge>:8554/<stream>`,
+  with `_sd` or not, no options). Any other input (a microphone, a NAS,
+  Frigate's own restream, even without credentials, or a bridge URL with
+  options or a password set by hand) leaves the camera alone, with a warning
+  in the HA log, so that no other secret is written in clear: give its bridge
   URLs the new password by hand.
+- A go2rtc `ffmpeg:` source with options Frigate 0.18 restricts (`#input=`,
+  `#raw=`) is refused once changed (warning in the HA log at each try): give
+  it the new password by hand.
 - Frigate unreachable, refusing a change, or changing a camera while Netvue
   Bridge reads its config (warning in the HA log): tried again at its next
-  start and at the next Netvue Bridge load.
+  start and at the next Netvue Bridge load. The warnings give the HTTP status,
+  never the request: its URL can hold the password.
 
 ### Zones and false detections
 

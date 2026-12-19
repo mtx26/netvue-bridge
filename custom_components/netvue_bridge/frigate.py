@@ -27,7 +27,7 @@ import logging
 import re
 from urllib.parse import SplitResult, urlsplit
 
-from aiohttp import ClientError
+from aiohttp import ClientError, ClientResponseError
 from homeassistant.components import mqtt
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
@@ -229,7 +229,7 @@ async def _async_add_camera(
             _missing_stream(camera, name, "interrupted")
         raise
     except (ClientError, TimeoutError, ValueError, FrigateError) as exc:
-        reason = str(exc) or type(exc).__name__
+        reason = _reason(exc)
         if created or completing:
             _missing_stream(camera, name, reason)
             _refused(hass, entry, camera, f"go2rtc {name}: {reason}")
@@ -280,7 +280,7 @@ async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
             break
         except (ClientError, TimeoutError, ValueError, FrigateError) as exc:
             if attempt == STARTUP_ATTEMPTS:
-                _LOGGER.warning("Frigate's camera names were not checked (%s)", exc)
+                _LOGGER.warning("Frigate's camera names were not checked (%s)", _reason(exc))
                 return
             await asyncio.sleep(STARTUP_RETRY_DELAY)
     names, detects_main = {}, set()
@@ -314,7 +314,7 @@ async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
                 await request("PUT", "config/set", json={
                     "requires_restart": 0, "config_data": {"cameras": names}})
         except (ClientError, TimeoutError, ValueError, FrigateError) as exc:
-            _LOGGER.warning("Frigate did not take the cameras' new names (%s)", exc)
+            _LOGGER.warning("Frigate did not take the cameras' new names (%s)", _reason(exc))
     await _async_follow_token(hass, entry, request, config)
 
 
@@ -337,6 +337,9 @@ async def _async_follow_token(hass: HomeAssistant, entry: ConfigEntry,
     if not offered or not (given := urlsplit(bridge_api.stream_url(address, offered[0]))).password:
         return
     paths = {f"/{name}{suffix}" for name in offered for suffix in ("", "_sd")}
+    # The camera inputs Netvue Bridge writes (frigate_camera), with the token's password.
+    exact = {f"{bridge_api.stream_url(address, name)}{suffix}"
+             for name in offered for suffix in ("", "_sd")}
 
     def ours(source) -> SplitResult | None:
         """A URL of an offered camera's stream on this bridge, with the user `netvue`."""
@@ -362,10 +365,12 @@ async def _async_follow_token(hass: HomeAssistant, entry: ConfigEntry,
                 if not any(found := [current(path) for path in set_paths]):
                     continue
                 # A camera's inputs are written together, and raw_paths gives the value
-                # of a {FRIGATE_*} variable, in any form: never another source's secret.
-                if not all(ours(path) for path in set_paths):
-                    _LOGGER.warning("Frigate camera %s also reads another source: give its "
-                                    "bridge URLs the new RTSP password by hand", name)
+                # of a {FRIGATE_*} variable, in any form: only inputs exactly as Netvue
+                # Bridge writes them, so that no other secret is written.
+                if not all((new or path) in exact for path, new in zip(set_paths, found)):
+                    _LOGGER.warning("Frigate camera %s reads another source or a bridge URL "
+                                    "set by hand: give its bridge URLs the new RTSP password "
+                                    "by hand", name)
                     continue
                 items = (((config.get("cameras") or {}).get(name) or {})
                          .get("ffmpeg", {}).get("inputs") or [])
@@ -395,7 +400,7 @@ async def _async_follow_token(hass: HomeAssistant, entry: ConfigEntry,
         return
     except (ClientError, KeyError, TimeoutError, ValueError, FrigateError) as exc:
         _LOGGER.warning("Frigate did not take the bridge's new RTSP password (%s); "
-                        "tried again at its next start", str(exc) or type(exc).__name__)
+                        "tried again at its next start", _reason(exc))
         return
 
     done, failed = [], []
@@ -407,7 +412,7 @@ async def _async_follow_token(hass: HomeAssistant, entry: ConfigEntry,
                 for method, path, kwargs in calls:
                     await request(method, path, **kwargs)
         except (ClientError, TimeoutError, ValueError, FrigateError) as exc:
-            failed.append(f"{name}: {str(exc) or type(exc).__name__}")
+            failed.append(f"{name}: {_reason(exc)}")
         else:
             done.append(name)
 
@@ -493,6 +498,16 @@ def async_choose_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
             hass, DOMAIN, ISSUE_FRIGATE_CHOICE, config_entry_id=entry.entry_id,
             is_fixable=False, is_persistent=True, severity=ir.IssueSeverity.WARNING,
             translation_key=ISSUE_FRIGATE_CHOICE)
+
+
+def _reason(exc: Exception) -> str:
+    """Why a Frigate call failed, without its URL: a go2rtc source in it (`src=`) can
+    hold the bridge's RTSP password."""
+    if isinstance(exc, FrigateError):
+        return str(exc)
+    if isinstance(exc, ClientResponseError):
+        return f"HTTP {exc.status}"
+    return type(exc).__name__
 
 
 def _requester(hass: HomeAssistant, frigate: ConfigEntry) -> Callable[..., Awaitable[dict]]:
