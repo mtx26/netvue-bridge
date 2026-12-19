@@ -240,12 +240,10 @@ image, Dependabot proposes only fixes).
 
 The [CI workflow](../.github/workflows/ci.yml) tests Go and the HA integration
 before any publication of `ghcr.io/mtx26/netvue-bridge-go` (amd64 and arm64).
-There are two channels:
-
-| Channel | Trigger | Image tags | Bridge version (`/api/v1/status`) | Integration |
-|---|---|---|---|---|
-| **Stable** | Tag `vX.Y.Z` on a commit of `main`, equal to the manifest version | `X.Y.Z`, and `latest` if no higher version exists | `X.Y.Z` | GitHub release `vX.Y.Z`, created by CI after the image; the Marketplace offers it |
-| **Development** | Push to `main` | `edge`, `sha-<commit>` | `<commit>` | Default branch, if the Marketplace is set to it |
+The stable and development channels are described in
+[Installation](./installation.md#channels-and-rollback). A stable version is a
+`vX.Y.Z` tag on a commit of `main`, equal to the manifest version; a push to
+`main` is the development channel.
 
 A PR or a test failure publishes no tag: at most, on `main` or a version
 tag, untagged images that nothing references. An invalid tag publishes

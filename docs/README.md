@@ -31,10 +31,8 @@ In reading order:
 | [Compatibility](./compatibility.md) | Software that reads, records or uses the streams, and level of evidence |
 | [Third-party licences](./licences.md) | Licences of the libraries, FFmpeg and the image base shipped with the bridge |
 | [Roadmap](./roadmap.md) | What remains to develop or to validate in real use |
-| [UML diagrams](../uml/README.md) | Architecture and sequence diagrams |
+| [UML diagrams](./uml/README.md) | Architecture and sequence diagrams |
 | [AGENTS.md](../AGENTS.md) | Common contribution rules |
-
-The old phase reports were removed on 2026-12-16; the pages cite them by permanent link, and the last version is [in the Git history](https://github.com/mtx26/netvue-bridge/tree/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings).
 
 ## Protocol reference
 

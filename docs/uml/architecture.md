@@ -102,4 +102,4 @@ flowchart TB
   session, 360p and video only, unless `NETVUE_SUB_STREAM=0`. A camera set to
   `sd` quality has one 360p session, which serves both paths with sound and
   microphone.
-- Evidence for each connection: [Compatibility](../docs/compatibility.md).
+- Evidence for each connection: [Compatibility](../compatibility.md).

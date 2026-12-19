@@ -15,12 +15,8 @@ Local Netvue Vigil LAN gateway → the bridge's RTSP server → Home Assistant
   player and microphone). Detection, recording and playback: Frigate (stack).
 - Deployment: `deployment/` (Portainer stack, Docker Compose, Home Assistant
   OS app), `Dockerfile`.
-- Removed code: the old Python gateway, the bridge's WebRTC, and the in-house
-  AI and recording (in `archive/` of tag `v0.22.0`); the bridge's TURN
-  (before 0.24.0) and the bridge's Frigate link (before 0.25.0), in the Git
-  history.
-- `docs/`: active documentation. The old phase reports (`findings/`) were
-  removed on 2026-12-16; the docs cite them by permanent link.
+- `docs/`: documentation.
+- Removed code: Git history; `archive/` in tag `v0.22.0`.
 
 The software must stay simple and readable, reliable and fast, frugal, easy
 to configure and to install (Portainer, Docker Compose, Home Assistant OS),

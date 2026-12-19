@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Locally verifies changes to the Netvue repository with the CI's fast checks (gofmt, go vet/test/-race, ruff, HA pytest, card tests, actionlint, Portainer config), chosen according to the modified files. Use before claiming that a change works, before a commit and during a review. `full` adds the complete -race and short fuzzing.
+description: Locally verifies changes to the Netvue repository with the CI's fast checks (gofmt, go vet/test/-race, ruff, HA pytest, actionlint, Portainer config), chosen according to the modified files. Use before claiming that a change works, before a commit and during a review. `full` adds the complete -race and short fuzzing.
 argument-hint: "[quick|full] [--base <ref>]"
 ---
 

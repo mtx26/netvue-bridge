@@ -11,8 +11,8 @@ They are written in Mermaid, so GitHub draws them.
 | [Home Assistant integration life cycle](./home-assistant-cycle.md) | Bridge entry, camera list in both directions, moved cameras, optional Frigate link. |
 
 The evidence level of each connection is in
-[Compatibility](../docs/compatibility.md). A diagram is not a test: what
-remains to be validated is in the [roadmap](../docs/roadmap.md).
+[Compatibility](../compatibility.md). A diagram is not a test: what
+remains to be validated is in the [roadmap](../roadmap.md).
 
 ## Check a diagram
 

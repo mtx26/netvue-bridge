@@ -118,7 +118,7 @@ The evidence level of each function (real, isolated, automated test…) is kept
 in [Compatibility](./compatibility.md); what remains to be validated, in the
 [roadmap](./roadmap.md). Report on the redesign toward the RTSP bridge:
 [phase 73](https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase73-nouvelle-architecture.md). Diagrams:
-[uml/](../uml/README.md).
+[uml/](./uml/README.md).
 
 ## See also
 

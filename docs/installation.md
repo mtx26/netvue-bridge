@@ -120,7 +120,11 @@ example) to restart it after a failure.
 
 On Home Assistant OS, the bridge is installed as an app:
 
-1. **Settings → Apps → App store**, menu **⋮ → Repositories**: add
+1. Add the app repository with this button:
+
+   [![Add the app repository](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fmtx26%2Fnetvue-bridge)
+
+   Or, in **Settings → Apps → App store**, menu **⋮ → Repositories**, add
    `https://github.com/mtx26/netvue-bridge`.
 2. Install **Netvue Bridge**. In **Configuration**, set `source` to the IPv4
    of the HA machine on the cameras' LAN, then start it.

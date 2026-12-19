@@ -7,7 +7,7 @@ session runs: video and audio reception, RTSP serving to readers and the
 microphone backchannel to the camera.
 
 Q is a Netvue request and A its answer, with version V, result C and
-parameters P ([protocol](../docs/netvue-protocol.md)). Solid arrows are calls
+parameters P ([protocol](../netvue-protocol.md)). Solid arrows are calls
 or packets sent, dashed arrows are replies, open arrows are callbacks.
 
 ## Connection and supervision
