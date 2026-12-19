@@ -353,3 +353,5 @@ Steps specific to a version, in addition to the
 - [Go bridge: commands and API](./bridge.md)
 - [How it works](./how-it-works.md)
 - [Documentation home](./README.md)
+
+<!-- Temporary doc-only CI probe for #88; never merged. -->
