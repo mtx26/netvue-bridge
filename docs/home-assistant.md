@@ -260,9 +260,12 @@ In **Settings → System → Repairs**, only what requires an action; each repai
 disappears on its own once the problem is fixed:
 
 - **Authentication expired for Netvue Bridge**: the bridge refused the
-  stored API token (changed on the bridge). Open it and enter the bridge's
-  new token; the cameras stay. Meanwhile the diagnosis shows the bridge
-  unavailable, and a stream the bridge still serves stays visible.
+  stored API token (changed on the bridge, or a bridge that now has one).
+  Open it and enter the bridge's token; the cameras stay. The same form
+  opens from **Settings → Devices & services**: **Reconfigure** on the
+  **Netvue Bridge** card of the **Discovered** section, or under **Needs
+  attention** on the Netvue Bridge page. Meanwhile the diagnosis shows the
+  bridge unavailable, and a stream the bridge still serves stays visible.
 - **Netvue bridge outdated**: the bridge is older than the integration.
   Update the bridge: Portainer stack, Docker Compose or HA OS app
   (see [Installation](./installation.md#update)).

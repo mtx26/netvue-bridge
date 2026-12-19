@@ -142,11 +142,12 @@ HACS), which follows the versions published on GitHub:
 1. **Settings → Devices & services → Add integration → Netvue Bridge**. Only
    one **Netvue Bridge** entry can exist.
 2. Submit: the integration checks that the bridge answers (otherwise: "Cannot
-   reach the Netvue bridge"). The **Connection to the bridge** section is only
-   for a bridge on another machine; the **Frigate** section chooses the
-   Frigate instance that receives the cameras (to be done after step 6 if
-   Frigate is not installed yet). The cameras already in the bridge appear on
-   their own.
+   reach the Netvue bridge"). The **Connection to the bridge** section is for
+   a bridge on another machine, or for the token of a bridge kept on the
+   loopback ([token on the loopback](./network-and-security.md#token-on-the-loopback));
+   the **Frigate** section chooses the Frigate instance that receives the
+   cameras (to be done after step 6 if Frigate is not installed yet). The
+   cameras already in the bridge appear on their own.
 3. For microphone and video away from home, see
    [Remote access](./remote-access.md): the relay is set up in Home
    Assistant, not in Netvue Bridge.
@@ -230,8 +231,9 @@ Publishing versions and checking an image:
 The cameras (`cameras.json`) and the web interface administrator
 (`admin.json`) are in the bridge's volume: `netvue-bridge-data` with Docker
 Compose, `<stack>_netvue-bridge-data` in a Portainer stack
-(`docker volume ls`). The API token, if used (bridge on another machine), is a
-Docker secret to be backed up separately, outside Git.
+(`docker volume ls`). The API token, if used (bridge on another machine, or
+[token on the loopback](./network-and-security.md#token-on-the-loopback)), is
+a Docker secret to be backed up separately, outside Git.
 
 Backup (steps 1, 2 and 4) and restore (steps 1, 3 and 4) are done separately;
 in a stack, on the bridge's node (`NETVUE_NODE`), where the volume is.
