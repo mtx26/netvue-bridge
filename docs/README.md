@@ -29,6 +29,7 @@ In reading order:
 | [Tests and development](./testing.md) | Build, run the Go and HA tests (including with Docker), simulator, CI, versions and delivery |
 | [Migration from Netvue Local](./migration-netvue-local.md#developer-reference) | How the migration runs, inventory of the moved settings and their former location |
 | [Compatibility](./compatibility.md) | Software that reads, records or uses the streams, and level of evidence |
+| [Third-party licences](./licences.md) | Licences of the libraries, FFmpeg and the image base shipped with the bridge |
 | [Roadmap](./roadmap.md) | What remains to develop or to validate in real use |
 | [UML diagrams](../uml/README.md) | Architecture and sequence diagrams |
 | [AGENTS.md](../AGENTS.md) | Common contribution rules |
