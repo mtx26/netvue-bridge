@@ -31,8 +31,9 @@ bridge outage; **Simultaneous** = played at the same time as other players. An
 `isolated` cell proves neither real compatibility nor long-term stability.
 Reading the stream with FFmpeg does not mean the microphone or playback work.
 
-References: [rm] roadmap (deployment of 2026-12-08, real microphone of 2026-12-09, web
-interface used by the owner on 2026-12-15), [77]
+References: [rm] roadmap of 2026-12-19, before its finished rows were removed
+(deployment of 2026-12-08, real microphone of 2026-12-09, web interface used by
+the owner on 2026-12-15), [77]
 phase 77 report, [53] issue #53; [R],
 [N], [E], [H] and [A] batches `rtsp`, `nvr`, `ecosystems`, `ha-frigate` and
 `architecture` of the phase 78 report (versions, commands, measurements); the
@@ -114,7 +115,7 @@ Access and permissions, without a media column:
 | Software | HD | SD | Audio | Microphone | Recording | Playback | Recovery | Simultaneous | Limits |
 |---|---|---|---|---|---|---|---|---|---|
 | Scrypted 0.150 (RTSP, Rebroadcast, Snapshot plugins) | isolated [E] | isolated [E] | isolated [E] | incompatible [E] | not tested | not tested | isolated [E] | isolated [E] | The RTSP plugin has no intercom; the ONVIF plugin refuses the bridge; microphone proven only through a disposable ONVIF facade [E] |
-| HomeKit through HA's HomeKit Bridge | doc [hk] | — | doc [hk] | incompatible [hk] | doc [hk] | doc [hk] | not tested | not tested | No microphone (doc); HKSV in accessory mode; GOP of the HD stream to be measured (4 s at most) |
+| HomeKit through HA's HomeKit Bridge | doc [hk] | — | doc [hk] | incompatible [hk] | doc [hk] | doc [hk] | not tested | not tested | No microphone (doc); HKSV in accessory mode; GOP of the HD stream (4 s at most) not measured: HomeKit tests dropped (2026-12-19) |
 | HomeKit and HKSV through Scrypted | doc [scry-hk] | — | doc [scry-hk] | incompatible [E] | doc [scry-hk] | doc [scry-hk] | not tested | not tested | HomePod or Apple TV; Docker in `host` network; no microphone for lack of an intercom |
 | Homebridge 2.5.1, camera-ffmpeg 3.1.4 | partial [E] | partial [E] | partial [E] | incompatible [E] | — | — | not tested | not tested | Accessory published, stream and capture produced; display in the Home app not tested; `returnAudioTarget`: 501 |
 | Google Home, Nest Hub, Cast through HA | doc [google] | — | doc [google] | incompatible [google] | — | — | not tested | not tested | No microphone (doc); HA reachable from outside; through Scrypted: Scrypted Cloud account |
@@ -195,7 +196,7 @@ network, `netvue-sim -audio` simulator, bridge with
 checked with the simulator's `talk_frames` counter (`GET :5556/status`).
 Note the version, the function, the command and the result.
 
-[rm]: ./roadmap.md
+[rm]: https://github.com/mtx26/netvue-bridge/blob/f6027cb33a4c5643def5a8a676d88ab2cf81ebb1/docs/roadmap.md
 [77]: https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase77-feuille-de-route-32.md
 [53]: https://github.com/mtx26/netvue-bridge/issues/53
 [R]: https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase78-audit-connexions.md#lot-rtsp

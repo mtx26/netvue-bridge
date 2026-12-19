@@ -11,7 +11,7 @@ In reading order:
 | Page | For… |
 |---|---|
 | [Installation](./installation.md) | Deploy the bridge (Portainer stack, Docker Compose or HA OS app), install Netvue Bridge through the Marketplace, add the cameras, update, back up |
-| [Network and security](./network-and-security.md) | Who can reach the bridge; bridge or players on another machine (token, RTSP password) |
+| [Network and security](./network-and-security.md) | Who can reach the bridge; a token that keeps the API to Home Assistant when other containers share the host network; bridge or players on another machine (token, RTSP password) |
 | [Use in Home Assistant](./home-assistant.md) | Manage the cameras, understand the entities and the diagnosis, watch and talk, create an alert |
 | [Frigate](./frigate.md) | Object detection, recording and playback; alerts on phones with the BP2 blueprint of [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints) |
 | [AI descriptions](./frigate-ai.md) | Optional: have an AI describe objects in Frigate (local or remote), JSON answer read by the blueprints |
@@ -29,7 +29,7 @@ In reading order:
 | [Tests and development](./testing.md) | Build, run the Go and HA tests (including with Docker), simulator, CI, versions and delivery |
 | [Migration from Netvue Local](./migration-netvue-local.md#developer-reference) | How the migration runs, inventory of the moved settings and their former location |
 | [Compatibility](./compatibility.md) | Software that reads, records or uses the streams, and level of evidence |
-| [Roadmap](./roadmap.md) | What is done, tested, validated in real use or to do |
+| [Roadmap](./roadmap.md) | What remains to develop or to validate in real use |
 | [UML diagrams](../uml/README.md) | Architecture and sequence diagrams |
 | [AGENTS.md](../AGENTS.md) | Common contribution rules |
 
@@ -70,5 +70,5 @@ levels for third-party software (`real`, `isolated`, `auto`, `doc`, `partial`,
 | Frigate | Open source NVR: object detection, recording, playback |
 | Netvue Bridge config entry | The integration's single config entry in HA; each camera is a subentry of it |
 | Node, stack | Docker Swarm machine, and set of services deployed by Portainer |
-| API token | Bridge secret (`NETVUE_API_TOKEN_FILE`), required outside the loopback interface |
+| API token | Bridge secret (`NETVUE_API_TOKEN_FILE`), required outside the loopback interface; on the loopback, it keeps the API to Home Assistant |
 | Marketplace | Home Assistant's integration store (formerly HACS), which follows the versions published on GitHub |

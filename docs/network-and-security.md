@@ -36,8 +36,10 @@ a Frigate on the same host does not change.
    `NETVUE_API_TOKEN_FILE: /run/secrets/netvue_api_token` in its environment,
    and `netvue_api_token: {external: true}` under the top-level `secrets`.
 3. Home Assistant gets 401 and asks for the token by itself
-   (**Authentication expired for Netvue Bridge**, under Settings → Devices &
-   services): enter it there. Integration 1.2.0 or later.
+   (**Authentication expired for Netvue Bridge** in Settings → System →
+   Repairs, or **Reconfigure** on the Netvue Bridge card of Settings →
+   Devices & services, see [Repairs](./home-assistant.md#repairs)): enter it
+   there. Integration 1.2.0 or later.
 
 Keep a copy of the token readable by its owner only: the bridge's status
 (`/api/v1/status`) now needs it too (`Authorization: Bearer <token>`).
@@ -98,8 +100,8 @@ Keep a copy of the token readable by its owner only: the bridge's status
 HA then reads the streams on `rtsp://<bridge host>:8554`, with the
 credentials derived from the token, which it computes by itself. When the
 bridge refuses the token (401: token changed on the bridge), HA asks for the
-new one (**Authentication expired for Netvue Bridge**, under Settings →
-Devices & services), then reloads the entry with its cameras.
+new one (see [Repairs](./home-assistant.md#repairs)), then reloads the entry
+with its cameras.
 
 Frigate receives the cameras with the same address as HA
 ([automatic addition](./frigate.md#automatic-camera-addition)). With a
