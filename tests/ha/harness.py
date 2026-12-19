@@ -9,8 +9,10 @@ or production Home Assistant is involved.
 """
 
 import asyncio
+import copy
 import json
 import os
+import re
 import socket
 import tempfile
 import unittest
@@ -28,6 +30,8 @@ from custom_components.netvue_bridge.const import DOMAIN, SUBENTRY_CAMERA
 
 HOST = "192.168.10.2"
 STREAM_NAME = "netvue_192_168_10_2"
+# Frigate's REGEX_RTSP_CAMERA_USER_PASS (frigate/const.py, 0.18.4).
+_CREDENTIALS = re.compile(r"://[a-zA-Z0-9_-]+:\S+@")
 
 
 class Camera(NamedTuple):
@@ -43,9 +47,12 @@ class _Resolver(ThreadedResolver):
 
 
 class FakeBridge:
-    """Minimal Netvue Bridge session manager (same contract as the Go API)."""
+    """Minimal Netvue Bridge session manager (same contract as the Go API). On another
+    loopback address than 127.0.0.1, it stands for a bridge on another host, whose
+    streams need the RTSP credentials (bridge_api.stream_url)."""
 
-    def __init__(self) -> None:
+    def __init__(self, host: str = "127.0.0.1") -> None:
+        self.host = host
         self.cameras: dict[str, dict] = {}
         # What the camera at an address advertises, read again by a new session.
         self._advertised: dict[str, dict] = {}
@@ -65,12 +72,12 @@ class FakeBridge:
         # Fields of GET /status naming the bridge; {} for a bridge older than them.
         self.version = {"version": "dev", "revision": bridge_api.BRIDGE_REVISION}
         self.restart()
-        self.port = _free_port()
+        self.port = _free_port(host)
         self._runner: web.AppRunner | None = None
 
     @property
     def url(self) -> str:
-        return f"http://127.0.0.1:{self.port}"
+        return f"http://{self.host}:{self.port}"
 
     @web.middleware
     async def _authenticate(self, request, handler):
@@ -98,7 +105,7 @@ class FakeBridge:
         app.router.add_delete(base + "/{host}", self._delete)
         self._runner = web.AppRunner(app)
         await self._runner.setup()
-        await web.TCPSite(self._runner, "127.0.0.1", self.port).start()
+        await web.TCPSite(self._runner, self.host, self.port).start()
 
     def restart(self) -> None:
         """Simulate a bridge restart: it starts the cameras of its cameras file again
@@ -270,8 +277,38 @@ class FakeFrigate:
             self.refusals -= 1
             return web.Response(status=400)
         if request.method == "GET":
-            return web.json_response(self.config)
+            if request.match_info["path"] == "config/raw_paths":
+                return web.json_response(self._raw_paths())
+            return web.json_response(self._masked())
         return web.json_response({"success": True})
+
+    def _streams(self) -> dict:
+        return (self.config.get("go2rtc") or {}).get("streams") or {}
+
+    def _masked(self) -> dict:
+        """GET /api/config: the credentials of the camera inputs and go2rtc sources
+        hidden, as Frigate's clean_camera_user_pass does."""
+        config = copy.deepcopy(self.config)
+
+        def mask(source):
+            return _CREDENTIALS.sub("://*:*@", source) if isinstance(source, str) else source
+
+        for camera in (config.get("cameras") or {}).values():
+            for item in camera.get("ffmpeg", {}).get("inputs", []):
+                item["path"] = mask(item.get("path"))
+        if streams := self._streams():
+            config["go2rtc"]["streams"] = {
+                name: [mask(item) for item in stream] if isinstance(stream, list) else mask(stream)
+                for name, stream in streams.items()}
+        return config
+
+    def _raw_paths(self) -> dict:
+        """GET /api/config/raw_paths (admin): the camera inputs and go2rtc streams as set."""
+        return {"cameras": {
+            name: {"ffmpeg": {"inputs": [{"path": item.get("path"), "roles": item.get("roles")}
+                                         for item in camera.get("ffmpeg", {}).get("inputs", [])]}}
+            for name, camera in (self.config.get("cameras") or {}).items()},
+            "go2rtc": {"streams": self._streams()}}
 
 
 class HassTestCase(unittest.IsolatedAsyncioTestCase):
@@ -412,7 +449,7 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
         await self.hass.async_block_till_done(wait_background_tasks=True)
 
 
-def _free_port() -> int:
+def _free_port(host: str = "127.0.0.1") -> int:
     with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
+        sock.bind((host, 0))
         return sock.getsockname()[1]

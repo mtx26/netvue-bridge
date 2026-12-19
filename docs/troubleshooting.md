@@ -61,9 +61,10 @@ answer. An API outage does not hide an RTSP stream that is still active.
   by itself (**Authentication expired for Netvue Bridge** in Settings →
   System → Repairs, or **Reconfigure** on the Netvue Bridge card of Settings →
   Devices & services, see [Repairs](./home-assistant.md#repairs)); the
-  cameras stay. A remote Frigate keeps the old RTSP password
-  ([network and security](./network-and-security.md#players-and-recorders-on-another-machine),
-  [#78](https://github.com/mtx26/netvue-bridge/issues/78)).
+  cameras stay, and a remote Frigate gets the new RTSP password
+  ([New bridge token](./frigate.md#new-bridge-token)). Other remote players
+  keep the old one
+  ([network and security](./network-and-security.md#players-and-recorders-on-another-machine)).
   In the web interface, log in again.
 - **API, 421**: the bridge has no token and the request does not target
   `127.0.0.1`, `localhost` or `[::1]`. Use one of these addresses, or give
@@ -71,6 +72,8 @@ answer. An API outage does not hide an RTSP stream that is still active.
 - **RTSP, 401**: a player outside the bridge's machine must give the user
   `netvue` and the password derived from the token
   ([network and security](./network-and-security.md#players-and-recorders-on-another-machine)).
+  A Frigate URL left with an old password: see what Netvue Bridge leaves as
+  it is in [New bridge token](./frigate.md#new-bridge-token).
 
 ### The bridge web interface answers 404, 401 or 503
 

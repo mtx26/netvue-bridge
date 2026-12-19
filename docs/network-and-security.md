@@ -101,14 +101,15 @@ HA then reads the streams on `rtsp://<bridge host>:8554`, with the
 credentials derived from the token, which it computes by itself. When the
 bridge refuses the token (401: token changed on the bridge), HA asks for the
 new one (see [Repairs](./home-assistant.md#repairs)), then reloads the entry
-with its cameras.
+with its cameras and gives Frigate the new RTSP password
+([New bridge token](./frigate.md#new-bridge-token)).
 
 Frigate receives the cameras with the same address as HA
 ([automatic addition](./frigate.md#automatic-camera-addition)). With a
 bridge on HA's machine, without **Connection to the bridge**, this address is
 `127.0.0.1`: only a Frigate on the network of the bridge's machine can read
 it. For a Frigate elsewhere, set **Connection to the bridge** as above.
-A camera already offered keeps its old source in Frigate: fix it by hand.
+A camera already offered keeps its old address in Frigate: fix it by hand.
 
 ## Players and recorders on another machine
 
@@ -136,9 +137,9 @@ The bridge accepts Basic and Digest authentication. This password:
   backchannel does not take the microphone;
 - is shared by all remote players: to revoke it, change the bridge's token,
   then enter it again in Home Assistant (it asks for it) and in each remote
-  player. Frigate included: Netvue Bridge gives Frigate a camera's URLs only
-  once, so replace the password in its camera and go2rtc paths with the one
-  computed above;
+  player. Netvue Bridge then updates Frigate's URLs of the cameras it offered
+  ([New bridge token](./frigate.md#new-bridge-token)); in Frigate's other
+  URLs, replace the password with the one computed above;
 - may appear in the URL shown by FFmpeg's debug log in HA.
 
 Only hand it to trusted players.

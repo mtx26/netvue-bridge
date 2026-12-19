@@ -11,7 +11,7 @@ from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from custom_components.netvue_bridge import frigate
 from custom_components.netvue_bridge.frigate import async_add_to_frigate, async_sync_frigate
 from custom_components.netvue_bridge.rtsp import rtsp_password
-from harness import HOST, STREAM_NAME, FakeFrigate, HassTestCase
+from harness import HOST, STREAM_NAME, FakeBridge, FakeFrigate, HassTestCase
 from test_integration import _fields, _translated
 
 STREAM_URL = f"rtsp://127.0.0.1:8554/{STREAM_NAME}"
@@ -139,7 +139,8 @@ class FrigateTests(HassTestCase):
         await self.create_entry(host="192.168.10.3", name="Garage")
         self.frigate.requests.clear()
         await async_sync_frigate(self.hass, cam.entry)
-        self.assertEqual(self.changes(), [])
+        # This host's bridge: streams without credentials, no password to follow (#78).
+        self.assertEqual(self.frigate.requests, [("GET", "config", None, {})])
 
         def renamed(name):
             return ("PUT", "config/set", {"requires_restart": 0, "config_data": {
@@ -260,6 +261,103 @@ class FrigateTests(HassTestCase):
             {"path": f"{url}_sd", "roles": ["detect"]}, {"path": url, "roles": ["record"]}])
         self.assertEqual(streams["go2rtc"]["streams"]["garden"],
                          [f"{url}#backchannel=0", url, "ffmpeg:garden#audio=opus"])
+
+    async def test_a_new_bridge_token_reaches_frigate(self):
+        """A bridge on another host: Frigate reads its streams with a password derived
+        from its API token. Once Home Assistant has the new token, Frigate's URLs of
+        those streams get the new password, without restarting Frigate (#78)."""
+        remote = FakeBridge("127.0.0.2")
+        remote.api_token = old_token = "old-token-0123456789"
+        await remote.start()
+        self.addAsyncCleanup(remote.stop)
+        frigate_entry = await self.add_frigate_entry()
+        flow = self.hass.config_entries.flow
+        result = await flow.async_init("netvue_bridge", context={"source": "user"})
+        await flow.async_configure(result["flow_id"], {
+            "connection": {"url": remote.url, "api_token": old_token},
+            "frigate": {"frigate_entry": frigate_entry.entry_id}})
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        cam = await self.create_entry(name="Entrée")
+
+        def url(token, stream=STREAM_NAME, host="127.0.0.2"):
+            return f"rtsp://netvue:{rtsp_password(token)}@{host}:8554/{stream}"
+
+        old = url(old_token)
+        self.assertEqual(self.changes()[0][2]["config_data"]["cameras"]["entree"]["ffmpeg"]
+                         ["inputs"][1]["path"], old)
+        # Frigate as Netvue Bridge left it, with an input argument and an input added
+        # by hand; then sources Netvue Bridge leaves alone.
+        audio = {"path": "rtsp://admin:secret@192.168.1.5/audio", "roles": ["audio"]}
+        self.frigate.config = {"cameras": {
+            "entree": {"friendly_name": "Entrée", "ffmpeg": {"inputs": [
+                {"path": f"{old}_sd", "roles": ["detect"], "global_args": [],
+                 "input_args": "preset-rtsp-restream"},
+                {"path": old, "roles": ["record"], "global_args": [], "hwaccel_args": []},
+                audio]}},
+            # Frigate on the bridge's host reads its loopback without credentials.
+            "local": {"ffmpeg": {"inputs": [
+                {"path": f"rtsp://127.0.0.1:8554/{STREAM_NAME}_sd", "roles": ["detect"]}]}},
+        }, "go2rtc": {"streams": {
+            "entree": [f"{old}#backchannel=0", old, "ffmpeg:entree#audio=opus"],
+            "copy": f"ffmpeg:{old}#video=copy",
+            # A password Frigate reads from its own secret, another host, another stream.
+            "secret": [f"rtsp://netvue:{{FRIGATE_NETVUE}}@127.0.0.2:8554/{STREAM_NAME}"],
+            "other_host": [url(old_token, host="192.0.2.99")],
+            "other_stream": [url(old_token, "netvue_other")],
+        }}}
+        self.frigate.requests.clear()
+        await async_sync_frigate(self.hass, cam.entry)
+        self.assertEqual(self.changes(), [])
+
+        # The token changes on the bridge, Home Assistant asks for it and reloads.
+        remote.api_token = new_token = "new-token-0123456789"
+        await self.refresh()
+        [reauth] = [progress for progress in flow.async_progress_by_handler("netvue_bridge")
+                    if progress["context"]["source"] == "reauth"]
+        result = await flow.async_configure(reauth["flow_id"], {"api_token": new_token})
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(result["reason"], "reauth_successful")
+        # Frigate refusing the change: said, and done at the next sync.
+        self.frigate.refusals = 1
+        with self.assertLogs(frigate.__name__, "WARNING") as logs:
+            await async_sync_frigate(self.hass, cam.entry)
+        self.assertIn("did not take the bridge's new RTSP password", logs.output[0])
+        self.frigate.requests.clear()
+        await async_sync_frigate(self.hass, cam.entry)
+        new = url(new_token)
+        self.assertEqual(self.changes(), [
+            # The camera's ffmpeg restarts with its new inputs; Frigate does not.
+            ("PUT", "config/set", {
+                "requires_restart": 0, "update_topic": "config/cameras/entree/ffmpeg",
+                "config_data": {"cameras": {"entree": {"ffmpeg": {"inputs": [
+                    {"path": f"{new}_sd", "roles": ["detect"],
+                     "input_args": "preset-rtsp-restream"},
+                    {"path": new, "roles": ["record"]},
+                    audio]}}}}}, {}),
+            ("PUT", "config/set", {"requires_restart": 0, "config_data": {"go2rtc": {"streams": {
+                "entree": [f"{new}#backchannel=0", new, "ffmpeg:entree#audio=opus"],
+                "copy": [f"ffmpeg:{new}#video=copy"]}}}}, {}),
+            # go2rtc takes a stream's first source at once, all at Frigate's next restart.
+            ("PUT", "go2rtc/streams/entree", None, {"src": f"{new}#backchannel=0"}),
+            ("PUT", "go2rtc/streams/copy", None, {"src": f"ffmpeg:{new}#video=copy"}),
+        ])
+
+        # Frigate has it: nothing more to change.
+        self.frigate.config["cameras"]["entree"]["ffmpeg"]["inputs"][:2] = [
+            {"path": f"{new}_sd", "roles": ["detect"]}, {"path": new, "roles": ["record"]}]
+        self.frigate.config["go2rtc"]["streams"].update(
+            entree=[f"{new}#backchannel=0", new, "ffmpeg:entree#audio=opus"],
+            copy=[f"ffmpeg:{new}#video=copy"])
+        self.frigate.requests.clear()
+        await async_sync_frigate(self.hass, cam.entry)
+        self.assertEqual(self.changes(), [])
+
+        # Frigate set by hand to a token Home Assistant does not have yet: kept, as
+        # only a password the bridge accepts is written.
+        remote.api_token = newer_token = "newer-token-0123456789"
+        self.frigate.config["go2rtc"]["streams"]["entree"] = [url(newer_token)]
+        await async_sync_frigate(self.hass, cam.entry)
+        self.assertEqual(self.changes(), [])
 
     async def test_a_slow_frigate_does_not_hold_home_assistant(self):
         """Home Assistant waits for an entry's tasks before it has started: offering
