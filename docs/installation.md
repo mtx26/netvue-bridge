@@ -95,6 +95,27 @@ Cameras are added and watched in the bridge's
 machine (an SSH tunnel `ssh -L 8765:127.0.0.1:8765 <server>` leads there from
 another computer). The first visit creates the administrator account.
 
+### Variant: without Docker (executable)
+
+Each [release](https://github.com/mtx26/netvue-bridge/releases/latest) holds
+the bridge for Linux, `netvue-bridge_<version>_linux_amd64.tar.gz` or
+`_arm64.tar.gz`: the `netvue-bridge` executable, the FFmpeg it uses for the
+microphone and the live view, and their licences (`checksums.txt` lists their
+SHA-256). Both are static: they need no library.
+
+```sh
+tar -xzf netvue-bridge_1.3.0_linux_amd64.tar.gz
+cd netvue-bridge_1.3.0_linux_amd64
+mkdir -p "$HOME/.netvue-bridge"
+NETVUE_CAMERAS_FILE="$HOME/.netvue-bridge/cameras.json" PATH="$PWD:$PATH" \
+  ./netvue-bridge serve --source 192.168.1.10
+```
+
+`--source` is the machine's LAN IPv4. The bridge finds FFmpeg in `PATH`.
+Keep `NETVUE_CAMERAS_FILE` outside the extracted folder, so that an update
+keeps the cameras. Start it as a service of the system (systemd, for
+example) to restart it after a failure.
+
 ### Variant: Home Assistant OS (app)
 
 On Home Assistant OS, the bridge is installed as an app:

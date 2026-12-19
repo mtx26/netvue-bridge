@@ -470,11 +470,35 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Create the release
+      # The executables are those of the published image, tested on each
+      # architecture, with FFmpeg and the licences that ship with them.
+      - name: Executables from the published image
+        env:
+          IMAGE: ghcr.io/mtx26/netvue-bridge-go
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          cd "$RUNNER_TEMP"
+          for arch in amd64 arm64; do
+            dir="netvue-bridge_${version}_linux_${arch}"
+            mkdir "$dir"
+            id="$(docker create --platform "linux/$arch" "$IMAGE:$version")"
+            for path in /netvue-bridge /usr/local/bin/ffmpeg /usr/share/licenses; do
+              docker cp "$id:$path" - | tar -x -C "$dir"
+            done
+            docker rm "$id" >/dev/null
+            # Go's module cache leaves the licence folders read-only.
+            chmod -R u+w,a+rX "$dir"
+            tar -czf "$dir.tar.gz" "$dir"
+          done
+          sha256sum netvue-bridge_*.tar.gz > checksums.txt
+
+      - name: Create the release, executables attached
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # A re-run keeps the release already created.
+          # A re-run keeps the release already created and replaces the files.
           gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Netvue Bridge ${GITHUB_REF_NAME#v}" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+            "$RUNNER_TEMP"/netvue-bridge_*.tar.gz "$RUNNER_TEMP/checksums.txt"
