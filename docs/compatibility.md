@@ -5,8 +5,8 @@ each camera as a standard RTSP IP camera:
 
 | Stream | Content |
 |---|---|
-| `rtsp://<host>:8554/<name>` | H.264 (camera resolution, 1080p), AAC at 8 kHz, ONVIF backchannel in Opus for the microphone |
-| `…/<name>_sd` | H.264 360p, no sound and no microphone |
+| `rtsp://<host>:8554/<name>` | H.264 (camera resolution, 1080p), AAC (8 kHz on the cameras tested) or PCM, ONVIF backchannel in Opus for the microphone |
+| `…/<name>_sd` | H.264 360p, no sound and no microphone. A camera in `sd` quality serves the same 360p stream on both paths, with sound and microphone |
 
 RTSP over **TCP** only. From another machine: `--rtsp-listen`, a token and
 the `netvue` user ([network and security](./network-and-security.md#players-and-recorders-on-another-machine)).

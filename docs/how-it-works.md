@@ -107,9 +107,10 @@ The bridge writes neither video nor key to disk.
 
 By default, the API (`8765`) and RTSP (`8554`) listen only on `127.0.0.1`,
 with no authentication: any process on the machine's host network can call
-them. Outside loopback, a token is required. The observed Netvue protocol is
-not encrypted. The bridge container runs unprivileged, read-only, with a
-non-root user. Details and settings: [Network and security](./network-and-security.md).
+them. Listening off the loopback requires a token. Once a token is set,
+every API request needs it or a web session, from the loopback too. The
+observed Netvue protocol is not encrypted. The bridge container runs
+unprivileged, read-only, with a non-root user. Details and settings: [Network and security](./network-and-security.md).
 
 ## What is validated
 
