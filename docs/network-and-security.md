@@ -14,7 +14,7 @@ the host network. A camera it deletes from the bridge also disappears from
 HA, with its device and entities.
 
 Without a token, the API rejects a request whose `Host` header is not
-`127.0.0.1`, `localhost` or `[::1]` (421): a web page whose name points to the
+`localhost` or a loopback address such as `127.0.0.1` or `[::1]` (421): a web page whose name points to the
 loopback interface (DNS rebinding) cannot use it from the browser of the
 bridge's machine.
 
