@@ -329,7 +329,8 @@ async def _async_follow_token(hass: HomeAssistant, entry: ConfigEntry,
     asks for again (reauthentication, Reconfigure), and Frigate keeps the URLs it was
     given (#78). Only for a bridge on another host: Frigate reads this host's bridge
     without credentials. Only URLs on the bridge's host with the user `netvue` and
-    another password derived from a token: a `{FRIGATE_*}` variable is left alone."""
+    another password derived from a token: a `{FRIGATE_*}` variable in a go2rtc source
+    is left alone, as Frigate gives camera inputs with their variables replaced."""
     offered = [camera.data[CONF_STREAM_NAME] for camera in entry.subentries.values()
                if camera.data.get(CONF_FRIGATE_OFFERED)]
     address = bridge_api.bridge_address(hass, entry.data)
@@ -366,12 +367,19 @@ async def _async_follow_token(hass: HomeAssistant, entry: ConfigEntry,
                     _LOGGER.warning("Frigate camera %s also reads another source: give its "
                                     "bridge URLs the new RTSP password by hand", name)
                     continue
+                items = (((config.get("cameras") or {}).get(name) or {})
+                         .get("ffmpeg", {}).get("inputs") or [])
+                # Each input's settings come from config, its path from raw_paths.
+                if ([item.get("roles") for item in items]
+                        != [item.get("roles") for item in camera["ffmpeg"]["inputs"]]):
+                    _LOGGER.warning("Frigate camera %s changed while Netvue Bridge read it: "
+                                    "its new RTSP password at the next sync", name)
+                    continue
                 # Each input as set: its arguments too, but not the default empty ones.
                 inputs[name] = [
                     {**{key: value for key, value in item.items() if value != []},
                      "path": new or path}
-                    for item, path, new in zip(config["cameras"][name]["ffmpeg"]["inputs"],
-                                               set_paths, found, strict=True)]
+                    for item, path, new in zip(items, set_paths, found, strict=True)]
             for name, stream in ((raw.get("go2rtc") or {}).get("streams") or {}).items():
                 sources = stream if isinstance(stream, list) else [stream]
                 if any(found := [current(source) for source in sources]):

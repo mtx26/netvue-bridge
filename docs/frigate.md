@@ -223,8 +223,9 @@ inputs and go2rtc sources, under any name.
   even without credentials) is left alone, with a warning in the HA log, so
   that the secret of another source is never written in clear: give its bridge
   URLs the new password by hand.
-- Frigate unreachable or refusing the change (warning in the HA log): tried
-  again at its next start and at the next Netvue Bridge load.
+- Frigate unreachable, refusing a change, or changing a camera while Netvue
+  Bridge reads its config (warning in the HA log): tried again at its next
+  start and at the next Netvue Bridge load.
 
 ### Zones and false detections
 
