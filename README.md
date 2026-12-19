@@ -35,9 +35,9 @@ sequenceDiagram
    ([prerequisites](docs/installation.md#1-prerequisites)).
 2. Deploy the bridge ([deploy the bridge](docs/installation.md#2-deploy-the-bridge)):
    - Docker Swarm with Portainer: deploy
-     [deployment/go-stack.yaml](deployment/go-stack.yaml), the bridge and
-     Frigate, with `NETVUE_NODE` (the Home Assistant node) and
-     `NETVUE_SOURCE` (that node's LAN IPv4).
+     [deployment/go-stack.yaml](deployment/go-stack.yaml) with
+     `NETVUE_NODE` (the Home Assistant node) and `NETVUE_SOURCE` (that
+     node's LAN IPv4).
    - Docker without Swarm: deploy the bridge alone with Docker Compose, also
      as a Portainer stack.
    - Home Assistant OS: install the Netvue Bridge app, tested offline only

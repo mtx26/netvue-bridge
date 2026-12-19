@@ -1,53 +1,82 @@
 # Detection and recording with Frigate
 
-This page describes the role of [Frigate](https://docs.frigate.video/) in the
-stack: object detection, event-based recording and playback. Netvue Bridge
-does none of this itself.
+This page connects [Frigate](https://docs.frigate.video/) to the bridge:
+object detection, event-based recording and playback. Netvue Bridge does none
+of this itself, and its deployment files do not install Frigate.
 
 ## Role
 
-The stack runs Frigate on the same node, on the host network. It reads the
-bridge streams (the 360p `_sd` substream for detection, the 1080p stream for
-recording) without creating an extra camera session. Zones, tracked objects,
-playback, clips and exports are set in Frigate; phone alerts are set in the
-blueprints of [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints)
-(see [Phone alerts](#phone-alerts)).
+Frigate reads the bridge streams (the 360p `_sd` substream for detection, the
+1080p stream for recording) without creating an extra camera session. Install
+it yourself, on the bridge's host (see
+[Frigate on the bridge's host](#frigate-on-the-bridges-host)) or on another
+machine ([Network and security](./network-and-security.md#players-and-recorders-on-another-machine)).
+Zones, tracked objects, playback, clips and exports are set in Frigate; phone
+alerts are set in the blueprints of
+[`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints) (see
+[Phone alerts](#phone-alerts)).
 
-## Starting configuration
+## Frigate on the bridge's host
 
-On first start, the `frigate-init` service writes a configuration into the
-`frigate-config` volume, **never rewritten afterwards** (edit it in the
-Frigate editor):
+On the same host network, Frigate's defaults collide with the bridge. Install
+Frigate by [its documentation](https://docs.frigate.video/frigate/installation),
+on the host network, and keep three points:
 
-| Setting | Value |
-|---|---|
-| Internal API | `127.0.0.1:5005` (5000 is often taken) |
-| Frigate go2rtc API | `127.0.0.1:1984` |
-| Frigate go2rtc RTSP | `127.0.0.1:8564` (8554 is the bridge) |
-| Reachable from the LAN | `8971` (HTTPS with credentials) and `8555` (WebRTC media) only |
-| WebRTC candidate | `stun:8555`, for live view away from home ([Remote access](./remote-access.md)) |
-| Detector | OpenVINO on the CPU, no accelerator |
-| Retention | No continuous recording; motion 3 days; alerts, detections and snapshots 10 days |
-| MQTT | Disabled |
-| Cameras | None |
+- **Never start Frigate on its defaults.** They bind port 8554, the bridge's
+  RTSP port. Write Frigate's configuration before its first start, with its
+  ports moved, for example:
 
-Frigate waits for this configuration before starting: its defaults would take
-port 8554 from the bridge. Its health check is replaced to query port 5005,
-otherwise Swarm would stop it every five minutes.
+  ```yaml
+  # Only 8971 (TLS and login) and 8555 (WebRTC media) are reachable on the LAN.
+  networking:
+    listen:
+      internal: "127.0.0.1:5005" # 5000 is often taken
+      external: 8971
+  go2rtc:
+    api:
+      listen: "127.0.0.1:1984"
+    rtsp:
+      listen: "127.0.0.1:8564" # 8554 is the bridge
+    webrtc:
+      listen: ":8555"
+  mqtt:
+    enabled: false
+  cameras: {}
+  ```
+
+  For live view away from home, add the `stun:8555` candidate
+  ([Remote access](./remote-access.md#frigate-live-view-stun8555-candidate)).
+
+- **Moving the internal port off 5000 breaks the image's health check.** The
+  image polls `127.0.0.1:5000`: under Docker Swarm, Frigate is then stopped
+  as unhealthy every five minutes. Replace the health check of Frigate's
+  service, with the image's intervals:
+
+  ```yaml
+  healthcheck:
+    test:
+      - CMD-SHELL
+      - test -f /dev/shm/.frigate-is-stopping && exit 0; curl --fail --silent --show-error http://127.0.0.1:5005/api/version || exit 1
+  ```
+
+- **Point the Frigate integration at the moved go2rtc port.** Its camera
+  entities read port 8554 by default, which is the bridge: set its **RTSP
+  URL Template** (step 3 of [Getting started](#getting-started)).
 
 ## Getting started
 
-1. Open `https://<node>:8971`. The password of the `admin` user is in the
-   `frigate` service logs on first start.
+1. Open `https://<host>:8971`. The password of the `admin` user is in
+   Frigate's log on first start.
 2. Connect MQTT: steps 1 to 3 of [MQTT](#mqtt).
 3. Install the **Frigate** integration through the Marketplace (formerly HACS)
-   with the URL `http://127.0.0.1:5005` (internal port; HA shares the host
-   network). It creates the camera entities, the object sensors and the
-   events. Its camera entities read Frigate's go2rtc on port 8554 by
-   default, which is the bridge here: they would get a 404 in a loop. With
+   with Frigate's internal URL, `http://127.0.0.1:5005` in the example above
+   (HA shares the host network). It creates the camera entities, the object
+   sensors and the events. Its camera entities read Frigate's go2rtc on port
+   8554 by default, which is the bridge here: they would get a 404 in a
+   loop. With
    **Advanced mode** enabled in your HA user profile, open the Frigate
    integration's options and set **RTSP URL Template** to
-   `rtsp://127.0.0.1:8564/{{ name }}` (the stack's go2rtc port). Then pick
+   `rtsp://127.0.0.1:8564/{{ name }}` (the moved go2rtc port). Then pick
    this instance in Netvue Bridge (⋮ → **Reconfigure**, **Frigate**
    section): see [Automatic camera addition](#automatic-camera-addition).
 4. Set zones and tracked objects in Frigate; for phone alerts, see
@@ -58,9 +87,9 @@ otherwise Swarm would stop it every five minutes.
 Frigate publishes its events on MQTT; the Frigate integration, the BP1 and
 BP2 blueprints and Netvue Bridge (Frigate starts, see
 [Automatic camera addition](#automatic-camera-addition)) receive them through
-the HA MQTT integration. The stack does **not** provide a broker, and its
-starting configuration disables MQTT. With a broker already in place, go to
-step 2.
+the HA MQTT integration. Netvue Bridge does **not** provide a broker, and
+the example configuration above disables MQTT. With a broker already in
+place, go to step 2.
 
 1. **Broker**: in Portainer, deploy a second stack, for example
    `mosquitto` (local port `1883` free on the node):
@@ -88,7 +117,7 @@ step 2.
        name: host
    ```
 
-   Replace `<NETVUE_NODE>` with the node of the Netvue stack. No
+   Replace `<NETVUE_NODE>` with the node of Home Assistant and Frigate. No
    credentials, like Frigate's internal API (`127.0.0.1:5005`): the broker is
    not reachable from the LAN.
 2. **Frigate**: in its configuration editor, replace
@@ -103,7 +132,7 @@ step 2.
 
    A protected broker needs `user:` and
    `password: "{FRIGATE_MQTT_PASSWORD}"`; Frigate reads this value from the
-   `FRIGATE_MQTT_PASSWORD` Docker secret, to be added to the `frigate`
+   `FRIGATE_MQTT_PASSWORD` Docker secret, to be given to Frigate's
    service.
 3. **Home Assistant**: **Settings > Devices & services > Add integration >
    MQTT**, broker `127.0.0.1`, port `1883`, no credentials (or those of the
@@ -309,11 +338,11 @@ people: a [Frigate+](https://frigate.video/plus/) model is needed (`package`,
 
 ## Measurements and limits
 
-Local measurement (one camera, calm scene, 150 s test): 5 frames/s
-analyzed, about 10 ms per inference, 5 to 9% of one core and 1.1 GB of
-memory. The service limit is 4 GB, memory caches included; text search adds
-about 1.5 GB. Raise it if several cameras saturate it. Recordings fill the
-`frigate-media` volume; set their retention according to the disk.
+Local measurement (one camera, calm scene, 150 s test, OpenVINO on the
+CPU): 5 frames/s analyzed, about 10 ms per inference, 5 to 9% of one core and
+1.1 GB of memory, memory caches included; text search adds about 1.5 GB. Size
+Frigate's memory limit for the number of cameras, and the retention of its
+recordings for the disk.
 
 If the camera refuses the second session (substream), the bridge retries it
 every minute and Frigate has no detection stream in the meantime. The

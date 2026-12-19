@@ -187,7 +187,7 @@ go test -race -run '^TestManagerEndurance' -count=10 ./internal/manager
 
 `Dockerfile` builds the bridge image; `.dockerignore` limits the context
 to the required Go sources. `tests/test_portainer_config.py` protects the
-main security settings of the stack (bridge and Frigate). Rendering the
+main security settings of the stack and of the Compose example. Rendering the
 stack without deploying is described in
 [Versions and verification](#versions-and-verification).
 
@@ -232,7 +232,7 @@ from `go.mod`: a new publication can therefore make CI fail without any
 change in the repository. [Dependabot](../.github/dependabot.yml) proposes each
 week one PR grouped by ecosystem (actions, Go modules, `Dockerfile`
 images, pytest and ruff). Updated by hand: Home Assistant and its pinned
-dependencies, the Frigate image, the buildkit image of the Image job,
+dependencies, the buildkit image of the Image job,
 actionlint, `govulncheck` and the Go version in `go.mod` (for the `golang`
 image, Dependabot proposes only fixes).
 

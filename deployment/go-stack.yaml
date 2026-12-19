@@ -40,7 +40,7 @@ services:
         limits:
           cpus: "0.50"
           memory: 512M
-      # Never given up: without the bridge every camera and Frigate are blind.
+      # Never given up: without the bridge no player sees any camera.
       # The image's healthcheck also replaces a bridge whose API hangs.
       restart_policy:
         condition: any
@@ -50,138 +50,10 @@ services:
       rollback_config:
         order: stop-first
 
-  frigate-init:
-    image: ${NETVUE_FRIGATE_IMAGE:-ghcr.io/blakeblackshear/frigate:stable@sha256:8fb6d291e58e6ace8bf597a88090b54a4227f01f52573f3c7aec421e3de9821b}
-    networks: [host]
-    entrypoint:
-      - /bin/sh
-      - -ec
-      # Writes a starting configuration once; Frigate's editor changes it afterwards.
-      - |
-        [ -s /config/config.yml ] && exit 0
-        cat > /config/config.yml.tmp <<'YAML'
-        # Starting point written by the Netvue stack; edit it in Frigate.
-        # Ports moved for this host: 8554 is the Netvue bridge, 5000 may be taken.
-        # Only 8971 (TLS and login) and 8555 (WebRTC media) are reachable on the LAN.
-        networking:
-          listen:
-            internal: "127.0.0.1:5005"
-            external: 8971
-        go2rtc:
-          api:
-            listen: "127.0.0.1:1984"
-          rtsp:
-            listen: "127.0.0.1:8564"
-          webrtc:
-            listen: ":8555"
-            # The public address, found by STUN, announced on 8555 for the live view
-            # away from home; it opens no port.
-            candidates:
-              - stun:8555
-        mqtt:
-          enabled: false
-        detectors:
-          ov:
-            type: openvino
-            device: CPU
-        model:
-          width: 300
-          height: 300
-          input_tensor: nhwc
-          input_pixel_format: bgr
-          path: /openvino-model/ssdlite_mobilenet_v2.xml
-          labelmap_path: /openvino-model/coco_91cl_bkgr.txt
-        record:
-          enabled: true
-          continuous:
-            days: 0
-          motion:
-            days: 3
-          alerts:
-            retain:
-              days: 10
-          detections:
-            retain:
-              days: 10
-        snapshots:
-          enabled: true
-          retain:
-            default: 10
-        cameras: {}
-        YAML
-        mv /config/config.yml.tmp /config/config.yml
-    volumes:
-      - type: volume
-        source: frigate-config
-        target: /config
-    deploy:
-      replicas: 1
-      placement:
-        constraints:
-          - node.hostname == ${NETVUE_NODE:?set the node shared with Home Assistant}
-      restart_policy:
-        condition: on-failure
-        delay: 5s
-        max_attempts: 3
-
-  frigate:
-    image: ${NETVUE_FRIGATE_IMAGE:-ghcr.io/blakeblackshear/frigate:stable@sha256:8fb6d291e58e6ace8bf597a88090b54a4227f01f52573f3c7aec421e3de9821b}
-    logging: *logging
-    networks: [host]
-    # Never start on Frigate's defaults: they bind 8554, the bridge's port.
-    entrypoint:
-      - /bin/sh
-      - -ec
-      - |
-        for i in $$(seq 1 60); do
-          [ -s /config/config.yml ] && exec /init
-          sleep 1
-        done
-        echo "Frigate configuration missing; check frigate-init" >&2
-        exit 1
-    # The image polls 127.0.0.1:5000, which the stack configuration moves to 5005;
-    # Swarm would kill Frigate as unhealthy. Intervals stay the image's.
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - test -f /dev/shm/.frigate-is-stopping && exit 0; curl --fail --silent --show-error http://127.0.0.1:5005/api/version || exit 1
-    volumes:
-      - type: volume
-        source: frigate-config
-        target: /config
-      - type: volume
-        source: frigate-media
-        target: /media/frigate
-      - type: tmpfs
-        target: /tmp/cache
-        tmpfs:
-          size: 1073741824
-      - type: tmpfs
-        target: /dev/shm
-        tmpfs:
-          size: 268435456
-    stop_grace_period: 30s
-    deploy:
-      replicas: 1
-      placement:
-        constraints:
-          - node.hostname == ${NETVUE_NODE:?set the node shared with Home Assistant}
-      resources:
-        limits:
-          cpus: "2.00"
-          # About 1.1 GB with one camera, tmpfs caches included; raise it for more
-          # cameras. Text search (semantic_search) adds about 1.5 GB.
-          memory: 4G
-      restart_policy:
-        condition: any
-        delay: 10s
-
 networks:
   host:
     external: true
     name: host
 
 volumes:
-  frigate-config:
-  frigate-media:
   netvue-bridge-data:

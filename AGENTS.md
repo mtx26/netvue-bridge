@@ -5,14 +5,15 @@ Codex. Tool-specific files point here instead of repeating them.
 
 ## Project
 
-Local Netvue Vigil LAN gateway → the bridge's RTSP server → Home Assistant
-(go2rtc) and Frigate.
+Local Netvue Vigil LAN gateway → the bridge's RTSP server → any RTSP reader:
+Home Assistant (go2rtc), Frigate, NVRs.
 
 - Go: `cmd/netvue-bridge/` (commands), `internal/netvue/` (protocol and
   media, `netvuetest` simulator), `internal/manager/` (multi-camera
   sessions, API, talkback through the RTSP backchannel).
 - Python: HA integration `custom_components/netvue_bridge/` (HA's native
-  player and microphone). Detection, recording and playback: Frigate (stack).
+  player and microphone). Detection, recording and playback: Frigate,
+  installed separately; the integration offers it the cameras.
 - Deployment: `deployment/` (Portainer stack, Docker Compose, Home Assistant
   OS app), `Dockerfile`.
 - `docs/`: documentation.

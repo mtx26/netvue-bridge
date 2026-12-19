@@ -1,10 +1,8 @@
 # Weekly updates of the pinned versions, one grouped pull request per ecosystem.
 # Not covered: HA_IMAGE in ci.yml (Dependabot does not read workflow env), the
 # buildkit image of ci.yml (a docker buildx option), actionlint and govulncheck
-# (go run in ci.yml and .claude/skills/verify/check.sh), the Frigate image of
-# deployment/go-stack.yaml (the docker-compose ecosystem only reads files named
-# *compose*.yml), the FFmpeg tarball and Debian snapshot of the Dockerfile, and
-# the Go toolchain of go.mod.
+# (go run in ci.yml and .claude/skills/verify/check.sh), the FFmpeg tarball and
+# Debian snapshot of the Dockerfile, and the Go toolchain of go.mod.
 version: 2
 updates:
   - package-ecosystem: github-actions

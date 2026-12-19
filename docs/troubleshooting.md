@@ -12,7 +12,7 @@ states quoted are those of the **Camera diagnosis** sensor (see
 | Bridge (Docker Compose) | `docker compose -f deployment/compose.yaml logs netvue-bridge`, from the cloned folder; state: `docker ps` (`healthy`) |
 | Bridge (Home Assistant OS) | **Settings → Apps → Netvue Bridge → Log** |
 | Home Assistant | **Settings → System → Logs**; filter on `netvue_bridge` |
-| Frigate | Portainer → **Services → `frigate` → Logs** |
+| Frigate | Its container log (Portainer, `docker logs` or `docker service logs`) |
 
 In each camera message of the bridge, the first attributes are the camera's
 current name, its address and its stream, for example
@@ -96,9 +96,10 @@ to be released, then fails. Find the holder on the bridge's machine:
 sudo ss -ltnp 'sport = :8554'
 ```
 
-The bridge's RTSP port is fixed: move the other program's port instead, as
-the stack does for Frigate (`go2rtc: rtsp: listen: "127.0.0.1:8564"`, see
-[Frigate](./frigate.md#starting-configuration)). After an update from a stack
+The bridge's RTSP port is fixed: move the other program's port instead, for
+Frigate with `go2rtc: rtsp: listen: "127.0.0.1:8564"` (see
+[Frigate on the bridge's host](./frigate.md#frigate-on-the-bridges-host)).
+After an update from a stack
 older than 0.4.0, the holder is its old `mediamtx` service: remove it (see
 [Migrating from the old stack](./installation.md#migration-from-the-old-stack-before-040)).
 
@@ -274,12 +275,6 @@ H.264 video): probably a model or a setting that the bridge does not
 support. The bridge reads H.264 only: if the Netvue app offers H.265 for this
 camera, switch it back to H.264. Otherwise, report it with the bridge log
 ([report a problem](#report-a-problem)).
-
-### Frigate restarts in a loop
-
-Check that it finds its configuration (`frigate-init` must have written it)
-and that no other service occupies 5005, 1984, 8564, 8971 or 8555. Raise the
-memory limit (4 GB) if several cameras saturate it.
 
 ## Report a problem
 

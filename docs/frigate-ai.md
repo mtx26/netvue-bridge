@@ -56,7 +56,7 @@ Path tried on the real cameras:
    value the key. Frigate reads only the secrets whose name starts with
    `FRIGATE_`; the key appears neither in the configuration nor in the
    environment.
-3. Give this secret to the stack's `frigate` service, then update it:
+3. Give this secret to Frigate's service, then update it:
 
    ```yaml
    services:
@@ -68,8 +68,6 @@ Path tried on the real cameras:
        external: true
    ```
 
-   It is not in `deployment/go-stack.yaml`, which would no longer start
-   without this secret: add it back each time the file is taken over again.
 4. In Frigate's configuration editor, add the provider:
 
    ```yaml
@@ -194,7 +192,7 @@ from the detection images, and it is motion blur, not resolution, that limits
 details. Detecting on the HD stream at 1280×720 does, however, give sharper
 notification snapshots and sees smaller objects. Measured: decoding the HD
 stream costs 8% of one core per camera against 1% for the substream, and
-about 30 MB of `/dev/shm` per camera (256 MB in the stack):
+about 30 MB of `/dev/shm` per camera:
 
 ```yaml
 cameras:
