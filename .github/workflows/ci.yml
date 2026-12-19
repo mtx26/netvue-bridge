@@ -55,10 +55,12 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/ci/bridge_revision.sh "$BASE_SHA"
 
+  # Go and Home Assistant also run when Changes fails on the bridge revision:
+  # their test results still come back, and CI result fails anyway.
   go:
     name: Go
     needs: changes
-    if: needs.changes.outputs.run_heavy == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.run_heavy == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -98,7 +100,7 @@ jobs:
     # GitHub appends the version; a skipped job reads "Home Assistant".
     name: Home Assistant
     needs: changes
-    if: needs.changes.outputs.run_heavy == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.run_heavy == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:

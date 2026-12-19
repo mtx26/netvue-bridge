@@ -226,7 +226,8 @@ On a PR where every changed file is Markdown or under `docs/`, only
 Changes, Validate and CI result run: no test reads these files. Any other
 change, as well as every push to `main` and manual run, keeps the full
 validation before publishing. When Changes fails (bridge revision not
-raised), the jobs that need it are skipped and CI result fails.
+raised), Go and Home Assistant still run, the other jobs that need it are
+skipped, and CI result fails.
 
 `govulncheck` fails if called code is affected by a known
 vulnerability, including in the standard library of the Go version installed
