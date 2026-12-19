@@ -22,6 +22,26 @@ Never publish these ports on the Internet, and never relay them from the
 bridge's machine (proxy, port forwarding): the relay would be a local reader,
 exempt from credentials.
 
+### Token on the loopback
+
+When other containers share the host network (monitoring, other stacks), give
+the bridge a token without opening it: only Home Assistant, which holds the
+token, then drives the API. RTSP stays without credentials on the loopback, so
+a Frigate on the same host does not change.
+
+1. Create the Docker secret `netvue_api_token` (value from
+   `openssl rand -hex 32`, at least 16 characters).
+2. In the stack, keep `--listen 127.0.0.1:8765` and give the secret to the
+   bridge: `secrets: [netvue_api_token]` in the service,
+   `NETVUE_API_TOKEN_FILE: /run/secrets/netvue_api_token` in its environment,
+   and `netvue_api_token: {external: true}` under the top-level `secrets`.
+3. Home Assistant gets 401 and asks for the token by itself
+   (**Authentication expired for Netvue Bridge**, under Settings → Devices &
+   services): enter it there. Integration 1.2.0 or later.
+
+Keep a copy of the token readable by its owner only: the bridge's status
+(`/api/v1/status`) now needs it too (`Authorization: Bearer <token>`).
+
 ## Listening and authentication
 
 | Setting | API (`--listen`) | RTSP (`--rtsp-listen`) | Who can read |
