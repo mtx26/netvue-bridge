@@ -74,9 +74,10 @@ and its dependencies already installed):
 ```sh
 cat > /tmp/Dockerfile.netvue-ha <<'DOCKERFILE'
 FROM ghcr.io/home-assistant/home-assistant:2026.11.2
-RUN pip install --no-cache-dir pytest==9.2.0 ruff==0.17.8
+COPY requirements-lint.txt /tmp/
+RUN pip install --no-cache-dir pytest==9.2.0 -r /tmp/requirements-lint.txt
 DOCKERFILE
-docker build -t netvue-ha-test -f /tmp/Dockerfile.netvue-ha /tmp
+docker build -t netvue-ha-test -f /tmp/Dockerfile.netvue-ha tests
 docker run --rm --network none -v "$PWD:/repo" -w /repo \
   -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python netvue-ha-test \
   -m pytest -q -p no:cacheprovider tests/ha tests/test_home_assistant_integration.py \
@@ -203,7 +204,7 @@ others start at once.
 | Home Assistant (2026.11), (2026.12) | ruff ([ruff.toml](../ruff.toml)) and pytest |
 | Test binaries | The bridge, the simulator and the Go test binaries, built once for both Integration jobs |
 | Integration (Go tests) | The Go test binaries in the pinned HA image, with its FFmpeg: RTSP, FFmpeg, backchannel and audio, simulator, Go E2E; no `SKIP` tolerated |
-| Integration (end-to-end) | HA → Go → simulated cameras → RTSP → HA ([below](#end-to-end)) |
+| Integration (end-to-end) | HA → Go → simulated cameras → RTSP → HA ([above](#end-to-end)) |
 | Image, one per architecture | On a native amd64 and arm64 runner: image built and started, AAC encode, `/api/v1/status`; Home Assistant OS app built from it and started as the Supervisor does (root-owned `/data`, healthy, bridge under its own user). On amd64 only: rendering of the Portainer stack without deploying |
 
 On `main` and a `vX.Y.Z` tag, Image pushes each architecture's image by
@@ -216,11 +217,11 @@ image (see [Versions and verification](#versions-and-verification)). No tag
 on a PR, no automatic deployment.
 
 On a PR, Test binaries, both Integration jobs and Image are skipped only if
-every changed file is Markdown or under `docs/` or `uml/`: no test reads
-them. Any other change, as well as every push to `main` and manual run,
-keeps the full validation before publishing. Go and Home Assistant still
-run on every PR. When Changes fails (bridge revision not raised), the jobs
-that need it are skipped too.
+every changed file is Markdown or under `docs/`: no test reads them. Any
+other change, as well as every push to `main` and manual run, keeps the full
+validation before publishing. Go and Home Assistant still run on every PR.
+When Changes fails (bridge revision not raised), the jobs that need it are
+skipped too.
 
 [validate.yml](../.github/workflows/validate.yml) runs the HACS and hassfest
 checks on each PR, each push to `main` and once a day.

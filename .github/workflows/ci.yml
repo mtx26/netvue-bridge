@@ -45,7 +45,7 @@ jobs:
 
           changed_files="$(git diff --no-renames --name-only "$BASE_SHA" "$GITHUB_SHA")"
           if [[ -z "$changed_files" ]] || printf '%s\n' "$changed_files" |
-            grep -Eqv '^(docs|uml)/|\.md$'; then
+            grep -Eqv '^docs/|\.md$'; then
             echo "run_heavy=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_heavy=false" >> "$GITHUB_OUTPUT"
@@ -165,12 +165,8 @@ jobs:
     if: needs.changes.outputs.run_heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      NETVUE_REQUIRE_INTEGRATION: "1"
+    # No checkout: the containers mount only the binaries.
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: integration-bin
