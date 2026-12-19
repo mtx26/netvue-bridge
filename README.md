@@ -40,6 +40,7 @@ sequenceDiagram
      node's LAN IPv4).
    - Docker without Swarm: deploy the bridge alone with Docker Compose, also
      as a Portainer stack.
+   - Linux without Docker: run the executable attached to each release.
    - Home Assistant OS: install the Netvue Bridge app, tested offline only
      ([#17](https://github.com/mtx26/netvue-bridge/issues/17)).
 3. With Home Assistant: install **Netvue Bridge** with the first button above

@@ -121,6 +121,11 @@ jobs:
         run: ruff check custom_components/netvue_bridge tests scripts
       - run: python -m pytest tests/ha tests/test_home_assistant_integration.py tests/test_ha_go_e2e_synthetic.py tests/test_portainer_config.py tests/test_image_tags.py -q
 
+  # HACS and hassfest, which also run daily on their own.
+  validate:
+    name: Validate
+    uses: ./.github/workflows/validate.yml
+
   build:
     name: Test binaries
     needs: changes
@@ -408,6 +413,37 @@ jobs:
           users="$(docker top "$name" -eo pid,uid,args | awk '$3 == "/netvue-bridge" && $4 == "serve" {print $2}')"
           [ "$users" = 10001 ] || { echo "bridge user: $users" >&2; exit 1; }
 
+      # Packed from the image just tested, so every code PR checks the archive
+      # that Release attaches; on main and tags, that image is the pushed digest.
+      - name: Pack the executable, FFmpeg and their licences
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          name="netvue-bridge_linux_$ARCH"
+          mkdir -p "$RUNNER_TEMP/executable/$name"
+          cd "$RUNNER_TEMP/executable"
+          id="$(docker create "$LOCAL_IMAGE")"
+          for path in /netvue-bridge /usr/local/bin/ffmpeg /usr/share/licenses; do
+            docker cp "$id:$path" - | tar -x -C "$name"
+          done
+          docker rm "$id" >/dev/null
+          # Go's module cache leaves the licence folders read-only.
+          chmod -R u+w,a+rX "$name"
+          # Both are static: they start on the runner itself, outside the image.
+          "$name/netvue-bridge" serve -h
+          "$name/ffmpeg" -hide_banner -version
+          # Owned by root in the archive, not by the runner's user.
+          tar --owner=0 --group=0 --numeric-owner -czf "$name.tar.gz" "$name"
+          rm -r "$name"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: executable-${{ matrix.arch }}
+          path: ${{ runner.temp }}/executable/
+          retention-days: 1
+          if-no-files-found: error
+
       # The stack file does not depend on the architecture.
       - name: Validate the Portainer stack (render only, no deployment)
         if: matrix.arch == 'amd64'
@@ -428,7 +464,7 @@ jobs:
 
   publish:
     name: Publish
-    needs: [changes, go, ha, integration, e2e, docker]
+    needs: [changes, go, ha, validate, integration, e2e, docker]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -484,8 +520,8 @@ jobs:
             >> "$GITHUB_STEP_SUMMARY"
 
   # HACS offers a version once its GitHub release exists: created last, after
-  # the tests and the image, so that Home Assistant never gets a version whose
-  # bridge image is missing.
+  # the checks, the tests and the image, so that Home Assistant never gets a
+  # version whose bridge image is missing.
   release:
     name: Release
     needs: publish
@@ -495,35 +531,47 @@ jobs:
     permissions:
       contents: write
     steps:
-      # The executables are those of the published image, tested on each
-      # architecture, with FFmpeg and the licences that ship with them.
-      - name: Executables from the published image
-        env:
-          IMAGE: ghcr.io/mtx26/netvue-bridge-go
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          cd "$RUNNER_TEMP"
-          for arch in amd64 arm64; do
-            dir="netvue-bridge_${version}_linux_${arch}"
-            mkdir "$dir"
-            id="$(docker create --platform "linux/$arch" "$IMAGE:$version")"
-            for path in /netvue-bridge /usr/local/bin/ffmpeg /usr/share/licenses; do
-              docker cp "$id:$path" - | tar -x -C "$dir"
-            done
-            docker rm "$id" >/dev/null
-            # Go's module cache leaves the licence folders read-only.
-            chmod -R u+w,a+rX "$dir"
-            tar -czf "$dir.tar.gz" "$dir"
-          done
-          sha256sum netvue-bridge_*.tar.gz > checksums.txt
+      # Fetches the tag by its ref: the annotated tag, with the notes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
 
-      - name: Create the release, executables attached
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: executable-*
+          path: ${{ runner.temp }}/release
+          merge-multiple: true
+
+      - name: Create the release with the tag's notes and the executables
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # A re-run keeps the release already created and replaces the files.
-          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+          set -euo pipefail
+          # Only an annotated tag holds notes: for a lightweight one, Git would
+          # give the tagged commit's message.
+          git tag -l "$GITHUB_REF_NAME" \
+            --format='%(if:equals=tag)%(objecttype)%(then)%(contents:body)%(end)' > "$RUNNER_TEMP/notes.md"
+          cd "$RUNNER_TEMP/release"
+          sha256sum netvue-bridge_linux_*.tar.gz > checksums.txt
+          # A release that already exists, from a re-run or made by hand,
+          # keeps its notes and gets the executables.
+          if draft="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            # HACS never sees a draft, such as one left by a run stopped
+            # mid-upload: a human decides what it becomes.
+            if [ "$draft" = true ]; then
+              echo "::error::Release $GITHUB_REF_NAME is a draft: delete it, then re-run this job."
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+              netvue-bridge_linux_*.tar.gz checksums.txt
+            exit 0
+          fi
+          # A warning, not a failure: a protected tag cannot get notes later,
+          # so failing would burn the version.
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::warning::Tag $GITHUB_REF_NAME is not annotated or has no notes: write them on its release page."
+          fi
+          # With files, gh publishes the release only once they are uploaded.
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
-            --title "Netvue Bridge ${GITHUB_REF_NAME#v}" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
-            "$RUNNER_TEMP"/netvue-bridge_*.tar.gz "$RUNNER_TEMP/checksums.txt"
+            --title "Netvue Bridge ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md" \
+            netvue-bridge_linux_*.tar.gz checksums.txt
