@@ -12,6 +12,32 @@ RTSP over **TCP** only. From another machine: `--rtsp-listen`, a token and
 the `netvue` user ([network and security](./network-and-security.md#players-and-recorders-on-another-machine)).
 Settings proven per software: [Recorders and other software](./recorders.md).
 
+## Tested setup
+
+In real use:
+
+- three Netvue Vigil cameras on the LAN, one of them on weak Wi-Fi;
+- the bridge in a Portainer stack (Docker Swarm, amd64);
+- Home Assistant 2026.12 (container), with the integration installed from the
+  Marketplace: live view in its player, diagnostics, cameras linked to
+  Frigate;
+- Frigate 0.18.4: detection on the SD substream, recording, playback, AI
+  descriptions with Gemini, microphone through Frigate's go2rtc, over 4G too;
+- phone alerts on iOS and Android with the
+  [`ha-blueprints`](https://github.com/mtx26/ha-blueprints) blueprints.
+
+Tested offline only:
+[arm64 machines](https://github.com/mtx26/netvue-bridge/issues/16),
+[the Home Assistant OS app](https://github.com/mtx26/netvue-bridge/issues/17),
+[the microphone of Home Assistant 2026.12's own player](https://github.com/mtx26/netvue-bridge/issues/62),
+and the bridge on another machine than Home Assistant.
+
+Not tested in real use (at most from the software's documentation):
+[NAS, Google Cast, Echo Show and OBS](https://github.com/mtx26/netvue-bridge/issues/18),
+and [other Netvue models](https://github.com/mtx26/netvue-bridge/issues/19).
+Synthetic tests prove neither compatibility with all models nor long-term
+stability.
+
 ## Levels of evidence
 
 | Level | Meaning |
