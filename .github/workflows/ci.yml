@@ -95,7 +95,8 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   ha:
-    name: Home Assistant (${{ matrix.ha }})
+    # GitHub appends the version; a skipped job reads "Home Assistant".
+    name: Home Assistant
     needs: changes
     if: needs.changes.outputs.run_heavy == 'true'
     runs-on: ubuntu-latest
