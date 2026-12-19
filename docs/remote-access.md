@@ -18,16 +18,14 @@ deleted in the Cloudflare dashboard if it is no longer used.
 
 ## Frigate live view: `stun:8555` candidate
 
-Frigate's starting configuration (stack) announces the `stun:8555` candidate
-(`go2rtc: webrtc: candidates: [stun:8555]`): its public address, found by
-STUN, on its WebRTC port.
+Add the `stun:8555` candidate to Frigate's configuration
+(`go2rtc: webrtc: candidates: [stun:8555]`): Frigate then announces its public
+address, found by STUN, on its WebRTC port.
 
 - It opens no port. It only helps if the router forwards port 8555 to
   Frigate's machine, or keeps this port while translating the address;
   otherwise live view goes through the relay set up in HA.
 - Measured on 4G: live view started in about 0.5 s, through this direct path.
-- An already written Frigate configuration does not change: add the candidate
-  in its editor.
 
 The bridge's RTSP and API stay on the LAN: never expose them on the Internet
 ([Network and security](./network-and-security.md)).

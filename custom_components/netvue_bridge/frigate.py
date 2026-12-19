@@ -18,7 +18,7 @@ For a bridge on another host, the RTSP password in Frigate's URLs of those
 streams follows the bridge's token, also checked at each Frigate start.
 
 Frigate's AI (provider, model, prompt, JSON answer) is set in Frigate alone
-(docs/frigate.md). Nothing else is changed in Frigate.
+(docs/frigate-ai.md). Nothing else is changed in Frigate.
 """
 
 import asyncio

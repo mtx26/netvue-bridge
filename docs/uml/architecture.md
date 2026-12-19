@@ -27,7 +27,7 @@ flowchart TB
     readers["Players, NVRs,<br/>ecosystems<br/>FFmpeg, VLC,<br/>Agent DVR, ZoneMinder,<br/>Shinobi, motionEye,<br/>Scrypted, Homebridge<br/>microphone:<br/>Agent DVR only"]
     doconly["Not tested,<br/>documentation only<br/>OBS, Synology, QNAP,<br/>Blue Iris, Nx Witness,<br/>Jeedom, openHAB,<br/>Node-RED"]
     unifi["UniFi Protect<br/>ONVIF only"]
-    mqtt[("MQTT broker<br/>not in the stack")]
+    mqtt[("MQTT broker<br/>optional")]
 
     subgraph ha ["Home Assistant (optional)"]
         integ["Netvue Bridge<br/>integration<br/>cameras, entities,<br/>Frigate link"]
@@ -102,4 +102,4 @@ flowchart TB
   session, 360p and video only, unless `NETVUE_SUB_STREAM=0`. A camera set to
   `sd` quality has one 360p session, which serves both paths with sound and
   microphone.
-- Evidence for each connection: [Compatibility](../docs/compatibility.md).
+- Evidence for each connection: [Compatibility](../compatibility.md).

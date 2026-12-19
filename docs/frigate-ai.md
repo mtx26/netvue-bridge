@@ -56,7 +56,7 @@ Path tried on the real cameras:
    value the key. Frigate reads only the secrets whose name starts with
    `FRIGATE_`; the key appears neither in the configuration nor in the
    environment.
-3. Give this secret to the stack's `frigate` service, then update it:
+3. Give this secret to Frigate's service, then update it:
 
    ```yaml
    services:
@@ -68,8 +68,6 @@ Path tried on the real cameras:
        external: true
    ```
 
-   It is not in `deployment/go-stack.yaml`, which would no longer start
-   without this secret: add it back each time the file is taken over again.
 4. In Frigate's configuration editor, add the provider:
 
    ```yaml
@@ -108,25 +106,8 @@ review summaries: do not give it the `chat` role as well, and do not enable
 
 ## JSON response read by the blueprints
 
-Frigate publishes each description on MQTT
-(`frigate/tracked_object_update`): `{"type": "description", "id",
-"description", "camera"}`, without the object label, which comes from the
-event (Frigate 0.18.4 code). The response schema set in Frigate must
-therefore produce:
-
-- `description` (text): the sentence shown in the notification;
-- one boolean per described object type (`person`, `car`…): the verdict;
-- optionally, other priority booleans, such as `delivery`.
-
-The blueprints decide only on real booleans, never from the sentence. What
-each one does with each field, and the synthetic responses that check it
-(`tests/fixtures/contract-26.json`), are described in
-[`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints): guides of
-[BP1](https://github.com/mtx26/ha-blueprints/blob/main/docs/bp1.en.md#expected-json-answer)
-([#34](https://github.com/mtx26/netvue-bridge/issues/34)), which publishes
-the verdict, and of
-[BP2](https://github.com/mtx26/ha-blueprints/blob/main/docs/frigate_smart_notifications.en.md)
-([#25](https://github.com/mtx26/netvue-bridge/issues/25)), which reads it.
+The fields the blueprints expect are in the
+[BP1 guide](https://github.com/mtx26/ha-blueprints/blob/main/docs/bp1.en.md#expected-json-answer).
 
 ## Example prompt
 
@@ -160,12 +141,6 @@ another described object (`car`…), add its boolean to the schema and its line
 to the prompt. Only the prompt for people was tuned on the real cameras,
 with Gemini.
 
-## Since Netvue Local 0.21
-
-Netvue Local 0.21 and earlier versions wrote the prompt, the schema and
-`objects.genai.objects` into Frigate themselves. These settings stay in its
-configuration and keep working; they are now edited in Frigate's editor.
-
 ## Explore and text search
 
 In **Explore**, Frigate shows the JSON response, and text search indexes it
@@ -194,7 +169,7 @@ from the detection images, and it is motion blur, not resolution, that limits
 details. Detecting on the HD stream at 1280×720 does, however, give sharper
 notification snapshots and sees smaller objects. Measured: decoding the HD
 stream costs 8% of one core per camera against 1% for the substream, and
-about 30 MB of `/dev/shm` per camera (256 MB in the stack):
+about 30 MB of `/dev/shm` per camera:
 
 ```yaml
 cameras:

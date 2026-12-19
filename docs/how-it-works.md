@@ -25,8 +25,8 @@ Go bridge `netvue-bridge serve`  ── one session + one supervisor per stream
 |---|---|---|
 | Go bridge | `cmd/netvue-bridge/`, `internal/` | The only one speaking the Netvue protocol; serves each camera as an RTSP IP camera |
 | HA integration | `custom_components/netvue_bridge/` | Optional: follows the bridge's list in both directions, entities, live view and microphone |
-| Stack | `deployment/go-stack.yaml` | Runs the bridge and Frigate on the node's host network |
-| Frigate | official image | Detection, recording, playback |
+| Deployment | `deployment/` | Runs the bridge on the host network: Portainer stack, Docker Compose, Home Assistant OS app |
+| Frigate | installed separately | Optional: detection, recording, playback ([Frigate](./frigate.md)) |
 
 `internal/netvue/` holds the protocol, video, audio and supervision (with no
 dependency on HA); `internal/manager/` handles multi-camera sessions, the
@@ -118,7 +118,7 @@ The evidence level of each function (real, isolated, automated test…) is kept
 in [Compatibility](./compatibility.md); what remains to be validated, in the
 [roadmap](./roadmap.md). Report on the redesign toward the RTSP bridge:
 [phase 73](https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase73-nouvelle-architecture.md). Diagrams:
-[uml/](../uml/README.md).
+[uml/](./uml/README.md).
 
 ## See also
 

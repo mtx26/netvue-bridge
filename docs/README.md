@@ -13,7 +13,7 @@ In reading order:
 | [Installation](./installation.md) | Deploy the bridge (Portainer stack, Docker Compose or HA OS app), install Netvue Bridge through the Marketplace, add the cameras, update, back up |
 | [Network and security](./network-and-security.md) | Who can reach the bridge; a token that keeps the API to Home Assistant when other containers share the host network; bridge or players on another machine (token, RTSP password) |
 | [Use in Home Assistant](./home-assistant.md) | Manage the cameras, understand the entities and the diagnosis, watch and talk, create an alert |
-| [Frigate](./frigate.md) | Object detection, recording and playback; alerts on phones with the BP2 blueprint of [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints) |
+| [Frigate](./frigate.md) | Object detection, recording and playback; phone alerts through [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints) |
 | [AI descriptions](./frigate-ai.md) | Optional: have an AI describe objects in Frigate (local or remote), JSON answer read by the blueprints |
 | [Remote access](./remote-access.md) | Microphone and video away from home: relay set up in Home Assistant |
 | [Troubleshooting](./troubleshooting.md) | Find the cause of a problem from the symptom, read the logs |
@@ -31,10 +31,8 @@ In reading order:
 | [Compatibility](./compatibility.md) | Software that reads, records or uses the streams, and level of evidence |
 | [Third-party licences](./licences.md) | Licences of the libraries, FFmpeg and the image base shipped with the bridge |
 | [Roadmap](./roadmap.md) | What remains to develop or to validate in real use |
-| [UML diagrams](../uml/README.md) | Architecture and sequence diagrams |
+| [UML diagrams](./uml/README.md) | Architecture and sequence diagrams |
 | [AGENTS.md](../AGENTS.md) | Common contribution rules |
-
-The old phase reports were removed on 2026-12-16; the pages cite them by permanent link, and the last version is [in the Git history](https://github.com/mtx26/netvue-bridge/tree/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings).
 
 ## Protocol reference
 

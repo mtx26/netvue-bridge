@@ -17,3 +17,7 @@ server/
 graphify-out/
 # Scratch analysis folders (camera images, logs): never committed.
 /tmp-*/
+# Local settings: real deployment values and personal agent settings.
+deployment/.env
+CLAUDE.local.md
+.claude/settings.local.json

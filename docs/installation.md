@@ -1,8 +1,8 @@
 # Installation
 
-This page installs the whole chain in order: the bridge (with or without
-Frigate), the Home Assistant **Netvue Bridge** integration, then the cameras.
-Allow about fifteen minutes.
+This page installs the whole chain in order: the bridge, the Home Assistant
+**Netvue Bridge** integration, then the cameras. Frigate is optional and
+installed separately. Allow about fifteen minutes.
 
 ## 1. Prerequisites
 
@@ -14,7 +14,7 @@ Allow about fifteen minutes.
   [Network and security](./network-and-security.md).
 - Free local ports on this machine: `8554` (bridge RTSP) and `8765` (bridge
   API, queried by the image health check), plus Frigate's if it is installed (see
-  [Frigate](./frigate.md#starting-configuration)).
+  [Frigate on the bridge's host](./frigate.md#frigate-on-the-bridges-host)).
 - Cameras already set up with the Netvue app and connected to the LAN. The
   app stays needed for Wi-Fi, settings and firmware; a camera never set up
   with it has not been tested.
@@ -29,11 +29,11 @@ to the Netvue cloud; cutting their Internet access has not been tested.
 
 Three ways, depending on the machine:
 
-| Installation | Content | For |
-|---|---|---|
-| [Portainer stack](#portainer-stack) | Bridge and Frigate | A Docker Swarm node managed by Portainer, which also runs HA on the host network |
-| [Bridge alone (Docker Compose)](#variant-the-bridge-alone-docker-compose) | Bridge | Docker without Swarm, with or without HA |
-| [HA OS app](#variant-home-assistant-os-app) | Bridge | Home Assistant OS, without a separate Docker server; no Frigate |
+| Installation | For |
+|---|---|
+| [Portainer stack](#portainer-stack) | A Docker Swarm node managed by Portainer, which also runs HA on the host network |
+| [Bridge alone (Docker Compose)](#variant-the-bridge-alone-docker-compose) | Docker without Swarm, with or without HA |
+| [HA OS app](#variant-home-assistant-os-app) | Home Assistant OS, without a separate Docker server; no Frigate |
 
 ### Portainer stack
 
@@ -46,22 +46,17 @@ Three ways, depending on the machine:
    | `NETVUE_NODE` | Name of the Swarm node that hosts HA (visible in Portainer) |
    | `NETVUE_SOURCE` | LAN IPv4 of this node (`ip -4 address` on the server), for example `192.168.1.10` |
    | `NETVUE_BRIDGE_IMAGE` | Optional: bridge tag or digest instead of `latest` |
-   | `NETVUE_FRIGATE_IMAGE` | Optional: Frigate image; by default Frigate 0.18.4 pinned by its digest |
    | `TZ` | Optional: time zone of the bridge's log timestamps, for example `Europe/Brussels`; UTC by default (also in `deployment/.env` with Compose) |
 
 3. **Deploy the stack**. No published port is needed.
 
-The stack starts three services on this node, on the host network:
-
-| Service | Role |
-|---|---|
-| `netvue-bridge` | Go bridge: API `127.0.0.1:8765`, RTSP streams `127.0.0.1:8554` (0.5 CPU, 512 MB max) |
-| `frigate-init` | Writes Frigate's starting configuration once, then exits: `0/1` in Portainer is normal |
-| `frigate` | Detection and recording (see [Frigate](./frigate.md)) |
+The stack starts the `netvue-bridge` service on this node, on the host
+network: API `127.0.0.1:8765`, RTSP streams `127.0.0.1:8554` (0.5 CPU, 512 MB
+max).
 
 ### Variant: the bridge alone (Docker Compose)
 
-Without Swarm or Frigate, [deployment/compose.yaml](../deployment/compose.yaml)
+Without Swarm, [deployment/compose.yaml](../deployment/compose.yaml)
 starts the bridge alone, on an `amd64` server or an `arm64` device (same
 image). Clone the repository, copy `deployment/.env.example` to
 `deployment/.env` and set `NETVUE_SOURCE` in it (the host's LAN IPv4, for
@@ -120,7 +115,11 @@ example) to restart it after a failure.
 
 On Home Assistant OS, the bridge is installed as an app:
 
-1. **Settings → Apps → App store**, menu **⋮ → Repositories**: add
+1. Add the app repository with this button:
+
+   [![Add the app repository](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fmtx26%2Fnetvue-bridge)
+
+   Or, in **Settings → Apps → App store**, menu **⋮ → Repositories**, add
    `https://github.com/mtx26/netvue-bridge`.
 2. Install **Netvue Bridge**. In **Configuration**, set `source` to the IPv4
    of the HA machine on the cameras' LAN, then start it.
@@ -186,12 +185,12 @@ Then check the camera entity's image, the **Camera unavailable** sensor
 
 ## 6. Connect Frigate
 
-With the Portainer stack, Frigate starts with no camera or MQTT. Follow its
-[setup](./frigate.md#getting-started): MQTT broker, HA's MQTT integration, the
-Frigate integration, choosing this instance in Netvue Bridge (⋮ →
-**Reconfigure**, **Frigate** section), then, as you wish, alerts on phones
-with the BP2 blueprint of
-[`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
+Frigate is installed separately: on the bridge's host, move its ports first
+([Frigate on the bridge's host](./frigate.md#frigate-on-the-bridges-host)).
+Then follow its [setup](./frigate.md#getting-started): MQTT broker, HA's
+MQTT integration, the Frigate integration, choosing this instance in Netvue
+Bridge (⋮ → **Reconfigure**, **Frigate** section), then, as you wish, phone
+alerts through [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
 
 ## Update
 
@@ -206,14 +205,13 @@ Netvue Local included, must be updated first: it silently removes from a
 1. **Integration**: the Marketplace offers each published version; update,
    then restart Home Assistant.
 2. **Bridge**, depending on the installation:
-   - **Portainer stack** (bridge and Frigate): `latest` does not update an
-     already deployed stack. Update the stack with **Re-pull image**
-     enabled. This keeps the stack file pasted at installation: when
+   - **Portainer stack**: `latest` does not update an already deployed
+     stack. Update the stack with **Re-pull image** enabled. This keeps the
+     stack file pasted at installation: when
      [deployment/go-stack.yaml](../deployment/go-stack.yaml) has changed
-     ([notes per version](./testing.md#version-notes)), and to get the
-     Frigate version it pins, open the stack's **Editor** instead, replace
-     its content with the current file, keep the variables, and update with
-     **Re-pull image**. Frigate keeps its configuration and recordings.
+     ([notes per version](./testing.md#version-notes)), open the stack's
+     **Editor** instead, replace its content with the current file, keep the
+     variables, and update with **Re-pull image**.
    - **Bridge alone (Docker Compose)**, from the cloned folder:
 
      ```sh

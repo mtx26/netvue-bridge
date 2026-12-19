@@ -5,22 +5,19 @@ Codex. Tool-specific files point here instead of repeating them.
 
 ## Project
 
-Local Netvue Vigil LAN gateway → the bridge's RTSP server → Home Assistant
-(go2rtc) and Frigate.
+Local Netvue Vigil LAN gateway → the bridge's RTSP server → any RTSP reader:
+Home Assistant (go2rtc), Frigate, NVRs.
 
 - Go: `cmd/netvue-bridge/` (commands), `internal/netvue/` (protocol and
   media, `netvuetest` simulator), `internal/manager/` (multi-camera
   sessions, API, talkback through the RTSP backchannel).
 - Python: HA integration `custom_components/netvue_bridge/` (HA's native
-  player and microphone). Detection, recording and playback: Frigate (stack).
+  player and microphone). Detection, recording and playback: Frigate,
+  installed separately; the integration offers it the cameras.
 - Deployment: `deployment/` (Portainer stack, Docker Compose, Home Assistant
   OS app), `Dockerfile`.
-- Removed code: the old Python gateway, the bridge's WebRTC, and the in-house
-  AI and recording (in `archive/` of tag `v0.22.0`); the bridge's TURN
-  (before 0.24.0) and the bridge's Frigate link (before 0.25.0), in the Git
-  history.
-- `docs/`: active documentation. The old phase reports (`findings/`) were
-  removed on 2026-12-16; the docs cite them by permanent link.
+- `docs/`: documentation.
+- Removed code: Git history; `archive/` in tag `v0.22.0`.
 
 The software must stay simple and readable, reliable and fast, frugal, easy
 to configure and to install (Portainer, Docker Compose, Home Assistant OS),

@@ -1,6 +1,6 @@
 ---
 name: netvue-reviewer
-description: Independent read-only reviewer for Netvue Bridge. Use after a non-trivial change (feature, fix, refactoring) and before a commit: it examines the diff in a fresh context against the project rules (root cause, REUSE → REPLACE → SIMPLIFY, regressions, tests, Go↔HA↔card contracts, protocol, docs and roadmap) and runs the checks. Modifies nothing.
+description: Independent read-only reviewer for Netvue Bridge. Use after a non-trivial change (feature, fix, refactoring) and before a commit: it examines the diff in a fresh context against the project rules (root cause, REUSE → REPLACE → SIMPLIFY, regressions, tests, Go↔HA contracts, protocol, docs and roadmap) and runs the checks. Modifies nothing.
 tools: Read, Grep, Glob, Bash
 ---
 

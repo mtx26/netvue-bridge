@@ -187,7 +187,7 @@ go test -race -run '^TestManagerEndurance' -count=10 ./internal/manager
 
 `Dockerfile` builds the bridge image; `.dockerignore` limits the context
 to the required Go sources. `tests/test_portainer_config.py` protects the
-main security settings of the stack (bridge and Frigate). Rendering the
+main security settings of the stack and of the Compose example. Rendering the
 stack without deploying is described in
 [Versions and verification](#versions-and-verification).
 
@@ -232,7 +232,7 @@ from `go.mod`: a new publication can therefore make CI fail without any
 change in the repository. [Dependabot](../.github/dependabot.yml) proposes each
 week one PR grouped by ecosystem (actions, Go modules, `Dockerfile`
 images, pytest and ruff). Updated by hand: Home Assistant and its pinned
-dependencies, the Frigate image, the buildkit image of the Image job,
+dependencies, the buildkit image of the Image job,
 actionlint, `govulncheck` and the Go version in `go.mod` (for the `golang`
 image, Dependabot proposes only fixes).
 
@@ -240,12 +240,10 @@ image, Dependabot proposes only fixes).
 
 The [CI workflow](../.github/workflows/ci.yml) tests Go and the HA integration
 before any publication of `ghcr.io/mtx26/netvue-bridge-go` (amd64 and arm64).
-There are two channels:
-
-| Channel | Trigger | Image tags | Bridge version (`/api/v1/status`) | Integration |
-|---|---|---|---|---|
-| **Stable** | Tag `vX.Y.Z` on a commit of `main`, equal to the manifest version | `X.Y.Z`, and `latest` if no higher version exists | `X.Y.Z` | GitHub release `vX.Y.Z`, created by CI after the image; the Marketplace offers it |
-| **Development** | Push to `main` | `edge`, `sha-<commit>` | `<commit>` | Default branch, if the Marketplace is set to it |
+The stable and development channels are described in
+[Installation](./installation.md#channels-and-rollback). A stable version is a
+`vX.Y.Z` tag on a commit of `main`, equal to the manifest version; a push to
+`main` is the development channel.
 
 A PR or a test failure publishes no tag: at most, on `main` or a version
 tag, untagged images that nothing references. An invalid tag publishes

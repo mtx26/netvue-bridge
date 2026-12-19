@@ -21,10 +21,8 @@ In real use:
 - Home Assistant 2026.12 (container), with the integration installed from the
   Marketplace: live view in its player, diagnostics, cameras linked to
   Frigate;
-- Frigate 0.18.4: detection on the SD substream, recording, playback, AI
-  descriptions with Gemini, microphone through Frigate's go2rtc, over 4G too;
-- phone alerts on iOS and Android with the
-  [`ha-blueprints`](https://github.com/mtx26/ha-blueprints) blueprints.
+- Frigate 0.18.4: detection on the SD substream, recording, playback,
+  microphone through Frigate's go2rtc, over 4G too.
 
 Tested offline only:
 [arm64 machines](https://github.com/mtx26/netvue-bridge/issues/16),
@@ -109,7 +107,6 @@ Access and permissions, without a media column:
 | HA 2026.11, built-in go2rtc, same machine | real [rm] | auto [H] | real [rm] | real [rm] | — | — | not tested | real [rm] | Microphone: native player (Labs, HTTPS); SD = thumbnails, taken by HA's FFmpeg. HA 2026.12 (go2rtc 1.10): live view in production [H], microphone in isolated test only [E] |
 | HA, bridge on another machine ([#13](https://github.com/mtx26/netvue-bridge/issues/13)) | auto [H] | auto [H] | not tested | partial [H] | — | — | not tested | not tested | URL, token and probe tested with a fake bridge; between containers, only the FFmpeg of the HA image read the stream [77]; microphone proven by Frigate's go2rtc, not by HA's |
 | Remote access over 4G, WebRTC, Cloudflare TURN in HA | partial [53] | — | not tested | partial [53] | — | — | not tested | not tested | Real live view in 0.5 s through Frigate's go2rtc (`stun:8555`), relay never used; HA's go2rtc not revalidated since the TURN was removed from the bridge |
-| Advanced Camera Card (fork, #33) | not tested | not tested | not tested | not tested | — | auto [H] | not tested | not tested | One video per Frigate review, tested in the fork only |
 
 ## Frigate
 
