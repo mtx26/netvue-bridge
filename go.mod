@@ -7,7 +7,7 @@ toolchain go1.26.12
 require (
 	github.com/bluenviron/gortsplib/v5 v5.7.1
 	github.com/bluenviron/mediacommon/v2 v2.10.1
-	github.com/pion/opus v0.1.0
+	github.com/pion/opus v0.2.0
 	github.com/pion/rtp v1.10.6
 )
 
