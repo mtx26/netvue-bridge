@@ -19,16 +19,20 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  change_scope:
-    name: Classify PR changes
+  changes:
+    name: Changes
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       run_heavy: ${{ steps.scope.outputs.run_heavy }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-      - name: Run integration and container jobs for non-documentation changes
+          persist-credentials: false
+      # No test reads Markdown: a PR that only changes documentation skips the
+      # binaries, integration and image jobs.
+      - name: Scope
         id: scope
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -41,43 +45,37 @@ jobs:
 
           changed_files="$(git diff --no-renames --name-only "$BASE_SHA" "$GITHUB_SHA")"
           if [[ -z "$changed_files" ]] || printf '%s\n' "$changed_files" |
-            grep -Eqv '^(docs/|README\.md$)'; then
+            grep -Eqv '^(docs|uml)/|\.md$'; then
             echo "run_heavy=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_heavy=false" >> "$GITHUB_OUTPUT"
           fi
-
-  bridge_revision:
-    name: Bridge revision
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
-      - name: Raised with the bridge's code, equal in Home Assistant
+      - name: Bridge revision raised with its code
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/ci/bridge_revision.sh "$BASE_SHA"
 
   go:
-    name: Go (format, test, race with FFmpeg, vet, build, fuzz)
+    name: Go
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
           cache: true
       - name: Lint GitHub Actions workflows
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 .github/workflows/*.yml
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 .github/workflows/*.yml
       - name: gofmt
         run: |
           unformatted="$(gofmt -l .)"
           [ -z "$unformatted" ] || { printf 'Not gofmt-formatted:\n%s\n' "$unformatted" >&2; exit 1; }
-      - run: go test ./...
-      # Installed after the plain run: the race run adds the RTSP, FFmpeg and
-      # E2E tests, which the integration job runs without the race detector.
+      # With FFmpeg, the race run also covers the RTSP, FFmpeg and E2E tests,
+      # which the integration jobs run without the race detector. No test
+      # depends on the race build, so a plain go test run would only repeat it.
       - name: FFmpeg for the race run
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: go test -race, FFmpeg and E2E tests included
@@ -95,7 +93,7 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   ha:
-    name: Home Assistant ${{ matrix.ha }} tests
+    name: Home Assistant (${{ matrix.ha }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -109,27 +107,30 @@ jobs:
             requirements: tests/requirements-homeassistant-2026.12.txt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: ${{ matrix.requirements }}
-      - run: pip install -r "${{ matrix.requirements }}"
-      - name: Static checks
-        run: |
-          pip install ruff==0.14.6
-          ruff check --select E4,E7,E9,F --target-version py313 \
-            custom_components/netvue_bridge tests scripts
+          cache-dependency-path: |
+            ${{ matrix.requirements }}
+            tests/requirements-lint.txt
+      - run: pip install -r "${{ matrix.requirements }}" -r tests/requirements-lint.txt
+      - name: Ruff (ruff.toml)
+        run: ruff check custom_components/netvue_bridge tests scripts
       - run: python -m pytest tests/ha tests/test_home_assistant_integration.py tests/test_ha_go_e2e_synthetic.py tests/test_portainer_config.py tests/test_image_tags.py -q
 
   build:
-    name: Build integration binaries
-    needs: change_scope
-    if: needs.change_scope.outputs.run_heavy == 'true'
+    name: Test binaries
+    needs: changes
+    if: needs.changes.outputs.run_heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
@@ -155,16 +156,21 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  # Two jobs in parallel on the build job's binaries, to shorten the critical
+  # path: the Go tests (RTSP, FFmpeg, backchannel, audio, simulator, Go E2E),
+  # and Home Assistant with the bridge end to end.
   integration:
-    name: Integration (RTSP, FFmpeg, backchannel, audio, E2E)
-    needs: [build, change_scope]
-    if: needs.change_scope.outputs.run_heavy == 'true'
+    name: Integration (Go tests)
+    needs: [build, changes]
+    if: needs.changes.outputs.run_heavy == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     env:
       NETVUE_REQUIRE_INTEGRATION: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: integration-bin
@@ -192,6 +198,25 @@ jobs:
               exit 1
             fi
           done
+
+  e2e:
+    name: Integration (end-to-end)
+    needs: [build, changes]
+    if: needs.changes.outputs.run_heavy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: integration-bin
+          path: bin
+      - name: Prepare binaries and pinned HA image
+        run: |
+          chmod +x bin/*
+          docker pull "$HA_IMAGE"
 
       - name: Home Assistant, Go bridge and synthetic LAN end-to-end
         run: |
@@ -251,16 +276,21 @@ jobs:
           fi
 
   docker:
-    name: Docker image and HA OS app (${{ matrix.runner }}), Portainer stack
-    needs: change_scope
-    if: needs.change_scope.outputs.run_heavy == 'true'
+    # GitHub appends the matrix values; a skipped job reads "Image".
+    name: Image
+    needs: changes
+    if: needs.changes.outputs.run_heavy == 'true'
     # Each architecture is built and started natively: a cross-compiled binary
     # alone proves nothing about the image. On main and version tags, the image
     # is pushed by digest (untagged), then pulled and started: publish only
     # tags these tested images.
     strategy:
       matrix:
-        runner: [ubuntu-latest, ubuntu-24.04-arm]
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     permissions:
@@ -275,6 +305,7 @@ jobs:
         with:
           # image_tags.py reads the version tags and origin/main.
           fetch-depth: 0
+          persist-credentials: false
 
       # Before the login: a tag off main, not semver or not the manifest's
       # version publishes nothing.
@@ -302,8 +333,10 @@ jobs:
           else
             output="type=docker,name=$LOCAL_IMAGE"
           fi
+          # Google's mirror of Docker Hub serves the same digest without Docker
+          # Hub's pull limits, the cause of past failed runs.
           docker buildx create --name netvue-ci \
-            --driver-opt image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+            --driver-opt image=mirror.gcr.io/moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
           docker buildx build --builder netvue-ci \
             --platform "linux/$arch" \
             --file Dockerfile \
@@ -379,7 +412,9 @@ jobs:
           users="$(docker top "$name" -eo pid,uid,args | awk '$3 == "/netvue-bridge" && $4 == "serve" {print $2}')"
           [ "$users" = 10001 ] || { echo "bridge user: $users" >&2; exit 1; }
 
+      # The stack file does not depend on the architecture.
       - name: Validate the Portainer stack (render only, no deployment)
+        if: matrix.arch == 'amd64'
         env:
           NETVUE_NODE: ci-runner
           NETVUE_SOURCE: 192.168.1.10
@@ -396,8 +431,8 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish image (main or version tag)
-    needs: [bridge_revision, go, ha, integration, docker]
+    name: Publish
+    needs: [changes, go, ha, integration, e2e, docker]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -408,6 +443,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Channel tags
         id: tags
@@ -435,7 +471,10 @@ jobs:
           tag_args=() sources=()
           for tag in $TAGS; do tag_args+=(--tag "$IMAGE:$tag"); done
           for file in "$RUNNER_TEMP"/digests/*; do sources+=("$IMAGE@$(cat "$file")"); done
-          docker buildx imagetools create "${tag_args[@]}" "${sources[@]}"
+          # GHCR shows the description of a multi-architecture image from its index.
+          docker buildx imagetools create \
+            --annotation "index:org.opencontainers.image.description=Local RTSP bridge for Netvue cameras" \
+            "${tag_args[@]}" "${sources[@]}"
 
           first="$IMAGE:${TAGS%% *}"
           # The published index must hold both architectures.
@@ -448,21 +487,11 @@ jobs:
           echo "Published \`$IMAGE@$digest\` ($TAGS) from commit \`$GITHUB_SHA\`." \
             >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Package matching Home Assistant integration
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: netvue-bridge-${{ github.sha }}
-          path: |
-            custom_components/netvue_bridge/
-            !custom_components/netvue_bridge/**/__pycache__/**
-            !custom_components/netvue_bridge/**/*.pyc
-          if-no-files-found: error
-
   # HACS offers a version once its GitHub release exists: created last, after
   # the tests and the image, so that Home Assistant never gets a version whose
   # bridge image is missing.
   release:
-    name: GitHub release (version tag only)
+    name: Release
     needs: publish
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -498,7 +527,7 @@ jobs:
         run: |
           # A re-run keeps the release already created and replaces the files.
           gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
             --title "Netvue Bridge ${GITHUB_REF_NAME#v}" --generate-notes
           gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
             "$RUNNER_TEMP"/netvue-bridge_*.tar.gz "$RUNNER_TEMP/checksums.txt"

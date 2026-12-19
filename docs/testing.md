@@ -74,7 +74,7 @@ and its dependencies already installed):
 ```sh
 cat > /tmp/Dockerfile.netvue-ha <<'DOCKERFILE'
 FROM ghcr.io/home-assistant/home-assistant:2026.11.2
-RUN pip install --no-cache-dir pytest==9.2.0 ruff==0.14.6
+RUN pip install --no-cache-dir pytest==9.2.0 ruff==0.17.8
 DOCKERFILE
 docker build -t netvue-ha-test -f /tmp/Dockerfile.netvue-ha /tmp
 docker run --rm --network none -v "$PWD:/repo" -w /repo \
@@ -131,8 +131,8 @@ serve on local port 8554, which must be free.
 
 The scenario HA → Go → simulated cameras → RTSP → HA
 (`tests/ha_go_e2e_synthetic.py`) runs in containers on an `--internal`
-Docker network; the reference command sequence is the `integration` job of
-[ci.yml](../.github/workflows/ci.yml).
+Docker network; the reference command sequence is the `e2e` job
+(Integration (end-to-end)) of [ci.yml](../.github/workflows/ci.yml).
 HTTP fault injection (`/fault-next/{stage}/{fault}`) always cuts the
 current session: a new authentication is expected before the fault,
 including for a media fault. An extra reconnection after a fatal
@@ -192,42 +192,48 @@ stack without deploying is described in
 
 ## What CI checks
 
-[ci.yml](../.github/workflows/ci.yml), parallel jobs: `bridge_revision`
-(bridge code changed → `revision` raised, integration's `BRIDGE_REVISION`
-equal; [script](../scripts/ci/bridge_revision.sh), also run
-locally by `.claude/skills/verify/check.sh` and, to raise the
-revision, by the `pre-commit` hook), `go` (gofmt, test, race with
-Ubuntu's FFmpeg so that the RTSP, FFmpeg and E2E tests also run under the
-race detector, vet, build, fuzz 10,000 executions per target, actionlint,
-`govulncheck`), `ha` (ruff + pytest, under HA 2026.11 and 2026.12), `build` +
-`integration` (binaries built once; RTSP/FFmpeg, backchannel/audio, simulator,
-E2E; no `SKIP` tolerated), `docker` (on a native amd64 and arm64 runner: image
-built and started, AAC encode, `/api/v1/status`; Home Assistant OS app built
-from it and started as the Supervisor does, root-owned `/data`, healthy,
-bridge under its own user; rendering of the Portainer stack without
-deploying). On `main` and a `vX.Y.Z` tag, `docker` pushes each architecture's
-image by digest, untagged, then pulls and starts that exact image. `publish`
-happens only after all jobs succeed and rebuilds nothing: it tags the two
-tested digests, on `main` (`edge`, `sha-<commit>`) and on a `vX.Y.Z` tag
-(`X.Y.Z`, `latest`, then a `release` job that creates the release that HA's
-Marketplace follows; see
-[Versions and verification](#versions-and-verification)). No tag on a PR, no
-automatic deployment.
+[ci.yml](../.github/workflows/ci.yml) runs these jobs. Test binaries and
+Image wait for Changes, both Integration jobs wait for Test binaries, and the
+others start at once.
 
-On a PR, the `build`, `integration` and `docker` jobs are skipped only
-if all modified files are under `docs/` or `README.md`.
-Any other change, as well as every push to `main` and manual run,
-keeps the full validation before publishing. The fast Go and HA tests
-still run on every PR.
+| Job | Checks |
+|---|---|
+| Changes | Whether the PR changes more than documentation (below), and the bridge revision: bridge code changed → `revision` raised, integration's `BRIDGE_REVISION` equal ([script](../scripts/ci/bridge_revision.sh), also run by `.claude/skills/verify/check.sh` and, to raise the revision, by the `pre-commit` hook) |
+| Go | actionlint, gofmt, race with Ubuntu's FFmpeg (the RTSP, FFmpeg and E2E tests run under the race detector too), vet, build, fuzz 10,000 executions per target, `govulncheck` |
+| Home Assistant (2026.11), (2026.12) | ruff ([ruff.toml](../ruff.toml)) and pytest |
+| Test binaries | The bridge, the simulator and the Go test binaries, built once for both Integration jobs |
+| Integration (Go tests) | The Go test binaries in the pinned HA image, with its FFmpeg: RTSP, FFmpeg, backchannel and audio, simulator, Go E2E; no `SKIP` tolerated |
+| Integration (end-to-end) | HA → Go → simulated cameras → RTSP → HA ([below](#end-to-end)) |
+| Image, one per architecture | On a native amd64 and arm64 runner: image built and started, AAC encode, `/api/v1/status`; Home Assistant OS app built from it and started as the Supervisor does (root-owned `/data`, healthy, bridge under its own user). On amd64 only: rendering of the Portainer stack without deploying |
+
+On `main` and a `vX.Y.Z` tag, Image pushes each architecture's image by
+digest, untagged, then pulls and starts that exact image. Publish runs only
+after every job above succeeds and rebuilds nothing. It tags the two tested
+digests: `edge` and `sha-<commit>` on `main`, `X.Y.Z` and `latest` on a
+`vX.Y.Z` tag. On a tag, Release then creates the GitHub release that HA's
+Marketplace follows, marked latest, with the executables of the published
+image (see [Versions and verification](#versions-and-verification)). No tag
+on a PR, no automatic deployment.
+
+On a PR, Test binaries, both Integration jobs and Image are skipped only if
+every changed file is Markdown or under `docs/` or `uml/`: no test reads
+them. Any other change, as well as every push to `main` and manual run,
+keeps the full validation before publishing. Go and Home Assistant still
+run on every PR. When Changes fails (bridge revision not raised), the jobs
+that need it are skipped too.
+
+[validate.yml](../.github/workflows/validate.yml) runs the HACS and hassfest
+checks on each PR, each push to `main` and once a day.
 
 `govulncheck` fails if called code is affected by a known
 vulnerability, including in the standard library of the Go version installed
 from `go.mod`: a new publication can therefore make CI fail without any
 change in the repository. [Dependabot](../.github/dependabot.yml) proposes each
 week one PR grouped by ecosystem (actions, Go modules, `Dockerfile`
-images, pytest); Home Assistant and its pinned dependencies, the Frigate
-image and the Go version in `go.mod` are updated by hand (for
-the `golang` image, Dependabot proposes only fixes).
+images, pytest and ruff). Updated by hand: Home Assistant and its pinned
+dependencies, the Frigate image, the buildkit image of the Image job,
+actionlint, `govulncheck` and the Go version in `go.mod` (for the `golang`
+image, Dependabot proposes only fixes).
 
 ## Versions and verification
 

@@ -1,0 +1,3 @@
+# ruff for the CI's Home Assistant jobs (settings in ruff.toml). Pinned in a
+# file so that Dependabot raises it.
+ruff==0.17.8
