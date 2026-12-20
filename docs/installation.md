@@ -215,9 +215,10 @@ Netvue Local included, must be updated first: it silently removes from a
      stack. Update the stack with **Re-pull image** enabled. This keeps the
      stack file pasted at installation: when
      [deployment/go-stack.yaml](../deployment/go-stack.yaml) has changed
-     ([notes per version](./testing.md#version-notes)), open the stack's
-     **Editor** instead, replace its content with the current file, keep the
-     variables, and update with **Re-pull image**.
+     (**Update** in the version's
+     [release notes](https://github.com/mtx26/netvue-bridge/releases)),
+     open the stack's **Editor** instead, replace its content with the
+     current file, keep the variables, and update with **Re-pull image**.
    - **Bridge alone (Docker Compose)**, from the cloned folder:
 
      ```sh
@@ -233,8 +234,8 @@ Netvue Local included, must be updated first: it silently removes from a
    - **HA OS app**: **Settings → Apps → Netvue Bridge → Update**, offered
      once the new version is published.
 
-A version may require one more step: see the
-[notes per version](./testing.md#version-notes).
+A version may require one more step: see **Update** in its
+[release notes](https://github.com/mtx26/netvue-bridge/releases).
 
 ### Channels and rollback
 

@@ -263,7 +263,8 @@ Frigate instance of Netvue Bridge** if there are several).
 
 Frigate has no description for the object: check its event in Frigate's
 **Explore**. Frigate's triggers:
-[Example prompt](./frigate-ai.md#example-prompt). BP2's wait: its
+[Example prompt](https://github.com/mtx26/ha-blueprints/blob/main/docs/frigate-ai.md#example-prompt).
+BP2's wait: its
 [guide](https://github.com/mtx26/ha-blueprints/blob/main/docs/frigate_smart_notifications.en.md#behaviour).
 
 ### Diagnosis "Invalid camera data"

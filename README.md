@@ -3,6 +3,9 @@
 [![Open in the Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mtx26&repository=netvue-bridge&category=integration)
 [![Add the integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=netvue_bridge)
 
+[![Latest release](https://img.shields.io/github/v/release/mtx26/netvue-bridge)](https://github.com/mtx26/netvue-bridge/releases/latest)
+[![CI on main](https://github.com/mtx26/netvue-bridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mtx26/netvue-bridge/actions/workflows/ci.yml?query=branch%3Amain)
+
 Netvue Bridge lets you use **Netvue** (Vigil) cameras locally, without the
 cloud: live view, sound, microphone, detection and recording. The bridge talks
 to the cameras on the LAN only and serves each one over RTSP, like an IP

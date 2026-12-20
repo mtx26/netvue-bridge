@@ -299,7 +299,7 @@ open trunk for another car. A size filter (`objects.filters.person.max_area`)
 would rule out the car (40 to 53% of the image), but a real person close to
 the camera already covered 27% of it: the filter risks missing them. It is
 better to let the AI verdict rule out these detections (see
-[AI descriptions](./frigate-ai.md)).
+[AI descriptions](https://github.com/mtx26/ha-blueprints/blob/main/docs/frigate-ai.md)).
 
 YOLOv9 (`s` and `t`, 320×320, OpenVINO on CPU) was compared with the free
 model on 229 real objects from the cameras: no more real people found and no
@@ -332,6 +332,27 @@ CPU): 5 frames/s analyzed, about 10 ms per inference, 5 to 9% of one core and
 1.1 GB of memory, memory caches included; text search adds about 1.5 GB. Size
 Frigate's memory limit for the number of cameras, and the retention of its
 recordings for the disk.
+
+Detecting on the HD stream at 1280×720 gives sharper notification snapshots
+and sees smaller objects. Measured: decoding the HD stream costs 8% of one
+core per camera against 1% for the substream, and about 30 MB of `/dev/shm`
+per camera:
+
+```yaml
+cameras:
+  garage:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/netvue_ab12cd34
+          roles: [detect, record]
+    detect:
+      width: 1280
+      height: 720
+```
+
+A camera set to "SD only" has no HD stream: it stays at 640×360. The HD
+stream does not clearly improve AI descriptions
+([HD stream and descriptions](https://github.com/mtx26/ha-blueprints/blob/main/docs/frigate-ai.md#hd-stream-and-descriptions)).
 
 If the camera refuses the second session (substream), the bridge retries it
 every minute and Frigate has no detection stream in the meantime. The

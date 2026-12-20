@@ -34,32 +34,14 @@ specific to Claude Code.
   feedback with `superpowers:receiving-code-review`: verify each finding
   before applying it.
 
-## Environment: the server
+## Environment
 
-The repository is developed on the Linux server that also runs production:
-Portainer stack `netvue` (bridge, Frigate) and Home Assistant (container
-`homeassistant`).
-
+- Rules tied to one machine (production services next to the checkout, tool
+  paths, hooks such as graphify's) go in the user-level `~/.claude/CLAUDE.md`
+  and `~/.claude/settings.json`, not in this public repository.
 - No rule in `.claude/settings.json` asks for confirmation: the
   authorizations of `AGENTS.md` (production, real cameras, publishing) rest
   on the agent alone.
-- Never run `netvue-bridge serve` or `netvue-sim` on the host: the
-  production bridge holds RTSP port 8554 and the simulator would take
-  discovery port 36868. Network tests in `--network none` containers or on
-  an internal Docker network.
-- Go, `gofmt` and `gopls` in `~/.local/bin`. Neither a C compiler nor Python
-  with Home Assistant on the host: `/verify` runs `-race` in the Go image of
-  the `Dockerfile`, `ruff` and `pytest` in the `netvue-ha-test` image
-  ([docs/testing.md](docs/testing.md#home-assistant-tests)), offline. The
-  host's FFmpeg is not reliable for integration tests: they are authoritative
-  in CI.
-- Hooks: `graphify update .` at session start, `gofmt -w` on every edited
-  `.go` file, and `pre-commit` (`core.hooksPath=.githooks`, already set) which
-  bumps the bridge revision.
-- Passive read-only production access: bridge status
-  `127.0.0.1:8765/api/v1/status`, Frigate's internal API `127.0.0.1:5005`,
-  `docker service logs`. HA installs Netvue Bridge through its Marketplace,
-  which follows the versions published on GitHub: shipping a version means
-  bumping the manifest (and the HA OS app) on `main` then pushing the tag
-  `vX.Y.Z` (the CI publishes the stable image and the release), not copying
-  the files.
+- Repository hooks: `gofmt -w` on every edited `.go` file, and `pre-commit`
+  (`git config core.hooksPath .githooks`, once per clone) which bumps the
+  bridge revision.
