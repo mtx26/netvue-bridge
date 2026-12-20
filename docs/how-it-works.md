@@ -6,19 +6,52 @@ understand a behavior or to contribute. Protocol details are in the
 
 ## Overview
 
-```text
-Netvue cameras (LAN, Netvue UDP/TCP protocol)
-        │  discovery, login, LIVE; microphone in AAC
-        ▼
-Go bridge `netvue-bridge serve`  ── one session + one supervisor per stream
-        │  camera list (reference): NETVUE_CAMERAS_FILE
-        │  web page and API 127.0.0.1:8765 ◄──► HA integration (optional):
-        │                                     follows the list, edits it
-        │  RTSP 127.0.0.1:8554 /<stream> (1080p, sound, microphone backchannel)
-        │                      /<stream>_sd (360p, video only)
-        ├──────────────► Frigate → detection, recording, playback
-        ├──────────────► go2rtc built into Home Assistant → browser (WebRTC)
-        └──────────────► other RTSP players (VLC, NVR, go2rtc…)
+UML component diagram (a class diagram with UML stereotypes, since Mermaid
+has no component diagram type). An arrow goes from the component that
+connects to the one it reaches. Every connection is in
+[Architecture and connections](./uml/architecture.md).
+
+```mermaid
+---
+config:
+  class:
+    hideEmptyMembersBox: true
+---
+classDiagram
+    direction LR
+    class camera["Netvue cameras on the LAN"] {
+        <<device>>
+    }
+    class bridge["Go bridge: netvue-bridge serve"] {
+        <<component>>
+        one session and one supervisor per stream
+        camera list, the reference: NETVUE_CAMERAS_FILE
+        web page and API on 127.0.0.1:8765
+        RTSP on 127.0.0.1:8554
+        /‹stream›: 1080p, sound, microphone backchannel
+        /‹stream›_sd: 360p, video only
+    }
+    class integ["HA integration, optional"] {
+        <<component>>
+        follows the camera list, edits it
+    }
+    class frigate["Frigate"] {
+        <<component>>
+        detection, recording, playback
+    }
+    class hago2rtc["go2rtc built into Home Assistant"] {
+        <<component>>
+        WebRTC to the browser
+    }
+    class players["Other RTSP players"] {
+        <<component>>
+        VLC, NVR, go2rtc
+    }
+    bridge --> camera : Netvue UDP/TCP, discovery, login, LIVE, microphone in AAC
+    integ --> bridge : HTTP API
+    frigate --> bridge : RTSP
+    hago2rtc --> bridge : RTSP
+    players --> bridge : RTSP
 ```
 
 | Component | Folder | Role |

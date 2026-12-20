@@ -1,104 +1,169 @@
 # Architecture and connections
 
-Mermaid has no UML component diagram, so this flowchart stands in for one. It
-shows the components of the Go bridge and everything that connects to them.
-The bridge holds the camera list and serves each camera like a standard RTSP
-camera. It knows neither Home Assistant nor Frigate.
+This UML component diagram shows the components of the Go bridge and
+everything that connects to them. Mermaid has no component diagram type, so
+it is drawn as a class diagram with UML stereotypes: `«component»`,
+`«actor»`, `«artifact»` (a file) and `«device»`. The bridge
+(`netvue-bridge serve`) runs in one Go container on the host network. It
+holds the camera list and serves each camera like a standard RTSP camera. It
+knows neither Home Assistant nor Frigate.
 
 ```mermaid
 ---
 config:
-  # Mermaid 12's default look draws some dashed edges solid.
-  look: classic
-  flowchart:
-    # Mermaid 12 wraps node text at 120 px by default, Mermaid 11 at 200 px.
-    wrappingWidth: 200
-    nodeSpacing: 30
-    rankSpacing: 40
+  class:
+    hideEmptyMembersBox: true
 ---
-flowchart TB
-    %% Declared first so that the layout puts the RTSP server above the session that publishes to it.
-    rtsp["RTSP server :8554<br/>TCP only<br/>/#lt;name#gt;: H.264,<br/>AAC or PCM,<br/>Opus backchannel<br/>/#lt;name#gt;_sd: H.264 360p<br/>credentials off<br/>the loopback"]
+classDiagram
+    direction TB
 
-    user(["User"])
-    lan(["Browser on the LAN"])
-    away(["Browser away<br/>from home"])
-    health(["Docker healthcheck"])
-    readers["Players, NVRs,<br/>ecosystems<br/>FFmpeg, VLC,<br/>Agent DVR, ZoneMinder,<br/>Shinobi, motionEye,<br/>Scrypted, Homebridge<br/>microphone:<br/>Agent DVR only"]
-    doconly["Not tested,<br/>documentation only<br/>OBS, Synology, QNAP,<br/>Blue Iris, Nx Witness,<br/>Jeedom, openHAB,<br/>Node-RED"]
-    unifi["UniFi Protect<br/>ONVIF only"]
-    mqtt[("MQTT broker<br/>optional")]
+    class user["User"] {
+        <<actor>>
+    }
+    class lan["Browser on the LAN"] {
+        <<actor>>
+    }
+    class away["Browser away from home"] {
+        <<actor>>
+    }
+    class health["Docker healthcheck"] {
+        <<component>>
+    }
+    class readers["Players, NVRs, ecosystems"] {
+        <<component>>
+        FFmpeg, VLC, Agent DVR, ZoneMinder
+        Shinobi, motionEye, Scrypted, Homebridge
+        microphone: Agent DVR only
+    }
+    class doconly["Not tested, documentation only"] {
+        <<component>>
+        OBS, Synology, QNAP, Blue Iris
+        Nx Witness, Jeedom, openHAB, Node-RED
+    }
+    class unifi["UniFi Protect"] {
+        <<component>>
+        ONVIF only
+    }
+    class mqtt["MQTT broker, optional"] {
+        <<component>>
+    }
+    class relays["Relays"] {
+        <<component>>
+        go2rtc, MediaMTX
+        HLS, MJPEG, WebRTC, ONVIF, RTSP over UDP
+    }
 
-    subgraph ha ["Home Assistant (optional)"]
-        integ["Netvue Bridge<br/>integration<br/>cameras, entities,<br/>Frigate link"]
-        hago2rtc["HA's go2rtc<br/>WebRTC player,<br/>microphone,<br/>reads /#lt;name#gt;"]
-        haeco["HomeKit Bridge,<br/>Google, Alexa<br/>documentation only"]
-    end
+    namespace Home_Assistant_optional {
+        class integ["Netvue Bridge integration"] {
+            <<component>>
+            cameras, entities, Frigate link
+        }
+        class hago2rtc["HA's go2rtc"] {
+            <<component>>
+            WebRTC player, microphone
+            reads /‹name›
+        }
+        class haeco["HomeKit Bridge, Google, Alexa"] {
+            <<component>>
+            documentation only
+        }
+    }
 
-    subgraph fr ["Frigate (optional)"]
-        frigate["Frigate<br/>detects on /#lt;name#gt;_sd,<br/>records /#lt;name#gt;"]
-        fgo2rtc["Frigate's go2rtc<br/>WebRTC on 8555,<br/>stun:8555 for 4G,<br/>microphone,<br/>reads /#lt;name#gt;"]
-    end
+    namespace Frigate_optional {
+        class frigate["Frigate"] {
+            <<component>>
+            detects on /‹name›_sd
+            records /‹name›
+        }
+        class fgo2rtc["Frigate's go2rtc"] {
+            <<component>>
+            WebRTC on 8555, stun:8555 for 4G
+            microphone, reads /‹name›
+        }
+    }
 
-    relays["Relays<br/>go2rtc, MediaMTX<br/>HLS, MJPEG, WebRTC,<br/>ONVIF, RTSP over UDP"]
+    namespace netvue_bridge_serve {
+        class api["HTTP :8765"] {
+            <<component>>
+            web page and API
+            bearer token if configured
+        }
+        class rtsp["RTSP server :8554"] {
+            <<component>>
+            TCP only, credentials off the loopback
+            /‹name›: H.264, AAC or PCM, Opus backchannel
+            /‹name›_sd: H.264 360p
+        }
+        class manager["Manager"] {
+            <<component>>
+            camera sessions, supervision
+        }
+        class files["NETVUE_CAMERAS_FILE, bridge_id, admin.json"] {
+            <<artifact>>
+        }
+        class talk["Microphone backchannel"] {
+            <<component>>
+            Opus to AAC-LC
+            one speaker at a time
+        }
+        class client["Netvue client"] {
+            <<component>>
+            discovery, session, media
+        }
+    }
 
-    subgraph bridge ["netvue-bridge serve: Go, one container on the host network"]
-        api["HTTP :8765<br/>web page and API<br/>bearer token<br/>if configured"]
-        rtsp
-        manager["Manager<br/>camera sessions,<br/>supervision"]
-        files[("NETVUE_CAMERAS_FILE,<br/>bridge_id, admin.json")]
-        talk["Microphone<br/>backchannel<br/>Opus to AAC-LC,<br/>one speaker at a time"]
-        client["Netvue client<br/>discovery, session,<br/>media"]
-    end
-
-    camera["Netvue camera<br/>on the LAN"]
+    class camera["Netvue camera on the LAN"] {
+        <<device>>
+    }
 
     %% The bridge holds the camera list; HA follows it and edits it through the same API.
-    user -- "web page" --> api
-    user -- "HA UI" --> integ
-    integ -- "status every 30 s,<br/>edits, LAN search" --> api
-    health -- "GET /api/v1/status<br/>every 30 s" --> api
+    user --> api : web page
+    user --> integ : HA UI
+    integ --> api : status every 30 s, edits, LAN search
+    health --> api : GET /api/v1/status every 30 s
     api --> manager
-    api -- "web login: admin.json;<br/>bridge_id read at start" --> files
+    api --> files : web login admin.json, bridge_id read at start
     %% The web live view is FFmpeg copying the loopback RTSP stream to MP4.
-    api -- "live MP4<br/>by FFmpeg" --> rtsp
-    manager -- "cameras:<br/>save, reload" --> files
-    manager -- "sessions,<br/>LAN search" --> client
-    client -- "H.264, audio" --> rtsp
-    rtsp -- "Opus" --> talk
+    api --> rtsp : live MP4 by FFmpeg
+    manager --> files : cameras, save, reload
+    manager --> client : sessions, LAN search
+    client --> rtsp : H.264, audio
+    rtsp --> talk : Opus
     %% Voice goes on the open session: a second one could hit the camera's session limit.
-    talk -- "AAC" --> client
+    talk --> client : AAC
     %% Only the Go client speaks the Netvue protocol.
-    client -- "UDP 36868 discovery;<br/>TCP login, LIVE, talk" --> camera
+    client --> camera : UDP 36868 discovery, TCP login, LIVE, talk
 
-    integ -- "DESCRIBE probe,<br/>_sd thumbnails" --> rtsp
-    hago2rtc -- "with backchannel" --> rtsp
-    lan -- "WebRTC" --> hago2rtc
-    away -. "HA's ICE<br/>servers" .-> hago2rtc
-    haeco -. "camera entity" .-> integ
-    integ -- "HTTP API at the URL of<br/>HA's Frigate integration" --> frigate
-    frigate -- "frigate/available,<br/>if its MQTT is on" --> mqtt
+    integ --> rtsp : DESCRIBE probe, _sd thumbnails
+    hago2rtc --> rtsp : with backchannel
+    lan --> hago2rtc : WebRTC
+    away ..> hago2rtc : HA's ICE servers
+    haeco ..> integ : camera entity
+    integ --> frigate : HTTP API at the URL of HA's Frigate integration
+    frigate --> mqtt : frigate/available, if its MQTT is on
     %% frigate/available: Frigate restarted, so names and RTSP passwords are checked again.
-    integ -- "subscribes to frigate/available<br/>if HA has MQTT" --> mqtt
+    integ --> mqtt : subscribes to frigate/available if HA has MQTT
 
     frigate --> rtsp
-    fgo2rtc -- "with backchannel" --> rtsp
-    lan -- "WebRTC" --> fgo2rtc
-    away -- "WebRTC" --> fgo2rtc
+    fgo2rtc --> rtsp : with backchannel
+    lan --> fgo2rtc : WebRTC
+    away --> fgo2rtc : WebRTC
 
     relays --> rtsp
     readers --> rtsp
-    readers -. "RTSP over UDP" .-> relays
-    doconly -.-> rtsp
+    readers ..> relays : RTSP over UDP
+    doconly ..> rtsp
     %% UniFi Protect adopts third-party cameras through ONVIF only; the bridge has no ONVIF server.
-    unifi -. "ONVIF" .-> relays
+    unifi ..> relays : ONVIF
 ```
 
-- Solid line: proven in real use or by a test (isolated or automated).
-- Dashed line: documentation only, not tested, or a fallback.
+- Solid arrow (UML association): proven in real use or by a test (isolated
+  or automated).
+- Dashed arrow (UML dependency): documentation only, not tested, or a
+  fallback.
 - An arrow goes from the component that connects to the one it reaches.
   An unlabeled arrow into the RTSP server is RTSP over TCP.
-- `<name>` is the camera's stream name. `/<name>_sd` is a second camera
+- `‹name›` is the camera's stream name. `/‹name›_sd` is a second camera
   session, 360p and video only, unless `NETVUE_SUB_STREAM=0`. A camera set to
   `sd` quality has one 360p session, which serves both paths with sound and
   microphone.
