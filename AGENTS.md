@@ -19,9 +19,9 @@ Home Assistant (go2rtc), Frigate, NVRs.
 - `docs/`: documentation.
 - Removed code: Git history; `archive/` in tag `v0.22.0`. Removed on
   purpose, so do not rebuild it: the old Python gateway, the bridge's
-  WebRTC, the home-made AI and recording (replaced by Frigate), the bridge's
-  Cloudflare TURN support (before 0.24.0) and the bridge's own Frigate link
-  (before 0.25.0).
+  WebRTC, the home-made AI and recording (replaced by Frigate), Cloudflare
+  TURN in the bridge and the integration (before 0.24.0; Home Assistant
+  provides the relay) and the bridge's own Frigate link (before 0.25.0).
 
 The software must stay simple and readable, reliable and fast, frugal, easy
 to configure and to install (Portainer, Docker Compose, Home Assistant OS),
