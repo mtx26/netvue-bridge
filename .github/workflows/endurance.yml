@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       race_count:
-        description: "go test -race -count=N"
+        description: "go test -race -count=N (about 80 s per repetition; keep N <= 30 under the 50 min test timeout)"
         default: "20"
         type: string
       fuzztime:
