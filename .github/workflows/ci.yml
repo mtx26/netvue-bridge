@@ -43,15 +43,18 @@ jobs:
             exit 0
           fi
 
-          changed_files="$(git diff --no-renames --name-only "$BASE_SHA" "$GITHUB_SHA")"
-          # A here-string, not a pipe: grep -q stops at the first match, and a
-          # writer still sending a long list would die of SIGPIPE. Only status
-          # 1 (no file outside the docs) skips the heavy jobs; 2 (an error)
-          # runs them.
+          changed="$RUNNER_TEMP/changed-files"
+          git diff --no-renames --name-only "$BASE_SHA" "$GITHUB_SHA" >"$changed"
+          # grep opens the file itself. With a pipe, grep -q stops at the first
+          # match and a writer still sending a long list dies of SIGPIPE; a
+          # here-string needs a temporary file that bash may fail to create.
+          # Both read as "docs only". Only status 1 (no file outside the docs)
+          # skips the heavy jobs; 2 (an error) runs them. A failed write fails
+          # the step.
           run_heavy=true
-          if [[ -n "$changed_files" ]]; then
+          if [[ -s "$changed" ]]; then
             status=0
-            grep -Eqv '^docs/|\.md$' <<<"$changed_files" || status=$?
+            grep -Eqv '^docs/|\.md$' "$changed" || status=$?
             if [[ "$status" -eq 1 ]]; then
               run_heavy=false
             fi
