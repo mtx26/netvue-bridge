@@ -44,12 +44,19 @@ jobs:
           fi
 
           changed_files="$(git diff --no-renames --name-only "$BASE_SHA" "$GITHUB_SHA")"
-          if [[ -z "$changed_files" ]] || printf '%s\n' "$changed_files" |
-            grep -Eqv '^docs/|\.md$'; then
-            echo "run_heavy=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run_heavy=false" >> "$GITHUB_OUTPUT"
+          # A here-string, not a pipe: grep -q stops at the first match, and a
+          # writer still sending a long list would die of SIGPIPE. Only status
+          # 1 (no file outside the docs) skips the heavy jobs; 2 (an error)
+          # runs them.
+          run_heavy=true
+          if [[ -n "$changed_files" ]]; then
+            status=0
+            grep -Eqv '^docs/|\.md$' <<<"$changed_files" || status=$?
+            if [[ "$status" -eq 1 ]]; then
+              run_heavy=false
+            fi
           fi
+          echo "run_heavy=$run_heavy" >> "$GITHUB_OUTPUT"
       - name: Bridge revision raised with its code
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -584,8 +591,9 @@ jobs:
 
   # The one check to require before a merge to main, whatever the other jobs'
   # names and matrices. GitHub counts a skipped required check as passed:
-  # always() keeps this job from being skipped. A skipped job, such as Go on a
-  # documentation-only PR, passes.
+  # always() keeps this job from being skipped. Every job must succeed, except
+  # that Publish and Release may skip (they run on main and tags only), and the
+  # heavy jobs only when Changes found a documentation-only PR.
   result:
     name: CI result
     needs: [changes, go, ha, validate, build, integration, e2e, docker, publish, release]
@@ -593,11 +601,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: No job failed or was cancelled
+      - name: Every job succeeded or was allowed to skip
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
-          if jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' <<<"$NEEDS" >/dev/null; then
-            exit 1
-          fi
+          jq -e '
+            (.changes.outputs.run_heavy == "false") as $docs_only
+            | all(to_entries[];
+                .value.result == "success"
+                or (.value.result == "skipped"
+                    and ((.key | IN("publish", "release"))
+                         or ($docs_only
+                             and (.key | IN("go", "ha", "build", "integration", "e2e", "docker"))))))
+          ' <<<"$NEEDS" >/dev/null
