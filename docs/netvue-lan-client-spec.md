@@ -34,13 +34,28 @@ the details of the analyses in
 
 ### Path studied
 
-```text
-UDP discovery → address, TCP port, local key, audio capability
-  → TCP → authentication → LIVE video/audio selection
-  → multiplexed reception of commands and media
-       ├─ H.264 video → RTP/RTSP → player / Home Assistant
-       └─ AAC or PCM audio → RTP/RTSP → player
-  ← microphone → AAC encoding → audio direction → media on the same TCP
+UML sequence diagram:
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant K as Netvue camera
+    participant P as Player or Home Assistant
+    C->>K: UDP discovery
+    K-->>C: address, TCP port, local key, audio capability
+    C->>K: TCP connection
+    C->>K: authentication
+    C->>K: LIVE video/audio selection
+    loop multiplexed reception of commands and media
+        K-->>C: commands, video, audio
+        C->>P: H.264 video in RTP/RTSP
+        C->>P: AAC or PCM audio in RTP/RTSP
+    end
+    opt microphone
+        P->>C: microphone audio
+        C->>C: AAC encoding
+        C->>K: audio direction, then media on the same TCP
+    end
 ```
 
 The Android service also selects other branches, notably CameraII, TCP relay
@@ -342,12 +357,27 @@ The Go code checks in particular for an AAC-LC profile, a single block and a
 valid ADTS size; these are limits of its implementation, not proven universal
 requirements.
 
-For Home Assistant, the current path is:
+For Home Assistant, the current path is (UML sequence diagram):
 
-```text
-browser (WebRTC/Opus) → HA go2rtc → bridge RTSP backchannel (RTP Opus)
-  → Opus decoder (Go) → PCM → FFmpeg AAC-LC/ADTS → Netvue frames → camera TCP
-camera audio AAC/PCM → bridge RTSP RTP → HA go2rtc (WebRTC conversion)
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant G as HA go2rtc
+    participant R as Bridge RTSP server
+    participant D as Opus decoder (Go)
+    participant F as FFmpeg
+    participant N as Netvue client
+    participant K as Camera
+    B->>G: microphone, WebRTC Opus
+    G->>R: RTSP backchannel, RTP Opus
+    R->>D: Opus
+    D->>F: PCM
+    F->>N: AAC-LC/ADTS
+    N->>K: Netvue frames on the camera TCP session
+    K-->>N: camera audio, AAC or PCM
+    N-->>R: audio
+    R-->>G: RTP over RTSP
+    G-->>B: WebRTC, converted by go2rtc
 ```
 
 The bridge never produces Opus. A TURN relay, configured in Home Assistant,
