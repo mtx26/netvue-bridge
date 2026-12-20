@@ -1,6 +1,7 @@
 """Image channels (#28): what main, a version tag or another ref publishes."""
 
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -106,6 +107,67 @@ class PublishWorkflowTest(unittest.TestCase):
         self.assertEqual(result["name"], "CI result")
         self.assertEqual(set(result["needs"]), set(self.jobs) - {"result"})
         self.assertEqual(result["if"], "always()")
+
+    def run_step(self, job: str, name: str, env: dict[str, str]) -> subprocess.CompletedProcess:
+        script = next(step["run"] for step in self.jobs[job]["steps"] if step.get("name") == name)
+        return subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+                              env={**os.environ, **env}, capture_output=True, text=True)
+
+    def scope(self, changed: str, event: str = "pull_request", grep_status: int | None = None) -> str:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        temp = Path(directory.name)
+        fake = temp / "bin"
+        fake.mkdir()
+        (temp / "diff").write_text(changed)
+        (fake / "git").write_text(f'#!/bin/sh\nexec cat "{temp / "diff"}"\n')
+        (fake / "git").chmod(0o755)
+        if grep_status is not None:
+            (fake / "grep").write_text(f"#!/bin/sh\nexit {grep_status}\n")
+            (fake / "grep").chmod(0o755)
+        output = temp / "output"
+        done = self.run_step("changes", "Scope", {
+            "PATH": f"{fake}:{os.environ['PATH']}", "GITHUB_OUTPUT": str(output),
+            "GITHUB_EVENT_NAME": event, "BASE_SHA": "base", "GITHUB_SHA": "head",
+            "RUNNER_TEMP": str(temp),
+        })
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return output.read_text()
+
+    def test_changes_skips_the_heavy_jobs_only_for_a_documentation_pr(self):
+        # A long list used to kill its writer (SIGPIPE) and read as "docs only":
+        # a code PR then merged untested.
+        long_list = "cmd/netvue-bridge/main.go\n" + "".join(f"docs/page{i}.md\n" for i in range(12000))
+        for _ in range(5):
+            self.assertEqual(self.scope(long_list), "run_heavy=true\n")
+        self.assertEqual(self.scope("docs/testing.md\nREADME.md\ndocs/uml/x.md\n"), "run_heavy=false\n")
+        self.assertEqual(self.scope(""), "run_heavy=true\n")
+        self.assertEqual(self.scope("docs/testing.md\n", grep_status=2), "run_heavy=true\n")
+        self.assertEqual(self.scope("docs/testing.md\n", event="push"), "run_heavy=true\n")
+
+    def test_ci_result_allows_only_the_expected_skips(self):
+        def needs(run_heavy: str | None, **results: str) -> str:
+            context = {job: {"result": results.get(job, "success"), "outputs": {}}
+                       for job in self.jobs["result"]["needs"]}
+            if run_heavy is not None:
+                context["changes"]["outputs"]["run_heavy"] = run_heavy
+            return json.dumps(context)
+
+        docs_only = dict.fromkeys(["go", "ha", "build", "integration", "e2e", "docker", "publish", "release"],
+                                  "skipped")
+        for case, context, passes in (
+            ("docs-only PR", needs("false", **docs_only), True),
+            ("code PR", needs("true", publish="skipped", release="skipped"), True),
+            ("push to main", needs("true", release="skipped"), True),
+            ("code PR without its tests", needs("true", **docs_only), False),
+            ("docs-only PR without Validate", needs("false", validate="skipped", **docs_only), False),
+            ("no scope", needs(None, **docs_only), False),
+            ("failed publish", needs("true", publish="failure", release="skipped"), False),
+            ("cancelled tests", needs("true", go="cancelled", publish="skipped", release="skipped"), False),
+        ):
+            with self.subTest(case):
+                done = self.run_step("result", "Every job succeeded or was allowed to skip", {"NEEDS": context})
+                self.assertEqual(done.returncode == 0, passes, done.stdout + done.stderr)
 
     def test_the_release_follows_a_published_version_tag(self):
         release = self.jobs["release"]

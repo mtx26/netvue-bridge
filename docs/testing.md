@@ -220,16 +220,21 @@ notes and the archives that Image packed from the published images (see
 [Versions and verification](#versions-and-verification)). No tag on a PR, no
 automatic deployment.
 
-CI result waits for every other job, Publish and Release included. It fails
-if one of them failed or was cancelled, and passes if they were skipped: it
-is the one check to require before a merge to `main`.
+CI result waits for every other job, Publish and Release included. It is
+the one check to require before a merge to `main`. It passes only if every
+job succeeded, with two exceptions:
+
+- Publish and Release may be skipped: they run on `main` and tags only.
+- Go, Home Assistant, Test binaries, Integration and Image may be skipped
+  only when Changes found a documentation-only PR (below).
 
 On a PR where every changed file is Markdown or under `docs/`, only
 Changes, Validate and CI result run: no test reads these files. Any other
 change, as well as every push to `main` and manual run, keeps the full
-validation before publishing. When Changes fails (bridge revision not
-raised), Go and Home Assistant still run, the other jobs that need it are
-skipped, and CI result fails.
+validation before publishing. If Changes cannot tell, for example when
+`grep` fails, the full validation runs. When Changes fails (bridge revision
+not raised), Go and Home Assistant still run, the other jobs that need it
+are skipped, and CI result fails.
 
 `govulncheck` fails if called code is affected by a known
 vulnerability, including in the standard library of the Go version installed
