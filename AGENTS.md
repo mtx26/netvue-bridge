@@ -17,7 +17,11 @@ Home Assistant (go2rtc), Frigate, NVRs.
 - Deployment: `deployment/` (Portainer stack, Docker Compose, Home Assistant
   OS app), `Dockerfile`.
 - `docs/`: documentation.
-- Removed code: Git history; `archive/` in tag `v0.22.0`.
+- Removed code: Git history; `archive/` in tag `v0.22.0`. Removed on
+  purpose, so do not rebuild it: the old Python gateway, the bridge's
+  WebRTC, the home-made AI and recording (replaced by Frigate), Cloudflare
+  TURN in the bridge and the integration (before 0.24.0; Home Assistant
+  provides the relay) and the bridge's own Frigate link (before 0.25.0).
 
 The software must stay simple and readable, reliable and fast, frugal, easy
 to configure and to install (Portainer, Docker Compose, Home Assistant OS),
@@ -105,8 +109,9 @@ server diagnostics through the configured SSH access: read-only.
 
 Never bypass an access restriction, publish or log a secret (keys,
 passwords, tokens), or expose a stream on the Internet without
-authorization. Mask identifiers, Device IDs, MAC addresses and keys in
-reports. Preserve experimental data until its abandonment is authorized.
+authorization. Mask credentials and account identifiers (email, user name),
+Device IDs, MAC addresses and keys in reports. Preserve experimental data
+until its abandonment is authorized.
 
 ## Netvue protocol
 
@@ -143,9 +148,10 @@ finding contradicts the documentation, update the documents concerned.
 - Keep it concise: real state, not a change log.
 
 No phase reports in the repository: the lasting result of a phase goes into
-the relevant `docs/` page and the roadmap, and the details (decisions, tests,
-limits) into its issue or pull request. Documentation concise, faithful to
-the code, with no repetition between files.
+the relevant `docs/` page and the roadmap, and the details (goal, decisions,
+changes, tests, final state, limits) into its issue or pull request.
+Documentation concise, faithful to the code, with no repetition between
+files.
 
 Documentation, the roadmap and issues are written in English only.
 The user interfaces (integration translations, the bridge's web page, the
