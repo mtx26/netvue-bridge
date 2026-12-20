@@ -44,7 +44,7 @@ running targeted offline tests.
 
 ## Answer
 
-Concise, in French:
+Concise, in the user's language:
 
 1. **Answer** or verdict.
 2. **Evidence**: each point with its level and its reference.

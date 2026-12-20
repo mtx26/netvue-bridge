@@ -327,30 +327,6 @@ docker stack config -c deployment/go-stack.yaml
 This command checks interpolation, not registry access or service
 startup.
 
-### Version notes
-
-Steps specific to a version, in addition to the
-[usual update](./installation.md#update):
-
-- **0.24.0**: update the integration before the bridge. Integration
-  0.24.0 only reads an older bridge (repair **Netvue bridge outdated**),
-  then follows its list once the bridge is updated. In the
-  other order, integration 0.23 would remove from bridge 0.24 the cameras
-  added in its web page. RTSP and Frigate streams do not stop.
-- **0.25.0**: with several Frigate instances in HA, choose its own
-  (repair **Choose the Frigate instance of Netvue Bridge**).
-- **1.1.0**: `deployment/go-stack.yaml` and `deployment/compose.yaml` rotate
-  the logs (three files of 10 MB per container). Portainer: replace the
-  stack's content with the current file (or copy its `x-logging` block and
-  its two `logging: *logging` lines); Compose: `git pull` before `up -d`
-  ([Update](./installation.md#update)).
-- **1.1.1**: update the bridge and the integration; integration 1.1.1 only
-  reads an older bridge (repair **Netvue bridge outdated**). Optional `TZ`
-  variable in both deployment files for local log times.
-- **1.2.0**: update the bridge and the integration; integration 1.2.0 only
-  reads an older bridge (repair **Netvue bridge outdated**). When the bridge
-  refuses the stored API token, HA asks for the new one (#75).
-
 ## See also
 
 - [Go bridge: commands and API](./bridge.md)

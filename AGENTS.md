@@ -152,9 +152,16 @@ The user interfaces (integration translations, the bridge's web page, the
 Home Assistant OS app) stay bilingual: keep their French and English strings
 in sync.
 
+## Commits and pull requests
+
+Commit messages and pull request titles are English
+[Conventional Commits](https://www.conventionalcommits.org/) (`feat:`,
+`fix:`, `docs:`, `ci:`, `chore:`). Pull requests are squash-merged: one pull
+request becomes one commit on `main`.
+
 ## Communication
 
-Reply to the user in clear French. Distinguish verified facts from
+Reply clearly, in the user's language. Distinguish verified facts from
 hypotheses; never invent a result or present a test that was not run as
 successful. Short, result-oriented summaries, with a separate verdict for
 the offline code and for real validation or deployment.

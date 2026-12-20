@@ -14,7 +14,7 @@ In reading order:
 | [Network and security](./network-and-security.md) | Who can reach the bridge; a token that keeps the API to Home Assistant when other containers share the host network; bridge or players on another machine (token, RTSP password) |
 | [Use in Home Assistant](./home-assistant.md) | Manage the cameras, understand the entities and the diagnosis, watch and talk, create an alert |
 | [Frigate](./frigate.md) | Object detection, recording and playback; phone alerts through [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints) |
-| [AI descriptions](./frigate-ai.md) | Optional: have an AI describe objects in Frigate (local or remote), JSON answer read by the blueprints |
+| [AI descriptions](https://github.com/mtx26/ha-blueprints/blob/main/docs/frigate-ai.md) | Optional, in `mtx26/ha-blueprints`: have an AI describe objects in Frigate (local or remote), JSON answer read by the blueprints |
 | [Remote access](./remote-access.md) | Microphone and video away from home: relay set up in Home Assistant |
 | [Troubleshooting](./troubleshooting.md) | Find the cause of a problem from the symptom, read the logs |
 | [Migration from Netvue Local](./migration-netvue-local.md) | Move from the old Netvue Local integration to Netvue Bridge |
@@ -32,7 +32,7 @@ In reading order:
 | [Third-party licences](./licences.md) | Licences of the libraries, FFmpeg and the image base shipped with the bridge |
 | [Roadmap](./roadmap.md) | What remains to develop or to validate in real use |
 | [UML diagrams](./uml/README.md) | Architecture and sequence diagrams |
-| [AGENTS.md](../AGENTS.md) | Common contribution rules |
+| [Contributing](../CONTRIBUTING.md) | Contribution rules, commits and pull requests |
 
 ## Protocol reference
 

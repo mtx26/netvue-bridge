@@ -47,8 +47,9 @@ problem: if nothing significant is found, say so.
 
 ## Report
 
-In French, findings ranked **blocking**, **important** or **minor**. For
-each: `file:line`, problem, concrete consequence, proposed fix, status
+In the user's language, findings ranked **blocking**, **important** or
+**minor**. For each: `file:line`, problem, concrete consequence, proposed fix,
+status
 **confirmed** (evidence, test or execution trace) or **probable**. End with
 the verification commands run and their result, then a verdict: ready, ready
 after fixes, or to redo.
