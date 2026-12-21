@@ -237,7 +237,7 @@ func TestWebLiveViewStreamsTheRTSPStreamAsMP4UntilTheBrowserLeaves(t *testing.T)
 	if result.Code != http.StatusNotFound {
 		t.Fatalf("unknown camera: %d", result.Code)
 	}
-	for range maxLiveViewers {
+	for range cap(manager.liveViewers) {
 		manager.liveViewers <- struct{}{}
 	}
 	result = httptest.NewRecorder()
@@ -381,4 +381,28 @@ func TestWebSessionCookieIsSecureBehindATLSProxy(t *testing.T) {
 			t.Errorf("X-Forwarded-Proto %q: status %d, cookies %+v; want Secure %v", proto, response.Code, cookies, secure)
 		}
 	}
+}
+
+func TestWebSessionLastsTheConfiguredLifetime(t *testing.T) {
+	auth, err := newWebAuth(filepath.Join(t.TempDir(), "admin.json"), webTestToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth.sessionLifetime = 2 * time.Hour
+	api := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	client := &webClient{t: t, handler: auth.Handler(api)}
+	response := client.do("POST", "/ui/setup", `{"password":"long enough","api_token":"`+webTestToken+`"}`, false)
+	if cookie := response.Header().Get("Set-Cookie"); !strings.Contains(cookie, "Max-Age=7200") {
+		t.Fatalf("session cookie = %q, want Max-Age=7200", cookie)
+	}
+	client.want("GET", "/api/v1/status", "", false, http.StatusOK)
+	auth.mu.Lock()
+	for token, expiry := range auth.sessions {
+		if left := time.Until(expiry); left <= 2*time.Hour-time.Minute || left > 2*time.Hour {
+			t.Errorf("session expires in %v, want 2 h", left)
+		}
+		auth.sessions[token] = time.Now().Add(-time.Second)
+	}
+	auth.mu.Unlock()
+	client.want("GET", "/api/v1/status", "", false, http.StatusUnauthorized)
 }

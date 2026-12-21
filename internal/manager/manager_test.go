@@ -181,7 +181,7 @@ func TestCameraHealthStateTransitions(t *testing.T) {
 				}
 			}
 			manager.mu.RLock()
-			health := session.snapshot(origin.Add(test.at), defaultTimings.staleAfter).Health
+			health := session.snapshot(origin.Add(test.at), defaultSettings.staleAfter).Health
 			manager.mu.RUnlock()
 			if health.State != test.want || health.ReconnectionCount != test.reconnections {
 				t.Fatalf("health = %+v, want state %q and %d reconnections", health, test.want, test.reconnections)
@@ -192,7 +192,7 @@ func TestCameraHealthStateTransitions(t *testing.T) {
 
 func TestCameraHealthFollowsConfiguredStaleAfter(t *testing.T) {
 	manager, session, done := startHealthTestCamera(t)
-	manager.timings.staleAfter = 20 * time.Second
+	manager.settings.staleAfter = 20 * time.Second
 	origin := time.Now()
 	// 15 s between frames: an outage for the default 10 s ("recovered"), not for 20 s.
 	for _, at := range []time.Duration{0, 15 * time.Second} {
@@ -207,7 +207,7 @@ func TestCameraHealthFollowsConfiguredStaleAfter(t *testing.T) {
 		{35 * time.Second, "degraded", "unavailable"},
 	} {
 		manager.mu.RLock()
-		camera := session.snapshot(origin.Add(test.at), manager.timings.staleAfter)
+		camera := session.snapshot(origin.Add(test.at), manager.settings.staleAfter)
 		manager.mu.RUnlock()
 		if camera.Health.State != test.main || camera.SubStream.State != test.sub {
 			t.Fatalf("at %v: health %+v, sub-stream %+v, want %q and %q", test.at, camera.Health, camera.SubStream, test.main, test.sub)
@@ -227,7 +227,7 @@ func TestSubStreamStateAfterItsLastFrame(t *testing.T) {
 		origin := time.Now()
 		manager.observeSubStream(session, done, netvue.SessionEvent{FrameAt: origin})
 		manager.mu.RLock()
-		status := session.snapshot(origin.Add(test.at), defaultTimings.staleAfter).SubStream
+		status := session.snapshot(origin.Add(test.at), defaultSettings.staleAfter).SubStream
 		manager.mu.RUnlock()
 		if status == nil || status.State != test.want {
 			t.Fatalf("sub-stream %v after its last frame = %+v, want %q", test.at, status, test.want)
@@ -240,7 +240,7 @@ func TestCameraSubStreamRunsAndStopsWithTheCamera(t *testing.T) {
 		<-ctx.Done()
 		return nil
 	})
-	manager.timings.failedRetry = time.Millisecond
+	manager.settings.failedRetry = time.Millisecond
 	started, stopped := make(chan string, 1), make(chan struct{})
 	attempts := 0
 	manager.runSubStream = func(ctx context.Context, _, _, rtspURL string, _ *slog.Logger, observe func(netvue.SessionEvent)) error {
@@ -379,7 +379,7 @@ func TestFailedSessionIsRetriedSlowly(t *testing.T) {
 		<-ctx.Done()
 		return nil
 	})
-	manager.timings.failedRetry = 10 * time.Millisecond
+	manager.settings.failedRetry = 10 * time.Millisecond
 	if _, _, err := manager.AddCamera("192.168.10.20", "camera", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +393,7 @@ func TestStoppingAFailedSessionCancelsItsRetry(t *testing.T) {
 	manager := newTestManager(t, func(context.Context, string, string, string) error {
 		return netvue.ErrAuthenticationRejected
 	})
-	manager.timings.failedRetry = 20 * time.Millisecond
+	manager.settings.failedRetry = 20 * time.Millisecond
 	if _, _, err := manager.AddCamera("192.168.10.20", "camera", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -401,7 +401,7 @@ func TestStoppingAFailedSessionCancelsItsRetry(t *testing.T) {
 	if _, err := manager.StopCamera(context.Background(), "192.168.10.20"); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(4 * manager.timings.failedRetry)
+	time.Sleep(4 * manager.settings.failedRetry)
 	if camera, _ := manager.Camera("192.168.10.20"); camera.State != stateStopped {
 		t.Fatalf("stopped camera state = %q after the retry delay", camera.State)
 	}

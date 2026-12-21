@@ -68,6 +68,9 @@ netvue-bridge run --source 192.168.1.10 --camera 192.168.1.20 \
 | `NETVUE_RETRY_MAX_DELAY` | `30s` | `2s` to `5m`. Longest wait between reconnection attempts |
 | `NETVUE_FAILED_RETRY_DELAY` | `1m` | `10s` to `1h`. Wait before a camera stopped by a fatal error, or a failed substream, is tried again |
 | `NETVUE_STALE_AFTER` | `10s` | `2s` to `2m`, shorter than the video silence. Time without a frame before a stream shows `degraded` (substream: `unavailable`) |
+| `NETVUE_TALK_MAX_DURATION` | `1m` | `10s` to `10m`. Longest continuous speech through the microphone; the speaker then stays muted until a pause |
+| `NETVUE_WEB_SESSION_TTL` | `168h` (7 days) | `1h` to `2160h` (90 days), a duration such as `72h` (no `d` unit). How long a web page login lasts |
+| `NETVUE_WEB_MAX_VIEWERS` | `4` | `1` to `32`. Simultaneous live views of the web page, each an FFmpeg process |
 | `TZ` | UTC | Time zone of the log times, for example `Europe/Brussels`; the image includes the zones |
 
 The test variables (`NETVUE_TEST_*`, `NETVUE_REQUIRE_INTEGRATION`) are in
@@ -100,7 +103,7 @@ request carries `Authorization: Bearer <token>`.
 | `POST /api/v1/cameras/{host}/start` | Restarts a stopped or failed session: 202 if it restarts, 200 otherwise |
 | `POST /api/v1/cameras/{host}/stop` | Stops the session without removing the camera |
 | `DELETE /api/v1/cameras/{host}` | Stops and removes the camera: `{"status": "deleted"}`, 404 if absent |
-| `GET /api/v1/cameras/{host}/live.mp4` | Live view as fragmented MP4 (`?quality=sd`: substream), copied by FFmpeg without re-encoding; at most 4 live views (503 beyond), 502 if the RTSP stream is missing |
+| `GET /api/v1/cameras/{host}/live.mp4` | Live view as fragmented MP4 (`?quality=sd`: substream), copied by FFmpeg without re-encoding; at most 4 live views by default (`NETVUE_WEB_MAX_VIEWERS`, 503 beyond), 502 if the RTSP stream is missing |
 | `POST /api/v1/discovery` | UDP broadcast on the `--source` network, listening for 2 s; `{"cameras": [{"host": "…", "connection_port": 5555, "metadata": {…}}]}`; 409 if a search is already running |
 
 Body validation rules:
@@ -220,7 +223,7 @@ answers 404.
   600,000 iterations) in `admin.json`, next to `NETVUE_CAMERAS_FILE`.
   Deleting this file and restarting the bridge resets the account. An
   unreadable file stops the bridge from starting.
-- Sessions last seven days, 16 at most, and are kept in memory: a restart
+- Sessions last seven days by default (`NETVUE_WEB_SESSION_TTL`), 16 at most, and are kept in memory: a restart
   logs everyone out.
 - The cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` behind an
   HTTPS proxy (`X-Forwarded-Proto`).
