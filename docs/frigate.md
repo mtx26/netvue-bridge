@@ -144,8 +144,11 @@ default) **once** to the Frigate instance chosen in its settings, as Frigate's
 
 - name taken from the camera name in HA (`Entrance` → `entrance`, displayed name
   `Entrance`);
-- detection enabled on the `_sd` substream (640×360, 5 frames/s); Frigate
-  0.18 leaves it off unless asked;
+- detection enabled on the `_sd` stream at 640×360, or, for an HD camera of
+  a bridge with `NETVUE_SUB_STREAM=0`, on the HD stream at 1280×720 (costs
+  below); Frigate 0.18 leaves it off unless asked. Tracked objects and frames
+  per second are Frigate's own settings (`objects.track`, `detect.fps`, 5 by
+  default), set once for all cameras in its configuration;
 - recording of the main stream with sound;
 - streams read where HA reads them: `rtsp://127.0.0.1:8554/…` for the bridge
   on the HA machine, readable only by a Frigate on the bridge machine's
@@ -198,8 +201,8 @@ Rules:
   camera not yet offered that Frigate reads under exactly its Netvue name with
   no go2rtc stream;
 - live view sound and Frigate's microphone arrive only at its next restart;
-- if the substream is disabled on the bridge (`NETVUE_SUB_STREAM=0`), fix the
-  detection input in Frigate.
+- if the substream is disabled on the bridge (`NETVUE_SUB_STREAM=0`) after a
+  camera was offered, fix its detection input in Frigate.
 
 For cameras already in HA before Frigate was installed, choose the instance in
 the Netvue Bridge settings.
@@ -318,10 +321,11 @@ notifications blueprint (BP2), and for a camera that drops, an automation on
 the **Camera unavailable** sensor ([example](./home-assistant.md#example-camera-unavailable-alert)). The
 `fausse alerte` sub-labels already written stay in Frigate.
 
-An object is seen only if Frigate tracks it (`objects.track`). The cameras
-Netvue Bridge adds to Frigate track `person`, `car`, `dog` and `cat`; for a
-camera added earlier, or another object, add it in Frigate's configuration
-editor. Frigate's free detection model does not know packages or delivery
+An object is seen only if Frigate tracks it (`objects.track`, `person` by
+default). The cameras Netvue Bridge adds to Frigate follow Frigate's global
+`objects.track`: set it in Frigate's configuration editor, for example
+`[person, car, dog, cat]`. Cameras that earlier versions of Netvue Bridge
+added keep their own `person`, `car`, `dog` and `cat`. Frigate's free detection model does not know packages or delivery
 people: a [Frigate+](https://frigate.video/plus/) model is needed (`package`,
 `amazon`, `ups`, `fedex`, `dhl`…).
 

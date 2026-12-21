@@ -38,7 +38,7 @@ from homeassistant.util import slugify
 
 from .const import (
     CONF_FRIGATE, CONF_FRIGATE_CAMERA, CONF_FRIGATE_ENTRY, CONF_FRIGATE_OFFERED, CONF_STREAM_NAME,
-    DOMAIN,
+    DOMAIN, QUALITY_SD,
 )
 from . import bridge_api
 from .bridge_api import BridgeError
@@ -77,8 +77,6 @@ def frigate_name(camera: ConfigSubentry) -> str:
             or camera.data[CONF_STREAM_NAME])
 
 
-# Objects Frigate tracks on the cameras it gets.
-TRACKED_OBJECTS = ["person", "car", "dog", "cat"]
 # The camera's clock (top left) and logo (top right) change the image every
 # second; without masks, Frigate takes them for motion.
 MOTION_MASKS = {
@@ -87,22 +85,28 @@ MOTION_MASKS = {
 }
 
 
-def frigate_camera(title: str, name: str, stream_url: str) -> dict:
-    # Detection on the bridge's SD sub-stream (640×360), recording of the HD stream.
-    # shortcut: assumes the sub-stream is on (NETVUE_SUB_STREAM unset), edit the
-    # camera in Frigate otherwise.
+def frigate_camera(title: str, name: str, stream_url: str, sub_stream: bool) -> dict:
+    """Detection on the bridge's `_sd` stream (640×360) and recording of the main
+    stream, or both on the HD main stream (detected at 1280×720) without the
+    substream. Tracked objects and detection rate are Frigate's own settings
+    (`objects.track`, `detect.fps`), as for any camera. The size is given: without
+    it Frigate probes the stream, and falls back to 1280×720 until its restart when
+    the stream is not published yet."""
+    if sub_stream:
+        inputs = [{"path": f"{stream_url}_sd", "roles": ["detect"]},
+                  {"path": stream_url, "roles": ["record"]}]
+        size = {"width": 640, "height": 360}
+    else:
+        inputs = [{"path": stream_url, "roles": ["detect", "record"]}]
+        size = {"width": 1280, "height": 720}
     camera = {
         "enabled": True,
         "ffmpeg": {
-            "inputs": [
-                {"path": f"{stream_url}_sd", "roles": ["detect"]},
-                {"path": stream_url, "roles": ["record"]},
-            ],
+            "inputs": inputs,
             "output_args": {"record": "preset-record-generic-audio-copy"},
         },
         # Frigate 0.18 leaves detection off unless asked.
-        "detect": {"enabled": True, "width": 640, "height": 360, "fps": 5},
-        "objects": {"track": TRACKED_OBJECTS},
+        "detect": {"enabled": True, **size},
         "motion": {"mask": MOTION_MASKS},
     }
     if title != name:
@@ -115,6 +119,15 @@ def go2rtc_sources(name: str, stream_url: str) -> list[str]:
     # connection (go2rtc 1.9.14 cannot add it to a playing one), and WebRTC
     # needs the camera's AAC as Opus.
     return [f"{stream_url}#backchannel=0", stream_url, f"ffmpeg:{name}#audio=opus"]
+
+
+def _has_sub_stream(entry: ConfigEntry, camera: ConfigSubentry) -> bool:
+    """Whether the bridge serves the camera's `_sd` stream: all but an HD camera of
+    a bridge with NETVUE_SUB_STREAM=0 (an SD camera's is its main stream). Assumed
+    while its session is unknown."""
+    data = entry.runtime_data.data.get(camera.subentry_id)
+    session = data.session if data is not None else None
+    return session is None or session.quality == QUALITY_SD or session.sub_stream is not None
 
 
 def _bridge_url(source, port: int) -> SplitResult | None:
@@ -216,7 +229,8 @@ async def _async_add_camera(
                     "requires_restart": 1,
                     "update_topic": f"config/cameras/{name}/add",
                     "config_data": {"cameras": {
-                        name: frigate_camera(camera.title, name, stream_url)}},
+                        name: frigate_camera(camera.title, name, stream_url,
+                                             _has_sub_stream(entry, camera))}},
                 })
                 created = True
             sources = go2rtc_sources(name, stream_url)

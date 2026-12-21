@@ -73,8 +73,7 @@ class FrigateTests(HassTestCase):
                         ],
                         "output_args": {"record": "preset-record-generic-audio-copy"},
                     },
-                    "detect": {"enabled": True, "width": 640, "height": 360, "fps": 5},
-                    "objects": {"track": ["person", "car", "dog", "cat"]},
+                    "detect": {"enabled": True, "width": 640, "height": 360},
                     "motion": {"mask": {
                         "timestamp": {"friendly_name": "Timestamp", "coordinates":
                                       "0.02,0.02,0.37,0.02,0.37,0.13,0.02,0.13"},
@@ -98,6 +97,28 @@ class FrigateTests(HassTestCase):
         await self.hass.config_entries.async_reload(entry.entry_id)
         await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(self.frigate.requests, [])
+
+    async def test_without_the_substream_frigate_detects_on_the_main_stream(self):
+        # NETVUE_SUB_STREAM=0: no `_sd` stream to detect on, the HD stream at 720p.
+        self.bridge.sub_stream = False
+        await self.add_frigate_entry()
+        await self.create_entry(name="Entrée")
+        camera = self.changes()[0][2]["config_data"]["cameras"]["entree"]
+        self.assertEqual(camera["ffmpeg"]["inputs"], [{"path": STREAM_URL, "roles": ["detect", "record"]}])
+        self.assertEqual(camera["detect"], {"enabled": True, "width": 1280, "height": 720})
+
+    async def test_an_sd_camera_is_detected_on_its_sd_stream(self):
+        # Its `_sd` stream is its main stream, whatever NETVUE_SUB_STREAM: still
+        # right once the camera is switched to HD.
+        self.bridge.sub_stream = False
+        await self.add_frigate_entry()
+        await self.setup_bridge()
+        result = await self.camera_flow({"name": "Entrée", "host": HOST, "quality": "sd"})
+        self.assertEqual(result["type"], "create_entry", result)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        camera = self.changes()[0][2]["config_data"]["cameras"]["entree"]
+        self.assertEqual(camera["ffmpeg"]["inputs"], [{"path": f"{STREAM_URL}_sd", "roles": ["detect"]},
+                                                      {"path": STREAM_URL, "roles": ["record"]}])
 
     async def test_a_camera_renamed_in_home_assistant_keeps_its_frigate_name(self):
         await self.add_frigate_entry()
@@ -271,11 +292,14 @@ class FrigateTests(HassTestCase):
         cam = await self.create_entry()
         self.frigate.requests.clear()
         entry = cam.entry
-        self.hass.config_entries.async_update_entry(
-            entry, data={**entry.data, "url": "http://192.0.2.10:8765", "api_token": "token"})
-        await async_add_to_frigate(self.hass, entry, [ConfigSubentry(
-            data=MappingProxyType({"host": "192.168.1.60", "stream_name": "garden"}),
-            subentry_type="camera", title="Garden", unique_id="192.168.1.60")])
+        # Without the reload to that unreachable bridge, which would unload the entry.
+        with patch.object(config_entries.ConfigEntries, "async_schedule_reload"):
+            self.hass.config_entries.async_update_entry(
+                entry, data={**entry.data, "url": "http://192.0.2.10:8765", "api_token": "token"})
+            # A camera the bridge has not reported yet: detected on its `_sd` stream.
+            await async_add_to_frigate(self.hass, entry, [ConfigSubentry(
+                data=MappingProxyType({"host": "192.168.1.60", "stream_name": "garden"}),
+                subentry_type="camera", title="Garden", unique_id="192.168.1.60")])
         url = f"rtsp://netvue:{rtsp_password('token')}@192.0.2.10:8554/garden"
         self.assertEqual(len(self.changes()), 3)  # camera, go2rtc stream, live stream
         camera, streams = (body["config_data"] for _, _, body, _ in self.changes()[:2])

@@ -1022,6 +1022,7 @@ class EntityTests(HassTestCase):
         self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "healthy")
 
     async def test_a_lost_sub_stream_reports_frigate_detection_unavailable(self):
+        self.bridge.sub_stream = False
         cam = await self.create_entry()
         detection = self.entity_id(cam, "binary_sensor", "detection")
         # Without a sub-stream (older bridge or NETVUE_SUB_STREAM=0) nothing is claimed.

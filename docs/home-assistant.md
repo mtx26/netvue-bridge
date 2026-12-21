@@ -116,7 +116,7 @@ there (filtered broadcast, unsupported model): enter the address in that case.
 |---|---|---|
 | Netvue | Camera | Live view, sound and microphone through HA's go2rtc; still image. Named `Living room Netvue` (`camera.living_room_netvue`), to leave `camera.living_room` to the Frigate integration's camera |
 | Camera unavailable | Binary sensor (problem) | `on` when the bridge's RTSP stream does not advertise H.264 video: handy for alerts |
-| Frigate detection unavailable | Binary sensor (problem) | `on` when the stream Frigate detects on is down: the `_sd` substream, as Netvue Bridge adds the camera to Frigate (unknown without a substream), or the main stream if the camera's detection input in Frigate is the main stream (read at each Frigate start, which needs MQTT); in SD only, follows the single stream, which also serves detection |
+| Frigate detection unavailable | Binary sensor (problem) | `on` when the stream Frigate detects on is down: the `_sd` substream, as Netvue Bridge adds the camera to Frigate, or the main stream if the camera's detection input in Frigate is the main stream (read at each Frigate start, which needs MQTT; unknown until then without a substream); in SD only, follows the single stream, which also serves detection |
 | Session status | Sensor (diagnostic, disabled by default) | `supervising`, `stopping`, `stopped`, `failed`; `error` attribute on failure. The Camera diagnosis already shows these states |
 | Camera diagnosis | Sensor (diagnostic) | Readable cause, see below |
 | Frame rate | Sensor | Published frame rate of the main stream; below 3, keyframes only |

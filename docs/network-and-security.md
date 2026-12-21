@@ -159,9 +159,6 @@ cameras:
       enabled: true # off by default since Frigate 0.18
       width: 640
       height: 360
-      fps: 5
-    objects:
-      track: [person, car, dog, cat]
     motion:
       mask: # clock and logo of the image
         timestamp:
