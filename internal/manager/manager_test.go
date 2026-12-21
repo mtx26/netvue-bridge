@@ -292,6 +292,30 @@ func TestSDCameraServesItsSubStreamFromItsOnlySession(t *testing.T) {
 	}
 }
 
+// A camera switched from HD to SD drops its substream from its status: its
+// `_sd` stream is then its main stream.
+func TestCameraSwitchedToSDLosesItsSubStreamStatus(t *testing.T) {
+	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
+		<-ctx.Done()
+		return nil
+	})
+	manager.runSubStream = func(ctx context.Context, _, _, _ string, _ *slog.Logger, _ func(netvue.SessionEvent)) error {
+		<-ctx.Done()
+		return nil
+	}
+	handler := manager.Handler()
+	body := request(t, handler, http.MethodPost, "/api/v1/cameras",
+		`{"host":"192.168.10.20","stream_name":"camera"}`, http.StatusAccepted).Body.String()
+	if !strings.Contains(body, `"sub_stream"`) {
+		t.Fatalf("HD camera = %s", body)
+	}
+	body = request(t, handler, http.MethodPatch, "/api/v1/cameras/192.168.10.20",
+		`{"quality":"sd"}`, http.StatusOK).Body.String()
+	if !strings.Contains(body, `"quality":"sd"`) || strings.Contains(body, "sub_stream") {
+		t.Fatalf("camera switched to SD = %s", body)
+	}
+}
+
 func TestSubStreamFailureIsReported(t *testing.T) {
 	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
 		<-ctx.Done()
