@@ -162,6 +162,13 @@ status), each written whole and synced to disk: an unreadable file stops the
 bridge from starting, because a bridge that restarted without its cameras
 would have them removed from Home Assistant
 ([recovery](./troubleshooting.md#the-bridge-stops-at-startup-with-an-unreadable-data-file)).
+For the same reason, a saved camera that the bridge refuses at startup (for
+example, its address became the bridge's `NETVUE_SOURCE`) stays in the list,
+`failed` with the reason in `error`, not started: a `PATCH` that corrects the
+refused setting starts it, and a start keeps refusing it until then. A
+refused stream name cannot be corrected: delete the camera and add it again.
+One without an IPv4 address, or with the address or stream of another camera,
+is dropped.
 Without this variable, the bridge forgets its cameras at every
 restart and takes a new identity. Restoring a backup of `/data` keeps the
 identity: Home Assistant follows the restored bridge and removes the cameras

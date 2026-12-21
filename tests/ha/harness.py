@@ -63,6 +63,8 @@ class FakeBridge:
         self.discovered: list[str | dict] = []
         self.requests: list[tuple[str, str]] = []
         self.status_override: int | None = None
+        # Status of the deletions only, as a bridge that refuses them.
+        self.refuse_delete: int | None = None
         # Reason given with status_override, as the bridge's {"error": ...}.
         self.error: str | None = None
         # Seconds each answer waits once the request is applied, as a slow bridge.
@@ -226,6 +228,8 @@ class FakeBridge:
     async def _delete(self, request):
         if (forced := self._forced(request)) is not None:
             return forced
+        if self.refuse_delete is not None:
+            return web.Response(status=self.refuse_delete)
         host = request.match_info["host"]
         found = self.cameras.pop(host, None)
         if found:

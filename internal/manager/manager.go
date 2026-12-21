@@ -446,6 +446,13 @@ func (manager *Manager) validCameraSettings(host, quality string, name *string) 
 	return host, quality, nil
 }
 
+func checkStreamName(name string) error {
+	if !validStreamName(name) || strings.HasSuffix(name, subStreamSuffix) {
+		return fmt.Errorf("%w: invalid RTSP stream name", ErrInvalidCamera)
+	}
+	return nil
+}
+
 // addCamera adds and starts a camera. Added again with the same address,
 // stream and quality, a camera only takes the name the request gives.
 func (manager *Manager) addCamera(request addCameraRequest) (Camera, bool, error) {
@@ -454,8 +461,8 @@ func (manager *Manager) addCamera(request addCameraRequest) (Camera, bool, error
 		return Camera{}, false, err
 	}
 	streamName := request.StreamName
-	if !validStreamName(streamName) || strings.HasSuffix(streamName, subStreamSuffix) {
-		return Camera{}, false, fmt.Errorf("%w: invalid RTSP stream name", ErrInvalidCamera)
+	if err := checkStreamName(streamName); err != nil {
+		return Camera{}, false, err
 	}
 	rtspURL := "rtsp://" + defaultRTSPAddress + "/" + streamName
 
@@ -526,6 +533,9 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 	if newHost, quality, err = manager.validCameraSettings(newHost, quality, request.Name); err != nil {
 		return Camera{}, err
 	}
+	if err := checkStreamName(session.StreamName); err != nil {
+		return Camera{}, err // kept unrestored: deleted and added again under a valid one
+	}
 
 	manager.mu.Lock()
 	if manager.closed || manager.ctx.Err() != nil {
@@ -578,8 +588,12 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 			}
 		}
 	}
-	session.State, session.Error = stateSupervising, ""
-	manager.startLocked(session)
+	if manager.startable(session) != nil {
+		session.State = stateFailed // kept unrestored and taken meanwhile: its old address
+	} else {
+		session.State, session.Error = stateSupervising, ""
+		manager.startLocked(session)
+	}
 	camera := session.snapshot(time.Now())
 	manager.mu.Unlock()
 	err = errors.Join(err, manager.saveCameras()) // the name, applied even on a conflict
@@ -624,6 +638,9 @@ func (manager *Manager) StartCamera(ctx context.Context, host string) (Camera, b
 	case stateStopping:
 		return Camera{}, false, ErrCameraConflict
 	default:
+		if err := manager.startable(session); err != nil {
+			return Camera{}, false, err
+		}
 		session.State = stateSupervising
 		session.Error = ""
 		manager.startLocked(session)
@@ -737,9 +754,41 @@ func (manager *Manager) restoreCameras() error {
 		if _, _, err := manager.addCamera(request); err != nil {
 			slog.Warn("Unable to restore a saved camera", "camera", cmp.Or(camera.Name, camera.StreamName),
 				"host", camera.Host, "error", err)
+			manager.keepUnrestored(camera, err)
 		}
 	}
 	return nil
+}
+
+// keepUnrestored lists a saved camera that addCamera refused, failed with the
+// reason and not started: it stays saved, and Home Assistant keeps it (#97).
+// A PATCH correcting the refused setting, or a deletion, fixes it. A camera without
+// a valid address, or with the address or stream of another one, cannot be listed.
+func (manager *Manager) keepUnrestored(saved savedCamera, reason error) {
+	host, err := normalizeCameraHost(saved.Host)
+	if err != nil {
+		return
+	}
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+	if manager.closed || manager.ctx.Err() != nil || manager.cameras[host] != nil {
+		return
+	}
+	for _, existing := range manager.cameras {
+		if existing.StreamName == saved.StreamName {
+			return
+		}
+	}
+	diagnostic := "not restored: " + reason.Error()
+	done := make(chan struct{})
+	close(done)
+	session := &cameraSession{Camera: Camera{
+		Host: host, StreamName: saved.StreamName, RTSPURL: "rtsp://" + defaultRTSPAddress + "/" + saved.StreamName,
+		Quality: cmp.Or(saved.Quality, qualityHD), State: stateFailed, Error: diagnostic,
+	}, operation: make(chan struct{}, 1), talkback: netvue.NewLiveTalkback(),
+		cancel: func() {}, done: done, health: &cameraHealth{state: "unavailable", lastError: diagnostic}}
+	session.setName(saved.Name)
+	manager.cameras[host] = session
 }
 
 // loadInstanceID reads the bridge's identity from file, created at the first
@@ -861,6 +910,15 @@ func (manager *Manager) stopSession(ctx context.Context, host string, remove boo
 		return session.snapshot(time.Now()), true, nil
 	}
 	return session.snapshot(time.Now()), false, nil
+}
+
+// startable refuses the settings of a camera kept unrestored (see keepUnrestored)
+// until they are valid.
+func (manager *Manager) startable(session *cameraSession) error {
+	if _, _, err := manager.validCameraSettings(session.Host, session.Quality, &session.Name); err != nil {
+		return err
+	}
+	return checkStreamName(session.StreamName)
 }
 
 func (manager *Manager) startLocked(session *cameraSession) {
