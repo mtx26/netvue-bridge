@@ -1,6 +1,6 @@
 ## Summary
 
-<!-- What changes and why. Link the issue: Closes #N. -->
+<!-- What changes and why. Link the issue: Closes #N, or Refs #N while a test or real-use check remains. -->
 
 ## Test plan
 
