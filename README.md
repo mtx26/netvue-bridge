@@ -1,10 +1,12 @@
 # Netvue Bridge
 
-[![Open in the Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mtx26&repository=netvue-bridge&category=integration)
-[![Add the integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=netvue_bridge)
-
-[![Latest release](https://img.shields.io/github/v/release/mtx26/netvue-bridge)](https://github.com/mtx26/netvue-bridge/releases/latest)
-[![CI on main](https://github.com/mtx26/netvue-bridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mtx26/netvue-bridge/actions/workflows/ci.yml?query=branch%3Amain)
+[![Marketplace | HACS: custom repository](https://img.shields.io/badge/Marketplace%20%7C%20HACS-custom%20repository-41BDF5.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mtx26&repository=netvue-bridge&category=integration)
+[![Release](https://img.shields.io/github/v/release/mtx26/netvue-bridge)](https://github.com/mtx26/netvue-bridge/releases/latest)
+[![CI](https://github.com/mtx26/netvue-bridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mtx26/netvue-bridge/actions/workflows/ci.yml?query=branch%3Amain)
+[![Validate](https://github.com/mtx26/netvue-bridge/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/mtx26/netvue-bridge/actions/workflows/validate.yml?query=branch%3Amain)
+[![Endurance](https://github.com/mtx26/netvue-bridge/actions/workflows/endurance.yml/badge.svg?branch=main)](https://github.com/mtx26/netvue-bridge/actions/workflows/endurance.yml?query=branch%3Amain)
+[![Home Assistant 2026.11+](https://img.shields.io/badge/Home%20Assistant-2026.11%2B-41BDF5.svg)](https://www.home-assistant.io/)
+[![Licence: MIT](https://img.shields.io/badge/Licence-MIT-yellow.svg)](LICENSE)
 
 Netvue Bridge lets you use **Netvue** (Vigil) cameras locally, without the
 cloud: live view, sound, microphone, detection and recording. The bridge talks
@@ -16,7 +18,23 @@ Unofficial project, not affiliated with or endorsed by Netvue. The bridge
 speaks a reverse-engineered LAN protocol, which a camera firmware update may
 break.
 
+## Features
+
+- **Local only**: the bridge talks to the cameras on the LAN; no Netvue cloud
+  in the video path.
+- **Standard RTSP**: each camera becomes an IP camera, in 1080p with sound or
+  in 360p, for any RTSP reader (Home Assistant, Frigate, NVRs).
+- **Two-way audio**: talk through the camera from Home Assistant.
+- **Detection and recording** with Frigate, which the integration offers the cameras to.
+- **Multi-camera**, with a web page and an API to manage them.
+- **Runs anywhere**: Docker Swarm, Docker Compose, Linux without Docker or
+  Home Assistant OS.
+
 ## Install
+
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mtx26&repository=netvue-bridge&category=integration)
+[![Open your Home Assistant instance and start setting up Netvue Bridge.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=netvue_bridge)
+[![Open your Home Assistant instance and add the Netvue Bridge app repository.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fmtx26%2Fnetvue-bridge)
 
 1. Check that each camera is set up in the Netvue app, is on the LAN and
    sends H.264 video. The bridge does not read H.265
@@ -29,9 +47,10 @@ break.
    - Docker without Swarm: deploy the bridge alone with Docker Compose, also
      as a Portainer stack.
    - Linux without Docker: run the executable attached to each release.
-   - Home Assistant OS: install the Netvue Bridge app, tested offline only
+   - Home Assistant OS: add the app repository (third button), then install
+     the Netvue Bridge app, tested offline only
      ([#17](https://github.com/mtx26/netvue-bridge/issues/17)).
-3. With Home Assistant: install **Netvue Bridge** with the first button above
+3. With Home Assistant: install **Netvue Bridge** with the first button
    (Marketplace, category Integration), then restart Home Assistant.
 
 ## Configure
@@ -75,6 +94,12 @@ Keep the cameras on a trusted LAN: the Netvue LAN protocol is not encrypted,
 and anyone on that network can watch them without the bridge. Never expose the
 bridge's ports. Details: [network and security](docs/network-and-security.md).
 Report a vulnerability privately: [SECURITY.md](SECURITY.md).
+
+## Support and contributing
+
+Report bugs and ask questions in
+[GitHub issues](https://github.com/mtx26/netvue-bridge/issues). To contribute,
+read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 
