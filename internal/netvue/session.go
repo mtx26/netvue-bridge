@@ -54,8 +54,10 @@ func RunSession(ctx context.Context, source, target, rtspURL string, duration ti
 		return err
 	}
 	defer server.Close()
+	publisher := newVideoPublisher(RTSPOutput{Server: server, Path: path})
+	defer publisher.Close()
 	return runSessionWithCachedCamera(
-		ctx, source, target, RTSPOutput{Server: server, Path: path}, duration, nil, nil, nil, nil, QualityAuto, false,
+		ctx, source, target, publisher, duration, nil, nil, nil, nil, QualityAuto, false,
 	)
 }
 
@@ -77,7 +79,7 @@ func validateSessionAddresses(source, target string) (net.IP, net.IP, error) {
 func runSessionWithCachedCamera(
 	ctx context.Context,
 	source, target string,
-	output RTSPOutput,
+	publisher *videoPublisher,
 	duration time.Duration,
 	live *LiveTalkback,
 	onDiscovery func(DiscoveryResult),
@@ -101,6 +103,15 @@ func runSessionWithCachedCamera(
 	if err != nil {
 		return err
 	}
+	publisher.resume()
+	defer func() {
+		// A session without an image closes the path kept from the previous
+		// one: a camera that is away answers 404, which Home Assistant's
+		// stream probe reports.
+		if publisher.CurrentPublicationFrames() == 0 {
+			publisher.reset()
+		}
+	}()
 
 	conn, device, err := connectCamera(sessionCtx, sourceIP.String(), targetIP.String(), cached, onDiscovery)
 	if err != nil {
@@ -114,10 +125,8 @@ func runSessionWithCachedCamera(
 	if err := sendLiveRequestChannels(sessionCtx, conn, requestAudio, quality); err != nil {
 		return atStage("LIVE request", err)
 	}
-	publisher := newVideoPublisher(output)
-	defer publisher.Close()
 	return receiveLiveObserved(
-		sessionCtx, conn, publisher, output.logger(), videoStartupTimeout, videoSilenceTimeout, requestAudio, live, observe, quality,
+		sessionCtx, conn, publisher, publisher.output.logger(), videoStartupTimeout, videoSilenceTimeout, requestAudio, live, observe, quality,
 	)
 }
 

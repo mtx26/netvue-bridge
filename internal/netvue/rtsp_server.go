@@ -235,9 +235,9 @@ func (server *RTSPServer) OnDecodeError(ctx *gortsplib.ServerHandlerOnDecodeErro
 // the connection after a 400, a protocol error. go2rtc 1.10 sets up its
 // backchannel twice in one session once backchannel clients of its own came
 // and went (fixed in go2rtc after 1.10.0), then reconnects at once, forever:
-// hundreds of times a second without the delay. While a camera reconnects,
-// its path answers 404, and Frigate restarts its failed recording FFmpeg
-// every second.
+// hundreds of times a second without the delay. While a camera is away, its
+// path answers 404, and Frigate restarts its failed recording FFmpeg every
+// second.
 func (server *RTSPServer) OnResponse(_ *gortsplib.ServerConn, response *base.Response) {
 	switch response.StatusCode {
 	case base.StatusBadRequest:

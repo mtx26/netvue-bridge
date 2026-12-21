@@ -306,7 +306,6 @@ func (receiver *liveReceiver) handleVideo(frame videoFrame) (bool, error) {
 	receiver.lastAccessUnit = frame.accessUnit
 	beforeGeneration := receiver.publisher.Generation()
 	before := receiver.publisher.CurrentPublicationFrames()
-	beforePublished := receiver.publisher.PublishedFrames()
 	info, err := receiver.publisher.Push(frame.accessUnit, frame.timestamp)
 	if err != nil {
 		if contextError(receiver.ctx) != nil {
@@ -324,7 +323,7 @@ func (receiver *liveReceiver) handleVideo(frame videoFrame) (bool, error) {
 		return false, atStage("H.264", err)
 	}
 
-	if beforePublished == 0 && receiver.publisher.PublishedFrames() > 0 {
+	if before == 0 && receiver.publisher.CurrentPublicationFrames() > 0 {
 		// The supervisor logs only failures: this shows a working connection.
 		width, height := receiver.publisher.Resolution()
 		receiver.log.Info("Netvue camera stream published", "width", width, "height", height)

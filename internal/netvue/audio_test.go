@@ -512,6 +512,81 @@ func TestPublisherWaitsForAudioAfterALateFirstIDR(t *testing.T) {
 	}
 }
 
+// A resumed publication follows a camera whose timestamps start again: the
+// video clock advances by the pause, and the audio waits for the first video
+// frame of the new session, then lines up with it (#96).
+func TestPublisherResumesWithARestartedCameraClock(t *testing.T) {
+	server, address := startTestRTSPServer(t)
+	publisher := newVideoPublisher(RTSPOutput{Server: server, Path: "/resumed"})
+	t.Cleanup(publisher.Close)
+	parameters := &audioParameters{sampleRate: 8000, sampleSize: 1, channels: 1}
+	audio := netvuetest.SilentADTS(8000, 1, 4)
+	push := func(frame []byte, timestamp uint32) {
+		t.Helper()
+		if _, err := publisher.Push(frame, timestamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pushAudio := func(index int, timestamp uint32) {
+		t.Helper()
+		if err := publisher.PushAudio(audioFrame{timestamp: timestamp, payload: audio[index]}, parameters); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pushAudio(0, 900)
+	push(testIDR, 1000)
+	reader := readTimedRTSP(t, address+"/resumed")
+	push(testPFrame, 1100)
+	pushAudio(1, 1105)
+	ctx := simulatorContext(t, 5*time.Second)
+	waitPackets := func(video, audioPackets int) ([]timedPacket, []timedPacket) {
+		t.Helper()
+		for {
+			reader.mu.Lock()
+			gotVideo, gotAudio := append([]timedPacket(nil), reader.video...), append([]timedPacket(nil), reader.audio...)
+			reader.mu.Unlock()
+			if len(gotVideo) >= video && len(gotAudio) >= audioPackets {
+				return gotVideo, gotAudio
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("got %d video and %d audio packets, want %d and %d", len(gotVideo), len(gotAudio), video, audioPackets)
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}
+	videoBefore, audioBefore := waitPackets(1, 1)
+	last := videoBefore[len(videoBefore)-1].timestamp
+
+	// The next session: its first audio comes before its first video frame,
+	// and its clock starts again at zero.
+	publisher.resume()
+	pushAudio(2, 5)
+	const pause = 300 * time.Millisecond
+	time.Sleep(pause)
+	push(testIDR, 0)
+	pushAudio(3, 5)
+	videoAfter, audioAfter := waitPackets(len(videoBefore)+1, len(audioBefore)+1)
+	// Ordered on the one TCP connection: the frame before the video is not sent.
+	time.Sleep(50 * time.Millisecond)
+	reader.mu.Lock()
+	if extra := len(reader.audio) - len(audioBefore); extra != 1 {
+		reader.mu.Unlock()
+		t.Fatalf("%d audio packets after the resume, want 1: the frame before the video is dropped", extra)
+	}
+	reader.mu.Unlock()
+	idr := videoAfter[len(videoBefore)].timestamp
+	if advance := time.Duration(int32(idr-last)) * time.Second / 90_000; advance < pause {
+		t.Fatalf("video clock advanced %v over a pause of at least %v", advance, pause)
+	}
+	videoMS := int64(int32(idr-publisher.videoRTPStart)) / 90
+	audioBase := uint32(int64(publisher.videoRTPStart) * 8000 / 90_000)
+	audioMS := int64(int32(audioAfter[len(audioBefore)].timestamp-audioBase)) / 8
+	if offset := audioMS - videoMS; offset < 0 || offset > 10 {
+		t.Fatalf("audio %d ms after the IDR, want 5 ms", offset)
+	}
+}
+
 func TestPublisherStartsWithoutSelectedAudioThatNeverComes(t *testing.T) {
 	server, _ := startTestRTSPServer(t)
 	publisher := newVideoPublisher(RTSPOutput{Server: server, Path: "/missing-audio"})

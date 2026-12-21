@@ -68,9 +68,12 @@ func RunContinuousObserved(
 	quality int,
 ) error {
 	var cached camera
+	// The publication outlives each session: a recoverable failure pauses it.
+	publisher := newVideoPublisher(output)
+	defer publisher.Close()
 	runSession := func(ctx context.Context, observe func(SessionEvent)) error {
 		return runSessionWithCachedCamera(
-			ctx, source, target, output, 0, live, onDiscovery, &cached, observe, quality, false,
+			ctx, source, target, publisher, 0, live, onDiscovery, &cached, observe, quality, false,
 		)
 	}
 	return superviseObserved(ctx, output.logger(), runSession, continuousRetryPolicy, waitForRetry, observe)
@@ -80,9 +83,11 @@ func RunContinuousObserved(
 // no audio it sends no Q5, whose effect on another session's talkback is unknown.
 func RunSubStream(ctx context.Context, source, target string, output RTSPOutput, observe func(SessionEvent)) error {
 	var cached camera
+	publisher := newVideoPublisher(output)
+	defer publisher.Close()
 	runSession := func(ctx context.Context, observe func(SessionEvent)) error {
 		return runSessionWithCachedCamera(
-			ctx, source, target, output, 0, nil, nil, &cached, observe, QualitySD, true,
+			ctx, source, target, publisher, 0, nil, nil, &cached, observe, QualitySD, true,
 		)
 	}
 	return superviseObserved(ctx, output.logger(), runSession, continuousRetryPolicy, waitForRetry, observe)

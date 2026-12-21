@@ -281,9 +281,12 @@ IP camera:
   sound);
 - `/<stream_name>_sd`: H.264 360p, video only; in `sd` quality, the same
   stream as `/<stream_name>` (a single camera session);
-- 404 for an unknown path or one whose camera is reconnecting, sent after
-  3 s: Frigate restarts a failed recording FFmpeg every second, and the delay
-  spaces out these attempts and their log lines; no publication accepted.
+- 404 for an unknown path, or one whose camera is away (no image in its last
+  session) or stopped, sent after 3 s: Frigate restarts a failed
+  recording FFmpeg every second, and the delay spaces out these attempts and
+  their log lines; no publication accepted. During a recoverable
+  reconnection the path stays published
+  ([Reconnection](./netvue-connections-and-reconnection.md#reconnection)).
 
 At startup, the bridge waits up to 30 s for port 8554 to be released. Since
 0.25.1, each 400 response (invalid RTSP request) is sent after 1 s: a client
