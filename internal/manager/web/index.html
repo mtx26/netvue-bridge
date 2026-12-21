@@ -51,6 +51,7 @@
       <span class="hint" id="summary"></span>
       <button class="primary" type="button" id="open-add" data-t="openAdd"></button>
     </div>
+    <p class="error" id="action-error" role="alert"></p>
     <div class="grid" id="cameras"></div>
     <div class="empty" id="empty" hidden>
       <svg width="120" height="88" viewBox="0 0 96 72" aria-hidden="true"><rect x="6" y="14" width="58" height="44" rx="10" class="s1"/><circle cx="35" cy="36" r="13" class="s2"/><circle cx="35" cy="36" r="6" class="s3"/><path d="M64 28l24-12v40L64 44z" class="s3"/></svg>
@@ -75,7 +76,7 @@
   <button type="button" role="menuitem" id="menu-remove" class="danger" data-t="remove"></button>
 </div>
 
-<dialog id="camera-dialog">
+<dialog id="camera-dialog" aria-labelledby="camera-title">
   <form id="camera">
     <h2 id="camera-title"></h2>
     <div id="found-box">
@@ -105,7 +106,7 @@
   </form>
 </dialog>
 
-<dialog id="live-dialog" class="player">
+<dialog id="live-dialog" aria-labelledby="live-title" class="player">
   <video id="live-video" autoplay muted playsinline></video>
   <div class="controls">
     <b id="live-title"></b>
@@ -116,7 +117,7 @@
   </div>
 </dialog>
 
-<dialog id="urls-dialog">
+<dialog id="urls-dialog" aria-labelledby="urls-title">
   <h2 id="urls-title"></h2>
   <p class="hint" data-t="urlsHelp"></p>
   <div id="urls"></div>
@@ -124,15 +125,15 @@
   <div class="actions"><button type="button" class="quiet" data-close data-t="close"></button></div>
 </dialog>
 
-<dialog id="confirm-dialog">
+<dialog id="confirm-dialog" aria-labelledby="confirm-title">
   <h2 id="confirm-title"></h2>
   <p id="confirm-text"></p>
   <div class="actions"><button type="button" class="danger-fill" id="confirm-ok"></button><button type="button" class="quiet" data-close data-t="cancel"></button></div>
 </dialog>
 
-<dialog id="account-dialog">
+<dialog id="account-dialog" aria-labelledby="account-title">
   <form id="password">
-    <h2 data-t="account"></h2>
+    <h2 id="account-title" data-t="account"></h2>
     <p class="hint" data-t="changePasswordHelp"></p>
     <label for="current-password" data-t="currentPassword"></label>
     <input id="current-password" type="password" autocomplete="current-password" required>

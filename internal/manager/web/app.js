@@ -35,7 +35,7 @@ const texts = {
     status: { ok: "En ligne", warn: "Reconnexion…", slow: "Image figée", bad: "Hors ligne", stopped: "Arrêtée" },
     offlineFor: d => "Hors ligne depuis " + d, unreachable: "Caméra injoignable",
     subLost: "Flux léger SD indisponible : la HD reste disponible.",
-    watch: name => "Voir " + name + " en direct",
+    watch: name => "Voir " + name + " en direct", actions: name => "Actions : " + name,
     restart: "Relancer", edit: "Modifier", urls: "Adresses RTSP", remove: "Supprimer",
     confirmRemoveTitle: "Supprimer la caméra ?", confirmRemove: name => "« " + name + " » sera retirée du pont, de Home Assistant et de Frigate à leur prochaine mise à jour.",
     urlsHelp: "Pour un lecteur RTSP (VLC, Frigate, enregistreur). Le flux _sd est la version légère.",
@@ -79,7 +79,7 @@ const texts = {
     status: { ok: "Online", warn: "Reconnecting…", slow: "Frozen image", bad: "Offline", stopped: "Stopped" },
     offlineFor: d => "Offline for " + d, unreachable: "Camera unreachable",
     subLost: "SD light stream unavailable: HD still works.",
-    watch: name => "Watch " + name + " live",
+    watch: name => "Watch " + name + " live", actions: name => "Actions: " + name,
     restart: "Restart", edit: "Edit", urls: "RTSP addresses", remove: "Remove",
     confirmRemoveTitle: "Remove the camera?", confirmRemove: name => "“" + name + "” will leave the bridge, and Home Assistant and Frigate at their next update.",
     urlsHelp: "For an RTSP player (VLC, Frigate, recorder). The _sd stream is the light version.",
@@ -204,7 +204,8 @@ function openCamera(camera) {
   editing = camera || null;
   $("camera").reset();
   $("camera-error").textContent = $("camera-state").textContent = "";
-  delete $("camera-name").dataset.edited;
+  // Edited in place, the stream name stays: the address must not rewrite it.
+  if (editing) $("camera-name").dataset.edited = "1"; else delete $("camera-name").dataset.edited;
   $("camera-name").readOnly = !!editing;
   $("camera-advanced").open = false;
   $("found-box").hidden = !!editing;
@@ -263,7 +264,10 @@ async function discover() {
       return choice;
     }));
     $("found-status").textContent = result.cameras.length ? t.foundSome : t.foundNone;
-  } catch (e) { $("found-status").textContent = e.message; }
+  } catch (e) {
+    // 409: a search already runs (another tab); its result is not ours to wait for.
+    $("found-status").textContent = e.status === 409 ? t.foundNone : e.message;
+  }
   $("discover").disabled = false;
 }
 $("discover").onclick = discover;
@@ -299,7 +303,7 @@ function card(camera) {
   }
   const info = element("div", undefined, "info");
   const more = button("⋯", "more", event => { event.stopPropagation(); toggleMenu(camera, box, more); });
-  more.setAttribute("aria-label", name(camera));
+  more.setAttribute("aria-label", t.actions(name(camera)));
   more.setAttribute("aria-haspopup", "menu");
   info.append(element("span", name(camera), "name"), element("span", label, "pill " + state), more);
   box.append(tile, info);
@@ -330,6 +334,7 @@ document.addEventListener("keydown", event => { if (event.key === "Escape" && me
 function menuAction(action) {
   return () => {
     const camera = cameras.find(camera => camera.host === menuCamera);
+    $("action-error").textContent = "";
     closeMenu();
     if (camera) action(camera);
   };
@@ -338,7 +343,7 @@ $("menu-restart").onclick = menuAction(async camera => {
   try {
     if (camera.state === "supervising") await call("POST", "/api/v1/cameras/" + camera.host + "/stop");
     await call("POST", "/api/v1/cameras/" + camera.host + "/start");
-  } catch (e) { $("summary").textContent = e.message; }
+  } catch (e) { $("action-error").textContent = e.message; }
   refresh();
 });
 $("menu-edit").onclick = menuAction(openCamera);
@@ -350,7 +355,7 @@ $("menu-remove").onclick = menuAction(camera => {
   $("confirm-ok").onclick = async () => {
     $("confirm-dialog").close();
     if (live && live.host === camera.host) closeLive();
-    try { await call("DELETE", "/api/v1/cameras/" + camera.host); } catch (e) { $("summary").textContent = e.message; }
+    try { await call("DELETE", "/api/v1/cameras/" + camera.host); } catch (e) { $("action-error").textContent = e.message; }
     refresh();
   };
   $("confirm-dialog").showModal();
@@ -423,6 +428,8 @@ $("live-full").onclick = () => {
 for (const close of document.querySelectorAll("[data-close]")) close.onclick = () => close.closest("dialog").close();
 
 function render() {
+  // An open menu is not rebuilt under the pointer or the keyboard focus.
+  if (menuCamera && cameras.some(camera => camera.host === menuCamera)) return;
   if (live && !cameras.some(camera => camera.host === live.host)) closeLive();
   if (menuCamera && !cameras.some(camera => camera.host === menuCamera)) closeMenu();
   // The menu lives in a card: it is kept aside while the cards are replaced.
