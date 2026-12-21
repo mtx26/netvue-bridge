@@ -76,6 +76,8 @@ class FakeBridge:
         # Status "rtsp_port", where the streams are read (--rtsp-listen); None for a
         # bridge older than it.
         self.rtsp_port: int | None = 8554
+        # The `_sd` substream of HD cameras; False as with NETVUE_SUB_STREAM=0.
+        self.sub_stream = True
         self.restart()
         self.port = _free_port(host)
         self._runner: web.AppRunner | None = None
@@ -166,7 +168,8 @@ class FakeBridge:
         if any(camera["stream_name"] == data["stream_name"] for camera in self.cameras.values()):
             return web.json_response({"error": "conflict"}, status=409)
         camera = {**data, "rtsp_url": f"rtsp://127.0.0.1:{self.rtsp_port or 8554}/{data['stream_name']}",
-                  "state": "supervising", **self._advertised.pop(data["host"], {})}
+                  "state": "supervising", **self._sub_stream(data.get("quality", "hd")),
+                  **self._advertised.pop(data["host"], {})}
         if name is not None:
             camera["name"] = name
         self.cameras[data["host"]] = camera
@@ -202,7 +205,11 @@ class FakeBridge:
         """A camera added in the bridge's web page."""
         self.cameras[host] = {"host": host, "stream_name": stream_name, "quality": "hd",
                               "rtsp_url": f"rtsp://127.0.0.1:{self.rtsp_port or 8554}/{stream_name}",
-                              "state": "supervising", **fields}
+                              "state": "supervising", **self._sub_stream(fields.get("quality", "hd")),
+                              **fields}
+
+    def _sub_stream(self, quality: str) -> dict:
+        return {"sub_stream": {"state": "connecting"}} if self.sub_stream and quality == "hd" else {}
 
     async def _get(self, request):
         if (forced := self._forced(request)) is not None:

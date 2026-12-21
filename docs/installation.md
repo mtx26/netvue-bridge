@@ -140,7 +140,7 @@ app; `api_token` appears under **Show unused optional configuration options**:
 | Option | Default | Role |
 |---|---|---|
 | `rtsp_port` | 8554 | RTSP port from 1024, when 8554 is taken (a go2rtc app); HA follows it, cameras already in Frigate keep the old one |
-| `sub_stream` | on | `_sd` substream; off, one camera session instead of two (`NETVUE_SUB_STREAM=0`), and Frigate's detection input to fix ([Automatic camera addition](./frigate.md#automatic-camera-addition)) |
+| `sub_stream` | on | `_sd` substream; off, one camera session instead of two (`NETVUE_SUB_STREAM=0`), and Frigate detects on the HD stream; for cameras already in Frigate, fix the detection input ([Automatic camera addition](./frigate.md#automatic-camera-addition)) |
 | `api_token` | none | API token, at least 16 characters among letters, digits and `._~+/=-`; HA then asks for it ([Token on the loopback](./network-and-security.md#token-on-the-loopback)) |
 | `listen_lan` | off | API and RTSP on all interfaces instead of `127.0.0.1`; needs `api_token`. Players on other machines read `rtsp://netvue:<password>@<HA IPv4>:<rtsp_port>/<stream>` ([Players and recorders on another machine](./network-and-security.md#players-and-recorders-on-another-machine)) |
 
