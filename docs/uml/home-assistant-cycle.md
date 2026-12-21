@@ -166,8 +166,8 @@ sequenceDiagram
     end
     Link->>Link: reload the Frigate<br/>integration if added
 
-    opt Frigate starts (MQTT frigate/available if HA has MQTT,<br/>retained, so also at each load), or a device is renamed
-        Link->>Frigate: GET config<br/>(retried for about a minute)
+    opt Frigate starts (MQTT <prefix>/available if HA has MQTT and a Frigate is chosen,<br/>retained, so also at each load), or a device is renamed
+        Link->>Frigate: GET config<br/>(retried for about 5 minutes)
         Link->>Entry: Frigate name of each<br/>camera, found by its stream
         Link->>Coord: streams Frigate<br/>detects on
         Link->>Frigate: PUT config/set: friendly_name<br/>= name in HA, no restart

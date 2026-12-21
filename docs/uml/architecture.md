@@ -140,9 +140,9 @@ classDiagram
     away ..> hago2rtc : HA's ICE servers
     haeco ..> integ : camera entity
     integ --> frigate : HTTP API at the URL of HA's Frigate integration
-    frigate --> mqtt : frigate/available, if its MQTT is on
-    %% frigate/available: Frigate restarted, so names and RTSP passwords are checked again.
-    integ --> mqtt : subscribes to frigate/available if HA has MQTT
+    frigate --> mqtt : <prefix>/available, if its MQTT is on
+    %% <prefix>/available: Frigate restarted, so names and RTSP passwords are checked again.
+    integ --> mqtt : subscribes to <prefix>/available if HA has MQTT and a Frigate is chosen
 
     frigate --> rtsp
     fgo2rtc --> rtsp : with backchannel

@@ -50,7 +50,8 @@ _LOGGER = logging.getLogger(__name__)
 FRIGATE_DOMAIN = "frigate"
 REQUEST_TIMEOUT = 10
 # Frigate says it is online before its API answers (HTTP 500 meanwhile), and a
-# Raspberry Pi or a NAS takes minutes to start it: 5 minutes, one try every 10 s.
+# Raspberry Pi or a NAS takes minutes to start it: one try every 10 s, 5 minutes
+# when each try fails at once, up to 10 when each one times out.
 STARTUP_ATTEMPTS = 30
 STARTUP_RETRY_DELAY = 10
 # Camera subentry data: the camera was added to Frigate or found there, and its
@@ -452,8 +453,13 @@ async def _async_starting_config(request: Callable[..., Awaitable[dict]]) -> dic
         try:
             async with asyncio.timeout(REQUEST_TIMEOUT):
                 return await request("GET", "config")
-        except (ClientError, TimeoutError, ValueError, FrigateError):
-            await asyncio.sleep(STARTUP_RETRY_DELAY)
+        except FrigateError as exc:
+            # A refusal (its authenticated port, a wrong URL) does not pass with time.
+            if (exc.status or 0) < 500:
+                raise
+        except (ClientError, TimeoutError, ValueError):
+            pass
+        await asyncio.sleep(STARTUP_RETRY_DELAY)
     async with asyncio.timeout(REQUEST_TIMEOUT):
         return await request("GET", "config")
 
@@ -461,6 +467,7 @@ async def _async_starting_config(request: Callable[..., Awaitable[dict]]) -> dic
 async def async_listen_frigate_start(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Check the camera names and the RTSP password again each time the chosen Frigate
     starts, if MQTT is set up: on `<its MQTT topic prefix>/available`."""
+    # A Frigate chosen or enabled later reloads this entry, or is followed at the next load.
     if (frigate := frigate_entry(hass, entry)) is None or not await mqtt.async_wait_for_mqtt_client(hass):
         return
     try:

@@ -716,6 +716,7 @@ class FrigateTests(HassTestCase):
             await self.hass.config_entries.async_unload(cam.entry.entry_id)
 
     async def test_without_mqtt_frigate_starts_are_not_followed(self):
+        await self.add_frigate_entry()
         subscribe = AsyncMock()
         with (patch.object(frigate.mqtt, "async_wait_for_mqtt_client", AsyncMock(return_value=False)),
               patch.object(frigate.mqtt, "async_subscribe", subscribe)):
@@ -723,6 +724,26 @@ class FrigateTests(HassTestCase):
             await self.hass.async_block_till_done(wait_background_tasks=True)
         subscribe.assert_not_called()
         self.assertIs(cam.entry.state, config_entries.ConfigEntryState.LOADED)
+
+    async def test_without_a_chosen_frigate_its_starts_are_not_followed(self):
+        subscribe = AsyncMock()
+        with (patch.object(frigate.mqtt, "async_wait_for_mqtt_client", AsyncMock(return_value=True)),
+              patch.object(frigate.mqtt, "async_subscribe", subscribe)):
+            cam = await self.create_entry(name="Garage")
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+        subscribe.assert_not_called()
+        self.assertEqual(self.frigate.requests, [])
+        self.assertIs(cam.entry.state, config_entries.ConfigEntryState.LOADED)
+
+    async def test_a_frigate_refusing_its_configuration_is_not_waited_for(self):
+        await self.add_frigate_entry()
+        cam = await self.create_entry(name="Garage")
+        self.frigate.status = 401
+        self.frigate.requests.clear()
+        with (patch.object(frigate, "STARTUP_RETRY_DELAY", 0),
+              self.assertLogs("custom_components.netvue_bridge", "WARNING")):
+            await async_sync_frigate(self.hass, cam.entry)
+        self.assertEqual(len(self.frigate.requests), 1)
 
     async def test_without_enabled_frigate_nothing_is_requested(self):
         frigate = await self.add_frigate_entry()
