@@ -217,6 +217,37 @@ func TestSessionLogsNameCameraAndStream(t *testing.T) {
 	}
 }
 
+// RTSPOutput.VideoSilence reaches the LIVE receiver: a camera that stops its
+// video ends the session after the configured silence, not the default 30 s.
+func TestSessionEndsAfterConfiguredVideoSilence(t *testing.T) {
+	server, _ := startTestRTSPServer(t)
+	sim := netvuetest.Start(t, netvuetest.Options{Host: netvuetest.AllocHost(simulatorGroup)})
+	output := RTSPOutput{Server: server, Path: "/sim", VideoSilence: time.Second}
+	ctx := simulatorContext(t, 10*time.Second)
+	done := make(chan error, 1)
+	go func() {
+		publisher := newVideoPublisher(output)
+		defer publisher.Close()
+		done <- runSessionWithCachedCamera(ctx, "127.0.0.1", sim.Host(), publisher, 0, nil, nil, nil, nil, QualityAuto, false)
+	}()
+	if err := sim.Wait(ctx, "video", func(s netvuetest.Snapshot) bool { return s.VideoFrames >= 3 }); err != nil {
+		t.Fatal(err)
+	}
+	stopped := time.Now()
+	sim.Degrade("no-video", true)
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrStreamInterrupted) {
+			t.Fatalf("session error = %v, want %v", err, ErrStreamInterrupted)
+		}
+		if elapsed := time.Since(stopped); elapsed > 5*time.Second {
+			t.Fatalf("session ended %v after the video stopped, want about 1 s", elapsed)
+		}
+	case <-ctx.Done():
+		t.Fatal("session still running 10 s after the video stopped")
+	}
+}
+
 func TestReconnectUsesAuthenticatedEndpointWhenDiscoveryRepliesAreLost(t *testing.T) {
 	sim := netvuetest.Start(t, netvuetest.Options{Host: netvuetest.AllocHost(simulatorGroup)})
 	ctx := simulatorContext(t, 5*time.Second)

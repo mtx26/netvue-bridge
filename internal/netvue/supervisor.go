@@ -76,7 +76,7 @@ func RunContinuousObserved(
 			ctx, source, target, publisher, 0, live, onDiscovery, &cached, observe, quality, false,
 		)
 	}
-	return superviseObserved(ctx, output.logger(), runSession, continuousRetryPolicy, waitForRetry, observe)
+	return superviseObserved(ctx, output.logger(), runSession, output.retryPolicy(), waitForRetry, observe)
 }
 
 // RunSubStream supervises a second session of the camera: SD video only. With
@@ -90,7 +90,7 @@ func RunSubStream(ctx context.Context, source, target string, output RTSPOutput,
 			ctx, source, target, publisher, 0, nil, nil, &cached, observe, QualitySD, true,
 		)
 	}
-	return superviseObserved(ctx, output.logger(), runSession, continuousRetryPolicy, waitForRetry, observe)
+	return superviseObserved(ctx, output.logger(), runSession, output.retryPolicy(), waitForRetry, observe)
 }
 
 func jitterDelay(delay time.Duration) time.Duration {

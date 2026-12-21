@@ -78,7 +78,7 @@ func TestTimestampClockRecoversCollisionsAndResets(t *testing.T) {
 		{value: 60_018, want: 2_704_860},
 		{value: 60_019, want: 2_704_950},
 	} {
-		if got := clock.update(step.value); got != step.want {
+		if got := clock.update(step.value, videoSilenceTimeout); got != step.want {
 			t.Fatalf("update(%d) = %d RTP ticks, want %d", step.value, got, step.want)
 		}
 	}
@@ -87,8 +87,8 @@ func TestTimestampClockRecoversCollisionsAndResets(t *testing.T) {
 func TestTimestampClockPreservesNaturalWrapInRTPDomain(t *testing.T) {
 	var clock timestampClock
 	base := uint32(0xfffffff0)
-	first := base + clock.update(0xffffff00)
-	second := base + clock.update(0)
+	first := base + clock.update(0xffffff00, videoSilenceTimeout)
+	second := base + clock.update(0, videoSilenceTimeout)
 	if delta := second - first; delta != 256*90 {
 		t.Fatalf("RTP timestamp delta across source wrap = %d, want %d", delta, 256*90)
 	}
@@ -385,5 +385,37 @@ func BenchmarkPushAudio(b *testing.B) {
 	}
 	if publisher.Generation() != 1 {
 		b.Fatalf("publication restarted: generation %d", publisher.Generation())
+	}
+}
+
+func TestTimestampClockKeepsGapsUpToTheVideoSilence(t *testing.T) {
+	for _, test := range []struct {
+		silence time.Duration
+		gapMS   uint32
+		wantMS  uint32
+	}{
+		{silence: 30 * time.Second, gapMS: 30_000, wantMS: 30_000},
+		{silence: 30 * time.Second, gapMS: 40_000, wantMS: 1},
+		{silence: time.Minute, gapMS: 40_000, wantMS: 40_000},
+		{silence: time.Minute, gapMS: 60_001, wantMS: 1},
+	} {
+		var clock timestampClock
+		clock.update(1_000, test.silence)
+		if got := clock.update(1_000+test.gapMS, test.silence); got != test.wantMS*90 {
+			t.Errorf("silence %v, gap %d ms: %d RTP ticks, want %d", test.silence, test.gapMS, got, test.wantMS*90)
+		}
+	}
+}
+
+func TestRTSPOutputSessionTolerances(t *testing.T) {
+	var defaults RTSPOutput
+	if defaults.videoSilence() != 30*time.Second || defaults.retryPolicy().maxDelay != 30*time.Second {
+		t.Fatalf("zero output: silence %v, retry max %v", defaults.videoSilence(), defaults.retryPolicy().maxDelay)
+	}
+	output := RTSPOutput{VideoSilence: time.Minute, RetryMaxDelay: 5 * time.Minute}
+	policy := output.retryPolicy()
+	if output.videoSilence() != time.Minute || policy.maxDelay != 5*time.Minute ||
+		policy.initialDelay != continuousRetryPolicy.initialDelay || policy.stableAfter != continuousRetryPolicy.stableAfter {
+		t.Fatalf("configured output: silence %v, policy %+v", output.videoSilence(), policy)
 	}
 }

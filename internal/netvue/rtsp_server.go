@@ -1,6 +1,7 @@
 package netvue
 
 import (
+	"cmp"
 	"fmt"
 	"log/slog"
 	"net"
@@ -87,6 +88,21 @@ type RTSPOutput struct {
 	// Log receives the messages of the session publishing here, so that they
 	// name its camera and stream; nil uses slog.Default().
 	Log *slog.Logger
+	// VideoSilence ends a session without video for this long; zero means
+	// 30 s, the Android LAN client's tolerance.
+	VideoSilence time.Duration
+	// RetryMaxDelay caps the wait between continuous sessions; zero means 30 s.
+	RetryMaxDelay time.Duration
+}
+
+func (output RTSPOutput) videoSilence() time.Duration {
+	return cmp.Or(output.VideoSilence, videoSilenceTimeout)
+}
+
+func (output RTSPOutput) retryPolicy() retryPolicy {
+	policy := continuousRetryPolicy
+	policy.maxDelay = cmp.Or(output.RetryMaxDelay, policy.maxDelay)
+	return policy
 }
 
 func (output RTSPOutput) logger() *slog.Logger {

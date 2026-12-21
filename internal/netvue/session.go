@@ -11,8 +11,9 @@ import (
 
 const (
 	connectTimeout = 2 * time.Second
-	// Lossy Wi-Fi links (repeaters) can stall TCP for several seconds while a
-	// lost segment is retransmitted; the Android LAN client tolerates 30 s.
+	// Default of RTSPOutput.VideoSilence. Lossy Wi-Fi links (repeaters) can
+	// stall TCP for several seconds while a lost segment is retransmitted; the
+	// Android LAN client tolerates 30 s.
 	videoSilenceTimeout = 30 * time.Second
 	videoStartupTimeout = 15 * time.Second
 )
@@ -126,7 +127,7 @@ func runSessionWithCachedCamera(
 		return atStage("LIVE request", err)
 	}
 	return receiveLiveObserved(
-		sessionCtx, conn, publisher, publisher.output.logger(), videoStartupTimeout, videoSilenceTimeout, requestAudio, live, observe, quality,
+		sessionCtx, conn, publisher, publisher.output.logger(), videoStartupTimeout, publisher.output.videoSilence(), requestAudio, live, observe, quality,
 	)
 }
 

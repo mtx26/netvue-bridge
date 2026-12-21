@@ -40,7 +40,7 @@ netvue-bridge run --source 192.168.1.10 --camera 192.168.1.20 \
 - The duration of `test` includes discovery, authentication and publication;
   the first video frame must arrive within 15 s.
 - `run` and `serve` retry recoverable errors with no limit on the number of
-  attempts, spaced further and further apart up to 30 s, and again after 2 s
+  attempts, spaced further and further apart up to 30 s (`serve`: `NETVUE_RETRY_MAX_DELAY`), and again after 2 s
   when the dropped session had published at least 30 s of video
   ([delays](./netvue-connections-and-reconnection.md#reconnection)); a fatal
   error stops `run`, as it does `test`.
@@ -64,6 +64,10 @@ netvue-bridge run --source 192.168.1.10 --camera 192.168.1.20 \
 | `NETVUE_CAMERAS_FILE` | none: cameras forgotten at restart, no web page | Camera list (`/data/cameras.json` in the stack, volume `netvue-bridge-data`); `admin.json` and `bridge_id` sit next to it |
 | `NETVUE_API_TOKEN_FILE` | none: loopback only | API token file, at least 16 characters; required to listen outside loopback ([Network and security](./network-and-security.md)) |
 | `NETVUE_SUB_STREAM` | substream enabled | `0` disables the `_sd` substream: one session per camera (CI E2E scenario) |
+| `NETVUE_VIDEO_SILENCE_TIMEOUT` | `30s` | `15s` to `2m`. A session without video for this long ends and reconnects; raise it for a camera on a link that stalls longer |
+| `NETVUE_RETRY_MAX_DELAY` | `30s` | `2s` to `5m`. Longest wait between reconnection attempts |
+| `NETVUE_FAILED_RETRY_DELAY` | `1m` | `10s` to `1h`. Wait before a camera stopped by a fatal error, or a failed substream, is tried again |
+| `NETVUE_STALE_AFTER` | `10s` | `2s` to `2m`, shorter than the video silence. Time without a frame before a stream shows `degraded` (substream: `unavailable`) |
 | `TZ` | UTC | Time zone of the log times, for example `Europe/Brussels`; the image includes the zones |
 
 The test variables (`NETVUE_TEST_*`, `NETVUE_REQUIRE_INTEGRATION`) are in
@@ -310,7 +314,7 @@ publication, with a predefined step and reason. Each new recoverable attempt
 is preceded by a warning giving the delay. A fatal error (protocol, frame,
 login refused) ends the session supervisor, without the quick retries: the
 camera goes to `failed` (`health.state` = `unavailable`). In `serve`, the
-manager restarts it once a minute, with no limit, because the cause may go
+manager restarts it once a minute (`NETVUE_FAILED_RETRY_DELAY`), with no limit, because the cause may go
 away (session limit, Netvue app open); `run` and `test` stop
 ([details](./netvue-connections-and-reconnection.md#reconnection)). Logs
 contain no raw data, no camera key and no received system error; they do
@@ -328,7 +332,7 @@ name without one) and `host` (IPv4); those of a stream's session add `stream`
 (RTSP path, `/<stream_name>` or `/<stream_name>_sd`). Each connection logs its
 first published frame (`Netvue camera stream published`, with the
 resolution): a recovery after failed attempts is visible there. The main
-stream's frames coming back after a gap (10 s or more without a frame, or a
+stream's frames coming back after a gap (`NETVUE_STALE_AFTER`, 10 s, or more without a frame, or a
 reconnection) log `Camera video resumed` with the `downtime`.
 
 ## Video limits
@@ -343,7 +347,7 @@ reconnection) log `Camera video resumed` with the `downtime`.
   production. B-frames and fragments spread over several packets remain
   unverified.
 - The RTP clock accepts the natural 32-bit wrap. Duplicate timestamp,
-  backward step or jump of more than 10 s: increment of 1 ms (90 ticks),
+  backward step or jump longer than the video silence (30 s by default): increment of 1 ms (90 ticks),
   without inferring the frame rate. This guarantees output order, not real
   temporal continuity. A non-monotonic DTS reported by FFmpeg during the real
   resolution change remains of unknown origin.

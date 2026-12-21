@@ -39,8 +39,8 @@ plus one year.
 | Situation | Timeout | Effect |
 |---|---:|---|
 | First publishable frame | 15 s | Close: video start impossible. |
-| After the first frame | 30 s | Close: video stream interrupted. |
-| SPS/PPS change | 30 s | Wait for the next IDR; none 30 s after the last published frame: close, video stream interrupted. |
+| After the first frame | 30 s (`NETVUE_VIDEO_SILENCE_TIMEOUT`) | Close: video stream interrupted. |
+| SPS/PPS change | same | Wait for the next IDR; none within that delay after the last published frame: close, video stream interrupted. |
 | Keyframes only (3 IDR without a P frame, over 2 s or more) | ~2.5 s | Same `Q3` sent again; after 2 resends without a P frame, close: video stream interrupted. |
 
 Detection covers video reception and publication, not audio. After congestion,
@@ -71,7 +71,7 @@ is neither persisted nor logged.
 2 s -> 4 s -> 8 s -> 16 s -> 30 s -> 30 s...
 ```
 
-- Maximum: 30 s, with a random variation between 75% and 100% of the delay.
+- Maximum: 30 s (`NETVUE_RETRY_MAX_DELAY`), with a random variation between 75% and 100% of the delay.
 - Return to 2 s when the session that just dropped published video for at
   least 30 s (from the first to the last frame); failures before publication,
   or after less than 30 s of frames, keep the growing wait. Threshold taken
@@ -101,7 +101,7 @@ quality, shutdown), and is published again when the audio format changes.
 
 A fatal error ends the session's supervisor, without the quick 2 to 30 s
 attempts: the camera goes to `failed` (`health.state` = `unavailable`). In
-`serve` mode, the manager restarts it once a minute, without limit, because
+`serve` mode, the manager restarts it once a minute (`NETVUE_FAILED_RETRY_DELAY`), without limit, because
 the cause may go away (session limit, Netvue application open). The `run` and
 `test` commands stop.
 
@@ -111,7 +111,7 @@ During recoverable retries, the camera's `state` field in the bridge API stays
 ### Per-camera health
 
 The API exposes `health` separately: `connected` after video publication,
-`degraded` after 10 s without a published frame, `reconnecting` during
+`degraded` after 10 s (`NETVUE_STALE_AFTER`) without a published frame, `reconnecting` during
 attempts, `unavailable` after three consecutive failures or a fatal error, and
 `recovered` for 35 s after recovery. Degradation does not close the session.
 The HA **Camera diagnosis** sensor shows the reconnection.

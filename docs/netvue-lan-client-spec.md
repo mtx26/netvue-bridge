@@ -302,7 +302,8 @@ natural wraparound.
   minute. The tested cameras stay below; other models are not known.
 - For RTP H.264, the standard clock used is 90 kHz. Go applies
   `delta_ms × 90`; it advances by 1 ms for a collision, a backwards step or a
-  jump of more than 30 s, the video silence that ends a session. A shorter
+  jump longer than the video silence that ends a session (30 s by default,
+  `NETVUE_VIDEO_SILENCE_TIMEOUT`). A shorter
   gap (video stops of about 9 s were observed, phase 72) is kept: the audio,
   which can go on while the video stops, stays aligned with it. This is a
   recovery policy of the bridge, not a demonstrated property of the protocol.
