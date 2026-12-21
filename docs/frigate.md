@@ -207,14 +207,18 @@ Rules:
 For cameras already in HA before Frigate was installed, choose the instance in
 the Netvue Bridge settings.
 
-At each Frigate start (MQTT message `frigate/available`, also received at each
-Netvue Bridge load; the HA MQTT integration is required, see
+At each Frigate start (MQTT message `<prefix>/available`, also received at each
+Netvue Bridge load, `<prefix>` being Frigate's `mqtt.topic_prefix`, read from
+its API at load; `frigate` when Frigate did not answer then, until the next
+load; the HA MQTT integration is required, see
 [MQTT](#mqtt)), Netvue Bridge finds each camera by the bridge stream it
 reads and records its Frigate name: a camera renamed in Frigate, which
 restarts it, is followed. It also gives each camera, in Frigate, the name it
 has in HA: a displayed name changed in Frigate alone is replaced by the HA
-one. Frigate announces itself before its API answers: Netvue Bridge retries
-for one minute.
+one. Frigate announces itself before its API answers, and takes minutes to
+start on a Raspberry Pi or a NAS: Netvue Bridge retries every 10 s for about
+5 minutes (up to 10 when Frigate does not answer at all); a refusal (HTTP 4xx)
+is not retried.
 
 Cameras added this way have two motion masks, on the clock (top left) and the
 Netvue logo (top right): they change the image every second, and Frigate

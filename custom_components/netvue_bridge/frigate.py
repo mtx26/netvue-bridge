@@ -49,8 +49,10 @@ _LOGGER = logging.getLogger(__name__)
 
 FRIGATE_DOMAIN = "frigate"
 REQUEST_TIMEOUT = 10
-# Frigate says it is online before its API answers (HTTP 500 meanwhile).
-STARTUP_ATTEMPTS = 6
+# Frigate says it is online before its API answers (HTTP 500 meanwhile), and a
+# Raspberry Pi or a NAS takes minutes to start it: one try every 10 s, 5 minutes
+# when each try fails at once, up to 10 when each one times out.
+STARTUP_ATTEMPTS = 30
 STARTUP_RETRY_DELAY = 10
 # Camera subentry data: the camera was added to Frigate or found there, and its
 # name in Frigate.
@@ -58,9 +60,8 @@ STARTUP_RETRY_DELAY = 10
 ISSUE_FRIGATE_REFUSED = "frigate_refused"
 # Repair of an entry of 0.24 or older among several Frigate entries: choose one.
 ISSUE_FRIGATE_CHOICE = "frigate_choice"
-# shortcut: Frigate's default MQTT topic prefix; read it from the Frigate
-# integration if someone changes it.
-AVAILABLE_TOPIC = "frigate/available"
+# Frigate's MQTT topics start with its `mqtt.topic_prefix`, this by default.
+DEFAULT_TOPIC_PREFIX = "frigate"
 
 
 class FrigateError(Exception):
@@ -289,16 +290,11 @@ async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
     if (frigate := frigate_entry(hass, entry)) is None:
         return
     request = _requester(hass, frigate)
-    for attempt in range(1, STARTUP_ATTEMPTS + 1):
-        try:
-            async with asyncio.timeout(REQUEST_TIMEOUT):
-                config = await request("GET", "config")
-            break
-        except (ClientError, TimeoutError, ValueError, FrigateError) as exc:
-            if attempt == STARTUP_ATTEMPTS:
-                _LOGGER.warning("Frigate's camera names were not checked (%s)", _reason(exc))
-                return
-            await asyncio.sleep(STARTUP_RETRY_DELAY)
+    try:
+        config = await _async_starting_config(request)
+    except (ClientError, TimeoutError, ValueError, FrigateError) as exc:
+        _LOGGER.warning("Frigate's camera names were not checked (%s)", _reason(exc))
+        return
     names, detects_main = {}, set()
     port = bridge_api.bridge_address(hass, entry.data).rtsp_port
     for camera in list(entry.subentries.values()):
@@ -451,11 +447,36 @@ async def _async_follow_token(hass: HomeAssistant, entry: ConfigEntry,
         _LOGGER.info("Frigate has the bridge's new RTSP password (%s)", ", ".join(done))
 
 
+async def _async_starting_config(request: Callable[..., Awaitable[dict]]) -> dict:
+    """Frigate's configuration, waiting for its API while Frigate starts."""
+    for _ in range(STARTUP_ATTEMPTS - 1):
+        try:
+            async with asyncio.timeout(REQUEST_TIMEOUT):
+                return await request("GET", "config")
+        except FrigateError as exc:
+            # A refusal (its authenticated port, a wrong URL) does not pass with time.
+            if (exc.status or 0) < 500:
+                raise
+        except (ClientError, TimeoutError, ValueError):
+            pass
+        await asyncio.sleep(STARTUP_RETRY_DELAY)
+    async with asyncio.timeout(REQUEST_TIMEOUT):
+        return await request("GET", "config")
+
+
 async def async_listen_frigate_start(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Check the camera names and the RTSP password again each time Frigate starts, if
-    MQTT is set up."""
-    if not await mqtt.async_wait_for_mqtt_client(hass):
+    """Check the camera names and the RTSP password again each time the chosen Frigate
+    starts, if MQTT is set up: on `<its MQTT topic prefix>/available`."""
+    # A Frigate chosen or enabled later reloads this entry, or is followed at the next load.
+    if (frigate := frigate_entry(hass, entry)) is None or not await mqtt.async_wait_for_mqtt_client(hass):
         return
+    try:
+        config = await _async_starting_config(_requester(hass, frigate))
+    except (ClientError, TimeoutError, ValueError, FrigateError) as exc:
+        config = {}
+        _LOGGER.warning("Frigate's MQTT topic prefix was not read (%s): following %s/available",
+                        _reason(exc), DEFAULT_TOPIC_PREFIX)
+    prefix = (config.get("mqtt") or {}).get("topic_prefix") or DEFAULT_TOPIC_PREFIX
 
     @callback
     def frigate_available(message: mqtt.ReceiveMessage) -> None:
@@ -467,7 +488,7 @@ async def async_listen_frigate_start(hass: HomeAssistant, entry: ConfigEntry) ->
             entry.async_create_background_task(hass, async_sync_frigate(hass, entry),
                                                f"{DOMAIN}_frigate_sync")
 
-    entry.async_on_unload(await mqtt.async_subscribe(hass, AVAILABLE_TOPIC, frigate_available))
+    entry.async_on_unload(await mqtt.async_subscribe(hass, f"{prefix}/available", frigate_available))
 
 
 @callback
