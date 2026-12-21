@@ -686,6 +686,9 @@ class FrigateTests(HassTestCase):
             listeners.append((topic, listener))
             return lambda: listeners.remove((topic, listener))
 
+        await self.add_frigate_entry()
+        # A second Frigate on the same broker needs its own prefix (#105).
+        self.frigate.config["mqtt"] = {"topic_prefix": "frigate_garage"}
         with (patch.object(frigate.mqtt, "async_wait_for_mqtt_client", AsyncMock(return_value=True)),
               patch.object(frigate.mqtt, "async_subscribe", subscribe),
               patch.object(frigate, "async_sync_frigate", AsyncMock()) as follow):
@@ -693,14 +696,24 @@ class FrigateTests(HassTestCase):
             await self.hass.async_block_till_done(wait_background_tasks=True)
             # Only Frigate's start: neither its reviews nor its objects.
             (topic, listener), = listeners
-            self.assertEqual(topic, "frigate/available")
+            self.assertEqual(topic, "frigate_garage/available")
             listener(SimpleNamespace(payload="offline"))
             follow.assert_not_called()
             listener(SimpleNamespace(payload="online"))
             await self.hass.async_block_till_done(wait_background_tasks=True)
             follow.assert_awaited_once_with(self.hass, cam.entry)
             await self.hass.config_entries.async_unload(cam.entry.entry_id)
-        self.assertEqual(listeners, [])
+            self.assertEqual(listeners, [])
+            # A Frigate that never answers: its default prefix, said in the log.
+            self.frigate.failures = frigate.STARTUP_ATTEMPTS
+            with (patch.object(frigate, "STARTUP_RETRY_DELAY", 0),
+                  self.assertLogs("custom_components.netvue_bridge", "WARNING") as logs):
+                await self.hass.config_entries.async_setup(cam.entry.entry_id)
+                await self.hass.async_block_till_done(wait_background_tasks=True)
+            self.assertEqual([topic for topic, _ in listeners], ["frigate/available"])
+            self.assertIn("topic prefix was not read", "\n".join(logs.output))
+            self.assertEqual(self.frigate.failures, 0)
+            await self.hass.config_entries.async_unload(cam.entry.entry_id)
 
     async def test_without_mqtt_frigate_starts_are_not_followed(self):
         subscribe = AsyncMock()
