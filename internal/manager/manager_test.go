@@ -470,8 +470,10 @@ func TestUnrestoredCameraStaysListedAsFailed(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	// Deleting an unrestored camera removes it from the list and the file.
-	if err := os.WriteFile(file, []byte(`[{"host":"192.168.10.2","stream_name":"porte"}]`), 0o600); err != nil {
+	// A stream name refused, the sub-stream path of another camera, is never
+	// published: neither a start nor a new address starts the camera.
+	if err := os.WriteFile(file, []byte(`[{"host":"192.168.10.2","stream_name":"porte"},`+
+		`{"host":"192.168.10.3","stream_name":"porte_sd"}]`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	other := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
@@ -482,6 +484,17 @@ func TestUnrestoredCameraStaysListedAsFailed(t *testing.T) {
 	if err := other.restoreCameras(); err != nil {
 		t.Fatal(err)
 	}
+	otherAPI := other.Handler()
+	request(t, otherAPI, http.MethodPost, "/api/v1/cameras/192.168.10.3/start", "", http.StatusBadRequest)
+	request(t, otherAPI, http.MethodPatch, "/api/v1/cameras/192.168.10.3", `{"host":"192.168.10.31"}`, http.StatusBadRequest)
+	if camera, ok := other.Camera("192.168.10.3"); !ok || camera.State != stateFailed {
+		t.Fatalf("camera with a refused stream name = %+v", camera)
+	}
+	if _, err := other.DeleteCamera(context.Background(), "192.168.10.3"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Deleting an unrestored camera removes it from the list and the file.
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if deleted, err := other.DeleteCamera(ctx, "192.168.10.2"); err != nil || !deleted {

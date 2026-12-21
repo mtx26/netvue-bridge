@@ -29,10 +29,11 @@ A camera is identified by its stream name, which never changes: its entities
 and their `entity_id` stay. Adding, reconfiguring or deleting a camera in HA
 changes the bridge in place; the last write wins.
 
-A camera deleted in HA while the bridge refuses (restart, update) stays
-deleted: HA asks the bridge again at each update until it accepts (a warning
-in the log the first time), also after a restart of HA, unless the camera is
-added back meanwhile. Another change made while the bridge is unreachable is
+A camera deleted in HA stays deleted, even while the bridge is unreachable
+(restart, update) or outdated: HA records it and asks the bridge again at
+each update until it accepts (a warning in the log once per load of the
+integration), also after a restart of HA, unless the camera is added back
+meanwhile. Another change made while the bridge is unreachable is
 not sent again later: the bridge keeps its list, which HA follows once it
 answers, so the change is undone (a warning in the log at the time); a
 rename made meanwhile is reverted. Make the change again once the bridge

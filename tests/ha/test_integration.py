@@ -200,7 +200,8 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual((result["type"], result["reason"]), ("abort", "reauth_successful"))
         self.assertEqual(setup.call_count, 1)
         self.assertEqual(dict(entry.data), {"url": remote.url, "api_token": new_token,
-                                            "bridge_id": "bridge-2", "frigate_entry": ""})
+                                            "bridge_id": "bridge-2", "frigate_entry": "",
+                                            "followed_streams": ["netvue_192_168_10_2"]})
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         self.assertEqual(list(entry.subentries), [cam.id])
         self.assertEqual(self.entity_id(cam, "camera"), before)
@@ -261,7 +262,7 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual((result["type"], result["reason"]), ("abort", "reauth_successful"))
         # Still this host's bridge: no URL is stored, only the token.
         self.assertEqual(dict(entry.data), {"api_token": token, "bridge_id": "bridge-1",
-                                            "frigate_entry": ""})
+                                            "frigate_entry": "", "followed_streams": ["netvue_192_168_10_2"]})
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
         self.assertEqual(self._reauth_flows(), [])
@@ -277,7 +278,7 @@ class BridgeFlowTests(HassTestCase):
         await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(result["reason"], "reconfigure_successful")
         self.assertEqual(dict(entry.data), {"api_token": token, "bridge_id": "bridge-1",
-                                            "frigate_entry": ""})
+                                            "frigate_entry": "", "followed_streams": ["netvue_192_168_10_2"]})
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
 
@@ -307,7 +308,8 @@ class BridgeFlowTests(HassTestCase):
         self.assertTrue(all((await _translated(
             self.hass, "config", "abort.reconfigure_successful")).values()))
         self.assertEqual(dict(entry.data), {
-            "url": remote.url, "api_token": REMOTE_TOKEN, "bridge_id": "bridge-2", "frigate_entry": ""})
+            "url": remote.url, "api_token": REMOTE_TOKEN, "bridge_id": "bridge-2", "frigate_entry": "",
+            "followed_streams": ["netvue_192_168_10_2"]})
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         # Same camera, entities, stream and name, now on the other bridge.
         self.assertEqual(self.entity_id(cam, "camera"), before)
@@ -554,6 +556,55 @@ class BridgeListTests(HassTestCase):
         self.assertEqual(list(self.bridge_entry.subentries), [other.id])
         self.assertNotIn("deleted_streams", self.bridge_entry.data)
         self.assertEqual(self.state(other, "sensor", "session").state, "supervising")
+
+    async def test_a_camera_removed_during_a_deletion_is_kept_for_deletion(self):
+        """A camera removed while the deletion of another one waits for the bridge is
+        not forgotten when that deletion ends."""
+        cam = await self.create_entry(name="Garage")
+        other = await self.create_entry(host=OTHER_HOST, name="Jardin")
+        entry = self.bridge_entry
+        self.bridge.refuse_delete = 503
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING"):
+            self.hass.config_entries.async_remove_subentry(entry, cam.id)
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.bridge.refuse_delete = None
+        started, release = asyncio.Event(), asyncio.Event()
+        delete = coordinator_module.async_delete_camera
+
+        async def slow_delete(hass, host):
+            started.set()
+            await release.wait()
+            return await delete(hass, host)
+
+        with patch.object(coordinator_module, "async_delete_camera", side_effect=slow_delete):
+            refresh = self.hass.async_create_task(entry.runtime_data.async_refresh())
+            await started.wait()
+            self.hass.config_entries.async_remove_subentry(entry, other.id)
+            release.set()
+            await refresh
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+        await self.refresh()
+        self.assertEqual(self.bridge.cameras, {})
+        self.assertEqual(list(entry.subentries), [])
+
+    async def test_a_camera_removed_while_the_bridge_is_away_stays_removed(self):
+        """Removed while the entry waits for the bridge, which has no listener then, a
+        camera is deleted once the bridge answers again."""
+        cam = await self.create_entry(name="Garage")
+        other = await self.create_entry(host=OTHER_HOST, name="Jardin")
+        entry = self.bridge_entry
+        self.bridge.status_override = 503
+        await self.hass.config_entries.async_reload(entry.entry_id)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(entry.state, ConfigEntryState.SETUP_RETRY)
+        self.hass.config_entries.async_remove_subentry(entry, cam.id)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.bridge.status_override = None
+        await self.hass.config_entries.async_reload(entry.entry_id)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(list(entry.subentries), [other.id])
+        self.assertEqual(list(self.bridge.cameras), [OTHER_HOST])
 
     async def test_a_camera_added_again_before_its_deletion_stays(self):
         """Added back in Home Assistant before the bridge accepted its deletion, a

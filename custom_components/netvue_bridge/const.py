@@ -17,6 +17,9 @@ QUALITY_SD = "sd"
 # Bridge entry data: the instance id of the bridge whose camera list the entry
 # follows (a bridge's status "instance_id").
 CONF_BRIDGE_ID = "bridge_id"
+# Bridge entry data: the streams of the cameras as Home Assistant last followed
+# the bridge. One without a subentry since was removed in Home Assistant.
+CONF_FOLLOWED_STREAMS = "followed_streams"
 # Bridge entry data: streams of the cameras removed in Home Assistant that the
 # bridge has not deleted yet; deleted again at each update.
 CONF_DELETED_STREAMS = "deleted_streams"

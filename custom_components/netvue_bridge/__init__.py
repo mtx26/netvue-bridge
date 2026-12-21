@@ -14,8 +14,8 @@ from homeassistant.exceptions import (
 from homeassistant.helpers import config_validation as cv
 
 from .bridge_api import BridgeError, async_get_status
-from .const import CONF_DELETED_STREAMS, CONF_STREAM_NAME, DOMAIN
-from .coordinator import NetvueCoordinator, entry_settings
+from .const import CONF_STREAM_NAME, DOMAIN
+from .coordinator import NetvueCoordinator, entry_settings, record_removed_cameras
 from .frigate import (
     async_add_to_frigate, async_choose_frigate, async_listen_frigate_start, async_listen_renames,
 )
@@ -49,6 +49,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
             translation_key="migration_conflict" if conflict else "migration_incomplete",
             translation_placeholders={"error": str(exc) if conflict else type(exc).__name__},
         ) from exc
+    # Also while the bridge does not answer: a camera removed meanwhile stays removed.
+    record_removed_cameras(hass, entry)
     try:
         await async_get_status(hass)
     except BridgeError as exc:
@@ -84,24 +86,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 
 async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    coordinator = entry.runtime_data
-    # A camera removed in Home Assistant leaves the bridge at the reload's first
-    # update, which reads where the bridge has its stream, and at each update
-    # until the bridge accepts: otherwise it would be added back. One removed
-    # because the bridge no longer has it is not deleted there again.
-    removed = []
-    for subentry_id in coordinator.cameras.keys() - entry.subentries.keys():
-        camera = coordinator.cameras[subentry_id]
-        if camera.stream_name not in coordinator.gone:
-            coordinator.gone.add(camera.stream_name)
-            removed.append(camera.stream_name)
-    if removed:
-        # Calls this listener again, which schedules the reload.
-        hass.config_entries.async_update_entry(entry, data={
-            **entry.data, CONF_DELETED_STREAMS: [*entry.data.get(CONF_DELETED_STREAMS, []), *removed]})
-        return
-    # Adding, changing or removing a camera, or changing the connection, reloads the entry.
-    if entry_settings(entry) != coordinator.settings:
+    # Adding, changing or removing a camera, or changing the connection, reloads the
+    # entry; a camera removed in Home Assistant leaves the bridge from that reload on.
+    if entry_settings(entry) != entry.runtime_data.settings:
         hass.config_entries.async_schedule_reload(entry.entry_id)
 
 

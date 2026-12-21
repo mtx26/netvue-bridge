@@ -18,8 +18,8 @@ from .bridge_api import (
     async_delete_camera, async_discover_cameras, async_get_status, async_update_camera, bridge_address, parse_camera, stream_url,
 )
 from .const import (
-    BRIDGE_TITLE, CONF_BRIDGE_ID, CONF_DELETED_STREAMS, CONF_FRIGATE, CONF_HOST, CONF_QUALITY,
-    CONF_SERIAL, CONF_STREAM_NAME, DOMAIN, QUALITY_HD, QUALITY_SD, SUBENTRY_CAMERA, UPDATE_INTERVAL,
+    BRIDGE_TITLE, CONF_BRIDGE_ID, CONF_DELETED_STREAMS, CONF_FOLLOWED_STREAMS, CONF_FRIGATE,
+    CONF_HOST, CONF_QUALITY, CONF_SERIAL, CONF_STREAM_NAME, DOMAIN, QUALITY_HD, QUALITY_SD, SUBENTRY_CAMERA, UPDATE_INTERVAL,
 )
 from .rtsp import async_probe_stream
 
@@ -46,15 +46,33 @@ class CameraSettings(NamedTuple):
 
 def entry_settings(entry: ConfigEntry) -> tuple[dict, dict[str, CameraSettings]]:
     """What a reload applies: the connection, the Frigate instance and the cameras, not
-    Frigate's bookkeeping, the bridge's instance id nor the deletions to send."""
+    Frigate's bookkeeping, the bridge's instance id nor the camera list bookkeeping."""
     return {key: value for key, value in entry.data.items()
-            if key not in (CONF_BRIDGE_ID, CONF_DELETED_STREAMS)}, {
+            if key not in (CONF_BRIDGE_ID, CONF_DELETED_STREAMS, CONF_FOLLOWED_STREAMS)}, {
         subentry_id: CameraSettings(subentry.title, subentry.data[CONF_HOST],
                                     subentry.data.get(CONF_QUALITY, QUALITY_HD),
                                     subentry.data[CONF_STREAM_NAME],
                                     subentry.data.get(CONF_FRIGATE, True))
         for subentry_id, subentry in entry.subentries.items()
     }
+
+
+def _streams(entry: ConfigEntry) -> list[str]:
+    return sorted(subentry.data[CONF_STREAM_NAME] for subentry in entry.subentries.values())
+
+
+def record_removed_cameras(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Note for deletion from the bridge the cameras followed but without a subentry
+    now: removed in Home Assistant, also while the entry was not loaded (see
+    NetvueCoordinator._async_delete_removed)."""
+    streams = _streams(entry)
+    deleted = entry.data.get(CONF_DELETED_STREAMS, [])
+    removed = [stream_name for stream_name in entry.data.get(CONF_FOLLOWED_STREAMS, streams)
+               if stream_name not in streams and stream_name not in deleted]
+    data = {**entry.data, CONF_FOLLOWED_STREAMS: streams}
+    if removed:
+        data[CONF_DELETED_STREAMS] = [*deleted, *removed]
+    hass.config_entries.async_update_entry(entry, data=data)
 
 
 def camera_name(hass: HomeAssistant, entry: ConfigEntry, camera_id: str, title: str) -> str:
@@ -111,10 +129,6 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         self._device_metadata: dict[str, dict[str, str]] = {}
         self._bridge_error: str | None = None
         self._next_search = 0.0
-        # Streams of the cameras removed since the load, in the bridge or in Home
-        # Assistant: not deleted from the bridge again, nor added back to Home
-        # Assistant while the bridge deletes them (see _async_entry_updated).
-        self.gone: set[str] = set()
         # The bridge's cameras by stream name, as last read.
         self.bridge_cameras: dict[str, dict] = {}
         # Streams the bridge refused to take back (see _async_send_cameras).
@@ -199,25 +213,26 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         """Delete from the bridge the cameras removed in Home Assistant, again at each
         update until it accepts: one it still has would come back (see _follow_bridge)."""
         entry = self.config_entry
-        pending = entry.data.get(CONF_DELETED_STREAMS, [])
-        configured = {subentry.data[CONF_STREAM_NAME] for subentry in entry.subentries.values()}
-        remaining = []
-        for stream_name in pending:
+        handled = set()
+        for stream_name in list(entry.data.get(CONF_DELETED_STREAMS, [])):
             camera = self.bridge_cameras.get(stream_name)
             # Added back meanwhile, the camera stays.
-            if camera is None or stream_name in configured:
-                continue
-            try:
-                # Where the bridge has the stream: another camera may now be at its address.
-                await async_delete_camera(self.hass, camera["host"])
-            except BridgeError as exc:
-                remaining.append(stream_name)
-                level = logging.DEBUG if stream_name in self._undeleted else logging.WARNING
-                self._undeleted.add(stream_name)
-                _LOGGER.log(level, "Unable to remove camera %s from the bridge, retried at each update: %s",
-                            camera.get("name") or stream_name, exc)
-            else:
+            if camera is not None and stream_name not in {
+                    subentry.data[CONF_STREAM_NAME] for subentry in entry.subentries.values()}:
+                try:
+                    # Where the bridge has the stream: another camera may now be at its address.
+                    await async_delete_camera(self.hass, camera["host"])
+                except BridgeError as exc:
+                    level = logging.DEBUG if stream_name in self._undeleted else logging.WARNING
+                    self._undeleted.add(stream_name)
+                    _LOGGER.log(level, "Unable to remove camera %s from the bridge, retried at each update: %s",
+                                camera.get("name") or stream_name, exc)
+                    continue
                 self.bridge_cameras.pop(stream_name, None)
+            handled.add(stream_name)
+        # Read again: a camera may have been removed during the deletions.
+        pending = entry.data.get(CONF_DELETED_STREAMS, [])
+        remaining = [stream_name for stream_name in pending if stream_name not in handled]
         if remaining != pending:
             data = {key: value for key, value in entry.data.items() if key != CONF_DELETED_STREAMS}
             if remaining:
@@ -229,11 +244,12 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         entry = self.config_entry
         manager = self.hass.config_entries
         registry = dr.async_get(self.hass)
+        # Not added back: removed in Home Assistant since the last follow.
+        record_removed_cameras(self.hass, entry)
         streams = dict(self.bridge_cameras)
         for subentry_id, subentry in list(entry.subentries.items()):
             camera = streams.pop(subentry.data[CONF_STREAM_NAME], None)
             if camera is None:
-                self.gone.add(subentry.data[CONF_STREAM_NAME])
                 manager.async_remove_subentry(entry, subentry_id)
                 continue
             data = {**subentry.data, CONF_HOST: camera["host"], CONF_QUALITY: bridge_quality(camera)}
@@ -248,7 +264,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 registry.async_update_device(device.id, name_by_user=None)
         deleted = entry.data.get(CONF_DELETED_STREAMS, [])
         for stream_name, camera in streams.items():
-            if stream_name in self.gone or stream_name in deleted:
+            if stream_name in deleted:
                 continue
             manager.async_add_subentry(entry, ConfigSubentry(
                 data={CONF_HOST: camera["host"], CONF_STREAM_NAME: stream_name,
@@ -257,6 +273,8 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                       CONF_FRIGATE: True},
                 subentry_type=SUBENTRY_CAMERA, title=camera.get("name") or stream_name,
                 unique_id=stream_name))
+        # Removed by the bridge or added from it: not a removal in Home Assistant.
+        manager.async_update_entry(entry, data={**entry.data, CONF_FOLLOWED_STREAMS: _streams(entry)})
 
     async def async_send_name(self, subentry_id: str) -> None:
         """Give the bridge the camera's name in Home Assistant, renamed on its device
