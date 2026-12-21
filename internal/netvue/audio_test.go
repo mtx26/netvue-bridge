@@ -168,7 +168,7 @@ func TestAudioRTPClockDoesNotOverlapMultiAUPayload(t *testing.T) {
 		t.Fatal(err)
 	}
 	publisher := &videoPublisher{audioTrack: track, videoRTPStart: 90_000}
-	publisher.clock.update(1000)
+	publisher.clock.update(1000, videoSilenceTimeout)
 	first, err := track.encode(audioFrame{payload: multi}, multiAUs, encoder, nil)
 	if err != nil || len(first) != 2 {
 		t.Fatalf("two-AU packetization: packets=%d err=%v", len(first), err)
@@ -210,7 +210,7 @@ func TestAudioRTPClockHandlesFragmentsWrapAndSourceGap(t *testing.T) {
 		t.Fatalf("expected fragmented AUs, got %d packets", len(packets))
 	}
 	publisher := &videoPublisher{audioTrack: track}
-	publisher.clock.update(1000)
+	publisher.clock.update(1000, videoSilenceTimeout)
 	publisher.clock.elapsedMS = 536_870_900
 	publisher.timestampAudioPackets(1000, packets)
 	firstTimestamp := packets[0].packet.Timestamp
@@ -252,7 +252,7 @@ func TestAudioRTPClockAvoidsOverlapBetweenFragmentedPCMFrames(t *testing.T) {
 		t.Fatalf("fragmented PCM: packets=%d err=%v", len(first), err)
 	}
 	publisher := &videoPublisher{audioTrack: track}
-	publisher.clock.update(1000)
+	publisher.clock.update(1000, videoSilenceTimeout)
 	publisher.timestampAudioPackets(1000, first)
 	second, err := track.encode(frame, nil, nil, encoder)
 	if err != nil {
@@ -327,7 +327,7 @@ func TestAudioRTPClockUsesTheVideoPresentationOrigin(t *testing.T) {
 		audioTrack:    &audioTrack{sampleRate: 16000},
 		videoRTPStart: 90_000,
 	}
-	publisher.clock.update(1_000)
+	publisher.clock.update(1_000, videoSilenceTimeout)
 	publisher.videoElapsedMSStart = publisher.clock.elapsedMS
 	if got := publisher.audioRTPTimestamp(1_500, 16); got != 24_000 {
 		t.Fatalf("audio RTP timestamp = %d, want 24000 for the shared 500 ms offset", got)
@@ -340,7 +340,7 @@ func TestAudioRTPClockUsesTheVideoPresentationOrigin(t *testing.T) {
 		audioTrack:    &audioTrack{sampleRate: 16000},
 		videoRTPStart: 90_000,
 	}
-	wrappingPublisher.clock.update(0xfffffff0)
+	wrappingPublisher.clock.update(0xfffffff0, videoSilenceTimeout)
 	wrappingPublisher.videoElapsedMSStart = wrappingPublisher.clock.elapsedMS
 	if got := wrappingPublisher.audioRTPTimestamp(0x10, 16); got != 16_512 {
 		t.Fatalf("audio RTP timestamp across millisecond wrap = %d, want 16512", got)
@@ -364,9 +364,9 @@ func TestAudioRTPClockFollowsVideoTimestampCorrections(t *testing.T) {
 				audioTrack:    &audioTrack{sampleRate: 16000},
 				videoRTPStart: 90_000,
 			}
-			publisher.clock.update(test.videoStart)
+			publisher.clock.update(test.videoStart, videoSilenceTimeout)
 			publisher.videoElapsedMSStart = publisher.clock.elapsedMS
-			videoElapsed := publisher.clock.update(test.videoNext)
+			videoElapsed := publisher.clock.update(test.videoNext, videoSilenceTimeout)
 			audioTimestamp := publisher.audioRTPTimestamp(test.videoNext, 16)
 			want := uint32(16_000 + test.wantElapsed*16)
 			if got := uint32(16_000 + videoElapsed*16/90); got != want {
@@ -388,13 +388,13 @@ func TestAudioStaysAlignedWithVideoAcrossAVideoGap(t *testing.T) {
 			audioTrack:    &audioTrack{sampleRate: 8000},
 			videoRTPStart: 90_000,
 		}
-		publisher.clock.update(1_000)
+		publisher.clock.update(1_000, videoSilenceTimeout)
 		publisher.videoElapsedMSStart = publisher.clock.elapsedMS
 		audio := uint32(1_000) // AAC frames of 1024 samples, 128 ms
 		for ; audio < 1_000+gap; audio += 128 {
 			publisher.audioRTPTimestamp(audio, 1024)
 		}
-		videoRTP := 8_000 + publisher.clock.update(1_000+gap)*8/90
+		videoRTP := 8_000 + publisher.clock.update(1_000+gap, videoSilenceTimeout)*8/90
 		audioRTP := publisher.audioRTPTimestamp(audio, 1024)
 		if want := (audio - 1_000 - gap) * 8; audioRTP-videoRTP != want {
 			t.Fatalf("after a %d ms video gap, audio is %d samples after video, want %d",
@@ -412,13 +412,13 @@ func TestAudioRTPClocksAreIsolatedPerPublisher(t *testing.T) {
 		audioTrack:    &audioTrack{sampleRate: 8000},
 		videoRTPStart: 180_000,
 	}
-	first.clock.update(1_000)
+	first.clock.update(1_000, videoSilenceTimeout)
 	first.videoElapsedMSStart = first.clock.elapsedMS
-	second.clock.update(5_000)
+	second.clock.update(5_000, videoSilenceTimeout)
 	second.videoElapsedMSStart = second.clock.elapsedMS
 
-	first.clock.update(1_500)
-	second.clock.update(5_250)
+	first.clock.update(1_500, videoSilenceTimeout)
+	second.clock.update(5_250, videoSilenceTimeout)
 	if got := first.audioRTPTimestamp(1_500, 8); got != 12_000 {
 		t.Fatalf("first camera audio RTP timestamp = %d, want 12000", got)
 	}
@@ -433,17 +433,14 @@ func TestAudioRTPClockRemainsContinuousBeyondSignedTimestampRange(t *testing.T) 
 		videoRTPStart: 90_000,
 	}
 	sourceTimestamp := uint32(1000)
-	publisher.clock.update(sourceTimestamp)
+	publisher.clock.update(sourceTimestamp, videoSilenceTimeout)
 	publisher.videoElapsedMSStart = publisher.clock.elapsedMS
 
 	elapsedMS := int64(1<<31) + 10_000
 	for remaining := elapsedMS; remaining > 0; {
-		step := uint32(remaining)
-		if step > maxTimestampGap {
-			step = maxTimestampGap
-		}
+		step := min(uint32(remaining), uint32(videoSilenceTimeout/time.Millisecond))
 		sourceTimestamp += step
-		publisher.clock.update(sourceTimestamp)
+		publisher.clock.update(sourceTimestamp, videoSilenceTimeout)
 		remaining -= int64(step)
 	}
 

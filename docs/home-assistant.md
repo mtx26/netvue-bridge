@@ -152,7 +152,7 @@ the recovery.
 | State | Meaning |
 |---|---|
 | Operating normally | Stream published |
-| Video delayed or interrupted | More than 10 s without a frame; the session stays open |
+| Video delayed or interrupted | More than 10 s without a frame (bridge's `NETVUE_STALE_AFTER`); the session stays open |
 | Reconnecting | The bridge retries, with growing intervals ([delays](./netvue-connections-and-reconnection.md#reconnection)) |
 | Camera unavailable, retrying | Three failures in a row; the bridge keeps going |
 | Live stream refused by the camera | The camera answers the live view request with an error (`A=11`), most often its session limit; the bridge retries. Code in `last_error` or `details` |

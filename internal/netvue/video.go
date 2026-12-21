@@ -29,10 +29,6 @@ const (
 	maxCodedH264Width  = maxH264Width + 16
 	maxCodedH264Height = maxH264Height + 16
 	maxCodedH264Pixels = maxCodedH264Width * maxCodedH264Height
-	// Milliseconds. A session ends after this long without video: a longer
-	// step is no real gap. A shorter one is kept, or the audio, which can go
-	// on during a video gap, would stay ahead of the video.
-	maxTimestampGap = uint32(videoSilenceTimeout / time.Millisecond)
 	// Covers several AAC frames (128 ms each at 8 kHz) after the first IDR.
 	firstAudioWait = time.Second
 )
@@ -50,11 +46,15 @@ type timestampClock struct {
 	elapsedMS   int64
 }
 
-func (clock *timestampClock) update(value uint32) uint32 {
+// update follows the source millisecond timestamp. maxGap is the session's
+// video silence: a session ends after this long without video, so a longer
+// step is no real gap. A shorter one is kept, or the audio, which can go on
+// during a video gap, would stay ahead of the video.
+func (clock *timestampClock) update(value uint32, maxGap time.Duration) uint32 {
 	deltaMS := uint32(0)
 	if clock.hasPrevious {
 		delta := value - clock.previous
-		if delta == 0 || delta > 0x80000000 || delta > maxTimestampGap {
+		if delta == 0 || delta > 0x80000000 || delta > uint32(maxGap/time.Millisecond) {
 			// Advance by the smallest source-time unit instead of guessing a frame rate.
 			delta = 1
 		}
@@ -227,7 +227,7 @@ func (publisher *videoPublisher) Push(accessUnit []byte, timestamp uint32) (h264
 	if publisher.started && !publisher.clock.hasPrevious {
 		publisher.clock.advance(time.Since(publisher.lastVideoAt))
 	}
-	elapsedRTP := publisher.clock.update(timestamp)
+	elapsedRTP := publisher.clock.update(timestamp, publisher.output.videoSilence())
 	publisher.lastVideoAt = time.Now()
 	if !publisher.started {
 		if !info.hasIDR {
