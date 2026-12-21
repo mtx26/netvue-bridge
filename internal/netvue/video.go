@@ -67,6 +67,14 @@ func (clock *timestampClock) update(value uint32) uint32 {
 	return clock.elapsedRTP
 }
 
+// advance moves the clock over a pause without source timestamps, such as a
+// reconnection, so that the next frame follows the last one by the real time.
+func (clock *timestampClock) advance(pause time.Duration) {
+	ms := max(pause.Milliseconds(), 1)
+	clock.elapsedMS += ms
+	clock.elapsedRTP += uint32(ms * 90)
+}
+
 type videoPublisher struct {
 	output              RTSPOutput
 	stream              *gortsplib.ServerStream
@@ -84,6 +92,7 @@ type videoPublisher struct {
 	sps                 []byte
 	pps                 []byte
 	clock               timestampClock
+	lastVideoAt         time.Time
 	audioExpected       bool
 	audioDeadline       time.Time
 	started             bool
@@ -215,7 +224,11 @@ func (publisher *videoPublisher) Push(accessUnit []byte, timestamp uint32) (h264
 	if !info.hasVCL {
 		return info, nil
 	}
+	if publisher.started && !publisher.clock.hasPrevious {
+		publisher.clock.advance(time.Since(publisher.lastVideoAt))
+	}
 	elapsedRTP := publisher.clock.update(timestamp)
+	publisher.lastVideoAt = time.Now()
 	if !publisher.started {
 		if !info.hasIDR {
 			return info, nil
@@ -299,7 +312,9 @@ func (publisher *videoPublisher) PushAudio(frame audioFrame, parameters *audioPa
 		}
 		return nil
 	}
-	if !publisher.started {
+	// After a resume, the audio clock waits for its anchor: the first video
+	// timestamp of the new session.
+	if !publisher.started || !publisher.clock.hasPrevious {
 		return nil
 	}
 
@@ -477,6 +492,17 @@ func (publisher *videoPublisher) stop() {
 	publisher.started = false
 	publisher.waitingIDR = false
 	publisher.generationPublished = 0
+}
+
+// resume continues the publication in a new session of the camera: readers
+// stay connected and see a pause instead of EOF then 404 (#96). Decoding
+// restarts at an IDR, and the session's timestamps start a new count.
+// Before its first frame, the session has published nothing.
+func (publisher *videoPublisher) resume() {
+	publisher.waitingIDR = publisher.started
+	publisher.generationPublished = 0
+	publisher.clock.hasPrevious = false
+	publisher.audioDeadline = time.Time{}
 }
 
 func (publisher *videoPublisher) Close() {

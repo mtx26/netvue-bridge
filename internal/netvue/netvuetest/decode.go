@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"os/exec"
+	"sync/atomic"
 	"time"
 )
 
@@ -31,6 +32,55 @@ func DecodeVideoPixel(ctx context.Context, ffmpeg, url string, width, height int
 	}
 	return [3]byte{output[0], output[1], output[2]}, nil
 }
+
+// Follower is a long-lived FFmpeg reader of a stream URL.
+type Follower struct {
+	frames atomic.Int64
+	done   chan error
+}
+
+// FollowVideo reads a stream URL until ctx ends, with the input options of
+// Frigate's preset-rtsp-generic (a 10 s socket timeout, wall-clock
+// timestamps), and counts the decoded video frames.
+func FollowVideo(ctx context.Context, ffmpeg, url string) (*Follower, error) {
+	command := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-loglevel", "error",
+		"-avoid_negative_ts", "make_zero", "-fflags", "+genpts+discardcorrupt", "-rtsp_transport", "tcp",
+		"-timeout", "10000000", "-use_wallclock_as_timestamps", "1",
+		"-i", url, "-an", "-vf", "scale=1:1", "-fps_mode", "passthrough", "-pix_fmt", "rgb24",
+		"-flush_packets", "1", "-f", "rawvideo", "pipe:1")
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	stdout, err := command.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := command.Start(); err != nil {
+		return nil, err
+	}
+	follower := &Follower{done: make(chan error, 1)}
+	go func() {
+		// One RGB pixel per frame.
+		buffer := make([]byte, 3*64)
+		var read int64
+		for {
+			n, err := stdout.Read(buffer)
+			read += int64(n)
+			follower.frames.Store(read / 3)
+			if err != nil {
+				break
+			}
+		}
+		err := command.Wait()
+		follower.done <- fmt.Errorf("ffmpeg reader of %s stopped: %v: %s", url, err, stderr.String())
+	}()
+	return follower, nil
+}
+
+// Frames returns the number of frames decoded so far.
+func (follower *Follower) Frames() int64 { return follower.frames.Load() }
+
+// Done receives the end of FFmpeg.
+func (follower *Follower) Done() <-chan error { return follower.done }
 
 // IsRed and IsBlue classify a decoded pixel of the solid fixtures.
 func IsRed(p [3]byte) bool  { return p[0] > 200 && p[1] < 60 && p[2] < 60 }

@@ -88,6 +88,16 @@ is neither persisted nor logged.
 - No global cap on recoverable attempts.
 - Explicit cancellation: immediate closing of the sockets.
 
+The RTSP path stays published from one session to the next: its readers,
+such as Frigate's FFmpeg (10 s socket timeout), see a pause instead of EOF
+then 404. The next session resumes at an IDR; the RTP clock advances by the
+pause, and the audio resumes with the first video frame. A new resolution
+reaches the readers in band and new readers in the description. A session
+that ends without an image closes the path, so that a camera that is away
+answers 404, which Home Assistant's stream probe reports. The path also
+closes when the supervisor stops (fatal error, camera removed, new address or
+quality, shutdown), and is published again when the audio format changes.
+
 A fatal error ends the session's supervisor, without the quick 2 to 30 s
 attempts: the camera goes to `failed` (`health.state` = `unavailable`). In
 `serve` mode, the manager restarts it once a minute, without limit, because
