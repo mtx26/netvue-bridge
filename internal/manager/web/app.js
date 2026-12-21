@@ -1,0 +1,479 @@
+"use strict";
+const texts = {
+  fr: {
+    setupTitle: "Bienvenue", setupHelp: "Protégez la page de votre pont en deux étapes.",
+    setupStep1: "Choisissez votre mot de passe", setupStep2: "Prouvez que ce pont est à vous",
+    pagePassword: "Mot de passe de la page", confirmPassword: "Le même, une seconde fois",
+    passwordHint: "8 caractères ou plus. C'est lui que vous taperez à chaque connexion.",
+    apiToken: "Jeton d'API du pont",
+    apiTokenHelp: "La clé que Home Assistant utilise pour parler au pont. Elle n'est demandée qu'ici, une seule fois.",
+    whereToken: "Où trouver le jeton ?",
+    whereTokenHelp: "Docker ou Portainer : le contenu du fichier NETVUE_API_TOKEN_FILE (secret netvue_api_token). App Home Assistant OS : l'option « api_token » de l'app.",
+    createAccount: "Créer mon compte",
+    loginTitle: "Connexion", loginHelp: "Tapez le mot de passe choisi à la création de la page.", login: "Se connecter",
+    forgotten: "Mot de passe oublié ?",
+    forgottenHelp: "Supprimez le fichier admin.json à côté de cameras.json (volume du pont), puis redémarrez le pont : la page propose de recréer le compte, avec le jeton. Les caméras sont conservées.",
+    wrongPassword: "Mot de passe incorrect. C'est celui de la page web, pas le jeton d'API.",
+    wrongToken: "Jeton d'API incorrect.", mismatch: "Les deux mots de passe diffèrent.",
+    account: "Compte", changePasswordHelp: "Changer le mot de passe déconnecte les autres navigateurs.",
+    currentPassword: "Mot de passe actuel", newPassword: "Nouveau mot de passe", changePassword: "Changer le mot de passe",
+    passwordChanged: "Mot de passe changé.", logout: "Se déconnecter",
+    cameras: "Caméras", openAdd: "+ Ajouter une caméra",
+    summary: (n, ok) => n + (n > 1 ? " caméras · " : " caméra · ") + ok + " en ligne",
+    emptyTitle: "Aucune caméra pour l'instant",
+    emptyHelp: "Le pont trouve les caméras Netvue de votre réseau. Allumez-les, puis ajoutez-les ici.",
+    addTitle: "Ajouter une caméra", editTitle: "Modifier la caméra", add: "Ajouter", save: "Enregistrer", cancel: "Annuler", close: "Fermer",
+    searching: "Recherche des caméras sur votre réseau…", foundSome: "Caméras trouvées sur votre réseau : choisissez-en une.",
+    foundNone: "Aucune caméra trouvée. Saisissez son adresse ci-dessous.", searchAgain: "Chercher à nouveau",
+    isNew: "nouvelle", alreadyAdded: name => "déjà ajoutée : " + name,
+    host: "Adresse IPv4 de la caméra", displayName: "Nom affiché", displayNameHelp: "Facultatif, repris dans Home Assistant.",
+    quality: "Qualité", hdHelp: "1080p, plus un flux léger pour la détection", sdOnly: "SD seulement", sdHelp: "360p, pour un Wi-Fi faible",
+    advanced: "Options avancées", streamName: "Nom du flux",
+    streamHelp: "Fin de l'adresse RTSP, rempli pour vous. Il ne change plus une fois la caméra ajoutée.",
+    conflict: "Cette caméra ou ce nom de flux existe déjà.", failed: "La requête a échoué",
+    stateLine: (height, fps, kbps) => [height && height + "p", fps && fps.toFixed(1) + " i/s", kbps && Math.round(kbps) + " kbit/s"].filter(Boolean).join(" · "),
+    status: { ok: "En ligne", warn: "Reconnexion…", slow: "Image figée", bad: "Hors ligne", stopped: "Arrêtée" },
+    offlineFor: d => "Hors ligne depuis " + d, unreachable: "Caméra injoignable",
+    subLost: "Flux léger SD indisponible : la HD reste disponible.",
+    watch: name => "Voir " + name + " en direct", actions: name => "Actions : " + name,
+    restart: "Relancer", edit: "Modifier", urls: "Adresses RTSP", remove: "Supprimer",
+    confirmRemoveTitle: "Supprimer la caméra ?", confirmRemove: name => "« " + name + " » sera retirée du pont, de Home Assistant et de Frigate à leur prochaine mise à jour.",
+    urlsHelp: "Pour un lecteur RTSP (VLC, Frigate, enregistreur). Le flux _sd est la version légère.",
+    rtspHelp: "Ces adresses contiennent l'identifiant des lecteurs : gardez-les privées.", copy: "Copier", copied: "Copié",
+    fullscreen: "Plein écran", liveLost: "Flux interrompu, nouvelle tentative…",
+    addToHA: "Ajouter à Home Assistant", docs: "Documentation", showPassword: "Afficher le mot de passe",
+    duration: s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h",
+  },
+  en: {
+    setupTitle: "Welcome", setupHelp: "Protect your bridge's page in two steps.",
+    setupStep1: "Choose your password", setupStep2: "Prove that this bridge is yours",
+    pagePassword: "Page password", confirmPassword: "The same, once more",
+    passwordHint: "8 characters or more. You will type it at each login.",
+    apiToken: "Bridge API token",
+    apiTokenHelp: "The key Home Assistant uses to talk to the bridge. It is asked here only, once.",
+    whereToken: "Where is the token?",
+    whereTokenHelp: "Docker or Portainer: the content of the NETVUE_API_TOKEN_FILE file (secret netvue_api_token). Home Assistant OS app: the app's “api_token” option.",
+    createAccount: "Create my account",
+    loginTitle: "Log in", loginHelp: "Type the password chosen when the page was set up.", login: "Log in",
+    forgotten: "Forgot the password?",
+    forgottenHelp: "Delete the admin.json file next to cameras.json (the bridge's volume), then restart the bridge: the page offers to create the account again, with the token. The cameras are kept.",
+    wrongPassword: "Wrong password. It is the web page's password, not the API token.",
+    wrongToken: "Wrong API token.", mismatch: "The two passwords differ.",
+    account: "Account", changePasswordHelp: "Changing the password logs out the other browsers.",
+    currentPassword: "Current password", newPassword: "New password", changePassword: "Change the password",
+    passwordChanged: "Password changed.", logout: "Log out",
+    cameras: "Cameras", openAdd: "+ Add a camera",
+    summary: (n, ok) => n + (n > 1 ? " cameras · " : " camera · ") + ok + " online",
+    emptyTitle: "No camera yet",
+    emptyHelp: "The bridge finds the Netvue cameras of your network. Turn them on, then add them here.",
+    addTitle: "Add a camera", editTitle: "Edit the camera", add: "Add", save: "Save", cancel: "Cancel", close: "Close",
+    searching: "Looking for cameras on your network…", foundSome: "Cameras found on your network: pick one.",
+    foundNone: "No camera found. Type its address below.", searchAgain: "Search again",
+    isNew: "new", alreadyAdded: name => "already added: " + name,
+    host: "Camera IPv4 address", displayName: "Display name", displayNameHelp: "Optional, used in Home Assistant.",
+    quality: "Quality", hdHelp: "1080p, plus a light stream for detection", sdOnly: "SD only", sdHelp: "360p, for weak Wi-Fi",
+    advanced: "Advanced options", streamName: "Stream name",
+    streamHelp: "End of the RTSP address, filled in for you. It no longer changes once the camera is added.",
+    conflict: "This camera or stream name already exists.", failed: "The request failed",
+    stateLine: (height, fps, kbps) => [height && height + "p", fps && fps.toFixed(1) + " fps", kbps && Math.round(kbps) + " kbit/s"].filter(Boolean).join(" · "),
+    status: { ok: "Online", warn: "Reconnecting…", slow: "Frozen image", bad: "Offline", stopped: "Stopped" },
+    offlineFor: d => "Offline for " + d, unreachable: "Camera unreachable",
+    subLost: "SD light stream unavailable: HD still works.",
+    watch: name => "Watch " + name + " live", actions: name => "Actions: " + name,
+    restart: "Restart", edit: "Edit", urls: "RTSP addresses", remove: "Remove",
+    confirmRemoveTitle: "Remove the camera?", confirmRemove: name => "“" + name + "” will leave the bridge, and Home Assistant and Frigate at their next update.",
+    urlsHelp: "For an RTSP player (VLC, Frigate, recorder). The _sd stream is the light version.",
+    rtspHelp: "These addresses hold the players' login: keep them private.", copy: "Copy", copied: "Copied",
+    fullscreen: "Full screen", liveLost: "Stream lost, retrying…",
+    addToHA: "Add to Home Assistant", docs: "Documentation", showPassword: "Show the password",
+    duration: s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h",
+  },
+};
+const $ = id => document.getElementById(id);
+let lang, t;
+let timer = null;
+let rtspPassword = "";
+let rtspPort; // from the status (--rtsp-listen), read before the cameras
+let cameras = [];
+let editing = null; // the camera being edited
+let menuCamera = null; // the camera whose menu is open
+let live = null; // one live view at a time: each one is an FFmpeg process in the bridge
+
+function setLanguage(choice) {
+  lang = choice;
+  t = texts[lang];
+  document.documentElement.lang = lang;
+  for (const node of document.querySelectorAll("[data-t]")) node.textContent = t[node.dataset.t];
+  for (const button of document.querySelectorAll("[data-lang]")) button.setAttribute("aria-pressed", button.dataset.lang === lang);
+  for (const eye of document.querySelectorAll(".eye")) eye.setAttribute("aria-label", t.showPassword);
+  $("camera-title").textContent = editing ? t.editTitle : t.addTitle;
+  $("camera-submit").textContent = editing ? t.save : t.add;
+}
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function button(text, className, action) {
+  const node = element("button", text, className);
+  node.type = "button";
+  node.onclick = action;
+  return node;
+}
+
+async function call(method, path, body) {
+  const response = await fetch(path, {
+    method, credentials: "same-origin",
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (response.status === 401 && path.startsWith("/api/")) { show(); throw new Error(t.wrongPassword); }
+  const data = response.status === 204 ? null : await response.json().catch(() => null);
+  if (!response.ok) {
+    // The API answers in English: its conflicts are shown in the page's language.
+    const message = (data && data.error) || "";
+    const error = new Error(response.status === 409 && path.startsWith("/api/v1/cameras")
+      ? t.conflict : message || t.failed + " (" + response.status + ")");
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+async function show() {
+  clearInterval(timer);
+  closeLive();
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  const session = await call("GET", "/ui/session");
+  for (const id of ["setup", "login", "app", "open-account"]) $(id).hidden = true;
+  if (session.setup) {
+    $("setup").hidden = false;
+    $("setup-token-field").hidden = !session.token_required;
+    $("setup-password").focus();
+  } else if (!session.authenticated) {
+    $("login").hidden = false;
+    $("login-password").focus();
+  } else {
+    rtspPassword = session.rtsp_password || "";
+    $("app").hidden = $("open-account").hidden = false;
+    refresh();
+    timer = setInterval(refresh, 5000);
+  }
+}
+
+function form(id, action) {
+  $(id).addEventListener("submit", async event => {
+    event.preventDefault();
+    const error = $(id + "-error");
+    error.textContent = "";
+    try { await action(); } catch (e) {
+      error.textContent = e.status === 401 ? (id === "setup" ? t.wrongToken : t.wrongPassword) : e.message;
+    }
+  });
+}
+
+form("setup", async () => {
+  if ($("setup-password").value !== $("setup-confirm").value) throw new Error(t.mismatch);
+  const body = { password: $("setup-password").value };
+  if (!$("setup-token-field").hidden) body.api_token = $("setup-token").value.trim();
+  await call("POST", "/ui/setup", body);
+  $("setup").reset();
+  show();
+});
+form("login", async () => {
+  await call("POST", "/ui/login", { password: $("login-password").value });
+  $("login").reset();
+  show();
+});
+form("password", async () => {
+  await call("POST", "/ui/password", { password: $("current-password").value, new_password: $("changed-password").value });
+  $("password").reset();
+  $("password-done").textContent = t.passwordChanged;
+});
+$("open-account").onclick = () => {
+  $("password").reset();
+  $("password-error").textContent = $("password-done").textContent = "";
+  $("account-dialog").showModal();
+};
+$("logout").onclick = async () => { await call("POST", "/ui/logout"); show(); };
+
+// The camera dialog adds a camera, or edits one in place.
+function openCamera(camera) {
+  editing = camera || null;
+  $("camera").reset();
+  $("camera-error").textContent = $("camera-state").textContent = "";
+  // Edited in place, the stream name stays: the address must not rewrite it.
+  if (editing) $("camera-name").dataset.edited = "1"; else delete $("camera-name").dataset.edited;
+  $("camera-name").readOnly = !!editing;
+  $("camera-advanced").open = false;
+  $("found-box").hidden = !!editing;
+  if (editing) {
+    $("camera-host").value = editing.host;
+    $("camera-label").value = editing.name || "";
+    $("camera-name").value = editing.stream_name;
+    $("camera").elements.quality.value = editing.quality;
+    const health = editing.health || {};
+    $("camera-state").textContent = t.stateLine(health.height, health.frame_rate, health.bitrate_kbps);
+  }
+  setLanguage(lang);
+  $("camera-dialog").showModal();
+  if (!editing) discover();
+}
+$("open-add").onclick = $("empty-add").onclick = () => openCamera();
+$("camera-host").addEventListener("input", () => {
+  if (!$("camera-name").dataset.edited) $("camera-name").value = "netvue_" + $("camera-host").value.trim().replaceAll(".", "_");
+  for (const choice of $("found").children) choice.setAttribute("aria-pressed", choice.dataset.host === $("camera-host").value.trim());
+});
+$("camera-name").addEventListener("input", () => { $("camera-name").dataset.edited = "1"; });
+// A stream name the browser refuses opens the advanced options, where the field is.
+$("camera-name").addEventListener("invalid", () => { $("camera-advanced").open = true; });
+form("camera", async () => {
+  const camera = { host: $("camera-host").value.trim(), stream_name: $("camera-name").value.trim(),
+    quality: $("camera").elements.quality.value, name: $("camera-label").value.trim() };
+  if (editing) {
+    // Changed in place: the stream name, which players read, stays.
+    delete camera.stream_name;
+    if (live && live.host === editing.host) closeLive();
+    await call("PATCH", "/api/v1/cameras/" + editing.host, camera);
+  } else {
+    await call("POST", "/api/v1/cameras", camera);
+  }
+  $("camera-dialog").close();
+  refresh();
+});
+
+async function discover() {
+  $("found-status").textContent = t.searching;
+  $("found").replaceChildren();
+  $("discover").disabled = true;
+  try {
+    const result = await call("POST", "/api/v1/discovery");
+    const added = new Map(cameras.map(camera => [camera.host, camera.name || camera.stream_name]));
+    $("found").replaceChildren(...result.cameras.map(found => {
+      const choice = button(undefined, undefined, () => {
+        $("camera-host").value = found.host;
+        $("camera-host").dispatchEvent(new Event("input"));
+        $("camera-label").focus();
+      });
+      choice.dataset.host = found.host;
+      choice.setAttribute("aria-pressed", "false");
+      choice.disabled = added.has(found.host);
+      choice.append(element("b", found.host), element("span", choice.disabled ? t.alreadyAdded(added.get(found.host)) : t.isNew));
+      return choice;
+    }));
+    $("found-status").textContent = result.cameras.length ? t.foundSome : t.foundNone;
+  } catch (e) {
+    // 409: a search already runs (another tab); its result is not ours to wait for.
+    $("found-status").textContent = e.status === 409 ? t.foundNone : e.message;
+  }
+  $("discover").disabled = false;
+}
+$("discover").onclick = discover;
+
+// ok, warn or bad, with its label: what a glance at the card must tell.
+function level(camera) {
+  const health = camera.health || {};
+  if (camera.state === "stopped" || camera.state === "stopping") return ["bad", t.status.stopped];
+  if (camera.state !== "supervising" || health.state === "unavailable") return ["bad", t.status.bad];
+  if (health.state === "connected" || health.state === "recovered") return ["ok", t.status.ok];
+  if (health.state === "degraded") return ["warn", t.status.slow];
+  return ["warn", t.status.warn];
+}
+function name(camera) { return camera.name || camera.stream_name; }
+// The light stream, when it runs: offered as a second live view.
+function subStream(camera) { return camera.sub_stream && camera.sub_stream.state !== "unavailable"; }
+
+const playIcon = '<svg width="22" height="22" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4l10 6-10 6z" fill="#fff"/></svg>';
+function card(camera) {
+  const box = element("article", undefined, "camera");
+  const health = camera.health || {};
+  const [state, label] = level(camera);
+  let tile;
+  if (state === "bad") {
+    // Offline, a live view could only fail.
+    tile = element("div", health.downtime_seconds ? t.offlineFor(t.duration(health.downtime_seconds)) : t.unreachable, "tile off");
+  } else {
+    tile = button(undefined, "tile", () => openLive(camera, "hd"));
+    tile.setAttribute("aria-label", t.watch(name(camera)));
+    const play = element("span", undefined, "play");
+    play.innerHTML = playIcon;
+    tile.append(element("span", camera.quality === "sd" ? "SD" : "HD", "q"), play);
+  }
+  const info = element("div", undefined, "info");
+  const more = button("⋯", "more", event => { event.stopPropagation(); toggleMenu(camera, box, more); });
+  more.setAttribute("aria-label", t.actions(name(camera)));
+  more.setAttribute("aria-haspopup", "menu");
+  info.append(element("span", name(camera), "name"), element("span", label, "pill " + state), more);
+  box.append(tile, info);
+  // The last error stays in the status after a recovery: shown only while the camera is not well.
+  const error = camera.error || health.last_error;
+  if (state !== "ok" && error) box.append(element("p", error, "note " + state));
+  else if (state === "ok" && camera.sub_stream && !subStream(camera)) box.append(element("p", t.subLost, "note"));
+  if (menuCamera === camera.host) { box.append($("menu")); more.setAttribute("aria-expanded", "true"); }
+  return box;
+}
+
+function toggleMenu(camera, box, more) {
+  if (menuCamera === camera.host) { closeMenu(); return; }
+  menuCamera = camera.host;
+  for (const open of document.querySelectorAll('[aria-expanded="true"]')) open.removeAttribute("aria-expanded");
+  more.setAttribute("aria-expanded", "true");
+  box.append($("menu"));
+  $("menu").hidden = false;
+  $("menu").firstElementChild.focus();
+}
+function closeMenu() {
+  menuCamera = null;
+  $("menu").hidden = true;
+  for (const open of document.querySelectorAll('[aria-expanded="true"]')) open.removeAttribute("aria-expanded");
+}
+document.addEventListener("click", event => { if (menuCamera && !$("menu").contains(event.target)) closeMenu(); });
+document.addEventListener("keydown", event => { if (event.key === "Escape" && menuCamera) closeMenu(); });
+function menuAction(action) {
+  return () => {
+    const camera = cameras.find(camera => camera.host === menuCamera);
+    $("action-error").textContent = "";
+    closeMenu();
+    if (camera) action(camera);
+  };
+}
+$("menu-restart").onclick = menuAction(async camera => {
+  try {
+    if (camera.state === "supervising") await call("POST", "/api/v1/cameras/" + camera.host + "/stop");
+    await call("POST", "/api/v1/cameras/" + camera.host + "/start");
+  } catch (e) { $("action-error").textContent = e.message; }
+  refresh();
+});
+$("menu-edit").onclick = menuAction(openCamera);
+$("menu-urls").onclick = menuAction(openURLs);
+$("menu-remove").onclick = menuAction(camera => {
+  $("confirm-title").textContent = t.confirmRemoveTitle;
+  $("confirm-text").textContent = t.confirmRemove(name(camera));
+  $("confirm-ok").textContent = t.remove;
+  $("confirm-ok").onclick = async () => {
+    $("confirm-dialog").close();
+    if (live && live.host === camera.host) closeLive();
+    try { await call("DELETE", "/api/v1/cameras/" + camera.host); } catch (e) { $("action-error").textContent = e.message; }
+    refresh();
+  };
+  $("confirm-dialog").showModal();
+});
+
+function openURLs(camera) {
+  const local = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
+  const credentials = rtspPassword && !local ? "netvue:" + rtspPassword + "@" : "";
+  const base = "rtsp://" + credentials + location.hostname + ":" + rtspPort + "/" + camera.stream_name;
+  const urls = camera.sub_stream ? [base, base + "_sd"] : [base];
+  $("urls-title").textContent = t.urls + " · " + name(camera);
+  $("urls").replaceChildren(...urls.map(url => {
+    const line = element("div", undefined, "url");
+    const field = element("input");
+    field.readOnly = true;
+    field.value = url;
+    field.onfocus = () => field.select();
+    // The clipboard API needs HTTPS or the loopback: on the LAN, the selection is copied.
+    const copy = button(t.copy, "", async () => {
+      field.select();
+      try { await navigator.clipboard.writeText(url); } catch (e) { document.execCommand("copy"); }
+      copy.textContent = t.copied;
+    });
+    line.append(field, copy);
+    return line;
+  }));
+  $("urls-private").hidden = !credentials;
+  $("urls-dialog").showModal();
+}
+
+function openLive(camera, quality) {
+  if (live) clearTimeout(live.retry);
+  live = { host: camera.host, quality, retry: null };
+  $("live-title").textContent = name(camera);
+  $("live-quality").hidden = !subStream(camera);
+  for (const choice of $("live-quality").children) choice.setAttribute("aria-pressed", choice.dataset.quality === quality);
+  $("live-status").textContent = "";
+  $("live-video").src = "/api/v1/cameras/" + live.host + "/live.mp4?quality=" + quality + "&t=" + Date.now();
+  if (!$("live-dialog").open) $("live-dialog").showModal();
+}
+function closeLive() {
+  if (live) clearTimeout(live.retry);
+  live = null;
+  $("live-video").removeAttribute("src");
+  $("live-video").load(); // ends the request, hence FFmpeg
+  if ($("live-dialog").open) $("live-dialog").close();
+}
+function liveLost() {
+  if (!live) return;
+  $("live-status").textContent = t.liveLost;
+  clearTimeout(live.retry);
+  live.retry = setTimeout(() => {
+    const camera = live && cameras.find(camera => camera.host === live.host);
+    if (camera) openLive(camera, live.quality); else closeLive();
+  }, 3000);
+}
+$("live-video").addEventListener("error", liveLost);
+$("live-video").addEventListener("ended", liveLost);
+$("live-video").addEventListener("playing", () => { $("live-status").textContent = ""; });
+$("live-dialog").addEventListener("close", () => { if (live) closeLive(); });
+for (const choice of $("live-quality").children) choice.onclick = () => {
+  const camera = live && cameras.find(camera => camera.host === live.host);
+  if (camera && live.quality !== choice.dataset.quality) openLive(camera, choice.dataset.quality);
+};
+$("live-full").onclick = () => {
+  const video = $("live-video");
+  (video.requestFullscreen ? video.requestFullscreen() : Promise.resolve(video.webkitEnterFullscreen && video.webkitEnterFullscreen()))
+    .catch(() => {});
+};
+for (const close of document.querySelectorAll("[data-close]")) close.onclick = () => close.closest("dialog").close();
+
+function render() {
+  // An open menu is not rebuilt under the pointer or the keyboard focus.
+  if (menuCamera && cameras.some(camera => camera.host === menuCamera)) return;
+  if (live && !cameras.some(camera => camera.host === live.host)) closeLive();
+  if (menuCamera && !cameras.some(camera => camera.host === menuCamera)) closeMenu();
+  // The menu lives in a card: it is kept aside while the cards are replaced.
+  document.body.append($("menu"));
+  $("cameras").replaceChildren(...cameras.map(card));
+  $("empty").hidden = cameras.length > 0;
+  $("open-add").hidden = cameras.length === 0;
+  const online = cameras.filter(camera => level(camera)[0] === "ok").length;
+  $("summary").textContent = cameras.length ? t.summary(cameras.length, online) : "";
+}
+
+async function refresh() {
+  try {
+    const status = await call("GET", "/api/v1/status");
+    $("version").textContent = status.version;
+    rtspPort = status.rtsp_port;
+    cameras = status.cameras;
+    render();
+  } catch (e) { /* shown at the next answer */ }
+}
+
+// An eye button after each password field shows what was typed.
+for (const input of document.querySelectorAll('input[type="password"]')) {
+  const box = element("div", undefined, "pw");
+  input.replaceWith(box);
+  const eye = button(undefined, "eye", () => {
+    const visible = input.type === "password";
+    input.type = visible ? "text" : "password";
+    eye.setAttribute("aria-pressed", visible);
+  });
+  eye.setAttribute("aria-pressed", "false");
+  eye.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">'
+    + '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><line class="slash" x1="3" y1="3" x2="21" y2="21"/></svg>';
+  box.append(input, eye);
+}
+// Typed passwords are hidden again once a form is sent.
+document.addEventListener("submit", () => {
+  for (const eye of document.querySelectorAll('.eye[aria-pressed="true"]')) eye.click();
+}, true);
+
+setLanguage(localStorage.getItem("lang") || (navigator.language.toLowerCase().startsWith("fr") ? "fr" : "en"));
+for (const choice of document.querySelectorAll("[data-lang]")) choice.onclick = () => {
+  setLanguage(choice.dataset.lang);
+  localStorage.setItem("lang", lang);
+  render();
+};
+show();

@@ -406,3 +406,26 @@ func TestWebSessionLastsTheConfiguredLifetime(t *testing.T) {
 	auth.mu.Unlock()
 	client.want("GET", "/api/v1/status", "", false, http.StatusUnauthorized)
 }
+
+// The page loads its style and script from the bridge: the CSP allows no
+// inline code, so the page must hold none.
+func TestWebPageFilesAndContentSecurityPolicy(t *testing.T) {
+	client := newWebTest(t, filepath.Join(t.TempDir(), "admin.json"), http.NotFoundHandler())
+	page := client.do("GET", "/", "", false)
+	for path, kind := range map[string]string{"/": "text/html", "/ui/app.css": "text/css", "/ui/app.js": "text/javascript"} {
+		response := client.do("GET", path, "", false)
+		policy := response.Header().Get("Content-Security-Policy")
+		if response.Code != http.StatusOK || response.Header().Get("Content-Type") != kind+"; charset=utf-8" ||
+			!strings.HasPrefix(policy, "default-src 'self';") || strings.Contains(policy, "unsafe") || response.Body.Len() == 0 {
+			t.Fatalf("GET %s: %d %q, CSP %q", path, response.Code, response.Header().Get("Content-Type"), policy)
+		}
+		if path != "/" && !strings.Contains(page.Body.String(), `"`+path+`"`) {
+			t.Fatalf("the page does not load %s", path)
+		}
+	}
+	html := page.Body.String()
+	if strings.Count(html, "<script") != 1 || strings.Contains(html, "<style") || strings.Contains(html, " style=") ||
+		strings.Contains(html, " onclick=") {
+		t.Fatal("inline script or style in the page, refused by its CSP")
+	}
+}

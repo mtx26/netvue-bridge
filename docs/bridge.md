@@ -193,16 +193,19 @@ its next update (30 s at most).
 `http://<--listen address>/` opens an interface in French or English
 (according to the browser, then the FR | EN choice in the header, remembered
 by the browser), with or without Home Assistant. An eye in each password field
-shows what is typed. Each camera has its own card, with a badge
-(online, unstable, offline); its last error is shown only while it is not
-doing well. The interface lets you:
+shows what is typed. Each camera is a tile: a touch opens its live view, a
+badge says its state in words (online, reconnecting, frozen image, offline,
+stopped; an offline tile says for how long), and its last error shows only
+while it is not doing well. The camera's address is in its edit dialog.
+The **⋯** menu holds the less frequent actions. The interface lets you:
 
-- search for the cameras on the network, add them, edit their address,
-  display name or quality, restart them and delete them (after
-  confirmation);
-- see the state and diagnostics of each camera;
-- open the HD or SD live view;
-- copy the RTSP URLs. Outside loopback, these URLs carry the user `netvue`
+- add a camera: the dialog searches the network by itself and lists the
+  cameras found, those already added greyed out; an address can also be
+  typed;
+- edit a camera's address, display name or quality, restart it, or delete it
+  (after confirmation);
+- open its live view, above the list, in HD or SD;
+- copy its RTSP URLs. Outside loopback, these URLs carry the user `netvue`
   and its password derived from the token, which also lets you talk through
   the camera (backchannel).
 
@@ -237,6 +240,10 @@ answers 404.
 - Logged out, the browser no longer has access to the live view (401). With a
   token, it no longer has access to the rest of the API either.
 - The API always accepts the token: Home Assistant is not affected.
+- The login page says which password it expects and, under **Forgot the
+  password?**, how to reset the account (above).
+- The page, its style and its script are separate files, served under a CSP
+  without `unsafe-inline`.
 
 All cameras can be edited and deleted from the interface, whichever client
 added them. **Edit** changes the address, the quality and the display name in
