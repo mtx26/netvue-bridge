@@ -179,6 +179,19 @@ class MetadataTests(HassTestCase):
 
 
 class MetadataParsingTests(unittest.TestCase):
+    def test_the_stream_url_is_the_bridges_on_any_port(self):
+        # The port is the bridge's (--rtsp-listen, #105); the rest must be its stream.
+        data = camera_record()
+        for url in ("rtsp://127.0.0.1:8554/{n}", "rtsp://127.0.0.1:9554/{n}", "rtsp://127.0.0.1:1/{n}"):
+            data["rtsp_url"] = url.format(n=STREAM_NAME)
+            self.assertEqual(parse_camera(data, HOST, STREAM_NAME).state, "supervising")
+        for url in ("rtsp://127.0.0.1:0/{n}", "rtsp://127.0.0.1/{n}", "rtsp://127.0.0.1:x/{n}",
+                    "rtsp://127.0.0.2:8554/{n}", "rtsp://u:p@127.0.0.1:8554/{n}", "rtsp://127.0.0.1:8554/{n}_sd",
+                    "http://127.0.0.1:8554/{n}", "rtsp://127.0.0.1:8554/{n}?x=1", None, 8554):
+            data["rtsp_url"] = url.format(n=STREAM_NAME) if isinstance(url, str) else url
+            with self.subTest(url=url), self.assertRaises(BridgeError):
+                parse_camera(data, HOST, STREAM_NAME)
+
     def test_camera_health_is_parsed_and_invalid_counters_rejected(self):
         data = camera_record()
         data["health"] = {

@@ -41,7 +41,7 @@ class ConfigurationTests(unittest.TestCase):
                          "rtsp://127.0.0.1:8554/netvue2")
         for url in ["rtsp://user:pw@127.0.0.1:8554/x",
                     "rtsp://127.0.0.1:8554/x?secret=x", "http://127.0.0.1:8554/x",
-                    "rtsp://127.0.0.1/x", "rtsp://127.0.0.1:8555/x",
+                    "rtsp://127.0.0.1/x", "rtsp://127.0.0.1:0/x",
                     "rtsp://127.0.0.1:8554/a/b", "rtsp://127.0.0.1:8554/x%0d"]:
             with self.assertRaises(ValueError):
                 validate_stream_url(url)
@@ -62,6 +62,12 @@ class ConfigurationTests(unittest.TestCase):
             self.assertEqual(validate_stream_url(url), url)
         with self.assertRaises(ValueError):
             validate_stream_url("rtsp://admin:pw@192.168.10.2:8554/x")
+        # The bridge's RTSP port, given by its status (#105).
+        self.assertEqual(stream_url(BridgeAddress("http://127.0.0.1:8765", rtsp_port=9554), "n"),
+                         "rtsp://127.0.0.1:9554/n")
+        self.assertEqual(stream_url(remote._replace(rtsp_port=9554), "n"),
+                         "rtsp://netvue:ed37bd689a9995a470cb30b018eeeb7f@bridge.lan:9554/n")
+        self.assertEqual(validate_stream_url("rtsp://127.0.0.1:9554/n"), "rtsp://127.0.0.1:9554/n")
 
     def test_stream_names(self):
         self.assertEqual(stream_name_for_host("192.168.10.2"), "netvue_192_168_10_2")
@@ -123,10 +129,10 @@ class RTSPTests(unittest.IsolatedAsyncioTestCase):
             + str(len(body)).encode() + b"\r\n\r\n" + body)
         with patch("custom_components.netvue_bridge.rtsp.asyncio.open_connection",
                    new=unittest.mock.AsyncMock(return_value=connection)) as connect:
-            self.assertTrue(await async_probe_stream("rtsp://netvue:secret@192.168.10.9:8554/n"))
-        self.assertEqual(connect.await_args.args, ("192.168.10.9", 8554))
+            self.assertTrue(await async_probe_stream("rtsp://netvue:secret@192.168.10.9:9554/n"))
+        self.assertEqual(connect.await_args.args, ("192.168.10.9", 9554))
         request = connection[1].write.call_args.args[0]
-        self.assertTrue(request.startswith(b"DESCRIBE rtsp://192.168.10.9:8554/n RTSP/1.0\r\n"))
+        self.assertTrue(request.startswith(b"DESCRIBE rtsp://192.168.10.9:9554/n RTSP/1.0\r\n"))
         self.assertIn(b"Authorization: Basic bmV0dnVlOnNlY3JldA==\r\n", request)
 
     async def test_malformed_missing_or_oversized_headers_are_rejected(self):

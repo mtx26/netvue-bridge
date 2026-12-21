@@ -36,7 +36,7 @@ netvue-bridge run --source 192.168.1.10 --camera 192.168.1.20 \
 
 - `test` and `run` contact a **real camera**: use them only with
   authorization, never in parallel with a `serve` that manages the same
-  camera, and on a port other than 8554.
+  camera, and on a port other than the one of `serve`.
 - The duration of `test` includes discovery, authentication and publication;
   the first video frame must arrive within 15 s.
 - `run` and `serve` retry recoverable errors with no limit on the number of
@@ -51,14 +51,16 @@ netvue-bridge run --source 192.168.1.10 --camera 192.168.1.20 \
 | Option | Commands | Default | Role |
 |---|---|---|---|
 | `--source` | `serve`, `run`, `test` | required | Local IPv4 on the cameras' network: discovery interface |
-| `--listen` | `serve` | `127.0.0.1:8765` | API and web page; `127.0.0.1` or all interfaces (`0.0.0.0`, `::`), the latter only with the token. The image health check queries `127.0.0.1:8765`: with another port the bridge logs a warning at startup and Docker reports it unhealthy |
-| `--rtsp-listen` | `serve` | `127.0.0.1:8554` | RTSP; `127.0.0.1` or all interfaces, port 8554 required; all interfaces only with the token |
+| `--listen` | `serve` | `NETVUE_LISTEN`, else `127.0.0.1:8765` | API and web page; `127.0.0.1` or all interfaces (`0.0.0.0`, `::`), the latter only with the token. The image health check queries the port of `NETVUE_LISTEN`: a flag on another port logs a warning at startup, and Docker reports the bridge unhealthy |
+| `--rtsp-listen` | `serve` | `NETVUE_RTSP_LISTEN`, else `127.0.0.1:8554` | RTSP; `127.0.0.1` or all interfaces, any port; all interfaces only with the token. Home Assistant follows the port from the status; a camera already in Frigate or another reader keeps the old URL: change it there |
 | `--camera` | `run`, `test` | required | Camera IPv4 |
 | `--rtsp` | `run`, `test` | required | Publication URL: loopback host, explicit port, path |
 | `--duration` | `test` | required, positive | Session duration |
 
 | Variable | Default | Role |
 |---|---|---|
+| `NETVUE_LISTEN` | `127.0.0.1:8765` | Default of `--listen`, also read by the health check: set the API port here in a container |
+| `NETVUE_RTSP_LISTEN` | `127.0.0.1:8554` | Default of `--rtsp-listen` |
 | `NETVUE_CAMERAS_FILE` | none: cameras forgotten at restart, no web page | Camera list (`/data/cameras.json` in the stack, volume `netvue-bridge-data`); `admin.json` and `bridge_id` sit next to it |
 | `NETVUE_API_TOKEN_FILE` | none: loopback only | API token file, at least 16 characters; required to listen outside loopback ([Network and security](./network-and-security.md)) |
 | `NETVUE_SUB_STREAM` | substream enabled | `0` disables the `_sd` substream: one session per camera (CI E2E scenario) |
@@ -72,8 +74,8 @@ The test variables (`NETVUE_TEST_*`, `NETVUE_REQUIRE_INTEGRATION`) are in
 
 | Port | Protocol | Direction | Role |
 |---|---|---|---|
-| 8765 | TCP | inbound | API and web page (`--listen`) |
-| 8554 | TCP | inbound | RTSP (`--rtsp-listen`); no UDP |
+| 8765 by default | TCP | inbound | API and web page (`--listen`) |
+| 8554 by default | TCP | inbound | RTSP (`--rtsp-listen`); no UDP |
 | 36868 | UDP | outbound broadcast, inbound replies | Camera discovery |
 | announced by the camera (5555 observed) | TCP | outbound | Camera session: login, LIVE, media, microphone |
 
@@ -87,7 +89,7 @@ request carries `Authorization: Bearer <token>`.
 
 | Method and path | Role |
 |---|---|
-| `GET /api/v1/status` | `{"version": "…", "revision": <integer>, "instance_id": "…", "cameras": [...]}`: bridge version, revision of its code, identity and state of all cameras |
+| `GET /api/v1/status` | `{"version": "…", "revision": <integer>, "instance_id": "…", "rtsp_port": 8554, "cameras": [...]}`: bridge version, revision of its code, identity, RTSP port and state of all cameras |
 | `GET /api/v1/cameras/{host}` | State of one camera (404 if absent) |
 | `POST /api/v1/cameras` | Adds `{host, stream_name, quality, name}` and starts it. Idempotent: 202 if added; 200 if already present with the same stream name and quality, its `name` then applied; 409 if present with another stream name or quality, or if the stream name is taken |
 | `PATCH /api/v1/cameras/{host}` | Edits `{host, quality, name}` in place, each optional: new address or quality, the session restarts; the stream name stays. 200; 404 if absent; 409 if the address is taken |
@@ -261,8 +263,8 @@ the revision it was written with (`BRIDGE_REVISION`, equal) and reports an
 older bridge with the repair **Netvue bridge outdated**. CI checks both rules
 (see [Tests](testing.md#what-ci-checks)).
 
-`netvue-bridge healthcheck` queries `GET /api/v1/status` on
-`127.0.0.1:8765`, with the token if there is one (3 s at most): this is the
+`netvue-bridge healthcheck` queries `GET /api/v1/status` on `127.0.0.1` at
+the port of `NETVUE_LISTEN` (8765 by default), with the token if there is one (3 s at most): this is the
 image health check, which makes Swarm replace a bridge whose API no longer
 answers. If the RTSP server stops by itself (its library stops it at the
 first connection accept error), `serve` exits with an error. The stack
@@ -280,8 +282,8 @@ then erased at the next save. Nothing is removed from Frigate.
 
 ## RTSP server
 
-`127.0.0.1:8554` (or all interfaces with `--rtsp-listen`), TCP only, like an
-IP camera:
+`127.0.0.1:8554` by default (another address or port with `--rtsp-listen`),
+TCP only, like an IP camera:
 
 - `/<stream_name>`: H.264 1080p (360p in `sd` quality), sound, and an ONVIF
   Opus backchannel offered to players that ask for it (only if the camera has
@@ -295,7 +297,7 @@ IP camera:
   reconnection the path stays published
   ([Reconnection](./netvue-connections-and-reconnection.md#reconnection)).
 
-At startup, the bridge waits up to 30 s for port 8554 to be released. Since
+At startup, the bridge waits up to 30 s for its RTSP port to be released. Since
 0.25.1, each 400 response (invalid RTSP request) is sent after 1 s: a client
 that reconnects immediately in a loop, such as go2rtc 1.10.0 in the case
 described in [Compatibility](./compatibility.md#relays), is slowed to one

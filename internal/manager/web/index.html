@@ -214,6 +214,7 @@ let timer = null;
 let rtspPassword = "";
 let editing = null; // the camera being edited
 let cameras = [];
+let rtspPort; // from the status (--rtsp-listen), read before the cameras
 const urlsOpen = new Set(); // hosts whose stream addresses are unfolded, kept across refreshes
 // An eye button after each password field shows what was typed.
 for (const input of document.querySelectorAll('input[type="password"]')) {
@@ -484,7 +485,7 @@ function card(camera) {
 
   const local = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
   const credentials = rtspPassword && !local ? "netvue:" + rtspPassword + "@" : "";
-  const base = "rtsp://" + credentials + location.hostname + ":8554/" + camera.stream_name;
+  const base = "rtsp://" + credentials + location.hostname + ":" + rtspPort + "/" + camera.stream_name;
   const urls = element("details");
   urls.open = urlsOpen.has(camera.host);
   urls.ontoggle = () => { urls.open ? urlsOpen.add(camera.host) : urlsOpen.delete(camera.host); };
@@ -509,6 +510,7 @@ async function refresh() {
   try {
     const status = await call("GET", "/api/v1/status");
     $("version").textContent = status.version;
+    rtspPort = status.rtsp_port;
     cameras = status.cameras;
     render();
   } catch (e) { /* shown at the next answer */ }

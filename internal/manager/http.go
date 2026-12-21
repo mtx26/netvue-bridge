@@ -27,14 +27,16 @@ var Version = "dev"
 
 // revision rises with every change to the bridge's code (checked by CI): Home
 // Assistant flags a bridge older than the revision it was written with.
-const revision = 12
+const revision = 13
 
 type statusResponse struct {
 	Version  string `json:"version"`
 	Revision int    `json:"revision"`
 	// InstanceID changes only with the bridge's data (loadInstanceID).
-	InstanceID string   `json:"instance_id"`
-	Cameras    []Camera `json:"cameras"`
+	InstanceID string `json:"instance_id"`
+	// RTSPPort is where the streams are read (--rtsp-listen).
+	RTSPPort int      `json:"rtsp_port"`
+	Cameras  []Camera `json:"cameras"`
 }
 
 type addCameraRequest struct {
@@ -99,7 +101,7 @@ func (manager *Manager) handleDiscovery(w http.ResponseWriter, r *http.Request) 
 
 func (manager *Manager) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, statusResponse{Version: Version, Revision: revision, InstanceID: manager.instanceID,
-		Cameras: manager.Cameras()})
+		RTSPPort: manager.rtspPort, Cameras: manager.Cameras()})
 }
 
 // decodeJSONRequest decodes a body of exactly one JSON object into request;
@@ -280,10 +282,6 @@ func Run(ctx context.Context, source, listenAddress, rtspAddress string) error {
 	if err := validateListenAddress(listenAddress, token != ""); err != nil {
 		return err
 	}
-	if _, port, _ := net.SplitHostPort(listenAddress); port != "8765" {
-		slog.Warn("Control API not on port 8765: the image health check, which queries 127.0.0.1:8765, will report the bridge unhealthy",
-			"listen", listenAddress)
-	}
 	if err := validateRTSPAddress(rtspAddress, token != ""); err != nil {
 		return err
 	}
@@ -399,14 +397,15 @@ func readableOnLoopback(ip net.IP) bool {
 	return ip.Equal(net.IPv4(127, 0, 0, 1)) || ip.IsUnspecified()
 }
 
-// validateRTSPAddress accepts 127.0.0.1 or all interfaces, port 8554: Frigate
-// and Home Assistant on the bridge's host read rtsp://127.0.0.1:8554. Off the
-// loopback only with a token.
+// validateRTSPAddress accepts 127.0.0.1 or all interfaces, on a fixed port:
+// Frigate and Home Assistant on the bridge's host read rtsp://127.0.0.1:<port>,
+// the port the status gives. Off the loopback only with a token.
 func validateRTSPAddress(address string, authenticated bool) error {
-	host, port, err := net.SplitHostPort(address)
+	host, portText, err := net.SplitHostPort(address)
 	ip := net.ParseIP(host)
-	if err != nil || ip == nil || port != "8554" || !readableOnLoopback(ip) {
-		return errors.New("RTSP must listen on 127.0.0.1 or all interfaces, port 8554")
+	port, portErr := strconv.Atoi(portText)
+	if err != nil || ip == nil || portErr != nil || port < 1 || port > 65535 || !readableOnLoopback(ip) {
+		return errors.New("RTSP must listen on 127.0.0.1 or all interfaces, with a valid port")
 	}
 	if !ip.IsLoopback() && !authenticated {
 		return fmt.Errorf("RTSP off the loopback requires %s", apiTokenFileEnv)

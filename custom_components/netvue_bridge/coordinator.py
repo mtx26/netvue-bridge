@@ -19,7 +19,7 @@ from .bridge_api import (
 )
 from .const import (
     BRIDGE_TITLE, CONF_BRIDGE_ID, CONF_DELETED_STREAMS, CONF_FOLLOWED_STREAMS, CONF_FRIGATE,
-    CONF_HOST, CONF_QUALITY, CONF_SERIAL, CONF_STREAM_NAME, DOMAIN, QUALITY_HD, QUALITY_SD, SUBENTRY_CAMERA, UPDATE_INTERVAL,
+    CONF_HOST, CONF_QUALITY, CONF_RTSP_PORT, CONF_SERIAL, CONF_STREAM_NAME, DOMAIN, QUALITY_HD, QUALITY_SD, SUBENTRY_CAMERA, UPDATE_INTERVAL,
 )
 from .rtsp import async_probe_stream
 
@@ -413,6 +413,10 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 _LOGGER.info("Netvue bridge available again")
             self._bridge_error = None
             self.bridge_version = status.version
+            # Its streams' port: a change reloads the entry, which reads them there.
+            if status.rtsp_port != self.address.rtsp_port:
+                self.hass.config_entries.async_update_entry(self.config_entry, data={
+                    **self.config_entry.data, CONF_RTSP_PORT: status.rtsp_port})
             # Written only when it changes; an unreachable bridge keeps the last one.
             dr.async_get(self.hass).async_update_device(
                 self.bridge_device_id, sw_version=status.version)

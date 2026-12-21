@@ -108,6 +108,24 @@ class FrigateTests(HassTestCase):
         await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(cam.entry.subentries[cam.id].data["frigate_camera"], "entree")
 
+    async def test_a_bridge_on_another_rtsp_port_is_read_there_by_frigate(self):
+        # --rtsp-listen on 9554 (#105): Frigate gets the streams there and Home
+        # Assistant finds them there, not on 8554.
+        self.bridge.rtsp_port = 9554
+        await self.add_frigate_entry()
+        cam = await self.create_entry(name="Entrée")
+        url = STREAM_URL.replace(":8554/", ":9554/")
+        inputs = self.changes()[0][2]["config_data"]["cameras"]["entree"]["ffmpeg"]["inputs"]
+        self.assertEqual([item["path"] for item in inputs], [f"{url}_sd", url])
+        self.frigate.config = {"cameras": {"porte": {"ffmpeg": {"inputs": [
+            {"path": f"{url}_sd", "roles": ["detect"]}]}}}, "go2rtc": {}}
+        await async_sync_frigate(self.hass, cam.entry)
+        self.assertEqual(cam.entry.subentries[cam.id].data["frigate_camera"], "porte")
+        self.frigate.config = {"cameras": {"autre": {"ffmpeg": {"inputs": [
+            {"path": f"{STREAM_URL}_sd", "roles": ["detect"]}]}}}, "go2rtc": {}}
+        await async_sync_frigate(self.hass, cam.entry)
+        self.assertEqual(cam.entry.subentries[cam.id].data["frigate_camera"], "porte")
+
     async def test_a_camera_renamed_in_frigate_is_found_again(self):
         await self.add_frigate_entry()
         cam = await self.create_entry(name="Entrée")

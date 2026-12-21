@@ -117,39 +117,39 @@ def go2rtc_sources(name: str, stream_url: str) -> list[str]:
     return [f"{stream_url}#backchannel=0", stream_url, f"ffmpeg:{name}#audio=opus"]
 
 
-def _bridge_url(source) -> SplitResult | None:
+def _bridge_url(source, port: int) -> SplitResult | None:
     """A source on the bridge's RTSP port, whatever host or options it uses."""
     if not isinstance(source, str):
         return None
     try:
         url = urlsplit(source.removeprefix("ffmpeg:").split("#")[0])
-        port = url.port
+        url_port = url.port
     except ValueError:
         return None
-    return url if url.scheme == "rtsp" and port == 8554 else None
+    return url if url.scheme == "rtsp" and url_port == port else None
 
 
-def _bridge_path(source) -> str | None:
-    return url.path if (url := _bridge_url(source)) else None
+def _bridge_path(source, port: int) -> str | None:
+    return url.path if (url := _bridge_url(source, port)) else None
 
 
-def _camera_reading(config: dict, stream_name: str) -> str | None:
+def _camera_reading(config: dict, stream_name: str, port: int) -> str | None:
     """Name of the Frigate camera that reads the bridge stream, None if none does."""
     paths = {f"/{stream_name}", f"/{stream_name}_sd"}
     for name, camera in (config.get("cameras") or {}).items():
-        if any(_bridge_path(item.get("path")) in paths
+        if any(_bridge_path(item.get("path"), port) in paths
                for item in camera.get("ffmpeg", {}).get("inputs", [])):
             return name
     # shortcut: a go2rtc stream stands for the camera of the same name, as
     # Frigate names a camera's live stream.
-    return _stream_reading(config, stream_name)
+    return _stream_reading(config, stream_name, port)
 
 
-def _stream_reading(config: dict, stream_name: str) -> str | None:
+def _stream_reading(config: dict, stream_name: str, port: int) -> str | None:
     """Name of the go2rtc stream that reads the bridge stream, None if none does."""
     paths = {f"/{stream_name}", f"/{stream_name}_sd"}
     for name, stream in ((config.get("go2rtc") or {}).get("streams") or {}).items():
-        if any(_bridge_path(source) in paths
+        if any(_bridge_path(source, port) in paths
                for source in (stream if isinstance(stream, list) else [stream])):
             return name
     return None
@@ -186,7 +186,8 @@ async def _async_add_camera(
     # Where Home Assistant reads it. shortcut: 127.0.0.1 for a bridge HA reaches on
     # its loopback, which only a Frigate on the bridge's host network can read;
     # give HA the bridge's LAN URL and token (Connection) for another Frigate.
-    stream_url = bridge_api.stream_url(bridge_api.bridge_address(hass, entry.data), stream_name)
+    address = bridge_api.bridge_address(hass, entry.data)
+    stream_url = bridge_api.stream_url(address, stream_name)
     name = frigate_name(camera)
     created = completing = False
 
@@ -198,11 +199,11 @@ async def _async_add_camera(
         async with asyncio.timeout(REQUEST_TIMEOUT):
             config = await request("GET", "config")
             streams = (config.get("go2rtc") or {}).get("streams") or {}
-            reading = _camera_reading(config, stream_name)
+            reading = _camera_reading(config, stream_name, address.rtsp_port)
             # Added under this name, but cut off before its go2rtc stream, or taken by a
             # Frigate that answered too late: only the stream is added.
             completing = (reading == name and name not in streams
-                          and _stream_reading(config, stream_name) is None)
+                          and _stream_reading(config, stream_name, address.rtsp_port) is None)
             if reading is not None and not completing:
                 offered(reading)
                 return False
@@ -285,10 +286,11 @@ async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
                 return
             await asyncio.sleep(STARTUP_RETRY_DELAY)
     names, detects_main = {}, set()
+    port = bridge_api.bridge_address(hass, entry.data).rtsp_port
     for camera in list(entry.subentries.values()):
         if not camera.data.get(CONF_FRIGATE_OFFERED):
             continue
-        reading = _camera_reading(config, camera.data[CONF_STREAM_NAME])
+        reading = _camera_reading(config, camera.data[CONF_STREAM_NAME], port)
         if reading is None:
             continue
         if reading != camera.data.get(CONF_FRIGATE_CAMERA):
@@ -298,7 +300,7 @@ async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
         if (settings := (config.get("cameras") or {}).get(reading)) is None:
             continue
         if any("detect" in (item.get("roles") or [])
-               and _bridge_path(item.get("path")) == f"/{camera.data[CONF_STREAM_NAME]}"
+               and _bridge_path(item.get("path"), port) == f"/{camera.data[CONF_STREAM_NAME]}"
                for item in settings.get("ffmpeg", {}).get("inputs", [])):
             detects_main.add(camera.subentry_id)
         # As Frigate shows a camera without a friendly name: `front_door` → "Front Door".
@@ -344,7 +346,7 @@ async def _async_follow_token(hass: HomeAssistant, entry: ConfigEntry,
 
     def ours(source) -> SplitResult | None:
         """A URL of an offered camera's stream on this bridge, with the user `netvue`."""
-        url = _bridge_url(source)
+        url = _bridge_url(source, address.rtsp_port)
         return url if (url is not None and url.hostname == given.hostname
                        and url.path in paths and url.username == RTSP_USER) else None
 

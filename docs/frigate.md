@@ -235,7 +235,7 @@ inputs and go2rtc sources, under any name.
   view), all of them (microphone, Opus sound) at Frigate's next restart.
 - Each camera and each go2rtc stream is changed on its own: one Frigate
   refuses does not hold back the others.
-- Only URLs on the bridge's address, port 8554, user `netvue`, with a
+- Only URLs on the bridge's address and RTSP port, user `netvue`, with a
   password derived from another token, and only once the bridge accepts HA's
   token: a password already set by hand for a token HA does not have yet is
   kept.
@@ -247,7 +247,7 @@ inputs and go2rtc sources, under any name.
   replaced, and a camera's inputs are written together: the bridge inputs of a
   changed camera are written in clear, even one set with such a variable. So a
   camera is changed only if each of its inputs is a bridge URL exactly as
-  Netvue Bridge writes it (`rtsp://netvue:<password>@<bridge>:8554/<stream>`,
+  Netvue Bridge writes it (`rtsp://netvue:<password>@<bridge>:<port>/<stream>`,
   with `_sd` or not, no options). Any other input (a microphone, a NAS,
   Frigate's own restream, even without credentials, or a bridge URL with
   options or a password set by hand) leaves the camera alone, with a warning

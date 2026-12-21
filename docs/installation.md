@@ -14,7 +14,7 @@ installed separately. Allow about fifteen minutes.
   on `127.0.0.1`. For a bridge on another machine, see
   [Network and security](./network-and-security.md).
 - Free local ports on this machine: `8554` (bridge RTSP) and `8765` (bridge
-  API, queried by the image health check), plus Frigate's if it is installed (see
+  API, queried by the image health check) by default, plus Frigate's if it is installed (see
   [Frigate on the bridge's host](./frigate.md#frigate-on-the-bridges-host)).
 - Cameras already set up with the Netvue app and connected to the LAN. The
   app stays needed for Wi-Fi, settings and firmware; a camera never set up
@@ -49,12 +49,13 @@ Four ways, depending on the machine:
    | `NETVUE_SOURCE` | LAN IPv4 of this node (`ip -4 address` on the server), for example `192.168.1.10` |
    | `NETVUE_BRIDGE_IMAGE` | Optional: bridge tag or digest instead of `latest` |
    | `TZ` | Optional: time zone of the bridge's log timestamps, for example `Europe/Brussels`; UTC by default (also in `deployment/.env` with Compose) |
+   | `NETVUE_RTSP_LISTEN`, `NETVUE_LISTEN` | Optional: RTSP and API addresses, `127.0.0.1:8554` and `127.0.0.1:8765` by default, for a port already taken ([Options](./bridge.md#options-and-variables)) |
 
 3. **Deploy the stack**. No published port is needed.
 
 The stack starts the `netvue-bridge` service on this node, on the host
-network: API `127.0.0.1:8765`, RTSP streams `127.0.0.1:8554` (0.5 CPU, 512 MB
-max).
+network: API `127.0.0.1:8765`, RTSP streams `127.0.0.1:8554` by default (0.5
+CPU, 512 MB max).
 
 ### Variant: the bridge alone (Docker Compose)
 

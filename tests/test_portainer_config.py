@@ -45,8 +45,10 @@ class PortainerConfigTest(unittest.TestCase):
             self.assertEqual(bridge[key], stack_bridge[key], key)
         self.assertEqual(bridge["network_mode"], "host")
         self.assertNotIn("ports", bridge)
-        # Default --listen: the API stays on the loopback.
-        self.assertEqual(bridge["command"], stack_bridge["command"][:3])
+        self.assertEqual(bridge["command"], stack_bridge["command"])
+        # The API and RTSP stay on the loopback unless the environment opens them.
+        self.assertEqual(bridge["environment"]["NETVUE_LISTEN"], "${NETVUE_LISTEN:-127.0.0.1:8765}")
+        self.assertEqual(bridge["environment"]["NETVUE_RTSP_LISTEN"], "${NETVUE_RTSP_LISTEN:-127.0.0.1:8554}")
 
 
 if __name__ == "__main__":

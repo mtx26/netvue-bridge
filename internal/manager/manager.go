@@ -24,7 +24,8 @@ import (
 )
 
 const (
-	defaultRTSPAddress = "127.0.0.1:8554"
+	// Without an RTSP server (tests of the session logic), the default port.
+	defaultRTSPPort = 8554
 	// The SD sub-stream of a camera is published on <stream name>_sd.
 	subStreamSuffix = "_sd"
 	qualityHD       = "hd"
@@ -317,6 +318,8 @@ type Manager struct {
 	discovered   map[string]netvue.DiscoveryResult
 	cameras      map[string]*cameraSession
 	camerasFile  string
+	// rtspPort is where readers find the streams on the loopback.
+	rtspPort int
 	// instanceID identifies the bridge (loadInstanceID); random without a
 	// cameras file, as the cameras are then forgotten at each restart.
 	instanceID    string
@@ -331,8 +334,9 @@ type Manager struct {
 func New(ctx context.Context, source string, rtsp *netvue.RTSPServer) (*Manager, error) {
 	manager, err := newManager(ctx, source)
 	if err == nil {
+		manager.rtspPort = rtsp.Port()
 		output := func(log *slog.Logger, rtspURL string) netvue.RTSPOutput {
-			path := strings.TrimPrefix(rtspURL, "rtsp://"+defaultRTSPAddress)
+			path := "/" + strings.TrimPrefix(rtspURL, manager.streamURL(""))
 			return netvue.RTSPOutput{Server: rtsp, Path: path, Log: log.With("stream", path)}
 		}
 		manager.runSession = func(
@@ -402,6 +406,7 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 
 	managerCtx, cancel := context.WithCancel(ctx)
 	manager := &Manager{
+		rtspPort:      defaultRTSPPort,
 		ctx:           managerCtx,
 		cancel:        cancel,
 		source:        source,
@@ -464,7 +469,7 @@ func (manager *Manager) addCamera(request addCameraRequest) (Camera, bool, error
 	if err := checkStreamName(streamName); err != nil {
 		return Camera{}, false, err
 	}
-	rtspURL := "rtsp://" + defaultRTSPAddress + "/" + streamName
+	rtspURL := manager.streamURL(streamName)
 
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
@@ -783,7 +788,7 @@ func (manager *Manager) keepUnrestored(saved savedCamera, reason error) {
 	done := make(chan struct{})
 	close(done)
 	session := &cameraSession{Camera: Camera{
-		Host: host, StreamName: saved.StreamName, RTSPURL: "rtsp://" + defaultRTSPAddress + "/" + saved.StreamName,
+		Host: host, StreamName: saved.StreamName, RTSPURL: manager.streamURL(saved.StreamName),
 		Quality: cmp.Or(saved.Quality, qualityHD), State: stateFailed, Error: diagnostic,
 	}, operation: make(chan struct{}, 1), talkback: netvue.NewLiveTalkback(),
 		cancel: func() {}, done: done, health: &cameraHealth{state: "unavailable", lastError: diagnostic}}
@@ -1132,4 +1137,9 @@ func validStreamName(name string) bool {
 		}
 	}
 	return true
+}
+
+// streamURL is where readers on the bridge's host find a stream.
+func (manager *Manager) streamURL(streamName string) string {
+	return fmt.Sprintf("rtsp://127.0.0.1:%d/%s", manager.rtspPort, streamName)
 }

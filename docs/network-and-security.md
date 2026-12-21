@@ -31,7 +31,7 @@ a Frigate on the same host does not change.
 
 1. Create the Docker secret `netvue_api_token` (value from
    `openssl rand -hex 32`, at least 16 characters).
-2. In the stack, keep `--listen 127.0.0.1:8765` and give the secret to the
+2. In the stack, keep the API on the loopback and give the secret to the
    bridge: `secrets: [netvue_api_token]` in the service,
    `NETVUE_API_TOKEN_FILE: /run/secrets/netvue_api_token` in its environment,
    and `netvue_api_token: {external: true}` under the top-level `secrets`.
@@ -48,14 +48,14 @@ Keep a copy of the token readable by its owner only: the bridge's status
 
 | Setting | API (`--listen`) | RTSP (`--rtsp-listen`) | Who can read |
 |---|---|---|---|
-| No token (default) | `127.0.0.1:<port>` only; loopback `Host` header | `127.0.0.1:8554` only | Any process on the machine |
-| With `NETVUE_API_TOKEN_FILE` | `127.0.0.1` or all interfaces (`0.0.0.0`, `::`); `Authorization: Bearer <token>` required everywhere, loopback included (401 otherwise) | `127.0.0.1:8554` or all interfaces, port 8554 imposed | Loopback: without credentials. Elsewhere: user `netvue` and a password derived from the token |
+| No token (default) | `127.0.0.1:<port>` only; loopback `Host` header | `127.0.0.1:<port>` only | Any process on the machine |
+| With `NETVUE_API_TOKEN_FILE` | `127.0.0.1` or all interfaces (`0.0.0.0`, `::`); `Authorization: Bearer <token>` required everywhere, loopback included (401 otherwise) | `127.0.0.1` or all interfaces | Loopback: without credentials. Elsewhere: user `netvue` and a password derived from the token |
 
 - The token is a file, preferably a Docker secret, of at least 16
   characters. The bridge refuses to start otherwise.
-- The image's health check queries `127.0.0.1:8765` with this same file: hence
-  the choice between `127.0.0.1` and all interfaces, with no intermediate
-  address.
+- The image's health check queries `127.0.0.1` at the port of `NETVUE_LISTEN`
+  with this same file: hence the choice between `127.0.0.1` and all
+  interfaces, with no intermediate address.
 - The token and the RTSP password travel in clear text: between two machines,
   go through a TLS reverse proxy (`https://` URL in HA) or a VPN. RTSP is not
   encrypted: LAN or VPN only.
@@ -69,16 +69,10 @@ Keep a copy of the token readable by its owner only: the bridge's status
    ```yaml
    services:
      netvue-bridge:
-       command:
-         - serve
-         - --source
-         - ${NETVUE_SOURCE:?set the host LAN IPv4 address}
-         - --listen
-         - 0.0.0.0:8765
-         - --rtsp-listen
-         - 0.0.0.0:8554
        environment:
          NETVUE_CAMERAS_FILE: /data/cameras.json
+         NETVUE_LISTEN: 0.0.0.0:8765
+         NETVUE_RTSP_LISTEN: 0.0.0.0:8554
          NETVUE_API_TOKEN_FILE: /run/secrets/netvue_api_token
        secrets: [netvue_api_token]
    secrets:
@@ -97,7 +91,8 @@ Keep a copy of the token readable by its owner only: the bridge's status
    Cameras, entities and stream names are kept: the new bridge receives HA's
    cameras; the old one keeps its own.
 
-HA then reads the streams on `rtsp://<bridge host>:8554`, with the
+HA then reads the streams on the bridge's host and RTSP port, which its
+status gives (`rtsp://<bridge host>:8554` by default), with the
 credentials derived from the token, which it computes by itself. When the
 bridge refuses the token (401: token changed on the bridge), HA asks for the
 new one (see [Repairs](./home-assistant.md#repairs)), then reloads the entry
@@ -113,7 +108,7 @@ A camera already offered keeps its old address in Frigate: fix it by hand.
 
 ## Players and recorders on another machine
 
-With the token and `--rtsp-listen 0.0.0.0:8554` (previous section), a NAS,
+With the token and `NETVUE_RTSP_LISTEN: 0.0.0.0:8554` (previous section), a NAS,
 VLC or another Frigate reads the streams over RTSP/TCP, with no go2rtc relay
 or API access:
 

@@ -88,17 +88,19 @@ answer. An API outage does not hide an RTSP stream that is still active.
 
 ### Port 8554 is taken / the bridge stops at startup
 
-Another program listens on port 8554, the default RTSP port of Frigate's
-go2rtc, of a standalone go2rtc and of MediaMTX. The bridge waits 30 s for it
+Another program listens on port 8554, the bridge's default RTSP port and that
+of Frigate's go2rtc, of a standalone go2rtc and of MediaMTX. The bridge waits 30 s for it
 to be released, then fails. Find the holder on the bridge's machine:
 
 ```sh
 sudo ss -ltnp 'sport = :8554'
 ```
 
-The bridge's RTSP port is fixed: move the other program's port instead, for
-Frigate with `go2rtc: rtsp: listen: "127.0.0.1:8564"` (see
-[Frigate on the bridge's host](./frigate.md#frigate-on-the-bridges-host)).
+Move the other program's port, for Frigate with
+`go2rtc: rtsp: listen: "127.0.0.1:8564"` (see
+[Frigate on the bridge's host](./frigate.md#frigate-on-the-bridges-host)), or
+the bridge's with `NETVUE_RTSP_LISTEN` (see [Options](./bridge.md#options-and-variables)),
+best before cameras are added to Frigate: their inputs keep the old port.
 After an update from a stack
 older than 0.4.0, the holder is its old `mediamtx` service: remove it (see
 [Migrating from the old stack](./installation.md#migration-from-the-old-stack-before-040)).

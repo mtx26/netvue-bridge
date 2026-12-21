@@ -29,7 +29,7 @@ import (
 // Loopback group of this package's simulated cameras.
 const group = 22
 
-// The bridge serves its streams at a fixed RTSP address (defaultRTSPAddress).
+// The bridge serves its streams at its default RTSP address (--rtsp-listen).
 const rtspAddress = "127.0.0.1:8554"
 
 var (
