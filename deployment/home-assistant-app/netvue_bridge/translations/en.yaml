@@ -2,3 +2,15 @@ configuration:
   source:
     name: Source address
     description: LAN IPv4 of this Home Assistant OS host, on the cameras' network.
+  rtsp_port:
+    name: RTSP port
+    description: Port of the camera streams, 1024 or more; change it when 8554 is taken, before adding cameras to Frigate.
+  sub_stream:
+    name: SD substream
+    description: Second SD stream per camera for detection; off, one session per camera.
+  listen_lan:
+    name: Open to the LAN
+    description: API and streams on all interfaces instead of 127.0.0.1; needs the API token.
+  api_token:
+    name: API token
+    description: At least 16 characters (letters, digits, ._~+/=-); Home Assistant then asks for it. Remote players read the streams with the user netvue and a password derived from it.

@@ -148,7 +148,9 @@ Home Assistant OS app ([#17](https://github.com/mtx26/netvue-bridge/issues/17)):
 the app like the Supervisor, with a root-owned `/data` containing
 `options.json` and a simulated camera on an internal network. It checks that the
 bridge runs under its own user and that the camera is found again after
-a restart.
+a restart, then, with the options `rtsp_port` 9554, `sub_stream` off,
+`listen_lan` and `api_token`: the API refused without the token, the status
+and RTSP on 9554 from another container, and the app healthy.
 
 Backup and restore ([#22](https://github.com/mtx26/netvue-bridge/issues/22)): `scripts/restore-check.sh <bridge image>`
 checks that the public example `deployment/compose.yaml` renders, starts the bridge
@@ -208,7 +210,7 @@ wait for Changes.
 | Test binaries | The bridge, the simulator and the Go test binaries, built once for both Integration jobs |
 | Integration (Go tests) | The Go test binaries in the pinned HA image, with its FFmpeg: RTSP, FFmpeg, backchannel and audio, simulator, Go E2E; no `SKIP` tolerated |
 | Integration (end-to-end) | HA → Go → simulated cameras → RTSP → HA ([above](#end-to-end)) |
-| Image, one per architecture | On a native amd64 and arm64 runner: image built and started, AAC encode, `/api/v1/status`; Home Assistant OS app built from it and started as the Supervisor does (root-owned `/data`, healthy, bridge under its own user). Executable archive packed from the image, its bridge and FFmpeg started outside it. On amd64 only: rendering of the Portainer stack without deploying |
+| Image, one per architecture | On a native amd64 and arm64 runner: image built and started, AAC encode, `/api/v1/status`; Home Assistant OS app built from it and started as the Supervisor does (root-owned `/data`, every option with non-default values: healthy with the token, bridge under its own user, RTSP on `0.0.0.0:9554`). Executable archive packed from the image, its bridge and FFmpeg started outside it. On amd64 only: rendering of the Portainer stack without deploying |
 
 On `main` and a `vX.Y.Z` tag, Image pushes each architecture's image by
 digest, untagged, then pulls and starts that exact image. Publish runs only

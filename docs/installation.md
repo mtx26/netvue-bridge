@@ -131,21 +131,33 @@ On Home Assistant OS, the bridge is installed as an app:
 2. Install **Netvue Bridge**. In **Configuration**, set `source` to the IPv4
    of the HA machine on the cameras' LAN, then start it.
 3. Install the integration ([step 3](#3-install-the-netvue-bridge-integration)):
-   the bridge's default URL, `http://127.0.0.1:8765`, is fine, with no token.
+   the bridge's default URL, `http://127.0.0.1:8765`, is fine, with no token
+   unless `api_token` is set.
+
+The other options, to change before step 3 or followed by a restart of the
+app; `api_token` appears under **Show unused optional configuration options**:
+
+| Option | Default | Role |
+|---|---|---|
+| `rtsp_port` | 8554 | RTSP port from 1024, when 8554 is taken (a go2rtc app); HA follows it, cameras already in Frigate keep the old one |
+| `sub_stream` | on | `_sd` substream; off, one camera session instead of two (`NETVUE_SUB_STREAM=0`), and Frigate's detection input to fix ([Automatic camera addition](./frigate.md#automatic-camera-addition)) |
+| `api_token` | none | API token, at least 16 characters among letters, digits and `._~+/=-`; HA then asks for it ([Token on the loopback](./network-and-security.md#token-on-the-loopback)) |
+| `listen_lan` | off | API and RTSP on all interfaces instead of `127.0.0.1`; needs `api_token`. Players on other machines read `rtsp://netvue:<password>@<HA IPv4>:<rtsp_port>/<stream>` ([Players and recorders on another machine](./network-and-security.md#players-and-recorders-on-another-machine)) |
 
 Limits:
 
-- Ports 8554 (RTSP) and 8765 (API) of the host must be free, for example with
-  no go2rtc app occupying them. The go2rtc built into HA uses 18554 and does
-  not interfere.
-- The app is on the host's network (UDP discovery broadcast). API and RTSP
-  listen only on `127.0.0.1`, without a token: HA itself, HA OS services and
-  apps on the host network, including those from a third-party repository, can
-  call them.
+- Port 8765 (API) and the RTSP port of the host must be free. The go2rtc
+  built into HA uses 18554 and does not interfere.
+- The app is on the host's network (UDP discovery broadcast). By default, API
+  and RTSP listen only on `127.0.0.1`, without a token: HA itself, HA OS
+  services and apps on the host network, including those from a third-party
+  repository, can call them. `api_token` closes the API; RTSP stays open
+  without credentials on the loopback.
 - The Frigate app is not on the host network and cannot read `127.0.0.1`:
   this combination is not supported.
 - The bridge's [web interface](./bridge.md#web-interface) is not offered:
-  without ingress, it is reachable only from the host.
+  without ingress, it is reachable only from the host, or from the LAN with
+  `listen_lan` (plain HTTP).
 - If a bridge already runs on another machine, do not install the app:
   Netvue Bridge connects to a single bridge, set in **Connection to the
   bridge** ([Network and security](./network-and-security.md#bridge-on-another-machine-than-home-assistant)).

@@ -16,7 +16,17 @@ boot: auto
 host_network: true
 options:
   source: ""
+  rtsp_port: 8554
+  sub_stream: true
+  listen_lan: false
 schema:
   source: match(^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$)
+  # Another port when 8554 is taken, for example by a go2rtc app; the bridge's
+  # user cannot bind one below 1024 on the host network.
+  rtsp_port: int(1024,65535)
+  sub_stream: bool
+  # API and RTSP on the LAN, only with the token (docs/network-and-security.md).
+  listen_lan: bool
+  api_token: password?
 environment:
   NETVUE_CAMERAS_FILE: /data/cameras.json

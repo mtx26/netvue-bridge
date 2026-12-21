@@ -188,6 +188,22 @@ class HomeAssistantAppTest(unittest.TestCase):
         self.assertTrue(config["host_network"])
         self.assertEqual(config["environment"], {"NETVUE_CAMERAS_FILE": "/data/cameras.json"})
 
+    def test_each_option_is_read_and_named_in_both_languages(self):
+        # The app's UI stays bilingual; run.sh reads every option (#105).
+        app = ROOT / "deployment/home-assistant-app/netvue_bridge"
+        config = yaml.safe_load((app / "config.yaml").read_text())
+        schema = set(config["schema"])
+        self.assertEqual(set(config["options"]), schema - {"api_token"})
+        self.assertTrue(config["schema"]["api_token"].endswith("?"))
+        run = (app / "run.sh").read_text()
+        for language in ("en", "fr"):
+            names = yaml.safe_load((app / f"translations/{language}.yaml").read_text())["configuration"]
+            self.assertEqual(set(names), schema, language)
+            for key, text in names.items():
+                self.assertTrue(text["name"] and text["description"], (language, key))
+        for key in schema:
+            self.assertRegex(run, rf"\$\((value|text) {key}\)", key)
+
     def test_ci_builds_and_starts_the_app_on_each_architecture(self):
         # The app depends on the base image's sh, chown and setpriv (#17).
         workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
