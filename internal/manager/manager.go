@@ -932,6 +932,8 @@ func (manager *Manager) startLocked(session *cameraSession) {
 	session.cancel = cancel
 	session.done = done
 	session.health = &cameraHealth{state: "reconnecting"}
+	// An SD camera, or one switched to SD, has no substream of its own.
+	session.subStream = nil
 	if manager.runSubStream != nil && session.Quality == qualityHD {
 		session.subStream = &subStreamHealth{}
 	}
