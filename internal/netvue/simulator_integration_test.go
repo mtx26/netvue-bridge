@@ -257,7 +257,7 @@ func TestReconnectRediscoveryAfterCachedAuthenticationRejection(t *testing.T) {
 	}
 }
 
-func TestSupervisorRepublishesAfterDisconnectWhenDiscoveryIsLost(t *testing.T) {
+func TestSupervisorRecoversAfterDisconnectWhenDiscoveryIsLost(t *testing.T) {
 	server, _ := startTestRTSPServer(t)
 	sim := netvuetest.Start(t, netvuetest.Options{Host: netvuetest.AllocHost(simulatorGroup)})
 	events := make(chan SessionEvent, 32)
@@ -606,7 +606,10 @@ func TestSimulatorPublishesDecodableAudioVideoAcrossReconnects(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// At EOF, FFmpeg still drains the frames its decoder holds (about ten with
+	// eight threads): only frames beyond those prove that it stayed connected.
 	waitFrames(atDrop+10, "FFmpeg reader after the reconnection")
+	waitFrames(follower.Frames()+10, "FFmpeg reader after the reconnection")
 	stopFollowing()
 	waitForVideo(t, ffmpeg, url, 160, 96, true)
 

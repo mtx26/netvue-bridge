@@ -505,6 +505,13 @@ func (publisher *videoPublisher) resume() {
 	publisher.audioDeadline = time.Time{}
 }
 
+// reset forgets the publication after a session without an image: the next
+// one starts as with a new publisher.
+func (publisher *videoPublisher) reset() {
+	publisher.stop()
+	*publisher = videoPublisher{output: publisher.output}
+}
+
 func (publisher *videoPublisher) Close() {
 	publisher.stop()
 }

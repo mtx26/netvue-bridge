@@ -25,10 +25,12 @@ For a camera whose stream is `front`, with the bridge started with
 - **The playback password also opens the microphone.** Software that asks
   for the backchannel can speak through the camera: give the URL to trusted
   software only.
-- **Recovery.** The bridge serves the stream again about 3 s after an
-  outage, if the session that dropped had published at least 30 s of images;
-  up to 30 s when outages come faster (tested offline, not yet on a real
-  camera). The software must then reconnect by itself.
+- **Recovery.** A reconnection pauses the stream without closing it: the
+  next session starts about 3 s after a drop if the session that dropped had
+  published at least 30 s of images, up to 30 s when drops come faster. A
+  reader that waits longer than the pause stays connected. After a session
+  without an image, the stream closes, and the software must reconnect by
+  itself (tested offline, not yet on a real camera).
 
 ## Agent DVR
 

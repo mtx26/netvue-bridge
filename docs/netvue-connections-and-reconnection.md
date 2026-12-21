@@ -88,9 +88,10 @@ is neither persisted nor logged.
 - No global cap on recoverable attempts.
 - Explicit cancellation: immediate closing of the sockets.
 
-The RTSP path stays published from one session to the next: its readers,
-such as Frigate's FFmpeg (10 s socket timeout), see a pause instead of EOF
-then 404. The next session resumes at an IDR; the RTP clock advances by the
+The RTSP path stays published from one session to the next: a reader that
+waits longer than the pause, such as Frigate's FFmpeg (10 s socket timeout)
+after a 2 s retry, sees a pause instead of EOF then 404; after longer retry
+delays it reconnects to the same path. The next session resumes at an IDR; the RTP clock advances by the
 pause, and the audio resumes with the first video frame. A new resolution
 reaches the readers in band and new readers in the description. A session
 that ends without an image closes the path, so that a camera that is away

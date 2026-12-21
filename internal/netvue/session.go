@@ -109,7 +109,7 @@ func runSessionWithCachedCamera(
 		// one: a camera that is away answers 404, which Home Assistant's
 		// stream probe reports.
 		if publisher.CurrentPublicationFrames() == 0 {
-			publisher.stop()
+			publisher.reset()
 		}
 	}()
 

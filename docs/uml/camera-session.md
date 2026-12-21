@@ -43,7 +43,7 @@ sequenceDiagram
         Ses->>Cam: LIVE: Q=3 V=2<br/>P=[1, channels, [now, now + 1 year]]
         Note over Ses,Cam: video [1, quality], and audio [2, 0]<br/>if discovery announces audio, except<br/>in the RunSubStream session.<br/>Quality: 1 HD or 3 SD, 0 AUTO in run, test.
         Ses->>Ses: receive the LIVE stream<br/>(next diagram)
-        Ses->>Ses: detach, publisher.Close, conn.Close
+        Ses->>Ses: detach, conn.Close. The supervisor's<br/>publisher stays published; reset<br/>(path closed) after a session without an image
         Ses-->>Sup: session error
         alt retryableSessionError
             Note over Sup: network, discovery timeout, A=11,<br/>stream interrupted: no video 15 s<br/>after start, none for 30 s, frozen<br/>timestamp, LIVE re-selection refused
