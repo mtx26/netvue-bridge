@@ -16,21 +16,6 @@ Unofficial project, not affiliated with or endorsed by Netvue. The bridge
 speaks a reverse-engineered LAN protocol, which a camera firmware update may
 break.
 
-```mermaid
-sequenceDiagram
-    participant Camera as Netvue camera
-    participant Bridge as netvue-bridge
-    participant HA as Home Assistant integration (optional)
-    participant Player as RTSP player (Frigate, go2rtc, VLC, NVR)
-    HA->>Bridge: API on 127.0.0.1:8765: camera list, kept in sync both ways
-    Bridge->>Camera: LAN, Netvue protocol: discovery, login, live
-    Camera-->>Bridge: video and sound
-    Player->>Bridge: RTSP over TCP on 127.0.0.1:8554: /#lt;stream#gt; (1080p, sound) or /#lt;stream#gt;_sd (360p)
-    Bridge-->>Player: video, and sound on /#lt;stream#gt;
-    Player->>Bridge: RTSP backchannel on /#lt;stream#gt;: microphone
-    Bridge->>Camera: microphone sound to the speaker
-```
-
 ## Install
 
 1. Check that each camera is set up in the Netvue app, is on the LAN and
@@ -78,7 +63,7 @@ sequenceDiagram
 ## Documentation
 
 - [Documentation home](docs/README.md): installation, network and security,
-  troubleshooting, how it works, Go bridge, tests and protocol.
+  troubleshooting, how it works, UML diagrams, Go bridge, tests and protocol.
 - [Compatibility](docs/compatibility.md): the tested setup and each
   software's level of evidence.
 - [Roadmap](docs/roadmap.md): what remains to develop or to validate in real
