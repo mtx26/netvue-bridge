@@ -16,14 +16,14 @@ from aiohttp import ClientError, ClientResponse
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import CONF_API_TOKEN, CONF_URL, DOMAIN, QUALITY_HD, QUALITY_SD
-from .rtsp import rtsp_password, stream_url_from_name, validate_host
+from .const import CONF_API_TOKEN, CONF_RTSP_PORT, CONF_URL, DOMAIN, QUALITY_HD, QUALITY_SD
+from .rtsp import DEFAULT_RTSP_PORT, rtsp_password, stream_url_from_name, validate_host
 
 # The bridge's API on this host, when the entry names no other.
 API_URL = "http://127.0.0.1:8765"
 # Revision of the bridge's code (status "revision") this integration was written
 # with: the bridge raises it with every change, and CI keeps both equal.
-BRIDGE_REVISION = 12
+BRIDGE_REVISION = 13
 REQUEST_TIMEOUT = 5
 DISCOVERY_TIMEOUT = 30
 
@@ -77,6 +77,7 @@ class SessionStatus(NamedTuple):
 class BridgeAddress(NamedTuple):
     url: str
     token: str = ""
+    rtsp_port: int = DEFAULT_RTSP_PORT
 
 
 def bridge_address(hass: HomeAssistant, data: Mapping[str, Any] | None = None) -> BridgeAddress:
@@ -85,7 +86,8 @@ def bridge_address(hass: HomeAssistant, data: Mapping[str, Any] | None = None) -
     if data is None:
         entries = hass.config_entries.async_entries(DOMAIN)
         data = entries[0].data if entries else {}
-    return BridgeAddress(data.get(CONF_URL) or API_URL, data.get(CONF_API_TOKEN, ""))
+    return BridgeAddress(data.get(CONF_URL) or API_URL, data.get(CONF_API_TOKEN, ""),
+                         data.get(CONF_RTSP_PORT, DEFAULT_RTSP_PORT))
 
 
 def stream_url(address: BridgeAddress, name: str) -> str:
@@ -94,8 +96,9 @@ def stream_url(address: BridgeAddress, name: str) -> str:
     from its API token."""
     host = urlsplit(address.url).hostname or "127.0.0.1"
     if host in ("127.0.0.1", "localhost", "::1"):
-        return stream_url_from_name(name)
-    return stream_url_from_name(name, host, rtsp_password(address.token) if address.token else "")
+        return stream_url_from_name(name, port=address.rtsp_port)
+    return stream_url_from_name(name, host, rtsp_password(address.token) if address.token else "",
+                                address.rtsp_port)
 
 
 def validate_bridge_url(value: str) -> str:
@@ -201,11 +204,20 @@ def _camera_health(health) -> CameraHealth | None:
     )
 
 
+def _is_bridge_stream_url(value, stream_name: str) -> bool:
+    """The bridge's loopback URL of the stream, on whichever port it serves."""
+    try:
+        port = urlsplit(value).port if isinstance(value, str) else None
+    except ValueError:
+        return False
+    return bool(port) and value == stream_url_from_name(stream_name, port=port)
+
+
 def parse_camera(data, host: str, stream_name: str) -> SessionStatus:
     """Session of one bridge camera, checked against the stream HA expects."""
     if (not isinstance(data, dict) or data.get("host") != host
             or data.get("stream_name") != stream_name
-            or data.get("rtsp_url") != stream_url_from_name(stream_name)
+            or not _is_bridge_stream_url(data.get("rtsp_url"), stream_name)
             or data.get("state") not in ("supervising", "stopping", "stopped", "failed")
             or ("error" in data and not isinstance(data["error"], str))):
         raise BridgeError("Bridge returned inconsistent camera settings")
@@ -231,6 +243,7 @@ class BridgeStatus(NamedTuple):
     revision: int | None
     # Changes when the bridge loses its data, or is another one; None before 0.24.
     instance_id: str | None = None
+    rtsp_port: int = DEFAULT_RTSP_PORT
 
 
 async def async_get_status(
@@ -243,11 +256,15 @@ async def async_get_status(
             for camera in cameras):
         raise BridgeError("Bridge returned an invalid status")
     version, revision, instance = data.get("version"), data.get("revision"), data.get("instance_id")
+    port = data.get("rtsp_port", DEFAULT_RTSP_PORT)
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise BridgeError("Bridge returned an invalid status")
     return BridgeStatus(
         {camera["host"]: camera for camera in cameras},
         version if isinstance(version, str) else None,
         revision if type(revision) is int else None,
         instance if isinstance(instance, str) and instance else None,
+        port,
     )
 
 

@@ -282,6 +282,41 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
 
+    async def test_the_streams_are_read_on_the_bridges_rtsp_port(self):
+        # A bridge whose RTSP port is not 8554 (--rtsp-listen, #105).
+        self.bridge.rtsp_port = 9554
+        entry = await self.setup_bridge()
+        cam = await self.create_entry()
+        await self.refresh()
+        self.assertEqual(entry.data.get("rtsp_port"), 9554)
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+        entity = camera.get_camera_from_entity_id(self.hass, self.entity_id(cam, "camera"))
+        self.assertEqual(await entity.stream_source(), f"rtsp://127.0.0.1:9554/{STREAM_NAME}")
+        # The bridge restarted on another port: Home Assistant follows it.
+        self.bridge.rtsp_port = 7554
+        for item in self.bridge.cameras.values():
+            item["rtsp_url"] = f"rtsp://127.0.0.1:7554/{item['stream_name']}"
+        await self.refresh()
+        await self.refresh()
+        self.assertEqual(entry.data.get("rtsp_port"), 7554)
+        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+        entity = camera.get_camera_from_entity_id(self.hass, self.entity_id(cam, "camera"))
+        self.assertEqual(await entity.stream_source(), f"rtsp://127.0.0.1:7554/{STREAM_NAME}")
+        # A port no reader could use is an invalid status: the bridge shows unavailable.
+        for invalid in (0, 65536, "8554"):
+            self.bridge.rtsp_port = invalid
+            await self.refresh()
+            self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "bridge_unavailable")
+            self.assertEqual(entry.data.get("rtsp_port"), 7554)
+        # The bounds of a port, then a bridge older than the field, on 8554.
+        for given, stored in ((1, 1), (65535, 65535), (None, 8554)):
+            self.bridge.rtsp_port = given
+            await self.refresh()
+            await self.refresh()
+            self.assertEqual(entry.data.get("rtsp_port"), stored)
+            self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+
     async def test_another_bridge_gets_the_cameras_and_nothing_is_removed(self):
         entry = await self.setup_bridge()
         cam = await self.create_entry()

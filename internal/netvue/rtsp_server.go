@@ -122,6 +122,11 @@ func listenRTSPURL(rtspURL string) (*RTSPServer, string, error) {
 	return server, parsed.Path, nil
 }
 
+// Port is the TCP port the server listens on, also when it was asked for port 0.
+func (server *RTSPServer) Port() int {
+	return server.server.NetListener().Addr().(*net.TCPAddr).Port
+}
+
 func (server *RTSPServer) Close() {
 	server.server.Close()
 }

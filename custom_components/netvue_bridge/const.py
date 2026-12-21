@@ -20,6 +20,8 @@ CONF_BRIDGE_ID = "bridge_id"
 # Bridge entry data: the streams of the cameras as Home Assistant last followed
 # the bridge. One without a subentry since was removed in Home Assistant.
 CONF_FOLLOWED_STREAMS = "followed_streams"
+# The bridge's RTSP port, from its status (--rtsp-listen); absent means 8554.
+CONF_RTSP_PORT = "rtsp_port"
 # Bridge entry data: streams of the cameras removed in Home Assistant that the
 # bridge has not deleted yet; deleted again at each update.
 CONF_DELETED_STREAMS = "deleted_streams"

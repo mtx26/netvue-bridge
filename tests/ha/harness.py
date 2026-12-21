@@ -73,6 +73,9 @@ class FakeBridge:
         self.api_token: str | None = None
         # Fields of GET /status naming the bridge; {} for a bridge older than them.
         self.version = {"version": "dev", "revision": bridge_api.BRIDGE_REVISION}
+        # Status "rtsp_port", where the streams are read (--rtsp-listen); None for a
+        # bridge older than it.
+        self.rtsp_port: int | None = 8554
         self.restart()
         self.port = _free_port(host)
         self._runner: web.AppRunner | None = None
@@ -135,7 +138,8 @@ class FakeBridge:
     async def _status(self, request):
         return self._forced(request) or web.json_response(
             {"cameras": [self.cameras[host] for host in sorted(self.cameras)],
-             "instance_id": self.instance_id, **self.version})
+             "instance_id": self.instance_id, **self.version,
+             **({} if self.rtsp_port is None else {"rtsp_port": self.rtsp_port})})
 
     async def _discovery(self, request):
         return self._forced(request) or web.json_response(
@@ -161,7 +165,7 @@ class FakeBridge:
             return web.json_response(existing)
         if any(camera["stream_name"] == data["stream_name"] for camera in self.cameras.values()):
             return web.json_response({"error": "conflict"}, status=409)
-        camera = {**data, "rtsp_url": f"rtsp://127.0.0.1:8554/{data['stream_name']}",
+        camera = {**data, "rtsp_url": f"rtsp://127.0.0.1:{self.rtsp_port or 8554}/{data['stream_name']}",
                   "state": "supervising", **self._advertised.pop(data["host"], {})}
         if name is not None:
             camera["name"] = name
@@ -197,7 +201,7 @@ class FakeBridge:
     def add(self, host: str, stream_name: str, **fields) -> None:
         """A camera added in the bridge's web page."""
         self.cameras[host] = {"host": host, "stream_name": stream_name, "quality": "hd",
-                              "rtsp_url": f"rtsp://127.0.0.1:8554/{stream_name}",
+                              "rtsp_url": f"rtsp://127.0.0.1:{self.rtsp_port or 8554}/{stream_name}",
                               "state": "supervising", **fields}
 
     async def _get(self, request):

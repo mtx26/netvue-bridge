@@ -283,7 +283,63 @@ func TestParseServeRequiresSourceOnly(t *testing.T) {
 		t.Fatal("serve accepted a single-camera flag")
 	}
 	if _, err := parseCommandFlags("serve", []string{"--source", "192.168.10.10", "--rtsp-address", "127.0.0.1:8554"}); err == nil {
-		t.Fatal("serve accepted an RTSP address that is fixed by the Home Assistant contract")
+		t.Fatal("serve accepted an unknown flag")
+	}
+}
+
+// A container sets its addresses in the environment, which the healthcheck
+// reads too; a flag still wins.
+func TestServeAddressesComeFromTheEnvironment(t *testing.T) {
+	t.Setenv("NETVUE_LISTEN", "0.0.0.0:9765")
+	t.Setenv("NETVUE_RTSP_LISTEN", "127.0.0.1:9554")
+	config, err := parseCommandFlags("serve", []string{"--source", "192.168.10.10"})
+	if err != nil || config.listenAddress != "0.0.0.0:9765" || config.rtspAddress != "127.0.0.1:9554" {
+		t.Fatalf("addresses from the environment = %q %q (%v)", config.listenAddress, config.rtspAddress, err)
+	}
+	config, err = parseCommandFlags("serve", []string{"--source", "192.168.10.10", "--rtsp-listen", "127.0.0.1:7554"})
+	if err != nil || config.rtspAddress != "127.0.0.1:7554" {
+		t.Fatalf("flag over the environment = %q (%v)", config.rtspAddress, err)
+	}
+	for listen, want := range map[string]string{
+		"": "http://127.0.0.1:8765/api/v1/status", "0.0.0.0:9765": "http://127.0.0.1:9765/api/v1/status",
+		"127.0.0.1:8766": "http://127.0.0.1:8766/api/v1/status",
+	} {
+		t.Setenv("NETVUE_LISTEN", listen)
+		if got, err := healthURL(); got != want || err != nil {
+			t.Errorf("healthURL() with NETVUE_LISTEN=%q = %q (%v), want %q", listen, got, err, want)
+		}
+	}
+	t.Setenv("NETVUE_LISTEN", "nonsense")
+	if _, err := healthURL(); err == nil {
+		t.Error("healthURL() accepted an invalid NETVUE_LISTEN")
+	}
+}
+
+// A --listen on another port than the healthcheck's is reported at startup.
+func TestServeWarnsWhenTheHealthcheckMissesTheAPI(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	runManager := func(context.Context, string, string, string) error { return nil }
+	for _, test := range []struct {
+		env, flag string
+		warned    bool
+	}{
+		{"", "", false}, {"0.0.0.0:9765", "", false}, {"", "0.0.0.0:8765", false},
+		{"", "127.0.0.1:9765", true}, {"127.0.0.1:9765", "127.0.0.1:8765", true},
+		{"nonsense", "127.0.0.1:8765", true},
+	} {
+		logs.Reset()
+		t.Setenv("NETVUE_LISTEN", test.env)
+		args := []string{"serve", "--source", "192.0.2.10"}
+		if test.flag != "" {
+			args = append(args, "--listen", test.flag)
+		}
+		code := runCommand(context.Background(), args, nil, nil, runManager)
+		if warned := strings.Contains(logs.String(), "health check"); code != 0 || warned != test.warned {
+			t.Errorf("NETVUE_LISTEN=%q --listen=%q: exit %d, warned %v, want %v", test.env, test.flag, code, warned, test.warned)
+		}
 	}
 }
 
@@ -300,9 +356,7 @@ func TestHealthcheckFollowsTheBridgeStatus(t *testing.T) {
 		w.WriteHeader(status)
 	}))
 	defer server.Close()
-	previous := healthURL
-	healthURL = server.URL + "/api/v1/status"
-	t.Cleanup(func() { healthURL = previous })
+	t.Setenv("NETVUE_LISTEN", strings.TrimPrefix(server.URL, "http://"))
 	unused := func(context.Context, string, string, string) error { t.Fatal("manager started"); return nil }
 
 	if code := runCommand(context.Background(), []string{"healthcheck"}, nil, nil, unused); code != 0 {
@@ -331,9 +385,7 @@ func TestHealthcheckSendsTheAPIToken(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	previous := healthURL
-	healthURL = server.URL + "/api/v1/status"
-	t.Cleanup(func() { healthURL = previous })
+	t.Setenv("NETVUE_LISTEN", strings.TrimPrefix(server.URL, "http://"))
 	if code := runCommand(context.Background(), []string{"healthcheck"}, nil, nil, nil); code != 0 {
 		t.Fatalf("healthcheck with token exit code = %d", code)
 	}

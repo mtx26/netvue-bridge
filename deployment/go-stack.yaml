@@ -20,11 +20,12 @@ services:
       - serve
       - --source
       - ${NETVUE_SOURCE:?set the host LAN IPv4 address}
-      - --listen
-      - 127.0.0.1:8765
     environment:
       # Saved cameras restart with the bridge, before Home Assistant is up.
       NETVUE_CAMERAS_FILE: /data/cameras.json
+      # API and RTSP addresses (docs/bridge.md#options-and-variables), on the loopback by default.
+      NETVUE_LISTEN: ${NETVUE_LISTEN:-127.0.0.1:8765}
+      NETVUE_RTSP_LISTEN: ${NETVUE_RTSP_LISTEN:-127.0.0.1:8554}
       # Time zone of the log timestamps, for example Europe/Brussels; UTC if empty.
       TZ: ${TZ:-}
     volumes:

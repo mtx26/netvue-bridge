@@ -4,9 +4,9 @@
 services:
   netvue-bridge:
     image: ${NETVUE_BRIDGE_IMAGE:-ghcr.io/mtx26/netvue-bridge-go:latest}
-    # Host network: the bridge finds the cameras by LAN broadcast. RTSP on
-    # 127.0.0.1:8554 and its API on 127.0.0.1:8765; off the loopback only with
-    # a token (docs/network-and-security.md).
+    # Host network: the bridge finds the cameras by LAN broadcast. RTSP and
+    # its API stay on the loopback; off it only with a token
+    # (docs/network-and-security.md).
     network_mode: host
     user: "10001:10001"
     read_only: true
@@ -18,6 +18,9 @@ services:
     environment:
       # Saved cameras restart with the bridge.
       NETVUE_CAMERAS_FILE: /data/cameras.json
+      # API and RTSP addresses (docs/bridge.md#options-and-variables), on the loopback by default.
+      NETVUE_LISTEN: ${NETVUE_LISTEN:-127.0.0.1:8765}
+      NETVUE_RTSP_LISTEN: ${NETVUE_RTSP_LISTEN:-127.0.0.1:8554}
       # Time zone of the log timestamps, for example Europe/Brussels; UTC if empty.
       TZ: ${TZ:-}
     volumes:

@@ -13,6 +13,9 @@ _PRIVATE_NETWORKS = tuple(ipaddress.ip_network(item) for item in
                           ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 
 
+# The bridge's port unless its status gives another (--rtsp-listen).
+DEFAULT_RTSP_PORT = 8554
+
 # Readers off the bridge's loopback give this user and a password derived from
 # the bridge's API token (manager.RTSPPassword in Go).
 RTSP_USER = "netvue"
@@ -22,13 +25,14 @@ def rtsp_password(api_token: str) -> str:
     return hmac.new(api_token.encode(), b"netvue-bridge rtsp", hashlib.sha256).hexdigest()[:32]
 
 
-def stream_url_from_name(name: str, host: str = "127.0.0.1", password: str = "") -> str:
+def stream_url_from_name(name: str, host: str = "127.0.0.1", password: str = "",
+                         port: int = DEFAULT_RTSP_PORT) -> str:
     if not _STREAM_NAME.fullmatch(name):
         raise ValueError("Invalid RTSP stream name")
     if ":" in host:
         host = f"[{host}]"
     credentials = f"{RTSP_USER}:{password}@" if password else ""
-    return f"rtsp://{credentials}{host}:8554/{name}"
+    return f"rtsp://{credentials}{host}:{port}/{name}"
 
 
 def stream_name_for_host(host: str) -> str:
@@ -59,7 +63,7 @@ def validate_stream_url(value: str) -> str:
         port = parts.port
     except ValueError as exc:
         raise ValueError("Invalid RTSP URL") from exc
-    if (parts.scheme != "rtsp" or not parts.hostname or port != 8554
+    if (parts.scheme != "rtsp" or not parts.hostname or not port
             or parts.username not in (None, RTSP_USER)
             or not parts.path.startswith("/")
             or not _STREAM_NAME.fullmatch(parts.path[1:])
@@ -80,7 +84,7 @@ async def async_probe_stream(url: str) -> bool:
     writer = None
     try:
         async with asyncio.timeout(4):
-            reader, writer = await asyncio.open_connection(parts.hostname, 8554, limit=16384)
+            reader, writer = await asyncio.open_connection(parts.hostname, parts.port, limit=16384)
             writer.write(f"DESCRIBE {target} RTSP/1.0\r\nCSeq: 1\r\n{authorization}"
                          "Accept: application/sdp\r\n\r\n".encode("ascii"))
             await writer.drain()

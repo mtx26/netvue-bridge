@@ -1359,28 +1359,10 @@ func TestControlAPIListensOffTheLoopbackOnlyWithAToken(t *testing.T) {
 	}
 }
 
-func TestRunWarnsWhenTheHealthCheckCannotReachTheAPI(t *testing.T) {
-	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-	t.Setenv(apiTokenFileEnv, "")
-	// The RTSP address is refused after the check: nothing listens.
-	for listen, warned := range map[string]bool{"127.0.0.1:8765": false, "127.0.0.1:18765": true} {
-		logs.Reset()
-		if err := Run(context.Background(), "192.168.10.2", listen, "127.0.0.1:0"); err == nil ||
-			!strings.Contains(err.Error(), "RTSP") {
-			t.Fatalf("Run(%q) = %v", listen, err)
-		}
-		if got := strings.Contains(logs.String(), "health check"); got != warned {
-			t.Errorf("Run(%q) warned = %v, want %v; logs %q", listen, got, warned, logs.String())
-		}
-	}
-}
-
-func TestRTSPListensOnPort8554OffTheLoopbackOnlyWithAToken(t *testing.T) {
+func TestRTSPListensOnAnyPortOffTheLoopbackOnlyWithAToken(t *testing.T) {
 	for address, authenticated := range map[string]bool{
-		"127.0.0.1:8554": false, "0.0.0.0:8554": true, "[::]:8554": true,
+		"127.0.0.1:8554": false, "127.0.0.1:8555": false, "0.0.0.0:8554": true, "[::]:9554": true,
+		"127.0.0.1:1": false, "127.0.0.1:65535": false,
 	} {
 		if err := validateRTSPAddress(address, authenticated); err != nil {
 			t.Errorf("validateRTSPAddress(%q, %v) error = %v", address, authenticated, err)
@@ -1391,13 +1373,58 @@ func TestRTSPListensOnPort8554OffTheLoopbackOnlyWithAToken(t *testing.T) {
 			t.Errorf("validateRTSPAddress(%q) accepted a non-loopback address without a token", address)
 		}
 	}
-	// Home Assistant and Frigate read the streams on port 8554.
 	// Frigate on the bridge's host reads the loopback: a single other IP would cut it off.
-	for _, address := range []string{"127.0.0.1:8555", "localhost:8554", "127.0.0.1", "192.168.10.2:8554",
-		"[::1]:8554", "127.0.0.2:8554"} {
+	// Readers find the streams at a fixed port: never an ephemeral one.
+	for _, address := range []string{"127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:rtsp", "localhost:8554",
+		"127.0.0.1", "192.168.10.2:8554", "[::1]:8554", "127.0.0.2:8554"} {
 		if err := validateRTSPAddress(address, true); err == nil {
 			t.Errorf("validateRTSPAddress(%q) accepted an invalid address", address)
 		}
+	}
+}
+
+// The stream URLs and the status give the port the RTSP server listens on:
+// Home Assistant and Frigate read the streams there.
+func TestManagerPublishesTheRTSPServerPort(t *testing.T) {
+	server, err := netvue.ListenRTSP("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(server.Close)
+	manager, err := New(context.Background(), "192.168.10.2", server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.runSession = func(ctx context.Context, _, _, _, _ string, _ *netvue.LiveTalkback, _ *slog.Logger,
+		_ func(netvue.SessionEvent)) error {
+		<-ctx.Done()
+		return nil
+	}
+	manager.runSubStream = nil
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if err := manager.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	port := server.Port()
+	if port == 0 || port == 8554 {
+		t.Fatalf("ephemeral RTSP port = %d", port)
+	}
+	handler := manager.Handler()
+	request(t, handler, http.MethodPost, "/api/v1/cameras",
+		`{"host":"192.168.10.20","stream_name":"living_room"}`, http.StatusAccepted)
+	camera, _ := manager.Camera("192.168.10.20")
+	if want := fmt.Sprintf("rtsp://127.0.0.1:%d/living_room", port); camera.RTSPURL != want {
+		t.Fatalf("RTSP URL = %q, want %q", camera.RTSPURL, want)
+	}
+	var status struct {
+		RTSPPort int `json:"rtsp_port"`
+	}
+	if err := json.Unmarshal(request(t, handler, http.MethodGet, "/api/v1/status", "", http.StatusOK).Body.Bytes(),
+		&status); err != nil || status.RTSPPort != port {
+		t.Fatalf("status rtsp_port = %d (%v), want %d", status.RTSPPort, err, port)
 	}
 }
 

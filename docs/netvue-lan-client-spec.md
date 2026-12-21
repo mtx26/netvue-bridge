@@ -437,7 +437,7 @@ its FFmpeg media test was skipped in the environment of that phase.
 | Android ART / SDK | Experimentally run original classes in a controlled Android environment. | Android dependencies, native libraries, resources, CPU architecture and initialization to resolve. No ART test was performed here. |
 | Go `net`, `encoding/binary`, `encoding/json` | UDP/TCP, little-endian framing and commands. | The checks and the delays still have to be implemented explicitly. |
 | `gortsplib/v5`, `mediacommon/v2` | H.264, AAC and RTP/RTSP encapsulation of the bridge. | Do not replace the Netvue protocol. |
-| Bridge RTSP server (gortsplib) | Serves the streams like an IP camera, microphone backchannel included. | TCP only, port 8554; loopback by default, all interfaces only with `NETVUE_API_TOKEN_FILE`, and then with credentials; no publishing accepted. |
+| Bridge RTSP server (gortsplib) | Serves the streams like an IP camera, microphone backchannel included. | TCP only, port 8554 by default (`--rtsp-listen`); loopback by default, all interfaces only with `NETVUE_API_TOKEN_FILE`, and then with credentials; no publishing accepted. |
 | `pion/rtp`, `pion/opus` | RTP and Opus decoding of the microphone received through the backchannel. | Do not validate the AAC format accepted by the camera. |
 | FFmpeg | AAC-LC/ADTS encoding of the microphone; live view of the web interface. | Encoder different from Android's; bounded execution. |
 
