@@ -244,6 +244,43 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual(list(entry.subentries), [cam.id])
         self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
 
+    async def test_a_token_given_to_this_hosts_bridge_is_asked_for_and_kept(self):
+        # The production setup of docs/network-and-security.md, "Token on the
+        # loopback": an entry without URL, then a token on the bridge.
+        entry = await self.setup_bridge()
+        cam = await self.create_entry()
+        flow = self.hass.config_entries.flow
+        self.bridge.api_token = token = "a1b2c3d4e5f60718-token"
+        await self.refresh()
+        await self.refresh()
+        self.assertEqual(len(self._reauth_flows()), 1)
+        self.assertIsNotNone(self._reauth_issue(entry))
+        result = await flow.async_configure(self._reauth_flows()[0]["flow_id"],
+                                            {"api_token": f" {token} "})
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual((result["type"], result["reason"]), ("abort", "reauth_successful"))
+        # Still this host's bridge: no URL is stored, only the token.
+        self.assertEqual(dict(entry.data), {"api_token": token, "bridge_id": "bridge-1",
+                                            "frigate_entry": ""})
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+        self.assertEqual(self._reauth_flows(), [])
+        self.assertIsNone(self._reauth_issue(entry))
+        # RTSP stays without credentials on the loopback, whatever the API token.
+        entity = camera.get_camera_from_entity_id(self.hass, self.entity_id(cam, "camera"))
+        self.assertEqual(await entity.stream_source(), f"rtsp://127.0.0.1:8554/{STREAM_NAME}")
+        # Reconfigure with nothing typed keeps the token, as the bridge is the same;
+        # dropping it would fail the status check with invalid_auth.
+        result = await flow.async_init(
+            DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
+        result = await flow.async_configure(result["flow_id"], {})
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(result["reason"], "reconfigure_successful")
+        self.assertEqual(dict(entry.data), {"api_token": token, "bridge_id": "bridge-1",
+                                            "frigate_entry": ""})
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+
     async def test_another_bridge_gets_the_cameras_and_nothing_is_removed(self):
         entry = await self.setup_bridge()
         cam = await self.create_entry()

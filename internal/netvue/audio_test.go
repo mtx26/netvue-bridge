@@ -468,6 +468,13 @@ func TestPublisherWaitsForSelectedAudioBeforeTheFirstDescription(t *testing.T) {
 	if err := publisher.PushAudio(audioFrame{timestamp: 10, payload: audio[0]}, parameters); err != nil {
 		t.Fatal(err)
 	}
+	// The IDR held for the audio is dropped, not published when the audio
+	// arrives: its P frames are dropped too and the publication starts one GOP
+	// later (roadmap question "Late first IDR on weak Wi-Fi").
+	if _, err := publisher.Push(testPFrame, 20); err != nil || publisher.Generation() != 0 || publisher.PublishedFrames() != 0 {
+		t.Fatalf("P frame of the first GOP: generation=%d published=%d err=%v",
+			publisher.Generation(), publisher.PublishedFrames(), err)
+	}
 	if _, err := publisher.Push(testIDR, 40); err != nil || publisher.audioMedia == nil {
 		t.Fatalf("first description without audio: err=%v", err)
 	}
