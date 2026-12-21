@@ -22,11 +22,11 @@ import (
 // Loopback group of this package's simulated cameras (see netvuetest.AllocHost).
 const managerCameraGroup = 23
 
-func shortTalkTimers(t *testing.T, silence, maxDuration time.Duration) {
+func shortTalkTimers(t *testing.T, silence time.Duration) {
 	t.Helper()
-	oldSilence, oldMax, oldVoice := talkSilence, talkMaxDuration, talkVoiceFrames
-	talkSilence, talkMaxDuration, talkVoiceFrames = silence, maxDuration, 1
-	t.Cleanup(func() { talkSilence, talkMaxDuration, talkVoiceFrames = oldSilence, oldMax, oldVoice })
+	oldSilence, oldVoice := talkSilence, talkVoiceFrames
+	talkSilence, talkVoiceFrames = silence, 1
+	t.Cleanup(func() { talkSilence, talkVoiceFrames = oldSilence, oldVoice })
 }
 
 // fakeTalk records each speech: the packets its conversion read and how it ended.
@@ -40,7 +40,7 @@ type fakeTalk struct {
 
 func newFakeTalk(t *testing.T) (*fakeTalk, *backchannelTalk) {
 	fake := &fakeTalk{ended: make(chan int, 16)}
-	talk := newBackchannelTalk(context.Background(), slog.Default(),
+	talk := newBackchannelTalk(context.Background(), slog.Default(), time.Minute,
 		func(context.Context) (talkSink, error) {
 			fake.mu.Lock()
 			defer fake.mu.Unlock()
@@ -127,7 +127,7 @@ func opusPacket(sequence uint16) *rtp.Packet {
 // Measured through go2rtc: a muted browser microphone keeps sending the same
 // Opus frame 50 times a second, after a few distinct frames at the call start.
 func TestBackchannelTalkIgnoresMutedMicrophone(t *testing.T) {
-	shortTalkTimers(t, 150*time.Millisecond, time.Minute)
+	shortTalkTimers(t, 150*time.Millisecond)
 	talkVoiceFrames = 10
 	fake, talk := newFakeTalk(t)
 	sequence := uint16(0)
@@ -169,7 +169,7 @@ func TestBackchannelTalkIgnoresMutedMicrophone(t *testing.T) {
 // A speech ended by the absence of packets must not lend its voice frames to
 // the next sender: a muted microphone joining later must not open a speech.
 func TestBackchannelTalkCountsVoiceAfresh(t *testing.T) {
-	shortTalkTimers(t, 100*time.Millisecond, time.Minute)
+	shortTalkTimers(t, 100*time.Millisecond)
 	talkVoiceFrames = 10
 	fake, talk := newFakeTalk(t)
 	for sequence := range uint16(15) {
@@ -192,7 +192,7 @@ func TestBackchannelTalkCountsVoiceAfresh(t *testing.T) {
 }
 
 func TestBackchannelTalkOpensOnFirstPacketAndClosesAfterSilence(t *testing.T) {
-	shortTalkTimers(t, 100*time.Millisecond, time.Minute)
+	shortTalkTimers(t, 100*time.Millisecond)
 	fake, talk := newFakeTalk(t)
 	for sequence := range uint16(3) {
 		talk.deliver("speaker", opusPacket(sequence))
@@ -211,7 +211,7 @@ func TestBackchannelTalkOpensOnFirstPacketAndClosesAfterSilence(t *testing.T) {
 }
 
 func TestBackchannelTalkHasOneSpeakerAtATime(t *testing.T) {
-	shortTalkTimers(t, 150*time.Millisecond, time.Minute)
+	shortTalkTimers(t, 150*time.Millisecond)
 	fake, talk := newFakeTalk(t)
 	talk.deliver("first", opusPacket(1))
 	talk.deliver("second", opusPacket(100))
@@ -230,7 +230,7 @@ func TestBackchannelTalkHasOneSpeakerAtATime(t *testing.T) {
 // go2rtc relays every browser of a stream on one RTSP session: their SSRCs
 // must not be mixed into one Opus stream.
 func TestBackchannelTalkSeparatesBrowsersOfOneSession(t *testing.T) {
-	shortTalkTimers(t, 150*time.Millisecond, time.Minute)
+	shortTalkTimers(t, 150*time.Millisecond)
 	fake, talk := newFakeTalk(t)
 	browser := func(ssrc uint32, sequence uint16) *rtp.Packet {
 		packet := opusPacket(sequence)
@@ -255,8 +255,9 @@ func deliverFor(talk *backchannelTalk, speaker string, duration time.Duration, s
 }
 
 func TestBackchannelTalkBoundsContinuousSpeech(t *testing.T) {
-	shortTalkTimers(t, 100*time.Millisecond, 200*time.Millisecond)
+	shortTalkTimers(t, 100*time.Millisecond)
 	fake, talk := newFakeTalk(t)
+	talk.maxDuration = 200 * time.Millisecond
 	var sequence uint16
 	start := time.Now()
 	flowing := make(chan struct{})
@@ -279,7 +280,7 @@ func TestBackchannelTalkBoundsContinuousSpeech(t *testing.T) {
 }
 
 func TestBackchannelTalkFailureWaitsForSilence(t *testing.T) {
-	shortTalkTimers(t, 100*time.Millisecond, time.Minute)
+	shortTalkTimers(t, 100*time.Millisecond)
 	fake, talk := newFakeTalk(t)
 	fake.openErr = netvue.ErrTalkUnavailable
 	var sequence uint16
@@ -297,7 +298,7 @@ func TestBackchannelTalkFailureWaitsForSilence(t *testing.T) {
 }
 
 func TestBackchannelTalkCloseStopsSpeechAndIgnoresPackets(t *testing.T) {
-	shortTalkTimers(t, time.Minute, time.Minute)
+	shortTalkTimers(t, time.Minute)
 	fake, talk := newFakeTalk(t)
 	talk.deliver("speaker", opusPacket(1))
 	talk.close()
@@ -313,7 +314,7 @@ func TestBackchannelTalkCloseStopsSpeechAndIgnoresPackets(t *testing.T) {
 // too, and neither speech disturbs the video session.
 func TestBackchannelTalkbackReachesCameraWithoutCuttingVideo(t *testing.T) {
 	ffmpeg := netvuetest.Executable(t, "NETVUE_TEST_FFMPEG", "ffmpeg")
-	shortTalkTimers(t, 300*time.Millisecond, time.Minute)
+	shortTalkTimers(t, 300*time.Millisecond)
 	opus := syntheticToneOpus(t, ffmpeg)
 	tone, err := netvuetest.ToneADTS(ffmpeg, 8000, 440, 2*time.Second)
 	if err != nil {

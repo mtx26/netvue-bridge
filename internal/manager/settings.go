@@ -3,12 +3,13 @@ package manager
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 )
 
-// timings are the session and health tolerances, read from the environment
-// by New so that a slow network or host can widen them (docs/bridge.md).
-type timings struct {
+// settings are the tolerances and limits of serve, read from the environment
+// by New so that another home can adapt them (docs/bridge.md).
+type settings struct {
 	// videoSilence ends a session without video (netvue.RTSPOutput.VideoSilence).
 	videoSilence time.Duration
 	// retryMaxDelay caps the wait between sessions (netvue.RTSPOutput.RetryMaxDelay).
@@ -19,17 +20,26 @@ type timings struct {
 	failedRetry time.Duration
 	// staleAfter without a frame marks a connected stream degraded.
 	staleAfter time.Duration
+	// talkMax ends a speech through the backchannel.
+	talkMax time.Duration
+	// webSession is how long a web login lasts.
+	webSession time.Duration
+	// webViewers bounds the web live views, each an FFmpeg process.
+	webViewers int
 }
 
-var defaultTimings = timings{
+var defaultSettings = settings{
 	videoSilence:  30 * time.Second,
 	retryMaxDelay: 30 * time.Second,
 	failedRetry:   time.Minute,
 	staleAfter:    10 * time.Second,
+	talkMax:       time.Minute,
+	webSession:    7 * 24 * time.Hour,
+	webViewers:    4,
 }
 
-func readTimings() (timings, error) {
-	result := defaultTimings
+func readSettings() (settings, error) {
+	result := defaultSettings
 	// A camera can send no video for about 9 s after congestion, and AUTO
 	// switches to 1080p after 10 to 11 s: a shorter silence would cut healthy
 	// sessions. The first retry waits 2 s, and frames are sampled every second.
@@ -42,6 +52,8 @@ func readTimings() (timings, error) {
 		{"NETVUE_RETRY_MAX_DELAY", &result.retryMaxDelay, 2 * time.Second, 5 * time.Minute},
 		{"NETVUE_FAILED_RETRY_DELAY", &result.failedRetry, 10 * time.Second, time.Hour},
 		{"NETVUE_STALE_AFTER", &result.staleAfter, 2 * time.Second, 2 * time.Minute},
+		{"NETVUE_TALK_MAX_DURATION", &result.talkMax, 10 * time.Second, 10 * time.Minute},
+		{"NETVUE_WEB_SESSION_TTL", &result.webSession, time.Hour, 90 * 24 * time.Hour},
 	} {
 		text := os.Getenv(setting.env)
 		if text == "" {
@@ -49,14 +61,21 @@ func readTimings() (timings, error) {
 		}
 		value, err := time.ParseDuration(text)
 		if err != nil || value < setting.minimum || value > setting.maximum {
-			return timings{}, fmt.Errorf("%s=%q: want a duration from %v to %v, such as 30s or 2m",
+			return settings{}, fmt.Errorf("%s=%q: want a duration from %v to %v, such as 30s or 2m",
 				setting.env, text, setting.minimum, setting.maximum)
 		}
 		*setting.value = value
 	}
+	if text := os.Getenv("NETVUE_WEB_MAX_VIEWERS"); text != "" {
+		value, err := strconv.Atoi(text)
+		if err != nil || value < 1 || value > 32 {
+			return settings{}, fmt.Errorf("NETVUE_WEB_MAX_VIEWERS=%q: want a number from 1 to 32", text)
+		}
+		result.webViewers = value
+	}
 	// A stream must turn degraded before its session ends for lack of video.
 	if result.staleAfter >= result.videoSilence {
-		return timings{}, fmt.Errorf("NETVUE_STALE_AFTER (%v) must be shorter than NETVUE_VIDEO_SILENCE_TIMEOUT (%v)",
+		return settings{}, fmt.Errorf("NETVUE_STALE_AFTER (%v) must be shorter than NETVUE_VIDEO_SILENCE_TIMEOUT (%v)",
 			result.staleAfter, result.videoSilence)
 	}
 	return result, nil

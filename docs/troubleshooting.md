@@ -79,7 +79,7 @@ answer. An API outage does not hide an RTSP stream that is still active.
 
 - **404 on `/`**: the bridge has no `NETVUE_CAMERAS_FILE` (set by the stack
   and the Compose example); without a kept camera list, there is no web page.
-- **401**: session expired (seven days) or closed (bridge restart, password
+- **401**: session expired (seven days by default, `NETVUE_WEB_SESSION_TTL`) or closed (bridge restart, password
   changed from another session); log in again.
 - **503 on a live view**: four live views are already open (close one),
   FFmpeg is not found in the image, or the bridge is stopping.

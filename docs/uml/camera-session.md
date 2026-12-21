@@ -139,7 +139,7 @@ sequenceDiagram
         loop each AAC-LC frame from FFmpeg
             Talk->>Cam: WriteADTS: media type 201
         end
-        Talk->>Cam: Close after 1 s of silence or 60 s:<br/>audio direction Q=5 V=1 P=[1]
+        Talk->>Cam: Close after 1 s of silence or 60 s (default):<br/>audio direction Q=5 V=1 P=[1]
         Note over Cam,Talk: written on the session connection<br/>(sessionWriter), never a second one
     end
 ```

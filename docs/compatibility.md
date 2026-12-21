@@ -68,7 +68,7 @@ other references lead to the software's documentation.
 | Software | HD | SD | Audio | Microphone | Recording | Playback | Recovery | Simultaneous | Limits |
 |---|---|---|---|---|---|---|---|---|---|
 | Bridge RTSP server | real [rm] | real [rm] | real [rm] | real [rm] | — | — | isolated [R] | real [rm] | Recovery in 3 s after an isolated outage, 27 to 29 s when outages follow each other within 5 min [R], rule changed since ([#60](https://github.com/mtx26/netvue-bridge/issues/60)); one camera session per stream, whatever the number of players [A] |
-| Bridge web interface (live MP4) | partial [77] | partial [77] | not tested | — | — | — | not tested | isolated [A] | Live view used by the owner on the real cameras on 2026-12-15 [rm] (browser and stream not recorded); in an isolated test, MP4 received but image not decoded (Chromium without H.264) [77]; 4 live views at most |
+| Bridge web interface (live MP4) | partial [77] | partial [77] | not tested | — | — | — | not tested | isolated [A] | Live view used by the owner on the real cameras on 2026-12-15 [rm] (browser and stream not recorded); in an isolated test, MP4 received but image not decoded (Chromium without H.264) [77]; 4 live views at most by default (`NETVUE_WEB_MAX_VIEWERS`) |
 
 Access and permissions, without a media column:
 

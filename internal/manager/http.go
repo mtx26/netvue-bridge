@@ -27,7 +27,7 @@ var Version = "dev"
 
 // revision rises with every change to the bridge's code (checked by CI): Home
 // Assistant flags a bridge older than the revision it was written with.
-const revision = 15
+const revision = 16
 
 type statusResponse struct {
 	Version  string `json:"version"`
@@ -327,6 +327,9 @@ func run(ctx context.Context, source, listenAddress, rtspAddress, apiToken strin
 	var auth *webAuth
 	if err == nil {
 		auth, err = newWebAuth(adminFile, apiToken)
+	}
+	if err == nil {
+		auth.sessionLifetime = manager.settings.webSession
 	}
 	if err == nil {
 		err = manager.restoreCameras()

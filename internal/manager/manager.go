@@ -267,7 +267,7 @@ func (manager *Manager) observeSession(session *cameraSession, done chan struct{
 		return
 	}
 	if health.downSince.IsZero() && !health.lastFrame.IsZero() &&
-		event.FrameAt.Sub(health.lastFrame) >= manager.timings.staleAfter {
+		event.FrameAt.Sub(health.lastFrame) >= manager.settings.staleAfter {
 		health.downSince = health.lastFrame
 	}
 	if !health.downSince.IsZero() {
@@ -320,7 +320,7 @@ type Manager struct {
 	camerasFile  string
 	// rtspPort is where readers find the streams on the loopback.
 	rtspPort int
-	timings  timings
+	settings settings
 	// instanceID identifies the bridge (loadInstanceID); random without a
 	// cameras file, as the cameras are then forgotten at each restart.
 	instanceID    string
@@ -333,18 +333,19 @@ type Manager struct {
 
 // New serves the camera streams on rtsp, the bridge's RTSP server.
 func New(ctx context.Context, source string, rtsp *netvue.RTSPServer) (*Manager, error) {
-	timings, err := readTimings()
+	settings, err := readSettings()
 	if err != nil {
 		return nil, err
 	}
 	manager, err := newManager(ctx, source)
 	if err == nil {
-		manager.rtspPort, manager.timings = rtsp.Port(), timings
+		manager.rtspPort, manager.settings = rtsp.Port(), settings
+		manager.liveViewers = make(chan struct{}, settings.webViewers)
 		output := func(log *slog.Logger, rtspURL string) netvue.RTSPOutput {
 			path := "/" + strings.TrimPrefix(rtspURL, manager.streamURL(""))
 			return netvue.RTSPOutput{
 				Server: rtsp, Path: path, Log: log.With("stream", path),
-				VideoSilence: timings.videoSilence, RetryMaxDelay: timings.retryMaxDelay,
+				VideoSilence: settings.videoSilence, RetryMaxDelay: settings.retryMaxDelay,
 			}
 		}
 		manager.runSession = func(
@@ -385,7 +386,7 @@ func (manager *Manager) newBackchannelTalk(
 ) *backchannelTalk {
 	// Speeches are sequential: each one sets the encoder before converting.
 	var ffmpeg string
-	return newBackchannelTalk(ctx, log,
+	return newBackchannelTalk(ctx, log, manager.settings.talkMax,
 		func(ctx context.Context) (talkSink, error) {
 			path, err := manager.ffmpeg()
 			if err != nil {
@@ -415,7 +416,7 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 	managerCtx, cancel := context.WithCancel(ctx)
 	manager := &Manager{
 		rtspPort:      defaultRTSPPort,
-		timings:       defaultTimings,
+		settings:      defaultSettings,
 		ctx:           managerCtx,
 		cancel:        cancel,
 		source:        source,
@@ -423,7 +424,7 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 		discovered:    make(map[string]netvue.DiscoveryResult),
 		cameras:       make(map[string]*cameraSession),
 		closeComplete: make(chan struct{}),
-		liveViewers:   make(chan struct{}, maxLiveViewers),
+		liveViewers:   make(chan struct{}, defaultSettings.webViewers),
 		instanceID:    randomHex(16),
 	}
 	return manager, nil
@@ -492,7 +493,7 @@ func (manager *Manager) addCamera(request addCameraRequest) (Camera, bool, error
 		if request.Name != nil {
 			existing.setName(*request.Name)
 		}
-		return existing.snapshot(time.Now(), manager.timings.staleAfter), false, nil
+		return existing.snapshot(time.Now(), manager.settings.staleAfter), false, nil
 	}
 	for _, existing := range manager.cameras {
 		if existing.StreamName == streamName {
@@ -514,7 +515,7 @@ func (manager *Manager) addCamera(request addCameraRequest) (Camera, bool, error
 	}
 	manager.cameras[host] = session
 	manager.startLocked(session)
-	return session.snapshot(time.Now(), manager.timings.staleAfter), true, nil
+	return session.snapshot(time.Now(), manager.settings.staleAfter), true, nil
 }
 
 // UpdateCamera changes a camera in place: its stream stays. A new address or
@@ -568,7 +569,7 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 		session.setName(*request.Name)
 	}
 	if newHost == host && quality == session.Quality {
-		camera := session.snapshot(time.Now(), manager.timings.staleAfter)
+		camera := session.snapshot(time.Now(), manager.settings.staleAfter)
 		manager.mu.Unlock()
 		return camera, manager.saveCameras()
 	}
@@ -608,7 +609,7 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 		session.State, session.Error = stateSupervising, ""
 		manager.startLocked(session)
 	}
-	camera := session.snapshot(time.Now(), manager.timings.staleAfter)
+	camera := session.snapshot(time.Now(), manager.settings.staleAfter)
 	manager.mu.Unlock()
 	err = errors.Join(err, manager.saveCameras()) // the name, applied even on a conflict
 	if err != nil {
@@ -648,7 +649,7 @@ func (manager *Manager) StartCamera(ctx context.Context, host string) (Camera, b
 	}
 	switch session.State {
 	case stateSupervising:
-		return session.snapshot(time.Now(), manager.timings.staleAfter), false, nil
+		return session.snapshot(time.Now(), manager.settings.staleAfter), false, nil
 	case stateStopping:
 		return Camera{}, false, ErrCameraConflict
 	default:
@@ -658,7 +659,7 @@ func (manager *Manager) StartCamera(ctx context.Context, host string) (Camera, b
 		session.State = stateSupervising
 		session.Error = ""
 		manager.startLocked(session)
-		return session.snapshot(time.Now(), manager.timings.staleAfter), true, nil
+		return session.snapshot(time.Now(), manager.settings.staleAfter), true, nil
 	}
 }
 
@@ -835,14 +836,14 @@ func (manager *Manager) Camera(host string) (Camera, bool) {
 	if session == nil {
 		return Camera{}, false
 	}
-	return session.snapshot(time.Now(), manager.timings.staleAfter), true
+	return session.snapshot(time.Now(), manager.settings.staleAfter), true
 }
 
 func (manager *Manager) Cameras() []Camera {
 	manager.mu.RLock()
 	cameras := make([]Camera, 0, len(manager.cameras))
 	for _, session := range manager.cameras {
-		cameras = append(cameras, session.snapshot(time.Now(), manager.timings.staleAfter))
+		cameras = append(cameras, session.snapshot(time.Now(), manager.settings.staleAfter))
 	}
 	manager.mu.RUnlock()
 	sort.Slice(cameras, func(i, j int) bool {
@@ -921,9 +922,9 @@ func (manager *Manager) stopSession(ctx context.Context, host string, remove boo
 	session.Error = ""
 	if remove {
 		delete(manager.cameras, host)
-		return session.snapshot(time.Now(), manager.timings.staleAfter), true, nil
+		return session.snapshot(time.Now(), manager.settings.staleAfter), true, nil
 	}
-	return session.snapshot(time.Now(), manager.timings.staleAfter), false, nil
+	return session.snapshot(time.Now(), manager.settings.staleAfter), false, nil
 }
 
 // startable refuses the settings of a camera kept unrestored (see keepUnrestored)
@@ -1055,11 +1056,11 @@ func (manager *Manager) run(ctx context.Context, session *cameraSession, done ch
 			}
 			diagnostic := netvue.SessionDiagnostic(err)
 			observe(netvue.SessionEvent{Error: diagnostic})
-			log.Error("Camera sub-stream stopped; it will retry", "error", diagnostic, "delay", manager.timings.failedRetry)
+			log.Error("Camera sub-stream stopped; it will retry", "error", diagnostic, "delay", manager.settings.failedRetry)
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(manager.timings.failedRetry):
+			case <-time.After(manager.settings.failedRetry):
 			}
 		}
 	}()
@@ -1083,7 +1084,7 @@ func (manager *Manager) run(ctx context.Context, session *cameraSession, done ch
 		case err != nil:
 			session.State = stateFailed
 			session.Error = diagnostic
-			time.AfterFunc(manager.timings.failedRetry, func() { manager.retryFailed(session, done) })
+			time.AfterFunc(manager.settings.failedRetry, func() { manager.retryFailed(session, done) })
 			health := session.health
 			health.state = "unavailable"
 			health.lastError = diagnostic

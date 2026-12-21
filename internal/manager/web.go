@@ -26,7 +26,6 @@ import (
 // next to the saved cameras, and sessions in memory (a restart logs out).
 const (
 	sessionCookie     = "netvue_session"
-	sessionLifetime   = 7 * 24 * time.Hour
 	maxSessions       = 16
 	passwordMinLength = 8
 	// OWASP's figure for PBKDF2-HMAC-SHA256.
@@ -48,13 +47,17 @@ type webAuth struct {
 	mu       sync.Mutex
 	admin    *adminPassword
 	sessions map[string]time.Time // token → expiry
+	// sessionLifetime is how long a login lasts (NETVUE_WEB_SESSION_TTL).
+	sessionLifetime time.Duration
 	// One password check at a time (others get 429): with PBKDF2's cost, a
 	// few guesses a second.
 	checking sync.Mutex
 }
 
 func newWebAuth(file, apiToken string) (*webAuth, error) {
-	auth := &webAuth{file: file, apiToken: apiToken, sessions: map[string]time.Time{}}
+	auth := &webAuth{
+		file: file, apiToken: apiToken, sessions: map[string]time.Time{}, sessionLifetime: defaultSettings.webSession,
+	}
 	if file == "" {
 		return auth, nil
 	}
@@ -293,8 +296,8 @@ func (auth *webAuth) startSessionLocked(w http.ResponseWriter, r *http.Request) 
 		delete(auth.sessions, oldest)
 	}
 	token := randomHex(32)
-	auth.sessions[token] = time.Now().Add(sessionLifetime)
-	http.SetCookie(w, auth.cookie(r, token, int(sessionLifetime/time.Second)))
+	auth.sessions[token] = time.Now().Add(auth.sessionLifetime)
+	http.SetCookie(w, auth.cookie(r, token, int(auth.sessionLifetime/time.Second)))
 }
 
 func (auth *webAuth) cookie(r *http.Request, value string, maxAge int) *http.Cookie {
@@ -376,9 +379,6 @@ func randomHex(size int) string {
 	_, _ = rand.Read(value)
 	return hex.EncodeToString(value)
 }
-
-// maxLiveViewers bounds the FFmpeg processes of the web live views.
-const maxLiveViewers = 4
 
 // handleLive streams a camera's RTSP stream (?quality=sd: its sub-stream) as
 // fragmented MP4, which a browser's <video> plays. FFmpeg copies the H.264 and

@@ -164,11 +164,11 @@ go2rtc. go2rtc relays the microphone to the bridge's RTSP backchannel.
 |---|---:|
 | Speech opening | 200 ms of voice (10 distinct 20 ms frames) |
 | Closing after silence | 1 s without a distinct voice frame |
-| Maximum continuous speech | 60 s |
+| Maximum continuous speech | 60 s (`NETVUE_TALK_MAX_DURATION`) |
 | Simultaneous speakers per camera | 1 |
 
 A microphone muted in the browser repeats the same silence frame: it counts
-as silence. After the 60 s limit or an error, the speaker stays muted until a
+as silence. After that limit or an error, the speaker stays muted until a
 1 s pause. No speech error cuts the video.
 
 The WebRTC retries of the in-house card disappeared with it in 0.5.0

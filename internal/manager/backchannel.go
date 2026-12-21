@@ -30,21 +30,22 @@ const talkPacketQueue = 32
 var (
 	talkSilence      = time.Second
 	talkVoiceFrames  = 10 // 200 ms of 20 ms frames
-	talkMaxDuration  = time.Minute
 	talkOpenTimeout  = 5 * time.Second
 	talkCloseTimeout = 5 * time.Second
 )
 
 type backchannelTalk struct {
-	ctx     context.Context
-	cancel  context.CancelFunc
-	log     *slog.Logger
-	open    func(context.Context) (talkSink, error)
-	convert func(context.Context, rtpAudioReader, talkSink) error
-	mu      sync.Mutex
-	closed  bool
-	speaker any
-	packets chan *rtp.Packet
+	ctx    context.Context
+	cancel context.CancelFunc
+	log    *slog.Logger
+	// maxDuration ends a speech; the speaker keeps the floor until it pauses.
+	maxDuration time.Duration
+	open        func(context.Context) (talkSink, error)
+	convert     func(context.Context, rtpAudioReader, talkSink) error
+	mu          sync.Mutex
+	closed      bool
+	speaker     any
+	packets     chan *rtp.Packet
 	// Last frame received and the number of distinct frames in a row, counted
 	// afresh after each speech.
 	// shortcut: shared by every sender; two browsers sending at once look like voice
@@ -57,11 +58,12 @@ type backchannelTalk struct {
 func newBackchannelTalk(
 	parent context.Context,
 	log *slog.Logger,
+	maxDuration time.Duration,
 	open func(context.Context) (talkSink, error),
 	convert func(context.Context, rtpAudioReader, talkSink) error,
 ) *backchannelTalk {
 	ctx, cancel := context.WithCancel(parent)
-	return &backchannelTalk{ctx: ctx, cancel: cancel, log: log, open: open, convert: convert}
+	return &backchannelTalk{ctx: ctx, cancel: cancel, log: log, maxDuration: maxDuration, open: open, convert: convert}
 }
 
 type talker struct {
@@ -111,7 +113,7 @@ func (t *backchannelTalk) close() {
 
 func (t *backchannelTalk) run(packets <-chan *rtp.Packet) {
 	defer t.workers.Done()
-	source := &backchannelSource{packets: packets, deadline: time.Now().Add(talkMaxDuration)}
+	source := &backchannelSource{packets: packets, deadline: time.Now().Add(t.maxDuration)}
 	if err := t.speak(source); err != nil && t.ctx.Err() == nil {
 		t.log.Warn("Netvue backchannel talkback ended", "error", err)
 	}
