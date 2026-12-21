@@ -6,7 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
-	_ "embed"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -32,8 +32,11 @@ const (
 	passwordIterations = 600_000
 )
 
-//go:embed web/index.html
-var webPage []byte
+// The page, its style and its script: separate files, so that the CSP needs
+// no 'unsafe-inline'.
+//
+//go:embed web/index.html web/app.css web/app.js
+var webFiles embed.FS
 
 type adminPassword struct {
 	Salt       string `json:"salt"`
@@ -93,13 +96,20 @@ func (auth *webAuth) Handler(api http.Handler) http.Handler {
 	if auth.file == "" {
 		return handler
 	}
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy",
-			"default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'")
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write(webPage)
-	})
+	for path, file := range map[string]struct{ name, kind string }{
+		"/{$}":        {"index.html", "text/html"},
+		"/ui/app.css": {"app.css", "text/css"},
+		"/ui/app.js":  {"app.js", "text/javascript"},
+	} {
+		content, _ := webFiles.ReadFile("web/" + file.name)
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", file.kind+"; charset=utf-8")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Cache-Control", "no-store")
+			_, _ = w.Write(content)
+		})
+	}
 	mux.HandleFunc("GET /ui/session", auth.handleSession)
 	mux.HandleFunc("POST /ui/setup", auth.handleSetup)
 	mux.HandleFunc("POST /ui/login", auth.handleLogin)

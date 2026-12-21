@@ -4,519 +4,146 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Netvue Bridge</title>
-<style>
-  :root {
-    color-scheme: light dark;
-    --bg: #f6f7f9; --card: #fff; --line: #d8dde3; --text: #1c2128; --muted: #65707c;
-    --accent: #1f6feb; --ok: #1a7f37; --warn: #9a5b00; --bad: #cf222e; --field: #fff;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #0f1216; --card: #171b21; --line: #2b323b; --text: #e6e9ed; --muted: #8b949e;
-      --accent: #388bfd; --ok: #3fb950; --warn: #d29922; --bad: #f85149; --field: #0f1216; }
-  }
-  * { box-sizing: border-box; }
-  body { font: 15px/1.45 system-ui, sans-serif; margin: 0; background: var(--bg); color: var(--text); }
-  .page { max-width: 72rem; margin: 0 auto; padding: 1rem; }
-  header { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; margin-bottom: 1rem; }
-  h1 { font-size: 1.25rem; margin: 0; }
-  h2 { font-size: 1.1rem; margin: 0; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: .75rem; padding: 1rem; min-width: 0; }
-  form.card { max-width: 32rem; margin: 0 auto 1rem; }
-  label { display: block; margin: .75rem 0 .25rem; font-weight: 500; }
-  input, select { font: inherit; padding: .55rem; width: 100%; border: 1px solid var(--line); border-radius: .45rem; background: var(--field); color: inherit; }
-  button, .button { font: inherit; padding: .45rem .85rem; border-radius: .45rem; border: 1px solid var(--line); background: transparent;
-    color: inherit; cursor: pointer; text-decoration: none; display: inline-block; white-space: nowrap; }
-  button:hover, .button:hover { border-color: var(--muted); }
-  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
-  button.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, transparent); }
-  button.small { padding: .25rem .6rem; font-size: .9em; }
-  .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-  .spread { justify-content: space-between; }
-  .muted { color: var(--muted); font-size: .9em; }
-  .error { color: var(--bad); min-height: 1.2em; margin: .5rem 0; }
-  .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); }
-  .camera { display: flex; flex-direction: column; gap: .6rem; }
-  .camera-name { font-weight: 600; font-size: 1.05rem; overflow-wrap: anywhere; }
-  .dot { width: .7rem; height: .7rem; border-radius: 50%; flex: none; background: var(--muted); }
-  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
-  .problem { border-left: 3px solid var(--warn); padding: .3rem .6rem; font-size: .9em; overflow-wrap: anywhere;
-    background: color-mix(in srgb, var(--warn) 10%, transparent); border-radius: 0 .35rem .35rem 0; }
-  .problem.bad { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
-  .tag { font-size: .8em; padding: .1rem .45rem; border-radius: 1rem; border: 1px solid var(--line); color: var(--muted); }
-  .tag.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
-  .tag.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
-  video { width: 100%; border-radius: .5rem; background: #000; display: block; }
-  details summary { cursor: pointer; color: var(--muted); font-size: .9em; }
-  .url { display: flex; gap: .5rem; align-items: center; margin-top: .4rem; }
-  .url code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .85em; }
-  footer { margin-top: 2rem; display: flex; flex-wrap: wrap; gap: 1rem; justify-content: center; }
-  footer a { color: var(--muted); }
-  .langs { display: flex; gap: .15rem; align-items: center; color: var(--muted); }
-  .langs button { border: 0; padding: .2rem .3rem; color: var(--muted); font-size: .9em; }
-  .langs button[aria-pressed="true"] { color: var(--text); font-weight: 600; text-decoration: underline; text-underline-offset: .3em; }
-  .pw { position: relative; }
-  .pw input { padding-right: 2.6rem; }
-  .eye { position: absolute; right: .2rem; top: 50%; transform: translateY(-50%); border: 0; padding: .35rem; line-height: 0; color: var(--muted); }
-  .eye[aria-pressed="false"] .slash { display: none; }
-  [hidden] { display: none !important; }
-</style>
+<link rel="stylesheet" href="/ui/app.css">
+<script src="/ui/app.js" defer></script>
 </head>
 <body>
-<div class="page">
-<header>
-  <h1>Netvue Bridge <span class="muted" id="version"></span></h1>
-  <div class="row">
-    <span class="langs"><button type="button" data-lang="fr" lang="fr">FR</button>|<button type="button" data-lang="en" lang="en">EN</button></span>
-    <span class="row" id="toolbar" hidden>
-      <button id="show-password" class="small" data-t="password"></button>
-      <button id="logout" class="small" data-t="logout"></button>
-    </span>
-  </div>
+<header class="bar">
+  <span class="logo"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M16 10l6-3v10l-6-3z"/></svg>Netvue Bridge</span>
+  <span class="langs"><button type="button" data-lang="fr" lang="fr">FR</button><button type="button" data-lang="en" lang="en">EN</button></span>
+  <button type="button" id="open-account" class="quiet" data-t="account" hidden></button>
 </header>
 
-<form class="card" id="setup" hidden>
-  <h2 data-t="setupTitle"></h2>
-  <p class="muted" data-t="setupHelp"></p>
-  <label for="setup-password" data-t="newPassword"></label>
-  <input id="setup-password" type="password" autocomplete="new-password" minlength="8" required>
-  <label for="setup-confirm" data-t="confirmPassword"></label>
-  <input id="setup-confirm" type="password" autocomplete="new-password" minlength="8" required>
-  <div id="setup-token-field" hidden>
-    <label for="setup-token" data-t="apiToken"></label>
-    <input id="setup-token" type="password" autocomplete="off">
-    <p class="muted" data-t="apiTokenHelp"></p>
-  </div>
-  <p class="error" id="setup-error"></p>
-  <button class="primary" data-t="create"></button>
-</form>
-
-<form class="card" id="login" hidden>
-  <label for="login-password" data-t="password"></label>
-  <input id="login-password" type="password" autocomplete="current-password" required>
-  <p class="error" id="login-error"></p>
-  <button class="primary" data-t="login"></button>
-</form>
-
-<form class="card" id="password" hidden>
-  <h2 data-t="password"></h2>
-  <label for="current-password" data-t="currentPassword"></label>
-  <input id="current-password" type="password" autocomplete="current-password" required>
-  <label for="changed-password" data-t="newPassword"></label>
-  <input id="changed-password" type="password" autocomplete="new-password" minlength="8" required>
-  <p class="error" id="password-error"></p>
-  <div class="row"><button class="primary" data-t="save"></button><button type="button" id="hide-password" data-t="cancel"></button></div>
-</form>
-
-<main id="app" hidden>
-  <div class="row spread" style="margin-bottom:1rem">
-    <h2 data-t="cameras"></h2>
-    <button class="primary" type="button" id="open-add" data-t="openAdd"></button>
-  </div>
-
-  <form class="card" id="add" hidden>
-    <h2 id="add-title"></h2>
-    <label for="add-host" data-t="host"></label>
-    <div class="row" style="flex-wrap:nowrap">
-      <input id="add-host" list="found" inputmode="decimal" placeholder="192.168.1.20" required>
-      <button type="button" id="discover" data-t="discover"></button>
+<main>
+  <form class="panel narrow" id="setup" hidden>
+    <h1 data-t="setupTitle"></h1>
+    <p class="lead" data-t="setupHelp"></p>
+    <h2 class="step"><b>1</b><span data-t="setupStep1"></span></h2>
+    <label for="setup-password" data-t="pagePassword"></label>
+    <input id="setup-password" type="password" autocomplete="new-password" minlength="8" required>
+    <label for="setup-confirm" data-t="confirmPassword"></label>
+    <input id="setup-confirm" type="password" autocomplete="new-password" minlength="8" required>
+    <p class="hint" data-t="passwordHint"></p>
+    <div id="setup-token-field" hidden>
+      <h2 class="step"><b>2</b><span data-t="setupStep2"></span></h2>
+      <label for="setup-token" data-t="apiToken"></label>
+      <input id="setup-token" type="password" autocomplete="off">
+      <p class="hint" data-t="apiTokenHelp"></p>
+      <details><summary data-t="whereToken"></summary><p class="hint" data-t="whereTokenHelp"></p></details>
     </div>
-    <span class="muted" id="discover-status"></span>
-    <datalist id="found"></datalist>
-    <label for="add-label" data-t="displayName"></label>
-    <input id="add-label" maxlength="64">
-    <label for="add-quality" data-t="quality"></label>
-    <select id="add-quality"><option value="hd">HD (1080p + SD)</option><option value="sd" data-t="sdOnly"></option></select>
-    <details id="add-advanced" style="margin-top:.75rem">
-      <summary data-t="advanced"></summary>
-      <label for="add-name" data-t="streamName"></label>
-      <input id="add-name" pattern="[A-Za-z0-9_\-]{1,64}" required>
-      <p class="muted" data-t="streamHelp"></p>
-    </details>
-    <p class="error" id="add-error"></p>
-    <div class="row"><button class="primary" id="add-submit"></button><button type="button" id="add-cancel" data-t="cancel"></button></div>
+    <p class="error" id="setup-error" role="alert"></p>
+    <button class="primary wide" data-t="createAccount"></button>
   </form>
 
-  <div class="grid" id="cameras"></div>
-  <p class="muted" id="empty" data-t="empty" hidden></p>
-  <p class="muted" id="rtsp-help" data-t="rtspHelp" hidden></p>
-  <!-- The live view is moved into the card of the camera it shows. -->
-  <div id="live" hidden>
-    <video id="live-video" controls autoplay muted playsinline></video>
-    <div class="row spread" style="margin-top:.4rem"><span class="muted" id="live-status"></span><button type="button" class="small" id="live-close" data-t="close"></button></div>
-  </div>
+  <form class="panel narrow" id="login" hidden>
+    <h1 data-t="loginTitle"></h1>
+    <p class="lead" data-t="loginHelp"></p>
+    <label for="login-password" data-t="pagePassword"></label>
+    <input id="login-password" type="password" autocomplete="current-password" required>
+    <p class="error" id="login-error" role="alert"></p>
+    <button class="primary wide" data-t="login"></button>
+    <details><summary data-t="forgotten"></summary><p class="hint" data-t="forgottenHelp"></p></details>
+  </form>
+
+  <section id="app" hidden>
+    <div class="head">
+      <h1 data-t="cameras"></h1>
+      <span class="hint" id="summary"></span>
+      <button class="primary" type="button" id="open-add" data-t="openAdd"></button>
+    </div>
+    <div class="grid" id="cameras"></div>
+    <div class="empty" id="empty" hidden>
+      <svg width="120" height="88" viewBox="0 0 96 72" aria-hidden="true"><rect x="6" y="14" width="58" height="44" rx="10" class="s1"/><circle cx="35" cy="36" r="13" class="s2"/><circle cx="35" cy="36" r="6" class="s3"/><path d="M64 28l24-12v40L64 44z" class="s3"/></svg>
+      <h2 data-t="emptyTitle"></h2>
+      <p data-t="emptyHelp"></p>
+      <button class="primary" type="button" id="empty-add" data-t="openAdd"></button>
+    </div>
+  </section>
 </main>
 
 <footer>
   <a href="https://my.home-assistant.io/redirect/config_flow_start/?domain=netvue_bridge" target="_blank" rel="noopener" data-t="addToHA"></a>
   <a href="https://github.com/mtx26/netvue-bridge#readme" target="_blank" rel="noopener" data-t="docs"></a>
+  <span id="version"></span>
 </footer>
+
+<!-- One menu, moved to the card whose ⋯ button opened it. -->
+<div class="menu" id="menu" role="menu" hidden>
+  <button type="button" role="menuitem" id="menu-restart" data-t="restart"></button>
+  <button type="button" role="menuitem" id="menu-edit" data-t="edit"></button>
+  <button type="button" role="menuitem" id="menu-urls" data-t="urls"></button>
+  <button type="button" role="menuitem" id="menu-remove" class="danger" data-t="remove"></button>
 </div>
 
-<script>
-"use strict";
-const texts = {
-  fr: {
-    setupTitle: "Créer le compte administrateur", setupHelp: "Un seul compte protège l'interface. Choisissez un mot de passe d'au moins 8 caractères.",
-    newPassword: "Nouveau mot de passe", confirmPassword: "Confirmer le mot de passe", currentPassword: "Mot de passe actuel",
-    apiToken: "Jeton d'API du pont", apiTokenHelp: "Contenu du fichier NETVUE_API_TOKEN_FILE : il prouve l'accès au pont.",
-    create: "Créer", password: "Mot de passe", login: "Se connecter", logout: "Se déconnecter", save: "Enregistrer", cancel: "Annuler",
-    cameras: "Caméras", openAdd: "+ Ajouter une caméra",
-    addTitle: "Ajouter une caméra", discover: "Rechercher", host: "Adresse IPv4 de la caméra", streamName: "Nom du flux",
-    streamHelp: "Fin de l'adresse RTSP, rempli automatiquement. Il ne change plus une fois la caméra ajoutée.", advanced: "Avancé",
-    quality: "Qualité", sdOnly: "SD seul (360p, liaison faible)", add: "Ajouter", empty: "Aucune caméra : ajoutez-en une avec le bouton ci-dessus.",
-    searching: "Recherche…", found: n => n + " caméra(s) trouvée(s) : choisissez-la dans le champ", mismatch: "Les mots de passe diffèrent.",
-    restart: "Relancer", remove: "Supprimer", confirmRemove: name => "Supprimer la caméra « " + name + " » du pont ?", copy: "Copier", copied: "Copié",
-    status: { ok: "En ligne", warn: "Instable", bad: "Hors ligne", stopped: "Arrêtée", stopping: "Arrêt…" },
-    health: { connected: "connectée", reconnecting: "reconnexion en cours", degraded: "flux ralenti ou interrompu", unavailable: "injoignable", recovered: "rétablie" },
-    fps: "i/s", subLost: "Sous-flux SD indisponible : le direct HD et son URL restent utilisables.",
-    urls: "Adresses du flux (RTSP)", rtspHelp: "Les adresses RTSP contiennent l'identifiant des lecteurs sur une autre machine : gardez-les privées.",
-    failed: "La requête a échoué",
-    conflict: "Caméra ou nom de flux déjà présent.", wrongPassword: "Mot de passe incorrect.", wrongToken: "Jeton d'API incorrect.",
-    live: "Direct", close: "Fermer le direct", edit: "Modifier", editTitle: "Modifier la caméra", liveLost: "Flux interrompu, nouvelle tentative…",
-    displayName: "Nom (facultatif, repris dans Home Assistant)",
-    addToHA: "Ajouter à Home Assistant", docs: "Documentation", showPassword: "Afficher le mot de passe",
-  },
-  en: {
-    setupTitle: "Create the administrator account", setupHelp: "A single account protects the interface. Choose a password of at least 8 characters.",
-    newPassword: "New password", confirmPassword: "Confirm the password", currentPassword: "Current password",
-    apiToken: "Bridge API token", apiTokenHelp: "Content of the NETVUE_API_TOKEN_FILE file: it proves access to the bridge.",
-    create: "Create", password: "Password", login: "Log in", logout: "Log out", save: "Save", cancel: "Cancel",
-    cameras: "Cameras", openAdd: "+ Add a camera",
-    addTitle: "Add a camera", discover: "Search", host: "Camera IPv4 address", streamName: "Stream name",
-    streamHelp: "End of the RTSP address, filled in for you. It no longer changes once the camera is added.", advanced: "Advanced",
-    quality: "Quality", sdOnly: "SD only (360p, weak link)", add: "Add", empty: "No camera: add one with the button above.",
-    searching: "Searching…", found: n => n + " camera(s) found: pick it in the field", mismatch: "The passwords differ.",
-    restart: "Restart", remove: "Remove", confirmRemove: name => "Remove the camera “" + name + "” from the bridge?", copy: "Copy", copied: "Copied",
-    status: { ok: "Online", warn: "Unstable", bad: "Offline", stopped: "Stopped", stopping: "Stopping…" },
-    health: { connected: "connected", reconnecting: "reconnecting", degraded: "stream slowed or stopped", unavailable: "unreachable", recovered: "recovered" },
-    fps: "fps", subLost: "SD sub-stream unavailable: the HD live view and its URL still work.",
-    urls: "Stream addresses (RTSP)", rtspHelp: "RTSP addresses hold the login of players on another machine: keep them private.",
-    failed: "The request failed",
-    conflict: "Camera or stream name already present.", wrongPassword: "Wrong password.", wrongToken: "Wrong API token.",
-    live: "Live", close: "Close live view", edit: "Edit", editTitle: "Edit the camera", liveLost: "Stream lost, retrying…",
-    displayName: "Name (optional, used in Home Assistant)",
-    addToHA: "Add to Home Assistant", docs: "Documentation", showPassword: "Show the password",
-  },
-};
-const $ = id => document.getElementById(id);
-let lang, t;
-function setLanguage(choice) {
-  lang = choice;
-  t = texts[lang];
-  document.documentElement.lang = lang;
-  for (const element of document.querySelectorAll("[data-t]")) element.textContent = t[element.dataset.t];
-  for (const button of document.querySelectorAll("[data-lang]")) button.setAttribute("aria-pressed", button.dataset.lang === lang);
-  for (const eye of document.querySelectorAll(".eye")) eye.setAttribute("aria-label", t.showPassword);
-  $("add-title").textContent = editing ? t.editTitle : t.addTitle;
-  $("add-submit").textContent = editing ? t.save : t.add;
-}
-let timer = null;
-let rtspPassword = "";
-let editing = null; // the camera being edited
-let cameras = [];
-let rtspPort; // from the status (--rtsp-listen), read before the cameras
-const urlsOpen = new Set(); // hosts whose stream addresses are unfolded, kept across refreshes
-// An eye button after each password field shows what was typed.
-for (const input of document.querySelectorAll('input[type="password"]')) {
-  const box = document.createElement("div");
-  box.className = "pw";
-  input.replaceWith(box);
-  const eye = document.createElement("button");
-  eye.type = "button";
-  eye.className = "eye";
-  eye.setAttribute("aria-pressed", "false");
-  eye.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">'
-    + '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><line class="slash" x1="3" y1="3" x2="21" y2="21"/></svg>';
-  eye.onclick = () => {
-    const show = input.type === "password";
-    input.type = show ? "text" : "password";
-    eye.setAttribute("aria-pressed", show);
-  };
-  box.append(input, eye);
-}
-// Typed passwords are hidden again once a form is sent.
-document.addEventListener("submit", () => {
-  for (const eye of document.querySelectorAll('.eye[aria-pressed="true"]')) eye.click();
-}, true);
-setLanguage(localStorage.getItem("lang") || (navigator.language.toLowerCase().startsWith("fr") ? "fr" : "en"));
-for (const button of document.querySelectorAll("[data-lang]")) button.onclick = () => {
-  setLanguage(button.dataset.lang);
-  localStorage.setItem("lang", lang);
-  render();
-};
+<dialog id="camera-dialog">
+  <form id="camera">
+    <h2 id="camera-title"></h2>
+    <div id="found-box">
+      <p class="lead" id="found-status"></p>
+      <div class="found" id="found"></div>
+      <p class="hint"><button type="button" class="link" id="discover" data-t="searchAgain"></button></p>
+    </div>
+    <label for="camera-host" data-t="host"></label>
+    <input id="camera-host" inputmode="decimal" placeholder="192.168.1.20" autocomplete="off" required>
+    <label for="camera-label" data-t="displayName"></label>
+    <input id="camera-label" maxlength="64" autocomplete="off">
+    <p class="hint" data-t="displayNameHelp"></p>
+    <fieldset class="choices">
+      <legend data-t="quality"></legend>
+      <label class="choice"><input type="radio" name="quality" value="hd" checked><b>HD</b><small data-t="hdHelp"></small></label>
+      <label class="choice"><input type="radio" name="quality" value="sd"><b data-t="sdOnly"></b><small data-t="sdHelp"></small></label>
+    </fieldset>
+    <p class="hint" id="camera-state"></p>
+    <details id="camera-advanced">
+      <summary data-t="advanced"></summary>
+      <label for="camera-name" data-t="streamName"></label>
+      <input id="camera-name" pattern="[A-Za-z0-9_\-]{1,64}" autocomplete="off" required>
+      <p class="hint" data-t="streamHelp"></p>
+    </details>
+    <p class="error" id="camera-error" role="alert"></p>
+    <div class="actions"><button class="primary" id="camera-submit"></button><button type="button" class="quiet" data-close data-t="cancel"></button></div>
+  </form>
+</dialog>
 
-async function call(method, path, body) {
-  const response = await fetch(path, {
-    method, credentials: "same-origin",
-    headers: body ? { "Content-Type": "application/json" } : {},
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (response.status === 401 && path.startsWith("/api/")) { show(); throw new Error(t.wrongPassword); }
-  const data = response.status === 204 ? null : await response.json().catch(() => null);
-  if (!response.ok) {
-    // The API answers in English: its conflicts are shown in the page's language.
-    const message = (data && data.error) || "";
-    const error = new Error(response.status !== 409 || !path.startsWith("/api/v1/cameras")
-      ? message || t.failed + " (" + response.status + ")" : t.conflict);
-    error.status = response.status;
-    throw error;
-  }
-  return data;
-}
+<dialog id="live-dialog" class="player">
+  <video id="live-video" autoplay muted playsinline></video>
+  <div class="controls">
+    <b id="live-title"></b>
+    <span class="hint" id="live-status"></span>
+    <span class="seg" id="live-quality"><button type="button" data-quality="hd">HD</button><button type="button" data-quality="sd">SD</button></span>
+    <button type="button" id="live-full" data-t="fullscreen"></button>
+    <button type="button" data-close data-t="close"></button>
+  </div>
+</dialog>
 
-async function show() {
-  clearInterval(timer);
-  const session = await call("GET", "/ui/session");
-  for (const id of ["setup", "login", "password", "app", "toolbar"]) $(id).hidden = true;
-  if (session.setup) {
-    $("setup").hidden = false;
-    $("setup-token-field").hidden = !session.token_required;
-  } else if (!session.authenticated) {
-    $("login").hidden = false;
-  } else {
-    rtspPassword = session.rtsp_password || "";
-    $("app").hidden = $("toolbar").hidden = false;
-    refresh();
-    timer = setInterval(refresh, 5000);
-  }
-}
+<dialog id="urls-dialog">
+  <h2 id="urls-title"></h2>
+  <p class="hint" data-t="urlsHelp"></p>
+  <div id="urls"></div>
+  <p class="hint" id="urls-private" data-t="rtspHelp"></p>
+  <div class="actions"><button type="button" class="quiet" data-close data-t="close"></button></div>
+</dialog>
 
-function form(id, action) {
-  $(id).addEventListener("submit", async event => {
-    event.preventDefault();
-    const error = $(id + "-error");
-    error.textContent = "";
-    try { await action(); } catch (e) { error.textContent = e.status === 401 ? (id === "setup" ? t.wrongToken : t.wrongPassword) : e.message; }
-  });
-}
+<dialog id="confirm-dialog">
+  <h2 id="confirm-title"></h2>
+  <p id="confirm-text"></p>
+  <div class="actions"><button type="button" class="danger-fill" id="confirm-ok"></button><button type="button" class="quiet" data-close data-t="cancel"></button></div>
+</dialog>
 
-form("setup", async () => {
-  if ($("setup-password").value !== $("setup-confirm").value) throw new Error(t.mismatch);
-  const body = { password: $("setup-password").value };
-  if (!$("setup-token-field").hidden) body.api_token = $("setup-token").value.trim();
-  await call("POST", "/ui/setup", body);
-  show();
-});
-form("login", async () => { await call("POST", "/ui/login", { password: $("login-password").value }); $("login-password").value = ""; show(); });
-form("password", async () => {
-  await call("POST", "/ui/password", { password: $("current-password").value, new_password: $("changed-password").value });
-  $("current-password").value = $("changed-password").value = "";
-  $("password").hidden = true;
-});
-$("show-password").onclick = () => { $("password").hidden = false; };
-$("hide-password").onclick = () => { $("password").hidden = true; };
-$("logout").onclick = async () => { closeLive(); await call("POST", "/ui/logout"); show(); };
-
-$("add-host").addEventListener("input", () => {
-  if (!$("add-name").dataset.edited) $("add-name").value = "netvue_" + $("add-host").value.trim().replaceAll(".", "_");
-});
-$("add-name").addEventListener("input", () => { $("add-name").dataset.edited = "1"; });
-// A stream name the browser refuses opens "Advanced", where the field is.
-$("add-name").addEventListener("invalid", () => { $("add-advanced").open = true; });
-function openAdd() {
-  $("add").hidden = false;
-  $("open-add").hidden = true;
-  setLanguage(lang);
-  $("add").scrollIntoView({ block: "nearest" });
-  $("add-host").focus();
-}
-function resetAdd() {
-  $("add").reset();
-  delete $("add-name").dataset.edited;
-  editing = null;
-  $("add-name").readOnly = false;
-  $("add-error").textContent = $("discover-status").textContent = "";
-  $("add").hidden = true;
-  $("open-add").hidden = false;
-}
-$("open-add").onclick = openAdd;
-$("add-cancel").onclick = resetAdd;
-form("add", async () => {
-  const camera = { host: $("add-host").value.trim(), stream_name: $("add-name").value.trim(), quality: $("add-quality").value,
-    name: $("add-label").value.trim() };
-  if (editing) {
-    // Changed in place: the stream name, which players read, stays.
-    delete camera.stream_name;
-    if (live && live.host === editing.host) closeLive();
-    await call("PATCH", "/api/v1/cameras/" + editing.host, camera);
-  } else {
-    await call("POST", "/api/v1/cameras", camera);
-  }
-  resetAdd();
-  refresh();
-});
-function edit(camera) {
-  resetAdd();
-  editing = camera;
-  $("add-host").value = camera.host;
-  $("add-name").value = camera.stream_name;
-  $("add-name").readOnly = true;
-  $("add-name").dataset.edited = "1";
-  $("add-quality").value = camera.quality;
-  $("add-label").value = camera.name || "";
-  openAdd();
-}
-
-// One live view at a time: each one is an FFmpeg process in the bridge.
-let live = null;
-function openLive(camera, quality, label) {
-  if (live) clearTimeout(live.retry);
-  live = { host: camera.host, quality, label, retry: null };
-  $("live-status").textContent = (camera.name || camera.stream_name) + " · " + label;
-  playLive();
-  render();
-}
-function playLive() {
-  $("live-video").src = "/api/v1/cameras/" + live.host + "/live.mp4?quality=" + live.quality + "&t=" + Date.now();
-}
-function closeLive() {
-  if (live) clearTimeout(live.retry);
-  live = null;
-  $("live").hidden = true;
-  $("app").append($("live"));
-  $("live-video").removeAttribute("src");
-  $("live-video").load(); // ends the request, hence FFmpeg
-}
-function liveLost() {
-  if (!live) return;
-  $("live-status").textContent = t.liveLost;
-  clearTimeout(live.retry);
-  live.retry = setTimeout(() => { if (live) playLive(); }, 3000);
-}
-$("live-video").addEventListener("error", liveLost);
-$("live-video").addEventListener("ended", liveLost);
-$("live-video").addEventListener("playing", () => { if (live) $("live-status").textContent = live.label; });
-$("live-close").onclick = () => { closeLive(); render(); };
-$("discover").onclick = async () => {
-  $("discover-status").textContent = t.searching;
-  try {
-    const result = await call("POST", "/api/v1/discovery");
-    $("found").replaceChildren(...result.cameras.map(camera => new Option(camera.host, camera.host)));
-    $("discover-status").textContent = t.found(result.cameras.length);
-  } catch (e) { $("discover-status").textContent = e.message; }
-};
-
-function element(tag, text, className) {
-  const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = text;
-  if (className) node.className = className;
-  return node;
-}
-function button(text, className, action) {
-  const node = element("button", text, className);
-  node.type = "button";
-  node.onclick = action;
-  return node;
-}
-
-function streamLine(url) {
-  const line = element("div", undefined, "url");
-  const copy = button(t.copy, "small", async () => {
-    try { await navigator.clipboard.writeText(url); copy.textContent = t.copied; } catch (e) { prompt(t.copy, url); }
-  });
-  line.append(element("code", url), copy);
-  return line;
-}
-
-// ok, warn or bad, with its label: what a glance at the card must tell.
-function level(camera) {
-  const health = camera.health || {};
-  if (camera.state === "stopped" || camera.state === "stopping") return ["bad", t.status[camera.state]];
-  if (camera.state !== "supervising" || health.state === "unavailable") return ["bad", t.status.bad];
-  if (["connected", "recovered"].includes(health.state)) return ["ok", t.status.ok];
-  return ["warn", t.status.warn];
-}
-
-function card(camera) {
-  const box = element("section", undefined, "card camera");
-  const health = camera.health || {};
-  const [state, label] = level(camera);
-
-  const title = element("div", undefined, "row");
-  title.append(element("span", undefined, "dot " + state), element("span", camera.name || camera.stream_name, "camera-name"),
-    element("span", camera.host, "muted"));
-  box.append(title);
-
-  const details = [label];
-  if (state === "ok") {
-    if (health.height) details.push(health.height + "p");
-    if (health.frame_rate) details.push(health.frame_rate.toFixed(1) + " " + t.fps);
-  } else if (health.state && t.health[health.state]) {
-    details.push(t.health[health.state]);
-  }
-  const summary = element("div", undefined, "row");
-  summary.append(element("span", details.join(" · "), "muted"));
-  if (camera.quality === "sd") summary.append(element("span", "SD", "tag"));
-  box.append(summary);
-
-  // The last error stays in the status after a recovery: shown only while the camera is not well.
-  const error = camera.error || health.last_error;
-  if (state !== "ok" && error) box.append(element("div", error, "problem " + (state === "bad" ? "bad" : "")));
-  // Reported only while the main stream runs: otherwise the camera itself is down.
-  const subLost = camera.sub_stream && camera.sub_stream.state === "unavailable";
-  if (subLost && state === "ok") box.append(element("div", t.subLost, "problem"));
-
-  if (live && live.host === camera.host) {
-    $("live").hidden = false;
-    box.append($("live"));
-  }
-
-  const actions = element("div", undefined, "row");
-  const views = camera.sub_stream && !subLost ? [["hd", "HD"], ["sd", "SD"]] : [["hd", camera.quality === "sd" ? "SD" : "HD"]];
-  // Offline, a live view could only fail.
-  if (state !== "bad") for (const [quality, name] of views) {
-    actions.append(button(t.live + " " + name, "primary", () => openLive(camera, quality, name)));
-  }
-  actions.append(button(t.edit, "small", () => edit(camera)));
-  actions.append(button(t.restart, "small", async () => {
-    try {
-      if (camera.state === "supervising") await call("POST", "/api/v1/cameras/" + camera.host + "/stop");
-      await call("POST", "/api/v1/cameras/" + camera.host + "/start");
-    } catch (e) { alert(e.message); }
-    refresh();
-  }));
-  actions.append(button(t.remove, "small danger", async () => {
-    if (!confirm(t.confirmRemove(camera.name || camera.stream_name))) return;
-    if (live && live.host === camera.host) closeLive();
-    try { await call("DELETE", "/api/v1/cameras/" + camera.host); } catch (e) { alert(e.message); }
-    refresh();
-  }));
-  box.append(actions);
-
-  const local = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
-  const credentials = rtspPassword && !local ? "netvue:" + rtspPassword + "@" : "";
-  const base = "rtsp://" + credentials + location.hostname + ":" + rtspPort + "/" + camera.stream_name;
-  const urls = element("details");
-  urls.open = urlsOpen.has(camera.host);
-  urls.ontoggle = () => { urls.open ? urlsOpen.add(camera.host) : urlsOpen.delete(camera.host); };
-  urls.append(element("summary", t.urls), streamLine(base));
-  if (camera.sub_stream) urls.append(streamLine(base + "_sd"));
-  box.append(urls);
-  return box;
-}
-
-function render() {
-  // Moving the playing video out of the document would end its full screen.
-  if (document.fullscreenElement || $("live-video").webkitDisplayingFullscreen) return;
-  // Keeps the playing video: it leaves the old card before the cards are replaced.
-  if (live && !cameras.some(camera => camera.host === live.host)) closeLive();
-  if (live) $("app").append($("live"));
-  $("cameras").replaceChildren(...cameras.map(card));
-  $("empty").hidden = cameras.length > 0;
-  $("rtsp-help").hidden = !(cameras.length && rtspPassword);
-}
-
-async function refresh() {
-  try {
-    const status = await call("GET", "/api/v1/status");
-    $("version").textContent = status.version;
-    rtspPort = status.rtsp_port;
-    cameras = status.cameras;
-    render();
-  } catch (e) { /* shown at the next answer */ }
-}
-
-show();
-</script>
+<dialog id="account-dialog">
+  <form id="password">
+    <h2 data-t="account"></h2>
+    <p class="hint" data-t="changePasswordHelp"></p>
+    <label for="current-password" data-t="currentPassword"></label>
+    <input id="current-password" type="password" autocomplete="current-password" required>
+    <label for="changed-password" data-t="newPassword"></label>
+    <input id="changed-password" type="password" autocomplete="new-password" minlength="8" required>
+    <p class="error" id="password-error" role="alert"></p>
+    <p class="ok" id="password-done" role="status"></p>
+    <div class="actions"><button class="primary" data-t="changePassword"></button><button type="button" class="quiet" data-close data-t="close"></button></div>
+  </form>
+  <hr>
+  <button type="button" id="logout" class="wide" data-t="logout"></button>
+</dialog>
 </body>
 </html>
