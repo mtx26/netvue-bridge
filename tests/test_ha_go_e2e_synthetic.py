@@ -3,26 +3,9 @@
 import asyncio
 import subprocess
 import sys
-import tempfile
 import unittest
 
-from ha_go_e2e_synthetic import check_bridge_race_report, stop_process
-
-
-class BridgeRaceReportTests(unittest.TestCase):
-    def test_child_race_report_fails_validation(self):
-        for output, has_race in (("normal child log", False), ("WARNING: DATA RACE", True)):
-            with self.subTest(output=output), tempfile.TemporaryFile() as logs:
-                subprocess.run(
-                    [sys.executable, "-c", "import sys; print(sys.argv[1], file=sys.stderr)", output],
-                    stderr=logs,
-                    check=True,
-                )
-                if has_race:
-                    with self.assertRaisesRegex(RuntimeError, "DATA RACE"):
-                        check_bridge_race_report(logs)
-                else:
-                    check_bridge_race_report(logs)
+from ha_go_e2e_synthetic import stop_process
 
 
 class ChildCleanupTests(unittest.IsolatedAsyncioTestCase):

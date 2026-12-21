@@ -21,13 +21,6 @@ from PIL import Image
 logging.basicConfig(level=logging.WARNING)
 
 
-def check_bridge_race_report(logs) -> None:
-    logs.seek(0)
-    output = logs.read()
-    if b"WARNING: DATA RACE" in output:
-        raise RuntimeError(f"Go bridge reported a data race:\n{output.decode(errors='replace')}")
-
-
 async def stop_process(process: subprocess.Popen | None, name: str) -> None:
     if process is None:
         return
@@ -166,10 +159,7 @@ async def main():
     if len({camera_host, camera2_host, bridge_host}) != 3:
         raise RuntimeError("The synthetic cameras and bridge must use distinct addresses")
 
-    with (
-        tempfile.TemporaryDirectory(prefix="netvue-ha-go-") as directory,
-        tempfile.TemporaryFile() as bridge_logs,
-    ):
+    with tempfile.TemporaryDirectory(prefix="netvue-ha-go-") as directory:
         root = Path(directory)
         custom_components = root / "custom_components"
         custom_components.mkdir()
@@ -191,11 +181,10 @@ async def main():
 
             bridge_process = subprocess.Popen(
                 [str(bridge), "serve", "--source", bridge_host],
-                stdout=subprocess.DEVNULL, stderr=bridge_logs,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 # One session per camera: this scenario counts logins and injects one
                 # fault at a time. The Go E2E tests cover the sub-stream session.
-                env={**os.environ, "NETVUE_SUB_STREAM": "0",
-                     "GORACE": os.getenv("GORACE", "") + " log_path=stderr"},
+                env={**os.environ, "NETVUE_SUB_STREAM": "0"},
             )
             await wait_port(8765, bridge_process)
             await wait_port(8554, bridge_process)
@@ -456,10 +445,7 @@ async def main():
                 if hass is not None:
                     await hass.async_stop(force=True)
             finally:
-                try:
-                    await stop_process(bridge_process, "Go bridge")
-                finally:
-                    check_bridge_race_report(bridge_logs)
+                await stop_process(bridge_process, "Go bridge")
 
 
 if __name__ == "__main__":

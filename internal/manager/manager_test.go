@@ -116,6 +116,100 @@ func TestCameraHealthTracksMediaRecoveryWithoutAffectingOtherCameras(t *testing.
 	}
 }
 
+// healthEvent is a frame at an offset from the test's origin, or a session error.
+type healthEvent struct {
+	frameAt time.Duration
+	err     string
+}
+
+// startHealthTestCamera returns a supervised camera, with a sub-stream, and
+// its session's done channel.
+func startHealthTestCamera(t *testing.T) (*Manager, *cameraSession, chan struct{}) {
+	t.Helper()
+	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
+		<-ctx.Done()
+		return nil
+	})
+	manager.runSubStream = func(ctx context.Context, _, _, _ string, _ *slog.Logger, _ func(netvue.SessionEvent)) error {
+		<-ctx.Done()
+		return nil
+	}
+	if _, _, err := manager.AddCamera("192.168.10.20", "camera", ""); err != nil {
+		t.Fatal(err)
+	}
+	manager.mu.RLock()
+	defer manager.mu.RUnlock()
+	session := manager.cameras["192.168.10.20"]
+	return manager, session, session.done
+}
+
+func TestCameraHealthStateTransitions(t *testing.T) {
+	const failure = "Connection error"
+	// Frames less than 10 s apart keep the recovery started by the first frame until 35 s.
+	recovery := []healthEvent{{err: failure}, {frameAt: 0}, {frameAt: 7 * time.Second},
+		{frameAt: 14 * time.Second}, {frameAt: 21 * time.Second}, {frameAt: 28 * time.Second}}
+	tests := []struct {
+		name          string
+		events        []healthEvent
+		at            time.Duration
+		want          string
+		reconnections uint64
+	}{
+		{"last frame just under 10 s ago", []healthEvent{{frameAt: 0}}, 10*time.Second - time.Millisecond, "connected", 0},
+		{"last frame 10 s ago", []healthEvent{{frameAt: 0}}, 10 * time.Second, "degraded", 0},
+		{"one error", []healthEvent{{err: failure}}, 0, "reconnecting", 1},
+		{"two errors", []healthEvent{{err: failure}, {err: failure}}, 0, "reconnecting", 2},
+		{"three errors", []healthEvent{{err: failure}, {err: failure}, {err: failure}}, 0, "unavailable", 3},
+		{
+			"a frame resets the failures but not the reconnections",
+			[]healthEvent{{err: failure}, {err: failure}, {frameAt: 0}, {err: failure}, {err: failure}},
+			0, "reconnecting", 4,
+		},
+		{"frame after an error", []healthEvent{{err: failure}, {frameAt: 0}}, 0, "recovered", 1},
+		{"just before the end of the recovery", recovery, 35*time.Second - time.Millisecond, "recovered", 1},
+		{"end of the recovery", recovery, 35 * time.Second, "connected", 1},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			manager, session, done := startHealthTestCamera(t)
+			origin := time.Now()
+			for _, event := range test.events {
+				if event.err != "" {
+					manager.observeSession(session, done, netvue.SessionEvent{Error: event.err})
+				} else {
+					manager.observeSession(session, done, netvue.SessionEvent{FrameAt: origin.Add(event.frameAt)})
+				}
+			}
+			manager.mu.RLock()
+			health := session.snapshot(origin.Add(test.at)).Health
+			manager.mu.RUnlock()
+			if health.State != test.want || health.ReconnectionCount != test.reconnections {
+				t.Fatalf("health = %+v, want state %q and %d reconnections", health, test.want, test.reconnections)
+			}
+		})
+	}
+}
+
+func TestSubStreamStateAfterItsLastFrame(t *testing.T) {
+	for _, test := range []struct {
+		at   time.Duration
+		want string
+	}{
+		{10*time.Second - time.Millisecond, "connected"},
+		{10 * time.Second, "unavailable"},
+	} {
+		manager, session, done := startHealthTestCamera(t)
+		origin := time.Now()
+		manager.observeSubStream(session, done, netvue.SessionEvent{FrameAt: origin})
+		manager.mu.RLock()
+		status := session.snapshot(origin.Add(test.at)).SubStream
+		manager.mu.RUnlock()
+		if status == nil || status.State != test.want {
+			t.Fatalf("sub-stream %v after its last frame = %+v, want %q", test.at, status, test.want)
+		}
+	}
+}
+
 func TestCameraSubStreamRunsAndStopsWithTheCamera(t *testing.T) {
 	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
 		<-ctx.Done()

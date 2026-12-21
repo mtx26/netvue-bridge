@@ -996,6 +996,87 @@ func TestReceiveLiveInterruptsWhenVideoStopsWhileTCPRemainsOpen(t *testing.T) {
 	}
 }
 
+// After the LIVE acknowledgement, video that publishes nothing new ends the
+// session even while TCP stays open; published video that stops is the test
+// above.
+func TestReceiveLiveEndsWhenNothingIsPublished(t *testing.T) {
+	// 128x64 after the 64x64 of testIDR, as in an AUTO resolution change.
+	parameterChange := []byte{
+		0, 0, 0, 1, 0x67, 0x42, 0, 0x1e, 0xf4, 0x10, 0x4c, 0x80,
+		0, 0, 0, 1, 0x68, 0xd0,
+	}
+	// The production ratio (15 s, 30 s): with no video at all, the startup
+	// deadline comes before the silence one.
+	const startupTimeout, silenceTimeout = 150 * time.Millisecond, 300 * time.Millisecond
+	tests := []struct {
+		name       string
+		video      [][]byte // sent once after the acknowledgement
+		pFrames    bool     // then a P frame every 10 ms
+		want       error
+		diagnostic string
+		after      time.Duration
+		published  uint64
+	}{
+		{
+			name:       "P frames waiting for the IDR of new parameters",
+			video:      [][]byte{mediaPacket(0, testIDR), mediaPacket(40, parameterChange)},
+			pFrames:    true,
+			want:       ErrStreamInterrupted,
+			diagnostic: "Video stream not ready or interrupted [H.264]: no published image before timeout",
+			after:      silenceTimeout,
+			published:  1,
+		},
+		{
+			name:       "no video",
+			want:       ErrVideoNotReady,
+			diagnostic: "Video stream not ready or interrupted [H.264]: no publication before startup deadline",
+			after:      startupTimeout,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			rtsp, _ := startTestRTSPServer(t)
+			publisher := newVideoPublisher(RTSPOutput{Server: rtsp, Path: "/nothing-published"})
+			t.Cleanup(publisher.Close)
+			client, server := testPipe(t)
+			packets := append([][]byte{mustEncodeCommand(t, []map[string]any{{"A": 3, "V": 2, "C": 0}})}, test.video...)
+			go func() {
+				for _, packet := range packets {
+					if writeFull(server, packet) != nil {
+						return
+					}
+				}
+				if !test.pFrames {
+					return
+				}
+				ticker := time.NewTicker(10 * time.Millisecond)
+				defer ticker.Stop()
+				for timestamp := uint32(80); ; timestamp += 10 {
+					<-ticker.C
+					if writeFull(server, mediaPacket(timestamp, testPFrame)) != nil {
+						return
+					}
+				}
+			}()
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			started := time.Now()
+			err := receiveLiveWithTimeouts(ctx, client, publisher, startupTimeout, silenceTimeout)
+			elapsed := time.Since(started)
+			if !errors.Is(err, test.want) || SessionDiagnostic(err) != test.diagnostic || !retryableSessionError(err) {
+				t.Fatalf("receiveLive() = %v, diagnostic %q, retryable %t; want %v, %q, retryable",
+					err, SessionDiagnostic(err), retryableSessionError(err), test.want, test.diagnostic)
+			}
+			if elapsed < test.after || elapsed > time.Second {
+				t.Fatalf("session ended after %v, want between %v and 1s", elapsed, test.after)
+			}
+			if got := publisher.PublishedFrames(); got != test.published {
+				t.Fatalf("published frames = %d, want %d", got, test.published)
+			}
+		})
+	}
+}
+
 func TestReceiveLiveRejectsInactivePublicationAtSessionEnd(t *testing.T) {
 	client, server := testPipe(t)
 	publisher := &generationTestPublisher{resetOnly: true}
