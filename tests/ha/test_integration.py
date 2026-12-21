@@ -529,6 +529,47 @@ class BridgeListTests(HassTestCase):
         await self.hass.async_block_till_done()
         self.assertEqual(self.bridge.cameras[HOST]["stream_name"], "other")
 
+    async def test_a_camera_removed_while_the_bridge_refuses_never_comes_back(self):
+        """Removed in Home Assistant while the bridge refuses the deletion, a camera
+        stays removed after the reload, and is deleted again at each update until the
+        bridge accepts (#97)."""
+        cam = await self.create_entry(name="Garage")
+        other = await self.create_entry(host=OTHER_HOST, name="Jardin")
+        self.bridge.refuse_delete = 503
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING"):
+            self.hass.config_entries.async_remove_subentry(cam.entry, cam.id)
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+        # Refused again at the next update, logged only once.
+        with self.assertNoLogs("custom_components.netvue_bridge", "WARNING"):
+            await self.refresh()
+        self.assertIn(HOST, self.bridge.cameras)
+        self.assertEqual(list(self.bridge_entry.subentries), [other.id])
+        # Also after a restart of Home Assistant.
+        await self.hass.config_entries.async_reload(self.bridge_entry.entry_id)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(list(self.bridge_entry.subentries), [other.id])
+        self.bridge.refuse_delete = None
+        await self.refresh()
+        self.assertNotIn(HOST, self.bridge.cameras)
+        self.assertEqual(list(self.bridge_entry.subentries), [other.id])
+        self.assertNotIn("deleted_streams", self.bridge_entry.data)
+        self.assertEqual(self.state(other, "sensor", "session").state, "supervising")
+
+    async def test_a_camera_added_again_before_its_deletion_stays(self):
+        """Added back in Home Assistant before the bridge accepted its deletion, a
+        camera is not deleted from the bridge any more."""
+        cam = await self.create_entry(name="Garage")
+        self.bridge.refuse_delete = 503
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING"):
+            self.hass.config_entries.async_remove_subentry(cam.entry, cam.id)
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+        again = await self.create_entry(name="Garage")
+        self.bridge.refuse_delete = None
+        await self.refresh()
+        self.assertIn(HOST, self.bridge.cameras)
+        self.assertEqual(list(self.bridge_entry.subentries), [again.id])
+        self.assertNotIn("deleted_streams", self.bridge_entry.data)
+
     async def test_a_camera_added_in_the_bridge_appears_in_home_assistant(self):
         await self.create_entry(name="Garage")
         self.bridge.add(OTHER_HOST, "web_camera", name="Jardin", quality="sd")

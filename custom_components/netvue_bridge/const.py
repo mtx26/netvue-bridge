@@ -17,6 +17,9 @@ QUALITY_SD = "sd"
 # Bridge entry data: the instance id of the bridge whose camera list the entry
 # follows (a bridge's status "instance_id").
 CONF_BRIDGE_ID = "bridge_id"
+# Bridge entry data: streams of the cameras removed in Home Assistant that the
+# bridge has not deleted yet; deleted again at each update.
+CONF_DELETED_STREAMS = "deleted_streams"
 # Bridge entry data, set only for a bridge on another host or container: its
 # API base URL (http://127.0.0.1:8765 when absent) and bearer token.
 CONF_URL = "url"

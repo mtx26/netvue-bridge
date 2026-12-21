@@ -402,6 +402,96 @@ func TestCamerasAreRestoredAfterARestart(t *testing.T) {
 	}
 }
 
+// A saved camera the bridge cannot restore stays listed, failed with the
+// reason, and saved: Home Assistant keeps it, and no camera is lost silently
+// (#97).
+func TestUnrestoredCameraStaysListedAsFailed(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "cameras.json")
+	// After a DHCP change, the bridge's source address (192.168.10.2 in
+	// newTestManager) is a saved camera's.
+	if err := os.WriteFile(file, []byte(`[{"host":"192.168.10.20","stream_name":"garage"},`+
+		`{"host":"192.168.10.2","stream_name":"jardin","quality":"sd","name":"Jardin"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	started := map[string]int{}
+	manager := newTestManager(t, func(ctx context.Context, _, host, _ string) error {
+		mu.Lock()
+		started[host]++
+		mu.Unlock()
+		<-ctx.Done()
+		return nil
+	})
+	manager.camerasFile = file
+	if err := manager.restoreCameras(); err != nil {
+		t.Fatal(err)
+	}
+	camera, ok := manager.Camera("192.168.10.2")
+	if !ok || camera.State != stateFailed || !strings.Contains(camera.Error, "camera and source addresses must differ") ||
+		camera.StreamName != "jardin" || camera.Quality != "sd" || camera.Name != "Jardin" ||
+		camera.Health == nil || camera.Health.State != "unavailable" || camera.Health.LastError != camera.Error {
+		t.Fatalf("unrestored camera = %+v", camera)
+	}
+	if garage, _ := manager.Camera("192.168.10.20"); garage.State != stateSupervising {
+		t.Fatalf("restored camera = %+v", garage)
+	}
+
+	api := manager.Handler()
+	// Saved again with the next change.
+	request(t, api, http.MethodPatch, "/api/v1/cameras/192.168.10.20", `{"name":"Garage"}`, http.StatusOK)
+	if saved, _ := os.ReadFile(file); !strings.Contains(string(saved), `"jardin"`) {
+		t.Fatalf("saved cameras = %s", saved)
+	}
+	// A start gives the reason and starts nothing.
+	request(t, api, http.MethodPost, "/api/v1/cameras/192.168.10.2/start", "", http.StatusBadRequest)
+	if camera, _ := manager.Camera("192.168.10.2"); camera.State != stateFailed {
+		t.Fatalf("camera after a refused start = %+v", camera)
+	}
+	// A new address starts it.
+	request(t, api, http.MethodPatch, "/api/v1/cameras/192.168.10.2", `{"host":"192.168.10.21"}`, http.StatusOK)
+	if camera, ok := manager.Camera("192.168.10.21"); !ok || camera.State != stateSupervising ||
+		camera.Error != "" || camera.StreamName != "jardin" {
+		t.Fatalf("camera at its new address = %+v", camera)
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		mu.Lock()
+		count, never := started["192.168.10.21"], started["192.168.10.2"]
+		mu.Unlock()
+		if never != 0 {
+			t.Fatal("the unrestored camera was started at the source's address")
+		}
+		if count == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the camera did not start at its new address")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// Deleting an unrestored camera removes it from the list and the file.
+	if err := os.WriteFile(file, []byte(`[{"host":"192.168.10.2","stream_name":"porte"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
+		<-ctx.Done()
+		return nil
+	})
+	other.camerasFile = file
+	if err := other.restoreCameras(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if deleted, err := other.DeleteCamera(ctx, "192.168.10.2"); err != nil || !deleted {
+		t.Fatalf("delete the unrestored camera: %v %v", deleted, err)
+	}
+	if saved, _ := os.ReadFile(file); string(saved) != "[]" {
+		t.Fatalf("saved cameras after the deletion = %s", saved)
+	}
+}
+
 func TestManagerCanonicalizesCameraAddressAcrossOperations(t *testing.T) {
 	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
 		<-ctx.Done()

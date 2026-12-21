@@ -624,6 +624,10 @@ func (manager *Manager) StartCamera(ctx context.Context, host string) (Camera, b
 	case stateStopping:
 		return Camera{}, false, ErrCameraConflict
 	default:
+		// A camera kept unrestored starts only once its settings are valid.
+		if _, _, err := manager.validCameraSettings(session.Host, session.Quality, &session.Name); err != nil {
+			return Camera{}, false, err
+		}
 		session.State = stateSupervising
 		session.Error = ""
 		manager.startLocked(session)
@@ -737,9 +741,41 @@ func (manager *Manager) restoreCameras() error {
 		if _, _, err := manager.addCamera(request); err != nil {
 			slog.Warn("Unable to restore a saved camera", "camera", cmp.Or(camera.Name, camera.StreamName),
 				"host", camera.Host, "error", err)
+			manager.keepUnrestored(camera, err)
 		}
 	}
 	return nil
+}
+
+// keepUnrestored lists a saved camera that addCamera refused, failed with the
+// reason and not started: it stays saved, and Home Assistant keeps it (#97).
+// A new address or a deletion fixes it. A camera without a valid address, or
+// with the address or stream of another one, cannot be listed.
+func (manager *Manager) keepUnrestored(saved savedCamera, reason error) {
+	host, err := normalizeCameraHost(saved.Host)
+	if err != nil {
+		return
+	}
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+	if manager.closed || manager.ctx.Err() != nil || manager.cameras[host] != nil {
+		return
+	}
+	for _, existing := range manager.cameras {
+		if existing.StreamName == saved.StreamName {
+			return
+		}
+	}
+	diagnostic := "not restored: " + reason.Error()
+	done := make(chan struct{})
+	close(done)
+	session := &cameraSession{Camera: Camera{
+		Host: host, StreamName: saved.StreamName, RTSPURL: "rtsp://" + defaultRTSPAddress + "/" + saved.StreamName,
+		Quality: cmp.Or(saved.Quality, qualityHD), State: stateFailed, Error: diagnostic,
+	}, operation: make(chan struct{}, 1), talkback: netvue.NewLiveTalkback(),
+		cancel: func() {}, done: done, health: &cameraHealth{state: "unavailable", lastError: diagnostic}}
+	session.setName(saved.Name)
+	manager.cameras[host] = session
 }
 
 // loadInstanceID reads the bridge's identity from file, created at the first

@@ -13,8 +13,8 @@ from homeassistant.exceptions import (
 )
 from homeassistant.helpers import config_validation as cv
 
-from .bridge_api import BridgeError, async_delete_camera, async_get_status
-from .const import CONF_STREAM_NAME, DOMAIN
+from .bridge_api import BridgeError, async_get_status
+from .const import CONF_DELETED_STREAMS, CONF_STREAM_NAME, DOMAIN
 from .coordinator import NetvueCoordinator, entry_settings
 from .frigate import (
     async_add_to_frigate, async_choose_frigate, async_listen_frigate_start, async_listen_renames,
@@ -85,21 +85,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
     coordinator = entry.runtime_data
-    # A camera removed in Home Assistant leaves the bridge before the reload, which
-    # would otherwise find it there and add it back; one removed because the
-    # bridge no longer has it is not deleted there again.
+    # A camera removed in Home Assistant leaves the bridge at the reload's first
+    # update, which reads where the bridge has its stream, and at each update
+    # until the bridge accepts: otherwise it would be added back. One removed
+    # because the bridge no longer has it is not deleted there again.
+    removed = []
     for subentry_id in coordinator.cameras.keys() - entry.subentries.keys():
         camera = coordinator.cameras[subentry_id]
-        if camera.stream_name in coordinator.gone:
-            continue
-        coordinator.gone.add(camera.stream_name)
-        # Where the bridge has its stream: another camera may now be at its address.
-        if (host := coordinator.bridge_cameras.get(camera.stream_name, {}).get("host")) is None:
-            continue
-        try:
-            await async_delete_camera(hass, host)
-        except BridgeError as exc:
-            _LOGGER.warning("Unable to remove camera %s from the bridge: %s", camera.title, exc)
+        if camera.stream_name not in coordinator.gone:
+            coordinator.gone.add(camera.stream_name)
+            removed.append(camera.stream_name)
+    if removed:
+        # Calls this listener again, which schedules the reload.
+        hass.config_entries.async_update_entry(entry, data={
+            **entry.data, CONF_DELETED_STREAMS: [*entry.data.get(CONF_DELETED_STREAMS, []), *removed]})
+        return
     # Adding, changing or removing a camera, or changing the connection, reloads the entry.
     if entry_settings(entry) != coordinator.settings:
         hass.config_entries.async_schedule_reload(entry.entry_id)
