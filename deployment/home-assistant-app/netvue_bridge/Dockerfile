@@ -7,6 +7,7 @@ USER root
 COPY run.sh /run.sh
 ENTRYPOINT ["/bin/sh", "/run.sh"]
 # The Supervisor waits for "healthy" before starting Home Assistant: checked
-# every 2 s while the bridge starts, instead of after 30 s.
+# every 2 s while the bridge starts, instead of after 30 s, with the addresses
+# and token run.sh gave the bridge.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --start-interval=2s --retries=3 \
-    CMD ["/netvue-bridge", "healthcheck"]
+    CMD ["/bin/sh", "-c", ". /tmp/netvue.env && exec /netvue-bridge healthcheck"]

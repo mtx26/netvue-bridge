@@ -2,3 +2,15 @@ configuration:
   source:
     name: Adresse source
     description: IPv4 de cet hôte Home Assistant OS sur le réseau des caméras.
+  rtsp_port:
+    name: Port RTSP
+    description: Port des flux des caméras, 1024 ou plus ; à changer si 8554 est pris, avant d'ajouter les caméras à Frigate.
+  sub_stream:
+    name: Sous-flux SD
+    description: Second flux SD par caméra pour la détection ; désactivé, une seule session par caméra.
+  listen_lan:
+    name: Ouvrir au réseau local
+    description: API et flux sur toutes les interfaces au lieu de 127.0.0.1 ; demande le jeton d'API.
+  api_token:
+    name: Jeton d'API
+    description: Au moins 16 caractères (lettres, chiffres, ._~+/=-) ; Home Assistant le demande alors. Les lecteurs distants lisent les flux avec l'utilisateur netvue et un mot de passe dérivé du jeton.

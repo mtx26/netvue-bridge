@@ -9,15 +9,32 @@ not affiliated with Netvue.
 
 1. In **Configuration**, set `source` to the IPv4 address of this Home
    Assistant OS host on the cameras' network, then start the app.
-2. Install the Netvue Bridge integration and add it, with no URL nor token:
-   the default `http://127.0.0.1:8765` reaches this app.
+2. Install the Netvue Bridge integration and add it, with no URL, and no
+   token unless `api_token` is set: the default `http://127.0.0.1:8765`
+   reaches this app.
 3. Add the cameras from the integration (**Add camera**).
+
+## Options
+
+- `rtsp_port` (8554): RTSP port from 1024, when 8554 is taken. Home
+  Assistant follows it; cameras already in Frigate keep the old one.
+- `sub_stream` (on): SD substream for detection; off, one session per camera,
+  and Frigate's detection input to change to the main stream.
+- `api_token` (none, under **Show unused optional configuration options**):
+  API token, at least 16 characters among letters, digits and `._~+/=-`. Home
+  Assistant then asks for it; RTSP stays open on `127.0.0.1`.
+- `listen_lan` (off): API and RTSP on all interfaces instead of `127.0.0.1`,
+  only with `api_token`. Other machines read the streams with the user
+  `netvue` and a password derived from the token.
+
+Restart the app after a change.
 
 ## Limits
 
-- Ports 8554 (RTSP) and 8765 (API) of the host must be free.
-- The API and RTSP listen on `127.0.0.1` only, without authentication: Home
-  Assistant and the apps on the host network can use them.
+- Port 8765 (API) and the RTSP port of the host must be free.
+- By default, the API and RTSP listen on `127.0.0.1` only, without
+  authentication: Home Assistant and the apps on the host network can use
+  them.
 - The Frigate app is not on the host network and cannot read these streams:
   this combination is not supported.
 - The bridge's web page is not offered (no ingress).

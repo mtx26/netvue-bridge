@@ -404,14 +404,16 @@ jobs:
         run: |
           set -euo pipefail
           # The Supervisor builds the app FROM the image of its version, creates
-          # /data as root with options.json, and adds --init (scripts/ha-app-check.sh).
+          # /data as root with options.json holding every option, and adds --init
+          # (scripts/ha-app-check.sh). Options other than the defaults: the health
+          # check must reach the bridge with them.
           name="netvue-ha-app-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           trap 'docker rm -f "$name" >/dev/null 2>&1 || true; docker volume rm "$name" >/dev/null 2>&1 || true' EXIT
           docker tag "$LOCAL_IMAGE" "$IMAGE:ci-app"
           docker build --pull=false --build-arg BUILD_VERSION=ci-app --tag "$name" \
             deployment/home-assistant-app/netvue_bridge
           docker run --rm --volume "$name:/data" --entrypoint /bin/sh "$name" -c \
-            'chown 0:0 /data && echo "{\"source\": \"127.0.0.1\"}" > /data/options.json'
+            'chown 0:0 /data && echo "{\"source\": \"127.0.0.1\", \"rtsp_port\": 9554, \"sub_stream\": false, \"listen_lan\": true, \"api_token\": \"ci-app-token-0123456789\"}" > /data/options.json'
           docker run --detach --init --name "$name" --network none \
             --env NETVUE_CAMERAS_FILE=/data/cameras.json --volume "$name:/data" "$name"
           for ((attempt = 1; attempt <= 60; attempt++)); do
@@ -428,6 +430,9 @@ jobs:
           # The bridge runs as its own user, not as root.
           users="$(docker top "$name" -eo pid,uid,args | awk '$3 == "/netvue-bridge" && $4 == "serve" {print $2}')"
           [ "$users" = 10001 ] || { echo "bridge user: $users" >&2; exit 1; }
+          # RTSP on the rtsp_port option (9554 = 2552 in hex), on all interfaces.
+          docker exec "$name" grep -q '^ *[0-9]*: 00000000:2552 00000000:0000 0A' /proc/net/tcp \
+            || { docker exec "$name" cat /proc/net/tcp; echo "RTSP not on 0.0.0.0:9554" >&2; exit 1; }
 
       # Packed from the image just tested, so every code PR checks the archive
       # that Release attaches; on main and tags, that image is the pushed digest.
