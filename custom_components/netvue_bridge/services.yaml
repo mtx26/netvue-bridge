@@ -73,19 +73,3 @@ scan_wifi:
     entity:
       integration: netvue_bridge
       domain: camera
-change_wifi:
-  target:
-    entity:
-      integration: netvue_bridge
-      domain: camera
-  fields:
-    ssid:
-      required: true
-      example: "Home"
-      selector:
-        text:
-    password:
-      required: false
-      selector:
-        text:
-          type: password

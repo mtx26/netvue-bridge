@@ -1,5 +1,7 @@
 """Actions for the camera settings made of several values, the Netvue detection
-zones and schedules, and for the camera's Wi-Fi (docs/home-assistant.md)."""
+zones and schedules, and the Wi-Fi networks the camera sees
+(docs/home-assistant.md). Changing its Wi-Fi network takes a password: the
+camera's form does it, as an action's data stays in the history."""
 
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -45,9 +47,6 @@ SLOT_SCHEMA = cv.make_entity_service_schema({vol.Optional("days"): _DAYS,
 
 
 WIFI_SCHEMA = cv.make_entity_service_schema({})
-CHANGE_WIFI_SCHEMA = cv.make_entity_service_schema({
-    vol.Required("ssid"): vol.All(cv.string, vol.Length(min=1, max=32)),
-    vol.Optional("password", default=""): cv.string})
 
 
 def _one_slot(data: Mapping[str, Any]) -> dict | None:
@@ -105,17 +104,9 @@ async def _async_scan_wifi(call: ServiceCall) -> ServiceResponse:
             for entity_id, coordinator, subentry_id in await _async_cameras(call)}
 
 
-async def _async_change_wifi(call: ServiceCall) -> None:
-    """The password goes to the bridge, then the camera, and is kept by neither."""
-    network = {"ssid": call.data["ssid"], "password": call.data["password"]}
-    for _, coordinator, subentry_id in await _async_cameras(call):
-        await coordinator.async_run_cloud_command(subentry_id, "change_wifi", network)
-
-
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
     for name, (schema, key, value_of) in SERVICES.items():
         hass.services.async_register(DOMAIN, name, _handler(key, value_of), schema=schema)
     hass.services.async_register(DOMAIN, "scan_wifi", _async_scan_wifi, schema=WIFI_SCHEMA,
                                  supports_response=SupportsResponse.ONLY)
-    hass.services.async_register(DOMAIN, "change_wifi", _async_change_wifi, schema=CHANGE_WIFI_SCHEMA)

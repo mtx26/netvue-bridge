@@ -16,7 +16,8 @@ from homeassistant.components.camera.webrtc import DATA_WEBRTC_PROVIDERS
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_READ_ONLY
 from homeassistant.core import Context, callback
-from homeassistant.const import EntityCategory
+from homeassistant.const import EVENT_CALL_SERVICE, EntityCategory
+from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -464,7 +465,7 @@ class CameraFlowTests(HassTestCase):
         manager = self.hass.config_entries.subentries
         result = await manager.async_init((cam.entry.entry_id, "camera"),
                                           context={"source": "reconfigure", "subentry_id": cam.id})
-        self.assertEqual(result["step_id"], "reconfigure")
+        self.assertEqual(result["step_id"], "camera")
         result = await manager.async_configure(
             result["flow_id"], {"name": "Salon", "host": "192.168.10.4"})
         self.assertEqual(result["errors"], {"base": "already_configured"})
@@ -1916,24 +1917,50 @@ class CloudCommandTests(HassTestCase):
         self.assertEqual(response, {camera_id: {"networks": self.bridge.wifi_networks}})
         self.assertEqual(self.bridge.command_runs, [(HOST, "scan_wifi", None)])
 
-    async def test_change_wifi_warning_and_call(self):
+    async def test_change_wifi_by_form(self):
         cam = await self.owner_camera(commands=["change_wifi", "scan_wifi"])
-        camera_id = self.entity_id(cam, "camera")
-        await self.call(DOMAIN, "change_wifi", {"entity_id": camera_id, "ssid": "garden",
-                                                "password": "wifi-secret-123"})
-        self.assertEqual(self.bridge.command_runs,
-                         [(HOST, "change_wifi", {"ssid": "garden", "password": "wifi-secret-123"})])
-        # The description warns that a wrong network takes the camera off line.
-        descriptions = await _translated(self.hass, "services", "change_wifi.description")
-        self.assertTrue(all(descriptions.values()))
-        self.assertNotEqual(descriptions["fr"], descriptions["en"])
-        # A command the camera does not offer is refused before reaching it.
+        self.bridge.wifi_networks = [{"ssid": "home", "signal_dbm": -48, "secured": True},
+                                     {"ssid": "guests", "signal_dbm": -63, "secured": False}]
+        # An action's data stays in Home Assistant's history: the password goes
+        # through the camera's form, which nothing records.
+        self.assertFalse(self.hass.services.has_service(DOMAIN, "change_wifi"))
+        actions = []
+        self.hass.bus.async_listen(EVENT_CALL_SERVICE, actions.append)
+        manager = self.hass.config_entries.subentries
+        result = await manager.async_init((cam.entry.entry_id, "camera"),
+                                          context={"source": "reconfigure", "subentry_id": cam.id})
+        self.assertEqual((result["type"], result["menu_options"]), (FlowResultType.MENU, ["camera", "wifi"]))
+        result = await manager.async_configure(result["flow_id"], {"next_step_id": "wifi"})
+        self.assertEqual(result["step_id"], "wifi")
+        self.assertEqual(self.bridge.command_runs, [(HOST, "scan_wifi", None)])
+        # A secured network needs a password of 6 characters at least.
+        result = await manager.async_configure(result["flow_id"], {"ssid": "home", "password": "12345"})
+        self.assertEqual(result["errors"], {"password": "wifi_password_short"})
+        result = await manager.async_configure(result["flow_id"], {"ssid": "home", "password": "wifi-secret-123"})
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "wifi_sent"))
+        self.assertEqual(self.bridge.command_runs[-1],
+                         (HOST, "change_wifi", {"ssid": "home", "password": "wifi-secret-123"}))
+        await self.hass.async_block_till_done()
+        self.assertEqual(actions, [])
+        # The form warns that a wrong network takes the camera off line.
+        for key in ("step.reconfigure.menu_options.wifi", "step.wifi.description", "error.wifi_password_short",
+                    "abort.wifi_sent", "abort.wifi_none"):
+            texts = await _translated(self.hass, "config_subentries", f"camera.{key}")
+            self.assertTrue(all(texts.values()), key)
+        # Without the command, the form changes the camera directly.
         self.bridge.cameras[HOST]["cloud"]["commands"] = []
         await self.refresh()
-        with self.assertRaises(ServiceValidationError) as raised:
-            await self.call(DOMAIN, "change_wifi", {"entity_id": camera_id, "ssid": "garden", "password": ""})
-        self.assertEqual(raised.exception.translation_key, "command_not_offered")
-        self.assertEqual(len(self.bridge.command_runs), 1)
+        result = await manager.async_init((cam.entry.entry_id, "camera"),
+                                          context={"source": "reconfigure", "subentry_id": cam.id})
+        self.assertEqual(result["step_id"], "camera")
+
+    async def test_change_wifi_without_networks(self):
+        cam = await self.owner_camera(commands=["change_wifi", "scan_wifi"])
+        manager = self.hass.config_entries.subentries
+        result = await manager.async_init((cam.entry.entry_id, "camera"),
+                                          context={"source": "reconfigure", "subentry_id": cam.id})
+        result = await manager.async_configure(result["flow_id"], {"next_step_id": "wifi"})
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "wifi_none"))
 
 
 class CloudSettingTests(HassTestCase):

@@ -50,10 +50,11 @@ read: **Netvue bridge outdated** repair.
 | Action | Where | Effect |
 |---|---|---|
 | Add | Integration page → **Add camera**, or the bridge web interface | LAN search by the bridge, list of the unconfigured cameras found; free entry of an IPv4 address is possible (private, unless the bridge has `NETVUE_ALLOW_NONPRIVATE=1`); a name. The bridge adds it and starts the session; a refusal from the bridge (address already taken, invalid address) is shown in the form, with the bridge's reason |
-| Rename, change the IPv4 address or the quality | ⋮ of the camera → **Reconfigure**, the device page (name only) or the bridge web interface | The bridge changes the camera in place: same stream name, which Frigate keeps reading. The name is the same in the bridge, HA and Frigate; a name changed in the bridge replaces the one on the device page. Changing the IPv4 address or the quality restarts the session, unless it is stopped: the change then applies at its next start (see below) |
+| Rename, change the IPv4 address or the quality | ⋮ of the camera → **Reconfigure** (→ **Name, address and quality** when the Wi-Fi can be changed too), the device page (name only) or the bridge web interface | The bridge changes the camera in place: same stream name, which Frigate keeps reading. The name is the same in the bridge, HA and Frigate; a name changed in the bridge replaces the one on the device page. Changing the IPv4 address or the quality restarts the session, unless it is stopped: the change then applies at its next start (see below) |
 | Delete | ⋮ of the camera → **Delete**, or the bridge web interface | Camera removed from the bridge, entities and device removed from HA |
 | Choose the Frigate instance | ⋮ of the Netvue Bridge entry → **Reconfigure → Frigate** | Entry of the Frigate integration that receives the cameras; empty, nothing is added or renamed in Frigate (see [Frigate](./frigate.md#automatic-camera-addition)) |
 | Change the bridge | ⋮ of the Netvue Bridge entry → **Reconfigure → Connection to the bridge** | The new bridge receives HA's cameras (entities and stream names kept), then HA follows its list; the old bridge keeps its own; the API token must be entered again ([network and security](./network-and-security.md#bridge-on-another-machine-than-home-assistant)) |
+| Change the camera's Wi-Fi network | ⋮ of the camera → **Reconfigure → Wi-Fi network**, or the bridge web interface; offered to the camera's owner account | The bridge lists the networks the camera picks up, best signal first; choose one and type its password (empty for an open network, else at least 6 characters). **The camera leaves its current network**: with a wrong password it stays offline until set up again in the Netvue app, and nothing confirms that it joined. A form rather than an action: Home Assistant keeps an action's data in its history, and no flow input; the bridge does not keep the password either |
 | Set the Netvue account | ⋮ of the Netvue Bridge entry → **Reconfigure → Netvue account**, or the bridge web interface | E-mail and password of the Netvue app account, sent to the bridge, which keeps them once the Netvue cloud accepts the login; Home Assistant never stores them. The bridge finds out for each camera whether the account owns it or has it shared, and reads the cloud every `NETVUE_CLOUD_INTERVAL` ([bridge API](./bridge.md#http-api-serve)). **Remove the bridge's Netvue account** makes it forget the account; the streams keep working |
 | Delete the integration | ⋮ of the Netvue Bridge entry → **Delete** | The bridge keeps its cameras and their sessions |
 
@@ -149,9 +150,9 @@ wakes it.
 
 ### Netvue actions
 
-The settings made of several values, and the camera's Wi-Fi, are changed by
-actions, which target a camera of the integration (its device or its area
-too), asleep or not:
+The settings made of several values are changed by actions, and the Wi-Fi
+networks a camera sees are read by one; they target a camera of the
+integration (its device or its area too), asleep or not:
 
 | Action | Fields | Effect |
 |---|---|---|
@@ -160,7 +161,6 @@ too), asleep or not:
 | `netvue_bridge.set_sleep_schedule` | `days`, `start`, `end`; all three left out removes the schedule | When the camera sleeps |
 | `netvue_bridge.set_floodlight_schedule` | Same | The floodlight's schedule |
 | `netvue_bridge.scan_wifi` | None; returns a response | The Wi-Fi networks each camera sees, by camera: `ssid`, `signal_dbm`, `secured` |
-| `netvue_bridge.change_wifi` | `ssid`, `password` (empty for an open network, else at least 6 characters) | Moves the camera to that network. **The camera leaves its current network**: with a wrong name or password it stays offline until set up again in the Netvue app, and nothing confirms that it joined. The password is kept by neither Home Assistant nor the bridge |
 
 Days are `sun` to `sat`; an end before the start is the next day, and
 `00:00` to `00:00` is all day. For example:
