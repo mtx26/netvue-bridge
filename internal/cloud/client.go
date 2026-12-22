@@ -292,6 +292,12 @@ func (c *Client) send(ctx context.Context, method, url string, body, reply any, 
 		header.Set("x-nvs-userid", userID)
 		header.Set("x-nvs-signature", signature(c.account.UCID, c.account.UDID, userID, token, now))
 	}
+	return c.exchange(request, reply)
+}
+
+// exchange sends a request and decodes its JSON reply; other than 200 or 204
+// is an apiError, with the cloud's ret when it gives one.
+func (c *Client) exchange(request *http.Request, reply any) error {
 	response, err := c.http.Do(request)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)

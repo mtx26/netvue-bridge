@@ -1,0 +1,238 @@
+package cloud
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+func TestConnectPacketBytes(t *testing.T) {
+	// MQTT 3.1.1 CONNECT written by hand: protocol MQTT level 4, clean
+	// session, keepalive 300, client id "u:12345678", nothing else.
+	want := []byte{0x10, 0x16, 0x00, 0x04, 'M', 'Q', 'T', 'T', 0x04, 0x02, 0x01, 0x2c,
+		0x00, 0x0a, 'u', ':', '1', '2', '3', '4', '5', '6', '7', '8'}
+	if got := connectPacket("u:12345678"); !bytes.Equal(got, want) {
+		t.Fatalf("connectPacket = % x\nwant % x", got, want)
+	}
+}
+
+func TestRemainingLengthOverOneByte(t *testing.T) {
+	// 321 = 0xc1 0x02 in MQTT's variable length (spec example range).
+	packet := publishPacket("t", bytes.Repeat([]byte("x"), 318))
+	if packet[0] != 0x30 || packet[1] != 0xc1 || packet[2] != 0x02 {
+		t.Fatalf("header = % x", packet[:3])
+	}
+}
+
+// fakeBroker accepts one WebSocket MQTT connection and records what the
+// client sends; its packets are parsed and written here, not by the codec.
+type fakeBroker struct {
+	t         *testing.T
+	server    *httptest.Server
+	published chan published
+	// reply builds the broker's answer to a publish; nil sends none.
+	reply      func(published) (string, []byte)
+	subscribed chan string
+	query      chan string
+}
+
+type published struct {
+	topic   string
+	payload map[string]any
+}
+
+func newFakeBroker(t *testing.T) *fakeBroker {
+	f := &fakeBroker{t: t, published: make(chan published, 4), subscribed: make(chan string, 4),
+		query: make(chan string, 1)}
+	upgrader := websocket.Upgrader{Subprotocols: []string{"mqtt"}}
+	f.server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.query <- r.URL.RawQuery
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		for {
+			_, data, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			for len(data) > 0 {
+				kind, body, rest := splitPacket(t, data)
+				data = rest
+				switch kind >> 4 {
+				case 1: // CONNECT
+					conn.WriteMessage(websocket.BinaryMessage, []byte{0x20, 0x02, 0x00, 0x00})
+				case 8: // SUBSCRIBE: packet id, then topic filters
+					id := body[:2]
+					length := int(binary.BigEndian.Uint16(body[2:4]))
+					f.subscribed <- string(body[4 : 4+length])
+					conn.WriteMessage(websocket.BinaryMessage, []byte{0x90, 0x03, id[0], id[1], 0x00})
+				case 3: // PUBLISH QoS 0: topic, payload
+					length := int(binary.BigEndian.Uint16(body[:2]))
+					message := published{topic: string(body[2 : 2+length])}
+					if err := json.Unmarshal(body[2+length:], &message.payload); err != nil {
+						t.Errorf("publish payload: %v", err)
+					}
+					f.published <- message
+					if f.reply != nil {
+						topic, payload := f.reply(message)
+						packet := append([]byte{0x00, byte(len(topic))}, topic...)
+						packet = append(packet, payload...)
+						header := append([]byte{0x30}, testLength(len(packet))...)
+						conn.WriteMessage(websocket.BinaryMessage, append(header, packet...))
+					}
+				case 14: // DISCONNECT
+					return
+				}
+			}
+		}
+	}))
+	t.Cleanup(f.server.Close)
+	return f
+}
+
+// splitPacket reads one packet: its type byte, body and what follows.
+func splitPacket(t *testing.T, data []byte) (byte, []byte, []byte) {
+	length, multiplier, index := 0, 1, 1
+	for ; index < len(data); index++ {
+		length += int(data[index]&0x7f) * multiplier
+		multiplier *= 128
+		if data[index] < 0x80 {
+			break
+		}
+	}
+	start := index + 1
+	if start+length > len(data) {
+		t.Fatalf("packet % x", data)
+	}
+	return data[0], data[start : start+length], data[start+length:]
+}
+
+// testLength is MQTT's remaining length: 7 bits a byte, high bit to continue.
+func testLength(length int) []byte {
+	var encoded []byte
+	for {
+		digit := byte(length % 128)
+		length /= 128
+		if length > 0 {
+			digit |= 0x80
+		}
+		encoded = append(encoded, digit)
+		if length == 0 {
+			return encoded
+		}
+	}
+}
+
+func (f *fakeBroker) client(t *testing.T) (*Client, Device) {
+	rest := newFakeREST(t)
+	rest.handle("GET /v1/sts/client", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("type") != "1" {
+			t.Errorf("MQTT with STS type %s, want 1", r.URL.Query().Get("type"))
+		}
+		w.Write([]byte(`{"accessKeyId":"AK","secretAccessKey":"SK","sessionToken":"ST","expireTime":3600}`))
+	})
+	client := NewClient(testAccount(), rest.endpoints(), f.server.Client())
+	device := Device{Serial: "SERIAL1", GroupID: "group-1", IoTRegion: "eu-central-1",
+		IoTEndpoint: strings.TrimPrefix(f.server.URL, "https://")}
+	return client, device
+}
+
+var reported = map[string]any{"localKey": "local-key", "protocolVersion": map[string]any{"client": "104"}}
+
+func TestCommandWaitsForMatchingReply(t *testing.T) {
+	broker := newFakeBroker(t)
+	broker.reply = func(message published) (string, []byte) {
+		return "cd/user_abc/wifilist", []byte(`{"replyTo":"` + message.payload["messageId"].(string) +
+			`","payload":{"wifilist":[{"ssid":"net","signalLevel":-60}]}}`)
+	}
+	client, device := broker.client(t)
+	reply, err := client.Command(context.Background(), device, reported, "wifilist", nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := reply["wifilist"].([]any); len(list) != 1 {
+		t.Fatalf("reply = %v", reply)
+	}
+	if got := <-broker.subscribed; got != "cd/user_abc/#" {
+		t.Errorf("subscribed to %q", got)
+	}
+	message := <-broker.published
+	if message.topic != "dc/SERIAL1/wifilist" {
+		t.Errorf("topic = %q", message.topic)
+	}
+	payload, _ := message.payload["payload"].(map[string]any)
+	if payload["token"] != "local-key" || payload["username"] != "user_abc" ||
+		message.payload["version"] != "1" || message.payload["replyTo"] != "" ||
+		!strings.HasPrefix(message.payload["clientId"].(string), "user_abc:") {
+		t.Errorf("message = %v", message.payload)
+	}
+	if query := <-broker.query; !strings.Contains(query, "X-Amz-Security-Token=ST") {
+		t.Errorf("WebSocket query = %s", query)
+	}
+}
+
+func TestCommandIgnoresOtherReplies(t *testing.T) {
+	broker := newFakeBroker(t)
+	broker.reply = func(published) (string, []byte) {
+		return "cd/user_abc/wifilist", []byte(`{"replyTo":"someone-else","payload":{}}`)
+	}
+	client, device := broker.client(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if _, err := client.Command(ctx, device, reported, "wifilist", nil, true); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("error = %v, want ErrUnavailable after the wait", err)
+	}
+}
+
+func TestControlPayloadHasNoUsername(t *testing.T) {
+	broker := newFakeBroker(t)
+	client, device := broker.client(t)
+	if _, err := client.Command(context.Background(), device, reported, "control",
+		map[string]any{"sleep": true}, false); err != nil {
+		t.Fatal(err)
+	}
+	message := <-broker.published
+	payload, _ := message.payload["payload"].(map[string]any)
+	if message.topic != "dc/SERIAL1/control" || payload["sleep"] != true || payload["token"] != "local-key" {
+		t.Errorf("message %s %v", message.topic, message.payload)
+	}
+	if _, has := payload["username"]; has {
+		t.Error("control payload carries the username")
+	}
+	if len(broker.subscribed) != 0 {
+		t.Error("subscribed without waiting for a reply")
+	}
+}
+
+func TestCommandOldClientTopic(t *testing.T) {
+	broker := newFakeBroker(t)
+	client, device := broker.client(t)
+	device.OwnerName = "owner_x"
+	old := map[string]any{"localKey": "local-key", "protocolVersion": map[string]any{"client": "101"}}
+	if _, err := client.Command(context.Background(), device, old, "reboot", nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if message := <-broker.published; message.topic != "dc/owner_x_SERIAL1/reboot" {
+		t.Errorf("topic = %q", message.topic)
+	}
+}
+
+func TestCommandWithoutLocalKey(t *testing.T) {
+	broker := newFakeBroker(t)
+	client, device := broker.client(t)
+	if _, err := client.Command(context.Background(), device, map[string]any{}, "control",
+		map[string]any{"sleep": true}, false); err == nil {
+		t.Fatal("a command without the camera's local key was sent")
+	}
+}
