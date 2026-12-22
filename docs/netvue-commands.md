@@ -115,7 +115,7 @@ firmware `4203411735` for two cameras, `J29` and `4204111735` for the third
 |---|---|---|---|---|---|
 | Light, floodlight | IoT camera: AWS IoT command `light`; LAN `[0,3,[on]]` for the others; `Q6 [[],[3]]` in LIVE, reply logged; state in `P[5][2]` | No | APK | Camera 2 | Bounded real: `Q6 LIGHT` read during a LIVE, 20 s at most |
 | Siren | IoT camera: shadow `buzzer`, `control` field `buzzer_ring`; offered when `CN2 & 1073741824` | No | APK; capability false on our cameras | — | Not applicable |
-| Image flip | IoT camera: shadow `flip`; LAN `[0,2,[on]]`, sent by the application only as a factory value | No | APK; `canFlip` true | Cameras 1 and 2 | Reversible real test on one camera, authorized (see Gaps) |
+| Image flip | IoT camera: shadow `flip` (180° turn); LAN `[0,2,[on]]`, sent by the application only as a factory value | No | APK + Real (cloud write with the owner's account, image turned 180° then restored, 2026-12-22); `canFlip` true | Cameras 1 and 2 | Done through the cloud ([cloud](./netvue-cloud.md#aws-iot)) |
 | Dynamic exposure | IoT camera: AWS IoT command; LAN `[0,14,[w,h]]` for the others | No | APK | — | Same as flip |
 | Brightness | No command | No | APK + Real: `isBrightnessAdjustable=false` | Cameras 1 and 2 | Not applicable |
 | Night vision, status light, startup beep, sleep | Cloud shadow (`nightVisionMode` 0 auto, 1 always, 2 never; `statusLight`; `startUpTone`; `sleepTimer` ranges); sleep: AWS IoT command `control.sleep`; the application's LAN sleep always returns a failure | No | Cloud only: APK + Real (writes with the owner's account, `sleep` with a shared account, 2026-12-22) | Cameras 1 and 2 | Done through the cloud ([cloud](./netvue-cloud.md#aws-iot)) |
@@ -168,8 +168,7 @@ These tests are to be authorized one by one.
   with no doorbell, no battery or floodlight model, and no SD card.
 - **Settings through `Q6`/`Q7`.** The format is known (APK); on Vigil, `Q6`
   does not answer, even like the application (Real, 2026-12-15, one 15 s
-  session, no `Q7`). The settings of these cameras go through the cloud. A
-  `Q7` (flip, reversible) could be read back only through the image and
-  `P[5][1]`: to be tried only on a specific request, authorized separately.
+  session, no `Q7`). The settings of these cameras go through the cloud
+  (flip tried there, Real, 2026-12-22).
 - **Events.** The APK routes them through the cloud. A passive test, LIVE
   open during a motion, would confirm that no message arrives over the LAN.
