@@ -56,9 +56,10 @@ Keep a copy of the token readable by its owner only: the bridge's status
 - The image's health check queries `127.0.0.1` at the port of `NETVUE_LISTEN`
   with this same file: hence the choice between `127.0.0.1` and all
   interfaces, with no intermediate address.
-- The token and the RTSP password travel in clear text: between two machines,
-  go through a TLS reverse proxy (`https://` URL in HA) or a VPN. RTSP is not
-  encrypted: LAN or VPN only.
+- The token, the RTSP password and the Netvue account's password (set from
+  HA or the web page) travel in clear text: between two machines, go through
+  a TLS reverse proxy (`https://` URL in HA) or a VPN. RTSP is not encrypted:
+  LAN or VPN only.
 
 ## Bridge on another machine than Home Assistant
 
