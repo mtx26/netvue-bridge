@@ -41,8 +41,8 @@ stateDiagram-v2
     restart --> supervising : [settings valid]
     restart --> failed : [else]
     supervising --> asleep : cloud shows it asleep<br/>/ cancel the supervisor
-    failed --> asleep : cloud shows it asleep
-    asleep --> supervising : cloud shows it awake or cannot tell,<br/>search answer
+    failed --> asleep : cloud shows it asleep,<br/>unless it was not restored
+    asleep --> supervising : cloud shows it awake or cannot tell<br/>(serial unknown after a move), search answer
     asleep --> asleep : start, address or quality change
     asleep --> stopping : stop, delete
 ```
@@ -51,13 +51,17 @@ stateDiagram-v2
   video error; it is retried every minute without limit, as its cause may go
   away (session limit, Netvue app open).
 - A change of address or quality restarts the camera, except a stopped or
-  asleep one: it stays so, and its next start uses the new settings.
+  asleep one: it stays so, and its next start uses the new settings. An
+  asleep camera moved to an address whose serial the bridge does not know
+  yet wakes at the next cloud read, as it may be another camera.
 - `asleep`: the last read of the bridge's Netvue account shows the camera
-  asleep (its sleep setting, from the bridge, the app or a schedule). A
+  asleep (its sleep setting, from the bridge or the app; whether a sleep
+  schedule shows there is not verified). A
   sleeping camera neither streams nor answers, so no supervisor runs. It
   wakes when a read shows it awake, when the cloud cannot tell (read failed,
   login refused, account removed) and when it answers a search. A stopped
-  camera stays stopped.
+  camera stays stopped, and one the bridge could not restore keeps its
+  failure.
 - The `_sd` substream does not change this state: it retries alone every
   minute. Its own `sub_stream.state` is `connecting` until its first frame,
   `connected` while frames arrive, `unavailable` otherwise.

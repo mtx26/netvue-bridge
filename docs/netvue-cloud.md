@@ -333,6 +333,8 @@ cloud for offline tests. The manager uses them for its Netvue account
   holds (`100`, `false` in a zone with summer time); never written for real.
 - Floodlight, siren and chime: none of our cameras has them.
 - Whether a sleep survives a power cut.
+- Whether a sleep schedule (`sleepTimer`) shows as `reported.sleep`, which
+  the bridge reads to tell a camera asleep.
 - Does a login from the bridge disconnect the phone? (no e-mail verification
   was requested in test 1)
 - Equality of `reported.localKey` and `P[4]`.

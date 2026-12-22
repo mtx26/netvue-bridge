@@ -999,8 +999,62 @@ func TestDiscoveryAnswerEndsAsleep(t *testing.T) {
 	waitForRunning(t, counter, 1)
 }
 
-// Put to sleep by the app or its schedule: the next read sees it.
-func TestScheduledSleepSeenAtRead(t *testing.T) {
+// A view handed out earlier is not changed under its reader: the API encodes
+// it once the lock is released.
+func TestDiscoveryAnswerLeavesEarlierViews(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager, counter := sleepyManager(t, fake)
+	putSetting(t, manager, "sleep", true, http.StatusOK)
+	waitForRunning(t, counter, 0)
+	earlier := cameraNow(t, manager)
+	manager.answeredAwake([]string{"SN1"})
+	if earlier.Cloud == nil || !earlier.Cloud.Asleep {
+		t.Fatalf("an earlier view changed: %+v", earlier.Cloud)
+	}
+	waitForRunning(t, counter, 1)
+}
+
+// A saved camera the bridge cannot restore keeps its failure and starts
+// nothing, asleep or awake: waking it is a start, under the same rules.
+func TestUnrestoredCameraNeitherSleepsNorWakes(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	counter := &sessionCounter{}
+	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
+		counter.started.Add(1)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	manager.camerasFile = filepath.Join(t.TempDir(), "cameras.json")
+	manager.cloudEndpoints, manager.cloudHTTP = fake.Endpoints(), fake.HTTPClient()
+	// The bridge's own address (newTestManager): refused at restore.
+	if err := os.WriteFile(manager.camerasFile, []byte(
+		`[{"host":"192.168.10.2","stream_name":"front","serial_number":"SN1"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.restoreCameras(); err != nil {
+		t.Fatal(err)
+	}
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	for _, sleep := range []bool{true, false} {
+		fake.SetReported("SN1", "sleep", sleep)
+		if err := manager.readCloud(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		camera, _ := manager.Camera("192.168.10.2")
+		if camera.State != stateFailed || !strings.HasPrefix(camera.Error, "not restored") {
+			t.Fatalf("sleep %v: state %q, error %q", sleep, camera.State, camera.Error)
+		}
+	}
+	if started := counter.started.Load(); started != 0 {
+		t.Errorf("%d sessions started", started)
+	}
+}
+
+// Put to sleep by the app, or (not verified) by its schedule: the next read
+// sees it.
+func TestSleepSetElsewhereSeenAtRead(t *testing.T) {
 	fake := newFakeCloud(t)
 	fake.AddCamera("SN1", ourCameras, "owner_a")
 	manager, counter := sleepyManager(t, fake)
@@ -1087,6 +1141,8 @@ func TestScanWiFiReturnsNetworks(t *testing.T) {
 		{"ssid": "cafe", "cryptType": 1, "hidden": false, "signalLevel": -70},
 		{"ssid": "home", "cryptType": 5, "hidden": false, "signalLevel": -48},
 		{"ssid": "auto", "cryptType": 0, "hidden": true, "signalLevel": -50},
+		// A hidden network without its name cannot be joined by name.
+		{"ssid": "", "cryptType": 4, "hidden": true, "signalLevel": -40},
 	}
 	manager := ownerManager(t, fake)
 	reply := postCommand(t, manager, "scan_wifi", "", http.StatusOK)

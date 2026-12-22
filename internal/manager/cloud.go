@@ -466,7 +466,9 @@ func (manager *Manager) syncSessionAsleep(session *cameraSession, asleep map[str
 	}
 	sleeping := session.Metadata != nil && asleep[strings.ToUpper(session.Metadata.SerialNumber)]
 	switch {
-	case sleeping && (session.State == stateSupervising || session.State == stateFailed):
+	// A camera the bridge could not restore keeps its failure: waking it
+	// would start it against the rules a start follows.
+	case sleeping && (session.State == stateSupervising || session.State == stateFailed && manager.startable(session) == nil):
 		session.State = stateStopping
 		session.cancel()
 		done := session.done
@@ -488,8 +490,12 @@ func (manager *Manager) syncSessionAsleep(session *cameraSession, asleep map[str
 func (manager *Manager) answeredAwake(serials []string) {
 	manager.cloud.mu.Lock()
 	for _, serial := range serials {
-		if camera := manager.cloud.cameras[strings.ToUpper(serial)]; camera != nil {
-			camera.Asleep = false
+		key := strings.ToUpper(serial)
+		if camera := manager.cloud.cameras[key]; camera != nil {
+			// Replaced, not changed: views handed out share the old one.
+			awake := *camera
+			awake.Asleep = false
+			manager.cloud.cameras[key] = &awake
 		}
 	}
 	manager.cloud.mu.Unlock()
@@ -681,16 +687,17 @@ func (manager *Manager) runCloudCommand(ctx context.Context, host, name string,
 }
 
 // wifiNetworks lists the wifilist reply as the app does: one entry per name,
-// at its best signal, the best first (APK).
+// at its best signal, the best first (APK). A network without its name, which
+// change_wifi could not join, is left out.
 func wifiNetworks(reply map[string]any) []wifiNetwork {
 	list, _ := reply["wifilist"].([]any)
 	networks := []wifiNetwork{}
 	for _, entry := range list {
-		fields, ok := entry.(map[string]any)
-		if !ok {
+		fields, _ := entry.(map[string]any)
+		ssid, _ := fields["ssid"].(string)
+		if ssid == "" {
 			continue
 		}
-		ssid, _ := fields["ssid"].(string)
 		crypt := reportedInt(fields, "cryptType")
 		network := wifiNetwork{SSID: ssid, SignalDBM: reportedInt(fields, "signalLevel"), Secured: crypt == nil || *crypt != 1}
 		at := slices.IndexFunc(networks, func(known wifiNetwork) bool { return known.SSID == ssid })
