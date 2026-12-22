@@ -137,3 +137,40 @@ legend { font-weight: 600; padding: 0; margin-bottom: .3rem; }
 .seg { display: flex; border: 1px solid #3a4148; border-radius: .5rem; overflow: hidden; }
 .seg button { border: 0; border-radius: 0; background: none; min-height: 2.4rem; }
 .seg button[aria-pressed="true"] { background: #fff; color: #111; }
+
+.wide-dialog { width: min(40rem, calc(100% - 2rem)); }
+/* The panel scrolls: its result and Close stay in view. */
+.dialog-foot { position: sticky; bottom: -1.5rem; margin: 1rem -1.5rem -1.5rem; padding: 0 1.5rem 1.25rem; background: var(--card); border-top: 1px solid var(--line); }
+.settings h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 1.25rem 0 .25rem; }
+.setting { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .55rem 0; border-top: 1px solid var(--line); }
+.setting .label { margin: 0; font-weight: 500; flex: 1 1 10rem; }
+.setting .control { flex: 0 1 auto; display: flex; justify-content: flex-end; }
+.setting > .hint { flex-basis: 100%; margin: 0; }
+.setting:has(.zones-box, .schedule) .control { flex-basis: 100%; justify-content: stretch; }
+select { font: inherit; font-size: 16px; min-height: 2.6rem; max-width: 100%; padding: .4rem .6rem; border-radius: .5rem;
+  border: 1px solid var(--field-line); background: var(--field); color: inherit; }
+.switch { appearance: none; flex: none; width: 3rem; min-height: 0; height: 1.75rem; padding: 0; margin: 0; border: 0; border-radius: 1rem;
+  background: var(--field-line); position: relative; cursor: pointer; }
+.switch::after { content: ""; position: absolute; top: .2rem; left: .2rem; width: 1.35rem; height: 1.35rem; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: left .15s; }
+.switch:checked { background: var(--accent); }
+.switch:checked::after { left: 1.45rem; }
+.switch:disabled, .setting :disabled { opacity: .5; cursor: default; }
+.range { display: flex; align-items: center; gap: .6rem; }
+.range input { width: min(12rem, 50vw); min-height: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+.range output { min-width: 2.2rem; text-align: right; font-variant-numeric: tabular-nums; }
+.inline { display: flex; gap: .5rem; }
+.inline input { width: 14rem; }
+.zones-box, .schedule { display: grid; gap: .6rem; width: 100%; justify-items: start; }
+.zones { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(3, 1fr); gap: 2px;
+  width: 100%; aspect-ratio: 16 / 9; border-radius: .6rem; overflow: hidden; background: linear-gradient(160deg, #2a3138, #14181c); }
+.zones img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.zones button { position: relative; min-height: 0; border: 0; border-radius: 0; padding: .2rem .4rem; color: #fff; font-size: .8rem;
+  text-align: left; align-self: stretch; display: flex; align-items: flex-start; background: rgba(0, 0, 0, .45); }
+.zones button[aria-pressed="true"] { background: rgba(43, 179, 163, .35); box-shadow: inset 0 0 0 2px #2bb3a3; }
+.slot { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .4rem 0; }
+.slot .days { flex-basis: 100%; }
+.slot input { width: auto; }
+.days { display: flex; flex-wrap: wrap; gap: .25rem; }
+.days button { min-height: 2.25rem; padding: .2rem .5rem; font-size: .85rem; }
+.days button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mtx26/netvue-bridge/internal/cloud"
 )
 
 const webTestToken = "0123456789abcdef-token"
@@ -532,6 +534,41 @@ func TestWebServesCloudPanel(t *testing.T) {
 		"wifi", "firmwareCurrent", "firmwareUpdate"} {
 		if count := len(regexp.MustCompile(`(?m)(^\s+|, )`+key+`: `).FindAllString(script, -1)); count != 2 {
 			t.Errorf("text %s found %d times, want French and English", key, count)
+		}
+	}
+}
+
+func TestWebServesSettingsPanel(t *testing.T) {
+	client := newWebTest(t, filepath.Join(t.TempDir(), "admin.json"), http.NotFoundHandler())
+	html := client.do("GET", "/", "", false).Body.String()
+	script := client.do("GET", "/ui/app.js", "", false).Body.String()
+	for _, id := range []string{"menu-settings", "settings-dialog", "settings-title", "settings", "settings-error", "settings-done"} {
+		if !strings.Contains(html, `id="`+id+`"`) {
+			t.Errorf("the page has no #%s", id)
+		}
+	}
+	if !strings.Contains(script, `"/cloud/settings/"`) {
+		t.Error("app.js does not change the camera settings")
+	}
+	twice := func(pattern, what string) {
+		t.Helper()
+		if count := len(regexp.MustCompile(pattern).FindAllString(script, -1)); count != 2 {
+			t.Errorf("%s found %d times, want French and English", what, count)
+		}
+	}
+	for _, key := range []string{"settings", "settingsHelp", "readOnly", "saving", "saved", "ownerOnly", "netvueRefused",
+		"settingGone", "codecTitle", "codecWarn", "codecOk", "addPeriod", "allDay", "noSchedule", "apply", "groups",
+		"settingNames", "optionNames", "days", "seconds"} {
+		twice(`(?m)(^\s+|, )`+key+`: `, "text "+key)
+	}
+	// Each setting the bridge may offer has its name, and each choice its label.
+	for _, setting := range cloud.Settings {
+		twice(`\b`+setting.Key+`: "`, "name of "+setting.Key)
+		if setting.Kind != cloud.KindSelect || regexp.MustCompile(`^\d+$`).MatchString(setting.Options[0]) {
+			continue // durations are written by t.seconds
+		}
+		for _, option := range setting.Options {
+			twice(`\b`+setting.Key+`: \{[^}]*\b`+option+`: "`, "label of "+setting.Key+" "+option)
 		}
 	}
 }
