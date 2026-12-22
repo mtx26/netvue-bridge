@@ -6,53 +6,8 @@ understand a behavior or to contribute. Protocol details are in the
 
 ## Overview
 
-UML component diagram (a class diagram with UML stereotypes, since Mermaid
-has no component diagram type). An arrow goes from the component that
-connects to the one it reaches. Every connection is in
-[Architecture and connections](./uml/architecture.md).
-
-```mermaid
----
-config:
-  class:
-    hideEmptyMembersBox: true
----
-classDiagram
-    direction LR
-    class camera["Netvue cameras on the LAN"] {
-        <<device>>
-    }
-    class bridge["Go bridge: netvue-bridge serve"] {
-        <<component>>
-        one session and one supervisor per stream
-        camera list, the reference: NETVUE_CAMERAS_FILE
-        web page and API on 127.0.0.1:8765
-        RTSP on 127.0.0.1:8554
-        /‹stream›: 1080p, sound, microphone backchannel
-        /‹stream›_sd: 360p, video only
-    }
-    class integ["HA integration, optional"] {
-        <<component>>
-        follows the camera list, edits it
-    }
-    class frigate["Frigate"] {
-        <<component>>
-        detection, recording, playback
-    }
-    class hago2rtc["go2rtc built into Home Assistant"] {
-        <<component>>
-        WebRTC to the browser
-    }
-    class players["Other RTSP players"] {
-        <<component>>
-        VLC, NVR, go2rtc
-    }
-    bridge --> camera : Netvue UDP/TCP, discovery, login, LIVE, microphone in AAC
-    integ --> bridge : HTTP API
-    frigate --> bridge : RTSP
-    hago2rtc --> bridge : RTSP
-    players --> bridge : RTSP
-```
+The components and every connection between them are drawn in
+[Architecture and connections](./model/architecture.md).
 
 | Component | Folder | Role |
 |---|---|---|
@@ -116,6 +71,7 @@ the **Restart bridge session** button.
   back.
 
 Exact values: [Connections and reconnections](./netvue-connections-and-reconnection.md).
+State machines: [Camera states](./model/camera-states.md).
 
 ## Video, sound and microphone
 
@@ -151,7 +107,7 @@ The evidence level of each function (real, isolated, automated test…) is kept
 in [Compatibility](./compatibility.md); what remains to be validated, in the
 [roadmap](./roadmap.md). Report on the redesign toward the RTSP bridge:
 [phase 73](https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase73-nouvelle-architecture.md). Diagrams:
-[uml/](./uml/README.md).
+[software model](./model/README.md).
 
 ## See also
 

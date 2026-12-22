@@ -34,7 +34,9 @@ the details of the analyses in
 
 ### Path studied
 
-UML sequence diagram:
+This UML sequence diagram shows the messages any LAN client exchanges with the
+camera and its players, at the protocol level. The calls of the Go bridge are
+in [Camera session](./model/camera-session.md).
 
 ```mermaid
 sequenceDiagram
@@ -358,28 +360,12 @@ The Go code checks in particular for an AAC-LC profile, a single block and a
 valid ADTS size; these are limits of its implementation, not proven universal
 requirements.
 
-For Home Assistant, the current path is (UML sequence diagram):
-
-```mermaid
-sequenceDiagram
-    participant B as Browser
-    participant G as HA go2rtc
-    participant R as Bridge RTSP server
-    participant D as Opus decoder (Go)
-    participant F as FFmpeg
-    participant N as Netvue client
-    participant K as Camera
-    B->>G: microphone, WebRTC Opus
-    G->>R: RTSP backchannel, RTP Opus
-    R->>D: Opus
-    D->>F: PCM
-    F->>N: AAC-LC/ADTS
-    N->>K: Netvue frames on the camera TCP session
-    K-->>N: camera audio, AAC or PCM
-    N-->>R: audio
-    R-->>G: RTP over RTSP
-    G-->>B: WebRTC, converted by go2rtc
-```
+For Home Assistant, the browser sends WebRTC Opus to HA's go2rtc, which
+relays it as RTP Opus on the bridge's RTSP backchannel. The bridge decodes the
+Opus to PCM in Go, FFmpeg encodes it to AAC-LC/ADTS, and the frames go to the
+camera on its TCP session. The camera's AAC or PCM audio comes back over RTSP,
+and go2rtc converts it for WebRTC
+([sequence](./model/camera-session.md#rtsp-readers-and-microphone)).
 
 The bridge never produces Opus. A TURN relay, configured in Home Assistant,
 changes neither these formats nor the Netvue LAN session.

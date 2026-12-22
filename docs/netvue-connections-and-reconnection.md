@@ -114,7 +114,8 @@ The API exposes `health` separately: `connected` after video publication,
 `degraded` after 10 s (`NETVUE_STALE_AFTER`) without a published frame, `reconnecting` during
 attempts, `unavailable` after three consecutive failures or a fatal error, and
 `recovered` for 35 s after recovery. Degradation does not close the session.
-The HA **Camera diagnosis** sensor shows the reconnection.
+The HA **Camera diagnosis** sensor shows the reconnection. State machine:
+[Camera states](./model/camera-states.md#main-stream-health-healthstate).
 
 The last published frame is sampled at most once per second. The counter
 counts failed recoverable sessions, not successful connections. The
