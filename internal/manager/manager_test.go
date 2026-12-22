@@ -389,6 +389,121 @@ func TestFailedSessionIsRetriedSlowly(t *testing.T) {
 	}
 }
 
+// The automatic retry of a failed camera is no manual restart: the outage and
+// its errors stay counted, and the first frame back reads recovered.
+func TestRetriedFailedSessionRecoversWithItsCounters(t *testing.T) {
+	var attempts atomic.Int32
+	framed := make(chan struct{})
+	manager := newTestManager(t, nil)
+	manager.settings.failedRetry = 10 * time.Millisecond
+	manager.runSession = func(
+		ctx context.Context, _, _, _, _ string, _ *netvue.LiveTalkback, _ *slog.Logger, observe func(netvue.SessionEvent),
+	) error {
+		if attempts.Add(1) == 1 {
+			observe(netvue.SessionEvent{Error: "Connection error"})
+			observe(netvue.SessionEvent{Error: "Connection error"})
+			return netvue.ErrAuthenticationRejected
+		}
+		observe(netvue.SessionEvent{FrameAt: time.Now()})
+		close(framed)
+		<-ctx.Done()
+		return nil
+	}
+	if _, _, err := manager.AddCamera("192.168.10.20", "camera", ""); err != nil {
+		t.Fatal(err)
+	}
+	waitForSignal(t, framed, "frame after the retry")
+	camera, _ := manager.Camera("192.168.10.20")
+	if camera.State != stateSupervising || camera.Health.State != "recovered" ||
+		camera.Health.ReconnectionCount != 2 || camera.Health.DowntimeSeconds <= 0 {
+		t.Fatalf("camera after the retry = %+v, health %+v", camera, camera.Health)
+	}
+}
+
+// A stopped camera stays stopped when its settings change: they apply at its next start.
+func TestUpdatingAStoppedCameraKeepsItStopped(t *testing.T) {
+	qualities := make(chan string, 2)
+	manager := newTestManager(t, nil)
+	manager.runSession = func(
+		ctx context.Context, _, _, _, quality string, _ *netvue.LiveTalkback, _ *slog.Logger, _ func(netvue.SessionEvent),
+	) error {
+		qualities <- quality
+		<-ctx.Done()
+		return nil
+	}
+	manager.camerasFile = filepath.Join(t.TempDir(), "cameras.json")
+	api := manager.Handler()
+	request(t, api, http.MethodPost, "/api/v1/cameras", `{"host":"192.168.10.20","stream_name":"garage"}`, http.StatusAccepted)
+	<-qualities
+	request(t, api, http.MethodPost, "/api/v1/cameras/192.168.10.20/stop", "", http.StatusOK)
+
+	body := request(t, api, http.MethodPatch, "/api/v1/cameras/192.168.10.20",
+		`{"host":"192.168.10.30","quality":"sd"}`, http.StatusOK).Body.String()
+	if !strings.Contains(body, `"state":"stopped"`) || !strings.Contains(body, `"quality":"sd"`) {
+		t.Fatalf("stopped camera after a change = %s", body)
+	}
+	time.Sleep(20 * time.Millisecond)
+	select {
+	case quality := <-qualities:
+		t.Fatalf("a change started the stopped camera in %q", quality)
+	default:
+	}
+	saved, _ := os.ReadFile(manager.camerasFile)
+	if !strings.Contains(string(saved), `{"host":"192.168.10.30","stream_name":"garage","quality":"sd"}`) {
+		t.Fatalf("saved cameras = %s", saved)
+	}
+	request(t, api, http.MethodPost, "/api/v1/cameras/192.168.10.30/start", "", http.StatusAccepted)
+	if quality := <-qualities; quality != qualitySD {
+		t.Fatalf("started in %q, want the changed quality", quality)
+	}
+}
+
+// A start never sees a camera stopping: it waits for the stop under way, then
+// starts the stopped camera.
+func TestStartDuringAStopStartsTheCameraOnceStopped(t *testing.T) {
+	ending := make(chan struct{})
+	var starts atomic.Int32
+	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
+		starts.Add(1)
+		<-ctx.Done()
+		<-ending
+		return nil
+	})
+	if _, _, err := manager.AddCamera("192.168.10.20", "garage", ""); err != nil {
+		t.Fatal(err)
+	}
+	stopped := make(chan error, 1)
+	go func() {
+		_, err := manager.StopCamera(context.Background(), "192.168.10.20")
+		stopped <- err
+	}()
+	waitForState(t, manager, "192.168.10.20", stateStopping)
+	type result struct {
+		started bool
+		err     error
+	}
+	start := make(chan result, 1)
+	go func() {
+		_, started, err := manager.StartCamera(context.Background(), "192.168.10.20")
+		start <- result{started, err}
+	}()
+	select {
+	case got := <-start:
+		t.Fatalf("StartCamera() = %+v while the camera was stopping", got)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(ending)
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+	if got := <-start; got.err != nil || !got.started {
+		t.Fatalf("StartCamera() after the stop = %+v", got)
+	}
+	if camera, _ := manager.Camera("192.168.10.20"); camera.State != stateSupervising {
+		t.Fatalf("camera state = %q", camera.State)
+	}
+}
+
 func TestStoppingAFailedSessionCancelsItsRetry(t *testing.T) {
 	manager := newTestManager(t, func(context.Context, string, string, string) error {
 		return netvue.ErrAuthenticationRejected

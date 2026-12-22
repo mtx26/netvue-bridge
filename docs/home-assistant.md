@@ -50,7 +50,7 @@ read: **Netvue bridge outdated** repair.
 | Action | Where | Effect |
 |---|---|---|
 | Add | Integration page → **Add camera**, or the bridge web interface | LAN search by the bridge, list of the unconfigured cameras found; free entry of a private IPv4 address is possible; a name. The bridge adds it and starts the session; a refusal from the bridge (address already taken, invalid address) is shown in the form, with the bridge's reason |
-| Rename, change the IPv4 address or the quality | ⋮ of the camera → **Reconfigure**, the device page (name only) or the bridge web interface | The bridge changes the camera in place: same stream name, which Frigate keeps reading. The name is the same in the bridge, HA and Frigate; a name changed in the bridge replaces the one on the device page. Changing the IPv4 address or the quality restarts the session (see below) |
+| Rename, change the IPv4 address or the quality | ⋮ of the camera → **Reconfigure**, the device page (name only) or the bridge web interface | The bridge changes the camera in place: same stream name, which Frigate keeps reading. The name is the same in the bridge, HA and Frigate; a name changed in the bridge replaces the one on the device page. Changing the IPv4 address or the quality restarts the session, unless it is stopped: the change then applies at its next start (see below) |
 | Delete | ⋮ of the camera → **Delete**, or the bridge web interface | Camera removed from the bridge, entities and device removed from HA |
 | Choose the Frigate instance | ⋮ of the Netvue Bridge entry → **Reconfigure → Frigate** | Entry of the Frigate integration that receives the cameras; empty, nothing is added or renamed in Frigate (see [Frigate](./frigate.md#automatic-camera-addition)) |
 | Change the bridge | ⋮ of the Netvue Bridge entry → **Reconfigure → Connection to the bridge** | The new bridge receives HA's cameras (entities and stream names kept), then HA follows its list; the old bridge keeps its own; the API token must be entered again ([network and security](./network-and-security.md#bridge-on-another-machine-than-home-assistant)) |
@@ -175,7 +175,8 @@ at every poll, are not included: the state is written to the history only
 when it changes (bridge status to look them up).
 
 After a final failure, the bridge restarts the session every minute
-([supervision](./how-it-works.md#supervision-and-reconnections)); fix the cause
+([supervision](./how-it-works.md#supervision-and-reconnections)), keeping
+the counters: the video back reads **Video restored**. Fix the cause
 then press **Restart bridge session** so you do not have to wait.
 See [Troubleshooting](./troubleshooting.md).
 
