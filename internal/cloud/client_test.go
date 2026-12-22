@@ -19,6 +19,7 @@ import (
 type fakeREST struct {
 	t      *testing.T
 	server *httptest.Server
+	mux    *http.ServeMux
 	mu     sync.Mutex
 	token  string
 	// login counts the logins; replies queue error replies for /v1/test.
@@ -33,11 +34,11 @@ type fakeREST struct {
 
 func newFakeREST(t *testing.T) *fakeREST {
 	f := &fakeREST{t: t, token: "tok-1"}
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /users/login", f.login)
-	mux.HandleFunc("POST /v1/auth/refreshtoken", f.refresh)
-	mux.HandleFunc("GET /v1/test", f.test)
-	f.server = httptest.NewServer(mux)
+	f.mux = http.NewServeMux()
+	f.mux.HandleFunc("POST /users/login", f.login)
+	f.mux.HandleFunc("POST /v1/auth/refreshtoken", f.refresh)
+	f.mux.HandleFunc("GET /v1/test", f.test)
+	f.server = httptest.NewServer(f.mux)
 	t.Cleanup(f.server.Close)
 	return f
 }
@@ -116,6 +117,18 @@ func (f *fakeREST) test(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fmt.Fprint(w, `{"ok":true}`)
+}
+
+// handle serves a signed request; an unsigned one is refused as the cloud does.
+func (f *fakeREST) handle(pattern string, handler func(w http.ResponseWriter, r *http.Request)) {
+	f.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		if !f.checkSignature(r) {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{"ret":73,"msg":"invalid signature"}`)
+			return
+		}
+		handler(w, r)
+	})
 }
 
 func (f *fakeREST) queue(status int, body string) {

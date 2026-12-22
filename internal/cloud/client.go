@@ -92,10 +92,14 @@ type Client struct {
 	refreshToken string
 	username     string
 	local        string
+	credentials  map[credentialsKey]Credentials
+	// now dates the credentials' expiry; tests move it.
+	now func() time.Time
 }
 
 func NewClient(account Account, endpoints Endpoints, httpClient *http.Client) *Client {
-	return &Client{account: account, endpoints: endpoints, http: httpClient, local: endpoints.Local}
+	return &Client{account: account, endpoints: endpoints, http: httpClient, local: endpoints.Local,
+		credentials: make(map[credentialsKey]Credentials), now: time.Now}
 }
 
 // Username is the login reply's user name (not the e-mail), empty before the login.
