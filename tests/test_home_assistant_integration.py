@@ -45,8 +45,11 @@ class ConfigurationTests(unittest.TestCase):
                     "rtsp://127.0.0.1:8554/a/b", "rtsp://127.0.0.1:8554/x%0d"]:
             with self.assertRaises(ValueError):
                 validate_stream_url(url)
-        with self.assertRaises(ValueError):
-            validate_host("8.8.8.8")
+        # Any IPv4: the bridge decides which ones it takes (NETVUE_ALLOW_NONPRIVATE).
+        self.assertEqual(validate_host("100.64.0.10"), "100.64.0.10")
+        for host in ("8.8.8.8.8", "2001:db8::1", "not-an-ip"):
+            with self.subTest(host=host), self.assertRaises(ValueError):
+                validate_host(host)
 
     def test_stream_urls_on_the_bridge_host(self):
         local = BridgeAddress("http://127.0.0.1:8765")
@@ -255,7 +258,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
             response.json.return_value = {"cameras": []}
             self.assertEqual(await async_discover_cameras(hass), {})
             for payload in ({}, {"cameras": None}, {"cameras": [{}]},
-                            {"cameras": [{"host": "8.8.8.8"}]},
+                            {"cameras": [{"host": "not-an-ip"}]},
                             {"cameras": [{"host": 42}]}):
                 response.json.return_value = payload
                 with self.subTest(payload=payload), self.assertRaises(BridgeError):

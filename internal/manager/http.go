@@ -27,7 +27,7 @@ var Version = "dev"
 
 // revision rises with every change to the bridge's code (checked by CI): Home
 // Assistant flags a bridge older than the revision it was written with.
-const revision = 19
+const revision = 20
 
 type statusResponse struct {
 	Version  string `json:"version"`
@@ -87,7 +87,7 @@ func (manager *Manager) handleDiscovery(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 	stop := context.AfterFunc(manager.ctx, cancel)
 	defer stop()
-	discovered, err := manager.discoverLAN(ctx, manager.source)
+	discovered, err := manager.discoverLAN(ctx, manager.source, manager.settings.discoveryDuration)
 	if err != nil {
 		writeManagerError(w, err)
 		return

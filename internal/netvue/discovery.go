@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode"
@@ -49,8 +50,9 @@ type DiscoveryResult struct {
 	Metadata       *DiscoveryMetadata `json:"metadata,omitempty"`
 }
 
-// DiscoverLANMetadata returns the non-sensitive metadata advertised by cameras.
-func DiscoverLANMetadata(ctx context.Context, source string) ([]DiscoveryResult, error) {
+// DiscoverLANMetadata returns the non-sensitive metadata advertised by the
+// cameras that answer within duration.
+func DiscoverLANMetadata(ctx context.Context, source string, duration time.Duration) ([]DiscoveryResult, error) {
 	sourceIP, err := validateLANIPv4(source)
 	if err != nil {
 		return nil, fmt.Errorf("invalid source address: %w", err)
@@ -82,6 +84,7 @@ func DiscoverLANMetadata(ctx context.Context, source string) ([]DiscoveryResult,
 				sourceIP,
 				subnet,
 				&net.UDPAddr{IP: broadcast, Port: discoveryPort},
+				duration,
 			)
 		}
 	}
@@ -98,7 +101,9 @@ type discoverySocket struct {
 	stop     func() bool
 }
 
-func openDiscoverySocket(ctx context.Context, source net.IP, target *net.UDPAddr) (*discoverySocket, error) {
+func openDiscoverySocket(
+	ctx context.Context, source net.IP, target *net.UDPAddr, duration time.Duration,
+) (*discoverySocket, error) {
 	request, err := EncodeCommand([]map[string]any{{"Q": 8, "V": 2, "P": []any{}}})
 	if err != nil {
 		return nil, err
@@ -111,7 +116,7 @@ func openDiscoverySocket(ctx context.Context, source net.IP, target *net.UDPAddr
 	if err != nil {
 		return nil, fmt.Errorf("bind discovery socket: %w", err)
 	}
-	deadline := time.Now().Add(discoveryTimeout)
+	deadline := time.Now().Add(duration)
 	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
 		deadline = ctxDeadline
 	}
@@ -187,8 +192,9 @@ func discoverLANMetadata(
 	source net.IP,
 	subnet *net.IPNet,
 	target *net.UDPAddr,
+	duration time.Duration,
 ) ([]DiscoveryResult, error) {
-	socket, err := openDiscoverySocket(ctx, source, target)
+	socket, err := openDiscoverySocket(ctx, source, target, duration)
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +256,7 @@ func discover(ctx context.Context, source, target string) (camera, error) {
 	}
 
 	socket, err := openDiscoverySocket(
-		ctx, sourceIP, &net.UDPAddr{IP: targetIP, Port: discoveryPort},
+		ctx, sourceIP, &net.UDPAddr{IP: targetIP, Port: discoveryPort}, discoveryTimeout,
 	)
 	if err != nil {
 		return camera{}, err
@@ -410,13 +416,21 @@ func optionalDiscoveryBool(values []json.RawMessage, index int) *bool {
 	return value
 }
 
+var allowNonPrivate atomic.Bool
+
+// AllowNonPrivateIPv4 also accepts the other unicast addresses, for cameras
+// reached through a VPN for example. Set once, before the sessions start.
+func AllowNonPrivateIPv4(allow bool) {
+	allowNonPrivate.Store(allow)
+}
+
 func validateLANIPv4(value string) (net.IP, error) {
 	ip := net.ParseIP(value)
 	if ip == nil || ip.To4() == nil {
 		return nil, fmt.Errorf("%q is not an IPv4 address", value)
 	}
 	ip = ip.To4()
-	if !ip.IsLoopback() && !ip.IsPrivate() {
+	if !ip.IsLoopback() && !ip.IsPrivate() && !(allowNonPrivate.Load() && ip.IsGlobalUnicast()) {
 		return nil, fmt.Errorf("%q is not a private or loopback IPv4 address", value)
 	}
 	return ip, nil

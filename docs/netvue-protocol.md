@@ -22,10 +22,11 @@ Levels of evidence, shared by the protocol pages:
   **Real**: a unicast request and its response were also tested.
 - **Go**: the user search sends a V2 UDP/36868 request to the broadcast
   address of the configured interface's subnet, resends it every 500 ms and
-  collects for two seconds the responses compatible with the Go session,
-  deduplicated by address. The unicast discovery of a session also resends
-  its request. Go choice: in production, a camera behind a Wi-Fi repeater
-  missed 1 search out of 17 with a single request. The announced address
+  collects for two seconds (`NETVUE_DISCOVERY_DURATION`) the responses
+  compatible with the Go session, deduplicated by address. The unicast
+  discovery of a session also resends its request. Go choice: in
+  production, a camera behind a Wi-Fi repeater missed 1 search out of 17
+  with a single request. The announced address
   must match the sender; other packets are ignored.
   **Real**: an authorized search found camera 2 from the server.
   This filtering does not by itself establish the video compatibility of the

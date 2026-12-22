@@ -315,7 +315,7 @@ type Manager struct {
 	ffmpegPath   func() (string, error)
 	liveViewers  chan struct{} // web live views, each an FFmpeg process
 	stills       chan struct{} // the web page's still images, taken one at a time
-	discoverLAN  func(context.Context, string) ([]netvue.DiscoveryResult, error)
+	discoverLAN  func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error)
 	discovered   map[string]netvue.DiscoveryResult
 	cameras      map[string]*cameraSession
 	camerasFile  string
@@ -338,6 +338,7 @@ func New(ctx context.Context, source string, rtsp *netvue.RTSPServer) (*Manager,
 	if err != nil {
 		return nil, err
 	}
+	netvue.AllowNonPrivateIPv4(settings.allowNonPrivate)
 	manager, err := newManager(ctx, source)
 	if err == nil {
 		manager.rtspPort, manager.settings = rtsp.Port(), settings
@@ -447,6 +448,9 @@ func (manager *Manager) validCameraSettings(host, quality string, name *string) 
 	host, err := normalizeCameraHost(host)
 	if err != nil {
 		return "", "", err
+	}
+	if err := netvue.ValidateLANIPv4(host); err != nil {
+		return "", "", fmt.Errorf("%w: invalid camera address: %v", ErrInvalidCamera, err)
 	}
 	if name != nil && !validCameraName(*name) {
 		return "", "", fmt.Errorf("%w: invalid camera name", ErrInvalidCamera)
@@ -1129,13 +1133,14 @@ func (manager *Manager) retryFailed(session *cameraSession, done chan struct{}) 
 	session.health = health
 }
 
+// normalizeCameraHost gives an IPv4 address its canonical form. Which
+// addresses a camera may have is checked when it is added or moved
+// (validCameraSettings): a saved camera the bridge no longer accepts is still
+// found, to be listed and deleted.
 func normalizeCameraHost(host string) (string, error) {
 	ip := net.ParseIP(host)
 	if ip == nil || ip.To4() == nil {
 		return "", fmt.Errorf("%w: camera address must be IPv4", ErrInvalidCamera)
-	}
-	if err := netvue.ValidateLANIPv4(ip.String()); err != nil {
-		return "", fmt.Errorf("%w: invalid camera address: %v", ErrInvalidCamera, err)
 	}
 	return ip.To4().String(), nil
 }

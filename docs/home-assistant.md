@@ -49,7 +49,7 @@ read: **Netvue bridge outdated** repair.
 
 | Action | Where | Effect |
 |---|---|---|
-| Add | Integration page → **Add camera**, or the bridge web interface | LAN search by the bridge, list of the unconfigured cameras found; free entry of a private IPv4 address is possible; a name. The bridge adds it and starts the session; a refusal from the bridge (address already taken, invalid address) is shown in the form, with the bridge's reason |
+| Add | Integration page → **Add camera**, or the bridge web interface | LAN search by the bridge, list of the unconfigured cameras found; free entry of an IPv4 address is possible (private, unless the bridge has `NETVUE_ALLOW_NONPRIVATE=1`); a name. The bridge adds it and starts the session; a refusal from the bridge (address already taken, invalid address) is shown in the form, with the bridge's reason |
 | Rename, change the IPv4 address or the quality | ⋮ of the camera → **Reconfigure**, the device page (name only) or the bridge web interface | The bridge changes the camera in place: same stream name, which Frigate keeps reading. The name is the same in the bridge, HA and Frigate; a name changed in the bridge replaces the one on the device page. Changing the IPv4 address or the quality restarts the session, unless it is stopped: the change then applies at its next start (see below) |
 | Delete | ⋮ of the camera → **Delete**, or the bridge web interface | Camera removed from the bridge, entities and device removed from HA |
 | Choose the Frigate instance | ⋮ of the Netvue Bridge entry → **Reconfigure → Frigate** | Entry of the Frigate integration that receives the cameras; empty, nothing is added or renamed in Frigate (see [Frigate](./frigate.md#automatic-camera-addition)) |
@@ -300,7 +300,7 @@ file.
 | Item | Value |
 |---|---:|
 | Regular request to the bridge API | 5 s |
-| LAN search request (the bridge listens for 2 s) | 30 s |
+| LAN search request (the bridge listens for `NETVUE_DISCOVERY_DURATION`, 2 s by default, 20 s at most) | 30 s |
 | RTSP probe of a stream (`DESCRIBE`) | 4 s |
 | Coordinator update (state, RTSP probe) | every 30 s |
 | Search for a moved camera | at most every 5 min |

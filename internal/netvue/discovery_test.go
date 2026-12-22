@@ -86,9 +86,13 @@ func TestDiscoverLANEmptyAndCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hosts, err := discoverLAN(context.Background(), net.ParseIP("127.0.0.1"), subnet, server.LocalAddr().(*net.UDPAddr))
-	if err != nil || len(hosts) != 0 || hosts == nil {
-		t.Fatalf("empty discovery = %v, %v", hosts, err)
+	// The search listens for the duration it is given, here shorter than a session's discovery.
+	start := time.Now()
+	found, err := discoverLANMetadata(context.Background(), net.ParseIP("127.0.0.1"), subnet,
+		server.LocalAddr().(*net.UDPAddr), 300*time.Millisecond)
+	if elapsed := time.Since(start); err != nil || len(found) != 0 || found == nil ||
+		elapsed < 300*time.Millisecond || elapsed >= discoveryTimeout {
+		t.Fatalf("empty discovery = %v, %v after %v", found, err, elapsed)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -276,6 +280,20 @@ func FuzzParseDiscovery(f *testing.F) {
 	})
 }
 
+func TestValidateLANIPv4AcceptsUnicastWhenNonPrivateAllowed(t *testing.T) {
+	AllowNonPrivateIPv4(true)
+	t.Cleanup(func() { AllowNonPrivateIPv4(false) })
+	for address, valid := range map[string]bool{
+		"203.0.113.10": true, "100.64.0.1": true, "192.168.1.12": true, "127.0.0.1": true,
+		"224.0.0.1": false, "0.0.0.0": false, "255.255.255.255": false, "169.254.1.1": false,
+		"2001:db8::1": false,
+	} {
+		if _, err := validateLANIPv4(address); (err == nil) != valid {
+			t.Errorf("validateLANIPv4(%q) = %v, want valid %v", address, err, valid)
+		}
+	}
+}
+
 func TestValidateLANIPv4RejectsPublicAndNonIPv4(t *testing.T) {
 	for _, test := range []struct {
 		name    string
@@ -325,7 +343,7 @@ func discoveryResponse(t *testing.T, host string, port int, key string, code int
 }
 
 func discoverLAN(ctx context.Context, source net.IP, subnet *net.IPNet, target *net.UDPAddr) ([]string, error) {
-	discovered, err := discoverLANMetadata(ctx, source, subnet, target)
+	discovered, err := discoverLANMetadata(ctx, source, subnet, target, discoveryTimeout)
 	if err != nil {
 		return nil, err
 	}

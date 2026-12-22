@@ -71,6 +71,8 @@ netvue-bridge run --source 192.168.1.10 --camera 192.168.1.20 \
 | `NETVUE_TALK_MAX_DURATION` | `1m` | `10s` to `10m`. Longest continuous speech through the microphone; the speaker then stays muted until a pause |
 | `NETVUE_WEB_SESSION_TTL` | `168h` (7 days) | `1h` to `2160h` (90 days), a duration such as `72h` (no `d` unit). How long a web page login lasts |
 | `NETVUE_WEB_MAX_VIEWERS` | `4` | `1` to `32`. Simultaneous live views of the web page, each an FFmpeg process |
+| `NETVUE_ALLOW_NONPRIVATE` | `0` | `1` lets `serve` also accept cameras and a `--source` outside the private ranges (any unicast IPv4 but link-local `169.254.x.y`): a camera whose own address is not private, `100.64.x.y` on a VPN for example, routed without NAT from `--source` (the camera must announce the address it is reached at). The search on the network covers only the `--source` subnet; such a camera is added by its address. The protocol is not encrypted: only through an encrypted VPN or a routed private link, never for a camera exposed to the Internet ([Network and security](./network-and-security.md#cameras-and-container)) |
+| `NETVUE_DISCOVERY_DURATION` | `2s` | `1s` to `20s`. How long a search of the cameras on the network (web page, Home Assistant) waits for their answers; raise it if a camera answers late, through a Wi-Fi repeater for example |
 | `TZ` | UTC | Time zone of the log times, for example `Europe/Brussels`; the image includes the zones |
 
 The test variables (`NETVUE_TEST_*`, `NETVUE_REQUIRE_INTEGRATION`) are in
@@ -105,13 +107,13 @@ request carries `Authorization: Bearer <token>`.
 | `DELETE /api/v1/cameras/{host}` | Stops and removes the camera: `{"status": "deleted"}`, 404 if absent |
 | `GET /api/v1/cameras/{host}/live.mp4` | Live view as fragmented MP4 (`?quality=sd`: substream), copied by FFmpeg without re-encoding; at most 4 live views by default (`NETVUE_WEB_MAX_VIEWERS`, 503 beyond), 502 if the RTSP stream is missing |
 | `GET /api/v1/cameras/{host}/still.jpg` | One JPEG image of the camera, decoded by FFmpeg from a keyframe of its substream while it runs, otherwise of its main stream (at most 960 pixels wide). One at a time: each request has 15 s for its turn and its keyframe; 503 if its turn does not come or FFmpeg is missing, 502 if no keyframe comes or the RTSP stream is missing |
-| `POST /api/v1/discovery` | UDP broadcast on the `--source` network, listening for 2 s; `{"cameras": [{"host": "…", "connection_port": 5555, "metadata": {…}}]}`; 409 if a search is already running |
+| `POST /api/v1/discovery` | UDP broadcast on the `--source` network, listening for 2 s (`NETVUE_DISCOVERY_DURATION`); `{"cameras": [{"host": "…", "connection_port": 5555, "metadata": {…}}]}`; 409 if a search is already running |
 
 Body validation rules:
 
 | Field | Rule | Error |
 |---|---|---|
-| `host` | Private (or loopback) IPv4, different from `--source` | 400 |
+| `host` | Private (or loopback) IPv4, any unicast IPv4 with `NETVUE_ALLOW_NONPRIVATE=1`; different from `--source` | 400 |
 | `stream_name` | Required when adding; 1 to 128 characters `A-Z a-z 0-9 _ -`; does not end in `_sd`; never editable (`PATCH` refuses it) | 400; 409 if already taken |
 | `quality` | `hd` (default) or `sd` | 400 |
 | `name` | Display name, at most 64 characters, no control character; absent: unchanged | 400 |

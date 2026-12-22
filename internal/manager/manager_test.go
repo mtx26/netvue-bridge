@@ -560,6 +560,31 @@ func TestCamerasAreRestoredAfterARestart(t *testing.T) {
 	}
 }
 
+// A camera saved with NETVUE_ALLOW_NONPRIVATE=1, the option since removed,
+// stays listed as failed and can be deleted.
+func TestNonPrivateCameraStaysListedOnceNoLongerAllowed(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "cameras.json")
+	if err := os.WriteFile(file, []byte(`[{"host":"100.64.0.10","stream_name":"vpn"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
+		<-ctx.Done()
+		return nil
+	})
+	manager.camerasFile = file
+	if err := manager.restoreCameras(); err != nil {
+		t.Fatal(err)
+	}
+	if camera, ok := manager.Camera("100.64.0.10"); !ok || camera.State != stateFailed ||
+		!strings.Contains(camera.Error, "not a private or loopback IPv4 address") {
+		t.Fatalf("camera no longer allowed = %+v", camera)
+	}
+	request(t, manager.Handler(), http.MethodDelete, "/api/v1/cameras/100.64.0.10", "", http.StatusOK)
+	if _, ok := manager.Camera("100.64.0.10"); ok {
+		t.Fatal("camera still listed after its deletion")
+	}
+}
+
 // A saved camera the bridge cannot restore stays listed, failed with the
 // reason, and saved: Home Assistant keeps it, and no camera is lost silently
 // (#97).
@@ -1047,6 +1072,39 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
+// NETVUE_ALLOW_NONPRIVATE=1 lets serve take a source and cameras outside the
+// private ranges, behind a VPN for example; by default the source is refused.
+func TestNewAllowsNonPrivateCamerasOnlyWhenAsked(t *testing.T) {
+	server, err := netvue.ListenRTSP("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { netvue.AllowNonPrivateIPv4(false) })
+	for _, allow := range []string{"", "1"} {
+		t.Setenv("NETVUE_ALLOW_NONPRIVATE", allow)
+		// The source too: it is checked when the manager is made.
+		manager, err := New(context.Background(), "100.64.0.2", server)
+		if allow == "" {
+			if !errors.Is(err, ErrInvalidCamera) {
+				t.Fatalf("source 100.64.0.2 without the option: %v", err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := manager.validCameraSettings("100.64.0.10", "", nil); err != nil {
+			t.Errorf("camera 100.64.0.10 with the option: %v", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := manager.Close(ctx); err != nil {
+			t.Error(err)
+		}
+		cancel()
+	}
+}
+
 // Several cameras run two sessions each: every session message must name its
 // camera and its stream.
 func TestManagerSessionLogsNameCameraAndStream(t *testing.T) {
@@ -1237,9 +1295,10 @@ func TestManagerHTTPDiscovery(t *testing.T) {
 			WiFiSSID:        "synthetic-wifi",
 		},
 	}
-	manager.discoverLAN = func(_ context.Context, source string) ([]netvue.DiscoveryResult, error) {
-		if source != "192.168.10.2" {
-			t.Errorf("unexpected source %q", source)
+	manager.settings.discoveryDuration = 5 * time.Second
+	manager.discoverLAN = func(_ context.Context, source string, duration time.Duration) ([]netvue.DiscoveryResult, error) {
+		if source != "192.168.10.2" || duration != 5*time.Second {
+			t.Errorf("unexpected source %q or duration %v", source, duration)
 		}
 		return []netvue.DiscoveryResult{discoveredCamera}, nil
 	}
@@ -1265,14 +1324,14 @@ func TestManagerHTTPDiscovery(t *testing.T) {
 			t.Fatalf("discovery response exposed %q: %s", sensitive, result.Body.String())
 		}
 	}
-	manager.discoverLAN = func(context.Context, string) ([]netvue.DiscoveryResult, error) {
+	manager.discoverLAN = func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error) {
 		return nil, nil
 	}
 	result = request(t, handler, http.MethodPost, "/api/v1/discovery", "", http.StatusOK)
 	if result.Body.String() != "{\"cameras\":[]}\n" {
 		t.Fatalf("empty discovery response = %q", result.Body.String())
 	}
-	manager.discoverLAN = func(context.Context, string) ([]netvue.DiscoveryResult, error) {
+	manager.discoverLAN = func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error) {
 		return nil, errors.New("discovery failed")
 	}
 	request(t, handler, http.MethodPost, "/api/v1/discovery", "", http.StatusInternalServerError)
@@ -1296,7 +1355,7 @@ func TestManagerDiscoveryUpdatesMetadataWithoutRestartingCamera(t *testing.T) {
 		Capabilities:    &netvue.DeviceCapabilities{Audio: &audio},
 		WiFiSSID:        "local-network",
 	}
-	manager.discoverLAN = func(context.Context, string) ([]netvue.DiscoveryResult, error) {
+	manager.discoverLAN = func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error) {
 		return []netvue.DiscoveryResult{
 			{Host: "192.168.10.20", ConnectionPort: 9000, Metadata: initialMetadata},
 			{Host: "192.168.10.21", ConnectionPort: 9001, Metadata: initialMetadata},
@@ -1337,7 +1396,7 @@ func TestManagerDiscoveryUpdatesMetadataWithoutRestartingCamera(t *testing.T) {
 	}
 
 	noAudio := false
-	manager.discoverLAN = func(context.Context, string) ([]netvue.DiscoveryResult, error) {
+	manager.discoverLAN = func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error) {
 		return []netvue.DiscoveryResult{{
 			Host:           "192.168.10.20",
 			ConnectionPort: 9010,
@@ -1363,7 +1422,7 @@ func TestManagerDiscoveryUpdatesMetadataWithoutRestartingCamera(t *testing.T) {
 		second.Metadata.WiFiSSID != "local-network" || !*second.Metadata.Capabilities.Audio {
 		t.Fatalf("refreshing one camera changed another: %+v", second.Metadata)
 	}
-	manager.discoverLAN = func(context.Context, string) ([]netvue.DiscoveryResult, error) {
+	manager.discoverLAN = func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error) {
 		return []netvue.DiscoveryResult{{
 			Host: "192.168.10.20", ConnectionPort: 9020,
 		}}, nil
@@ -1405,7 +1464,7 @@ func TestManagerHTTPDiscoveryConcurrentAndShutdown(t *testing.T) {
 		return nil
 	})
 	started := make(chan struct{})
-	manager.discoverLAN = func(ctx context.Context, _ string) ([]netvue.DiscoveryResult, error) {
+	manager.discoverLAN = func(ctx context.Context, _ string, _ time.Duration) ([]netvue.DiscoveryResult, error) {
 		close(started)
 		<-ctx.Done()
 		return nil, ctx.Err()

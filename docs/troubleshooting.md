@@ -138,6 +138,8 @@ page asks for a new administrator.
 - The broadcast may be filtered (VLAN, Wi-Fi isolation) or the model
   unsupported.
 - Only one search at a time: retry a few seconds later.
+- A camera that answers late, through a Wi-Fi repeater for example: raise
+  `NETVUE_DISCOVERY_DURATION` ([Go bridge](./bridge.md)).
 - Enter the camera's IPv4 address directly (visible in the router).
 
 ### Authentication rejected

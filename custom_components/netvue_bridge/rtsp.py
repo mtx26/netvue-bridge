@@ -9,8 +9,6 @@ import re
 from urllib.parse import unquote, urlsplit
 
 _STREAM_NAME = re.compile(r"[A-Za-z0-9_-]+\Z")
-_PRIVATE_NETWORKS = tuple(ipaddress.ip_network(item) for item in
-                          ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 
 
 # The bridge's port unless its status gives another (--rtsp-listen).
@@ -49,10 +47,9 @@ def stream_name_for_serial(serial: str) -> str | None:
 
 
 def validate_host(value: str) -> str:
-    address = ipaddress.IPv4Address(value)
-    if not any(address in network for network in _PRIVATE_NETWORKS):
-        raise ValueError("Camera address must be RFC1918 IPv4")
-    return str(address)
+    """A camera's IPv4 address. The bridge decides which ones it takes: private
+    ones, or any unicast address with NETVUE_ALLOW_NONPRIVATE=1."""
+    return str(ipaddress.IPv4Address(value))
 
 
 def validate_stream_url(value: str) -> str:

@@ -13,7 +13,7 @@ References: [protocol](./netvue-protocol.md),
 
 | Step | Timeout | Rule |
 |---|---:|---|
-| UDP discovery | 2 s | `Q=8,V=2,P=[]`, port 36868; target or broadcast. |
+| UDP discovery | 2 s | `Q=8,V=2,P=[]`, port 36868; target or broadcast. The search on the network listens for `NETVUE_DISCOVERY_DURATION` (2 s by default). |
 | Camera TCP | 2 s | Connection to the announced address and port. |
 | Command write | 2 s | LOGIN, LIVE, audio direction and talkback. |
 | LOGIN | 4 s | At most 8 packets; requirement `A=1,V=1/2,C=0`. |
