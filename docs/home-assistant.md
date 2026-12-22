@@ -50,10 +50,11 @@ read: **Netvue bridge outdated** repair.
 | Action | Where | Effect |
 |---|---|---|
 | Add | Integration page → **Add camera**, or the bridge web interface | LAN search by the bridge, list of the unconfigured cameras found; free entry of an IPv4 address is possible (private, unless the bridge has `NETVUE_ALLOW_NONPRIVATE=1`); a name. The bridge adds it and starts the session; a refusal from the bridge (address already taken, invalid address) is shown in the form, with the bridge's reason |
-| Rename, change the IPv4 address or the quality | ⋮ of the camera → **Reconfigure**, the device page (name only) or the bridge web interface | The bridge changes the camera in place: same stream name, which Frigate keeps reading. The name is the same in the bridge, HA and Frigate; a name changed in the bridge replaces the one on the device page. Changing the IPv4 address or the quality restarts the session, unless it is stopped: the change then applies at its next start (see below) |
+| Rename, change the IPv4 address or the quality | ⋮ of the camera → **Reconfigure** (→ **Name, address and quality** when the Wi-Fi can be changed too), the device page (name only) or the bridge web interface | The bridge changes the camera in place: same stream name, which Frigate keeps reading. The name is the same in the bridge, HA and Frigate; a name changed in the bridge replaces the one on the device page. Changing the IPv4 address or the quality restarts the session, unless it is stopped: the change then applies at its next start (see below) |
 | Delete | ⋮ of the camera → **Delete**, or the bridge web interface | Camera removed from the bridge, entities and device removed from HA |
 | Choose the Frigate instance | ⋮ of the Netvue Bridge entry → **Reconfigure → Frigate** | Entry of the Frigate integration that receives the cameras; empty, nothing is added or renamed in Frigate (see [Frigate](./frigate.md#automatic-camera-addition)) |
 | Change the bridge | ⋮ of the Netvue Bridge entry → **Reconfigure → Connection to the bridge** | The new bridge receives HA's cameras (entities and stream names kept), then HA follows its list; the old bridge keeps its own; the API token must be entered again ([network and security](./network-and-security.md#bridge-on-another-machine-than-home-assistant)) |
+| Change the camera's Wi-Fi network | ⋮ of the camera → **Reconfigure → Wi-Fi network**, or the bridge web interface; offered to the camera's owner account | The bridge lists the networks the camera picks up, best signal first; choose one and type its password (empty for an open network, else at least 6 characters). **The camera leaves its current network**: with a wrong password it stays offline until set up again in the Netvue app, and nothing confirms that it joined. A form rather than an action: Home Assistant keeps an action's data in its history, and no flow input; the bridge does not keep the password either |
 | Set the Netvue account | ⋮ of the Netvue Bridge entry → **Reconfigure → Netvue account**, or the bridge web interface | E-mail and password of the Netvue app account, sent to the bridge, which keeps them once the Netvue cloud accepts the login; Home Assistant never stores them. The bridge finds out for each camera whether the account owns it or has it shared, and reads the cloud every `NETVUE_CLOUD_INTERVAL` ([bridge API](./bridge.md#http-api-serve)). **Remove the bridge's Netvue account** makes it forget the account; the streams keep working |
 | Delete the integration | ⋮ of the Netvue Bridge entry → **Delete** | The bridge keeps its cameras and their sessions |
 
@@ -116,22 +117,24 @@ there (filtered broadcast, unsupported model): enter the address in that case.
 | Entity | Type | Content |
 |---|---|---|
 | Netvue | Camera | Live view, sound and microphone through HA's go2rtc; still image. Named `Living room Netvue` (`camera.living_room_netvue`), to leave `camera.living_room` to the Frigate integration's camera |
-| Camera unavailable | Binary sensor (problem) | `on` when the bridge's RTSP stream does not advertise H.264 video: handy for alerts |
-| Frigate detection unavailable | Binary sensor (problem) | `on` when the stream Frigate detects on is down: the `_sd` substream, as Netvue Bridge adds the camera to Frigate, or the main stream if the camera's detection input in Frigate is the main stream (read at each Frigate start, which needs MQTT; unknown until then without a substream); in SD only, follows the single stream, which also serves detection |
-| Session status | Sensor (diagnostic, disabled by default) | `supervising`, `stopping`, `stopped`, `failed`; `error` attribute on failure. The Camera diagnosis already shows these states |
+| Camera unavailable | Binary sensor (problem) | `on` when the bridge's RTSP stream does not advertise H.264 video: handy for alerts. `off` while the camera is asleep |
+| Frigate detection unavailable | Binary sensor (problem) | `on` when the stream Frigate detects on is down: the `_sd` substream, as Netvue Bridge adds the camera to Frigate, or the main stream if the camera's detection input in Frigate is the main stream (read at each Frigate start, which needs MQTT; unknown until then without a substream); in SD only, follows the single stream, which also serves detection. `off` while the camera is asleep |
+| Session status | Sensor (diagnostic, disabled by default) | `supervising`, `stopping`, `stopped`, `failed`, `asleep`; `error` attribute on failure. The Camera diagnosis already shows these states |
 | Camera diagnosis | Sensor (diagnostic) | Readable cause, see below |
 | Frame rate | Sensor | Published frame rate of the main stream; below 3, keyframes only |
 | Video bitrate | Sensor (diagnostic, disabled by default) | kbit/s received from the camera |
 | Resolution | Sensor (diagnostic, disabled by default) | For example `1920×1080`; unavailable before the first frame |
-| Restart bridge session | Button (configuration) | Bridge action, not a camera action: stops then restarts the session, to reconnect the camera without waiting. Unavailable while a stop is in progress |
-| Firmware | Update (firmware) | With a Netvue account: the installed and the latest firmware the Netvue cloud reports, `on` when a newer one exists. Installing it from Home Assistant is not offered yet |
+| Restart bridge session | Button (configuration) | Bridge action, not a camera action: stops then restarts the session, to reconnect the camera without waiting. Unavailable while a stop is in progress or the camera is asleep |
+| Reboot camera | Button (configuration) | With the owner's Netvue account: reboots the camera through the cloud |
+| Format SD card | Button (configuration, disabled by default) | With the owner's Netvue account and a card in the camera: erases the card |
+| Firmware | Update (firmware) | With a Netvue account: the installed and the latest firmware the Netvue cloud reports, `on` when a newer one exists. **Install** when the Netvue app would offer it (owner's account, newer version); in progress while the camera reports an update step |
 | Wi-Fi signal | Sensor (diagnostic) | With a Netvue account: the camera's Wi-Fi signal in dBm, as the cloud last read it |
 | Netvue settings | Switch, number, select, text (configuration) | With a Netvue account: one entity per setting of the Netvue app that the camera offers to the account ([list](./netvue-cloud.md#aws-iot)): all of them for the owner, sleep mode and floodlight for a shared account; not the time zone, which the bridge only shows. A change waits up to 6 s for the camera to show it; a camera that has not applied it yet keeps its old value. Unavailable while the account is not connected. **Video codec** offers H.265, which stops the bridge's video. Sleep mode, floodlight and siren are controls rather than configuration |
 | Netvue account | Sensor (diagnostic) | With a Netvue account: `owner` or `shared`; as attributes, the settings changed by an action: Netvue detection zones and schedule, sleep and floodlight schedules |
 
 The entities of the Netvue account appear once the bridge has read the
 cloud for the camera: the integration reloads when a camera offers more than
-its entities show (an account added, on the web page too). With the account
+its entities show (an account added, on the web page too, or a card put in). With the account
 removed, or before the bridge's first read after a restart, they are
 unavailable.
 
@@ -141,10 +144,15 @@ page, **Diagnostic** section. Without a Netvue account, no hardware command
 of the camera (standby, reboot, privacy) is offered: none is confirmed per
 model on the LAN ([commands](./netvue-commands.md)).
 
+A camera the bridge's Netvue account shows asleep has no stream: its
+diagnosis is **Asleep** and its problem sensors stay `off`. **Sleep mode**
+wakes it.
+
 ### Netvue actions
 
-The settings made of several values are changed by actions, which target a
-camera of the integration (its device or its area too), asleep or not:
+The settings made of several values are changed by actions, and the Wi-Fi
+networks a camera sees are read by one; they target a camera of the
+integration (its device or its area too), asleep or not:
 
 | Action | Fields | Effect |
 |---|---|---|
@@ -152,6 +160,7 @@ camera of the integration (its device or its area too), asleep or not:
 | `netvue_bridge.set_detection_schedule` | `slots`: up to five `{days, start, end}`; none for all day, every day | When the Netvue motion detection is on |
 | `netvue_bridge.set_sleep_schedule` | `days`, `start`, `end`; all three left out removes the schedule | When the camera sleeps |
 | `netvue_bridge.set_floodlight_schedule` | Same | The floodlight's schedule |
+| `netvue_bridge.scan_wifi` | None; returns a response | The Wi-Fi networks each camera sees, by camera: `ssid`, `signal_dbm`, `secured` |
 
 Days are `sun` to `sat`; an end before the start is the next day, and
 `00:00` to `00:00` is all day. For example:
@@ -201,6 +210,7 @@ the recovery.
 | Unable to publish RTSP stream | Final failure on the RTSP side |
 | Invalid camera data | Invalid protocol or H.264 |
 | Video stream interrupted or not ready | Final video stream failure |
+| Asleep | The Netvue account shows the camera asleep: no stream, no problem |
 | Stopping, Session stopped, Session failed, Session status unknown | Session state |
 
 Attributes: `connection_state`, `reconnection_count`, `last_error`,
@@ -345,7 +355,7 @@ file.
 |---|---:|
 | Regular request to the bridge API | 5 s |
 | LAN search request (the bridge listens for `NETVUE_DISCOVERY_DURATION`, 2 s by default, 20 s at most) | 30 s |
-| Netvue account or setting request (the bridge logs in, or writes and reads back) | 30 s |
+| Netvue account, setting or command request (the bridge logs in, or writes and reads back, or waits for the camera's answer) | 30 s |
 | RTSP probe of a stream (`DESCRIBE`) | 4 s |
 | Coordinator update (state, RTSP probe) | every 30 s |
 | Search for a moved camera | at most every 5 min |

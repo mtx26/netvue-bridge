@@ -1,5 +1,7 @@
-"""Actions for the camera settings made of several values: the Netvue detection
-zones and schedules (docs/home-assistant.md)."""
+"""Actions for the camera settings made of several values, the Netvue detection
+zones and schedules, and the Wi-Fi networks the camera sees
+(docs/home-assistant.md). Changing its Wi-Fi network takes a password: the
+camera's form does it, as an action's data stays in the history."""
 
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -9,7 +11,7 @@ import voluptuous as vol
 from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.components.camera import DOMAIN as CAMERA_DOMAIN
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError, Unauthorized, UnknownUser
 from homeassistant.helpers import config_validation as cv, entity_registry as er, service
 
@@ -44,6 +46,9 @@ SLOT_SCHEMA = cv.make_entity_service_schema({vol.Optional("days"): _DAYS,
                                              vol.Optional("end"): _clock})
 
 
+WIFI_SCHEMA = cv.make_entity_service_schema({})
+
+
 def _one_slot(data: Mapping[str, Any]) -> dict | None:
     """One period, or None to remove the schedule; half of one is not guessed."""
     slot = {field: data[field] for field in ("days", "start", "end") if field in data}
@@ -62,7 +67,7 @@ SERVICES: dict[str, tuple[vol.Schema, str, Callable[[Mapping[str, Any]], Any]]] 
 }
 
 
-async def _async_cameras(call: ServiceCall) -> list[tuple[NetvueCoordinator, str]]:
+async def _async_cameras(call: ServiceCall) -> list[tuple[str, NetvueCoordinator, str]]:
     """The integration's cameras the action targets, available or not: one asleep
     has no stream, and Home Assistant's entity actions skip it. As they do, the
     user must be allowed to control each one, checked before any is written."""
@@ -79,7 +84,7 @@ async def _async_cameras(call: ServiceCall) -> list[tuple[NetvueCoordinator, str
             raise Unauthorized(context=call.context, entity_id=entity_id, permission=POLICY_CONTROL)
         entry = hass.config_entries.async_get_entry(entity.config_entry_id)
         if entry is not None and entry.state is ConfigEntryState.LOADED:
-            cameras.append((entry.runtime_data, entity.config_subentry_id))
+            cameras.append((entity_id, entry.runtime_data, entity.config_subentry_id))
     if not cameras:
         raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_camera")
     return cameras
@@ -88,12 +93,20 @@ async def _async_cameras(call: ServiceCall) -> list[tuple[NetvueCoordinator, str
 def _handler(key: str, value_of: Callable[[Mapping[str, Any]], Any]):
     async def async_handle(call: ServiceCall) -> None:
         value = value_of(call.data)
-        for coordinator, subentry_id in await _async_cameras(call):
+        for _, coordinator, subentry_id in await _async_cameras(call):
             await coordinator.async_set_cloud_setting(subentry_id, key, value)
     return async_handle
+
+
+async def _async_scan_wifi(call: ServiceCall) -> ServiceResponse:
+    """The networks each camera sees, by camera entity."""
+    return {entity_id: await coordinator.async_run_cloud_command(subentry_id, "scan_wifi")
+            for entity_id, coordinator, subentry_id in await _async_cameras(call)}
 
 
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
     for name, (schema, key, value_of) in SERVICES.items():
         hass.services.async_register(DOMAIN, name, _handler(key, value_of), schema=schema)
+    hass.services.async_register(DOMAIN, "scan_wifi", _async_scan_wifi, schema=WIFI_SCHEMA,
+                                 supports_response=SupportsResponse.ONLY)

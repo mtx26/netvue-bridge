@@ -103,7 +103,7 @@ request carries `Authorization: Bearer <token>`.
 | `GET /api/v1/cameras/{host}` | State of one camera (404 if absent) |
 | `POST /api/v1/cameras` | Adds `{host, stream_name, quality, name}` and starts it. Idempotent: 202 if added; 200 if already present with the same stream name and quality, its `name` then applied; 409 if present with another stream name or quality, or if the stream name is taken |
 | `PATCH /api/v1/cameras/{host}` | Edits `{host, quality, name}` in place, each optional: new address or quality, the session restarts, except for a stopped camera, which uses them at its next start; the stream name stays. 200; 404 if absent; 409 if the address is taken |
-| `POST /api/v1/cameras/{host}/start` | Restarts a stopped or failed session: 202 if it restarts, 200 otherwise |
+| `POST /api/v1/cameras/{host}/start` | Restarts a stopped or failed session: 202 if it restarts, 200 otherwise (an asleep camera stays asleep: only its `sleep` setting wakes it) |
 | `POST /api/v1/cameras/{host}/stop` | Stops the session without removing the camera |
 | `DELETE /api/v1/cameras/{host}` | Stops and removes the camera: `{"status": "deleted"}`, 404 if absent |
 | `GET /api/v1/cameras/{host}/live.mp4` | Live view as fragmented MP4 (`?quality=sd`: substream), copied by FFmpeg without re-encoding; at most 4 live views by default (`NETVUE_WEB_MAX_VIEWERS`, 503 beyond), 502 if the RTSP stream is missing |
@@ -111,6 +111,7 @@ request carries `Authorization: Bearer <token>`.
 | `PUT /api/v1/cloud/account` | Sets the Netvue account `{email, password}` once the cloud accepts the login, and reads it at once: 200 `{"state": "connected"}`; 422 `{"error": "netvue_login_refused"}`; 502 `{"error": "netvue_unreachable"}`, also after 25 s without an answer (Home Assistant waits 30 s); 400 without `NETVUE_CAMERAS_FILE` |
 | `DELETE /api/v1/cloud/account` | Forgets the account and what it read: 204 |
 | `PUT /api/v1/cameras/{host}/cloud/settings/{key}` | Changes one setting `{value}` (the form of `settings.{key}.value`; `null` clears the sleep or floodlight schedule): 200 `Camera`. The bridge reads the camera afresh, sends that key alone, then reads it back after 1, 3 and 6 s until the camera shows it; the camera returned holds what the camera then shows, unchanged if it has not applied it (asleep, for instance). 404 for an unknown camera, a setting it lacks or a read-only one (`writable: false`); 403 `owner_only` for a shared account, `netvue_refused` when the cloud refuses; 400 for a bad value; 422 `netvue_login_refused` when Netvue refuses the account (as during a read, its password is not tried again); 502 `netvue_unreachable`, also after 25 s without an answer. One write at a time, never during a cloud read |
+| `POST /api/v1/cameras/{host}/cloud/commands/{command}` | Sends one of the camera's `commands` once: 200 `{"result": …}`, `null` except for `scan_wifi`, which gives `{"networks": [{"ssid", "signal_dbm", "secured"}]}`, one per name at its best signal, the best first. `change_wifi` takes `{ssid, password}` (SSID of 1 to 32 bytes; password empty for an open network, else 6 to 64 characters), sent to the camera alone, never logged or kept; nothing tells whether the camera joined the network. After `install_firmware`, the bridge reads the cloud every 10 s, for 15 min at most, until the camera runs the new version and its `upgrade_state` no longer shows a step. Same errors and limits as a setting write; 404 also for a command not offered now |
 | `POST /api/v1/discovery` | UDP broadcast on the `--source` network, listening for 2 s (`NETVUE_DISCOVERY_DURATION`); `{"cameras": [{"host": "…", "connection_port": 5555, "metadata": {…}}]}`; 409 if a search is already running |
 
 Body validation rules:
@@ -153,8 +154,10 @@ Camera state:
 }
 ```
 
-`state` is `supervising`, `stopping`, `stopped` or `failed`; `health.state`
-is `connected`, `degraded`, `reconnecting`, `unavailable` or `recovered`;
+`state` is `supervising`, `stopping`, `stopped`, `failed` or `asleep` (the
+Netvue account shows the camera asleep: no session runs); `health.state`
+is `connected`, `degraded`, `reconnecting`, `unavailable`, `recovered` or
+`asleep`;
 `sub_stream.state` is `connecting`, `connected` or `unavailable`
 ([transitions](./model/camera-states.md)).
 `sub_stream` is absent if the substream is disabled or the camera is in `sd`.
@@ -178,7 +181,7 @@ matched camera gets `cloud`:
 | `access` | `owner` or `shared`: a shared account sees only the settings it may change ([netvue-cloud.md](./netvue-cloud.md)) |
 | `read_at` | Time of the last successful read; an unreachable cloud keeps the previous one |
 | `settings` | By key: `kind` (`switch`, `number`, `select`, `text`, `value`), `value` (`null` when unknown), `min` and `max`, `options`, `writable` (`false` for a setting the bridge only shows, the time zone). Only what the account may change is listed: every setting for the owner, `sleep` and `floodlight` for a shared account |
-| `commands` | The commands the camera and the account allow |
+| `commands` | The commands the camera and the account allow now, as the app offers them: `reboot`, `scan_wifi`, `change_wifi`, `install_firmware` with a newer version, `format_sd` with a card in |
 | `firmware` | `installed`, `latest` and, when the camera reports it, `upgrade_state` (0 none, then the update's steps, −1 failure: [netvue-cloud.md](./netvue-cloud.md)) |
 | `wifi_signal_dbm`, `asleep` | Wi-Fi signal and sleep state reported by the camera |
 

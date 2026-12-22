@@ -40,6 +40,7 @@ const (
 	stateStopping    = "stopping"
 	stateStopped     = "stopped"
 	stateFailed      = "failed"
+	stateAsleep      = "asleep"
 )
 
 // Health display in Home Assistant: a stream back after an outage shows
@@ -222,7 +223,9 @@ func (session *cameraSession) snapshot(now time.Time, staleAfter time.Duration) 
 		lastFrame := health.lastFrame
 		result.LastFrameAt = &lastFrame
 	}
-	if session.State != stateSupervising {
+	if session.State == stateAsleep {
+		result.State = stateAsleep
+	} else if session.State != stateSupervising {
 		result.State = "unavailable"
 	} else if health.state == "connected" || health.state == "recovered" {
 		if !health.lastFrame.IsZero() && now.Sub(health.lastFrame) >= staleAfter {
@@ -344,7 +347,9 @@ type Manager struct {
 	// cloudReadBack are the waits between the reads that follow a setting
 	// write, until the camera shows the value.
 	cloudReadBack []time.Duration
-	cloud         cloudState
+	// cloudFollow is the wait between reads while a firmware update runs.
+	cloudFollow time.Duration
+	cloud       cloudState
 }
 
 // New serves the camera streams on rtsp, the bridge's RTSP server.
@@ -449,6 +454,7 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 		cloudHTTP:      &http.Client{Timeout: time.Minute},
 		cloudLogin:     25 * time.Second,
 		cloudReadBack:  []time.Duration{time.Second, 2 * time.Second, 3 * time.Second},
+		cloudFollow:    10 * time.Second,
 		cloud:          cloudState{status: CloudStatus{State: cloudNotConfigured}, wake: make(chan struct{}, 1)},
 	}
 	return manager, nil
@@ -605,7 +611,7 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 		return camera, manager.saveCameras()
 	}
 	// The session reads its address and quality: they change once it ends.
-	stopped := session.State == stateStopped
+	stopped := session.State == stateStopped || session.State == stateAsleep
 	if !stopped {
 		session.State = stateStopping
 		session.cancel()
@@ -637,7 +643,7 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 	}
 	switch {
 	case stopped:
-		// Stays stopped: its next start uses the new settings.
+		// Stays stopped or asleep: its next start uses the new settings.
 	case manager.startable(session) != nil:
 		session.State = stateFailed // kept unrestored and taken meanwhile: its old address
 	default:
@@ -685,7 +691,7 @@ func (manager *Manager) StartCamera(ctx context.Context, host string) (Camera, b
 	// Never stopping here: the other operations hold the camera until it is
 	// stopped, and Close marks the manager closed first.
 	switch session.State {
-	case stateSupervising:
+	case stateSupervising, stateAsleep: // only the sleep setting wakes it
 		return session.snapshot(time.Now(), manager.settings.staleAfter), false, nil
 	default:
 		if err := manager.startable(session); err != nil {
@@ -1089,14 +1095,21 @@ func (manager *Manager) cacheDiscoveryResults(
 	}
 	manager.discovered = discovered
 	learned := false
+	var awake []string
 	for _, result := range cameras {
 		if session := manager.cameras[result.Host]; session != nil {
 			learned = manager.applyDiscoveryResultLocked(session, result) || learned
+			if session.State == stateAsleep && session.Metadata != nil {
+				awake = append(awake, session.Metadata.SerialNumber)
+			}
 		}
 	}
 	manager.mu.Unlock()
 	if learned {
 		manager.serialLearned()
+	}
+	if awake != nil {
+		manager.answeredAwake(awake)
 	}
 	return cameras, nil
 }

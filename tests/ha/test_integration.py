@@ -16,7 +16,8 @@ from homeassistant.components.camera.webrtc import DATA_WEBRTC_PROVIDERS
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_READ_ONLY
 from homeassistant.core import Context, callback
-from homeassistant.const import EntityCategory
+from homeassistant.const import EVENT_CALL_SERVICE, EntityCategory
+from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -25,6 +26,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
 from homeassistant.components.web_rtc import async_register_ice_servers
+from homeassistant.components.update import UpdateEntityFeature
 from webrtc_models import RTCIceServer
 
 from custom_components import netvue_bridge as integration
@@ -463,7 +465,7 @@ class CameraFlowTests(HassTestCase):
         manager = self.hass.config_entries.subentries
         result = await manager.async_init((cam.entry.entry_id, "camera"),
                                           context={"source": "reconfigure", "subentry_id": cam.id})
-        self.assertEqual(result["step_id"], "reconfigure")
+        self.assertEqual(result["step_id"], "camera")
         result = await manager.async_configure(
             result["flow_id"], {"name": "Salon", "host": "192.168.10.4"})
         self.assertEqual(result["errors"], {"base": "already_configured"})
@@ -1744,8 +1746,8 @@ class CloudTests(HassTestCase):
         self.assertEqual(state.state, "on")
         self.assertEqual((state.attributes["installed_version"], state.attributes["latest_version"]),
                          ("4203411735", "4203411800"))
-        # No install from Home Assistant yet.
-        self.assertEqual(state.attributes["supported_features"], 0)
+        # Not offered by the bridge (commands without install_firmware): progress only.
+        self.assertEqual(state.attributes["supported_features"], UpdateEntityFeature.PROGRESS)
         self.bridge.cameras[HOST]["cloud"]["firmware"]["installed"] = "4203411800"
         await self.refresh()
         self.assertEqual(self.state(cam, "update", "firmware").state, "off")
@@ -1825,6 +1827,140 @@ def _settings(writable: bool = True) -> dict:
         "floodlight_schedule": {"kind": "value", "value": None},
     }
     return {key: {**setting, "writable": writable} for key, setting in settings.items()}
+
+
+class CloudCommandTests(HassTestCase):
+    """Camera commands of the Netvue app, and sleep, through the bridge."""
+
+    async def owner_camera(self, **cloud) -> Camera:
+        self.bridge.cloud = {"state": "connected"}
+        self.bridge.add(HOST, STREAM_NAME, cloud=_cloud(**cloud))
+        return await self.create_entry()
+
+    async def call(self, domain: str, service: str, data: dict, **kwargs):
+        result = await self.hass.services.async_call(domain, service, data, blocking=True, **kwargs)
+        await self.hass.async_block_till_done()
+        return result
+
+    async def test_asleep_not_a_problem(self):
+        self.bridge.cloud = {"state": "connected"}
+        asleep = {"state": "asleep", "reconnection_count": 0, "downtime_seconds": 0}
+        self.bridge.add(HOST, STREAM_NAME, state="asleep", health=asleep,
+                        sub_stream={"state": "unavailable"},
+                        cloud=_cloud(settings={"sleep": {"kind": "switch", "value": True, "writable": True}},
+                                     asleep=True))
+        self.rtsp_available = False
+        cam = await self.create_entry()
+        self.assertEqual(self.state(cam, "binary_sensor", "unavailable").state, "off")
+        self.assertEqual(self.state(cam, "binary_sensor", "detection").state, "off")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "asleep")
+        self.assertTrue(all((await _translated(
+            self.hass, "entity", "sensor.diagnostic.state.asleep")).values()))
+        # Restarting the bridge session would not wake it.
+        self.assertEqual(self.state(cam, "button", "restart").state, "unavailable")
+        # Awake again, a missing stream is a problem again.
+        self.bridge.cameras[HOST].update(state="supervising", health={**asleep, "state": "reconnecting"})
+        await self.refresh()
+        self.assertEqual(self.state(cam, "binary_sensor", "unavailable").state, "on")
+
+    async def test_sleep_switch(self):
+        cam = await self.owner_camera(settings={"sleep": {"kind": "switch", "value": False, "writable": True}})
+        entity_id = self.entity_id(cam, "switch", "sleep")
+        # Switched in daily use, so not a configuration entity.
+        self.assertIsNone(er.async_get(self.hass).async_get(entity_id).entity_category)
+        await self.call("switch", "turn_on", {"entity_id": entity_id})
+        self.assertEqual(self.bridge.setting_writes, [(HOST, "sleep", {"value": True})])
+        self.assertEqual(self.hass.states.get(entity_id).state, "on")
+
+    async def test_reboot_button_owner_only(self):
+        cam = await self.owner_camera(commands=["format_sd", "reboot"])
+        await self.call("button", "press", {"entity_id": self.entity_id(cam, "button", "reboot")})
+        self.assertEqual(self.bridge.command_runs, [(HOST, "reboot", None)])
+        # Formatting erases the card: enabled by the user only.
+        entry = er.async_get(self.hass).async_get(self.entity_id(cam, "button", "format_sd"))
+        self.assertIsNotNone(entry.disabled_by)
+        for key in ("reboot", "format_sd"):
+            self.assertTrue(all((await _translated(self.hass, "entity", f"button.{key}.name")).values()))
+        # No longer offered: the button stays, unavailable.
+        self.bridge.cameras[HOST]["cloud"]["commands"] = []
+        await self.refresh()
+        self.assertEqual(self.state(cam, "button", "reboot").state, "unavailable")
+
+    async def test_reboot_button_absent_for_shared_account(self):
+        cam = await self.owner_camera(access="shared", commands=[])
+        self.assertIsNone(er.async_get(self.hass).async_get_entity_id(
+            "button", DOMAIN, f"{cam.id}_reboot"))
+
+    async def test_firmware_install_and_progress(self):
+        cam = await self.owner_camera(commands=["install_firmware", "reboot"])
+        state = self.state(cam, "update", "firmware")
+        self.assertEqual(state.state, "on")
+        self.assertTrue(state.attributes["supported_features"] & UpdateEntityFeature.INSTALL)
+        self.assertFalse(state.attributes["in_progress"])
+        await self.call("update", "install", {"entity_id": state.entity_id})
+        self.assertEqual(self.bridge.command_runs, [(HOST, "install_firmware", None)])
+        self.bridge.cameras[HOST]["cloud"]["firmware"]["upgrade_state"] = 3
+        await self.refresh()
+        self.assertTrue(self.state(cam, "update", "firmware").attributes["in_progress"])
+        # Not offered (no newer version for the app): no install.
+        self.bridge.cameras[HOST]["cloud"].update(commands=["reboot"])
+        self.bridge.cameras[HOST]["cloud"]["firmware"]["upgrade_state"] = 0
+        await self.refresh()
+        state = self.state(cam, "update", "firmware")
+        self.assertFalse(state.attributes["supported_features"] & UpdateEntityFeature.INSTALL)
+
+    async def test_scan_wifi_response(self):
+        cam = await self.owner_camera(commands=["change_wifi", "scan_wifi"])
+        self.bridge.wifi_networks = [{"ssid": "home", "signal_dbm": -48, "secured": True}]
+        camera_id = self.entity_id(cam, "camera")
+        response = await self.call(DOMAIN, "scan_wifi", {"entity_id": camera_id}, return_response=True)
+        self.assertEqual(response, {camera_id: {"networks": self.bridge.wifi_networks}})
+        self.assertEqual(self.bridge.command_runs, [(HOST, "scan_wifi", None)])
+
+    async def test_change_wifi_by_form(self):
+        cam = await self.owner_camera(commands=["change_wifi", "scan_wifi"])
+        self.bridge.wifi_networks = [{"ssid": "home", "signal_dbm": -48, "secured": True},
+                                     {"ssid": "guests", "signal_dbm": -63, "secured": False}]
+        # An action's data stays in Home Assistant's history: the password goes
+        # through the camera's form, which nothing records.
+        self.assertFalse(self.hass.services.has_service(DOMAIN, "change_wifi"))
+        actions = []
+        self.hass.bus.async_listen(EVENT_CALL_SERVICE, actions.append)
+        manager = self.hass.config_entries.subentries
+        result = await manager.async_init((cam.entry.entry_id, "camera"),
+                                          context={"source": "reconfigure", "subentry_id": cam.id})
+        self.assertEqual((result["type"], result["menu_options"]), (FlowResultType.MENU, ["camera", "wifi"]))
+        result = await manager.async_configure(result["flow_id"], {"next_step_id": "wifi"})
+        self.assertEqual(result["step_id"], "wifi")
+        self.assertEqual(self.bridge.command_runs, [(HOST, "scan_wifi", None)])
+        # A secured network needs a password of 6 characters at least.
+        result = await manager.async_configure(result["flow_id"], {"ssid": "home", "password": "12345"})
+        self.assertEqual(result["errors"], {"password": "wifi_password_short"})
+        result = await manager.async_configure(result["flow_id"], {"ssid": "home", "password": "wifi-secret-123"})
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "wifi_sent"))
+        self.assertEqual(self.bridge.command_runs[-1],
+                         (HOST, "change_wifi", {"ssid": "home", "password": "wifi-secret-123"}))
+        await self.hass.async_block_till_done()
+        self.assertEqual(actions, [])
+        # The form warns that a wrong network takes the camera off line.
+        for key in ("step.reconfigure.menu_options.wifi", "step.wifi.description", "error.wifi_password_short",
+                    "abort.wifi_sent", "abort.wifi_none"):
+            texts = await _translated(self.hass, "config_subentries", f"camera.{key}")
+            self.assertTrue(all(texts.values()), key)
+        # Without the command, the form changes the camera directly.
+        self.bridge.cameras[HOST]["cloud"]["commands"] = []
+        await self.refresh()
+        result = await manager.async_init((cam.entry.entry_id, "camera"),
+                                          context={"source": "reconfigure", "subentry_id": cam.id})
+        self.assertEqual(result["step_id"], "camera")
+
+    async def test_change_wifi_without_networks(self):
+        cam = await self.owner_camera(commands=["change_wifi", "scan_wifi"])
+        manager = self.hass.config_entries.subentries
+        result = await manager.async_init((cam.entry.entry_id, "camera"),
+                                          context={"source": "reconfigure", "subentry_id": cam.id})
+        result = await manager.async_configure(result["flow_id"], {"next_step_id": "wifi"})
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "wifi_none"))
 
 
 class CloudSettingTests(HassTestCase):

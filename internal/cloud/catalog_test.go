@@ -380,3 +380,36 @@ func TestSettingsTranslatedInHomeAssistant(t *testing.T) {
 		}
 	}
 }
+
+// The app offers installing with a newer version (last four characters,
+// compared as text) and formatting with a card not being formatted (APK).
+func TestCommandOfferedAsTheApp(t *testing.T) {
+	device := func(newest string) Device {
+		return Device{Ability: ourCameras, CurrentFirmware: "4203411735", NewestFirmware: newest}
+	}
+	state := func(reported map[string]any) State { return State{Reported: reported} }
+	installed := map[string]any{"romVersion": "4203411735"}
+	for _, test := range []struct {
+		name     string
+		command  Command
+		device   Device
+		reported map[string]any
+		want     bool
+	}{
+		{"newer version", CommandInstallFirmware, device("4203419999"), installed, true},
+		{"same version", CommandInstallFirmware, device("4203411735"), installed, false},
+		{"older version", CommandInstallFirmware, device("4203410000"), installed, false},
+		{"no newest", CommandInstallFirmware, device(""), installed, false},
+		{"installed from the device", CommandInstallFirmware, device("4203419999"), map[string]any{}, true},
+		{"card in", CommandFormatSD, device(""), map[string]any{"extStorage": map[string]any{"status": 1.0}}, true},
+		{"card full", CommandFormatSD, device(""), map[string]any{"extStorage": map[string]any{"status": 5.0}}, true},
+		{"formatting", CommandFormatSD, device(""), map[string]any{"extStorage": map[string]any{"status": 3.0}}, false},
+		{"no card", CommandFormatSD, device(""), map[string]any{}, false},
+		{"reboot", CommandReboot, device(""), map[string]any{}, true},
+		{"unknown", Command("self_destruct"), device(""), map[string]any{}, false},
+	} {
+		if got := test.command.Offered(test.device, state(test.reported)); got != test.want {
+			t.Errorf("%s: offered %v, want %v", test.name, got, test.want)
+		}
+	}
+}

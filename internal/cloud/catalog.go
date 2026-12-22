@@ -1,6 +1,7 @@
 package cloud
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -510,6 +511,33 @@ type CommandSpec struct {
 
 // Available: the camera has the command.
 func (c CommandSpec) Available(ability Ability) bool { return c.offered == nil || c.offered(ability) }
+
+// Offered: the camera has the command, and the app would offer it now:
+// installing needs a newer version, formatting a card that is not being
+// formatted (APK).
+func (command Command) Offered(device Device, state State) bool {
+	spec, known := Commands[command]
+	if !known || !spec.Available(device.Ability) {
+		return false
+	}
+	switch command {
+	case CommandInstallFirmware:
+		installed, _ := state.Reported["romVersion"].(string)
+		return newerFirmware(cmp.Or(installed, device.CurrentFirmware), device.NewestFirmware)
+	case CommandFormatSD:
+		storage, _ := state.Reported["extStorage"].(map[string]any)
+		status, _ := storage["status"].(float64)
+		return status == 1 || status == 2 || status == 4 || status == 5
+	}
+	return true
+}
+
+// newerFirmware is the app's test: the newest version's last four characters
+// sort after the installed one's, as text (APK).
+func newerFirmware(installed, newest string) bool {
+	last4 := func(version string) string { return version[max(len(version)-4, 0):] }
+	return installed != "" && newest != "" && last4(installed) < last4(newest)
+}
 
 // Commands are the app's, which offers them to the owner alone (APK). A
 // shared account may list the Wi-Fi networks (Real), but the list only

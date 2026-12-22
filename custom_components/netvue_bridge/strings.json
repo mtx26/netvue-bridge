@@ -142,6 +142,13 @@
         },
         "reconfigure": {
           "title": "Change the camera",
+          "menu_options": {
+            "camera": "Name, address and quality",
+            "wifi": "Wi-Fi network"
+          }
+        },
+        "camera": {
+          "title": "Change the camera",
           "description": "A new address or quality restarts the bridge session.",
           "data": {
             "name": "Name",
@@ -155,6 +162,17 @@
             "quality": "HD: 1080p. SD only: 360p for every stream (live, recording, detection), about 0.3 Mbit/s instead of 2.3, for a camera whose Wi-Fi drops in HD.",
             "frigate": "Frigate detects and records this camera: Netvue Bridge adds it once to the Frigate instance chosen in the bridge settings. Unchecked, nothing is added; nothing is ever removed from Frigate."
           }
+        },
+        "wifi": {
+          "title": "Wi-Fi network",
+          "description": "The networks the camera picks up, best signal first. Warning: the camera leaves its current network for the one chosen. With a wrong password it stays offline until it is set up again in the Netvue app, and nothing confirms that it joined the network.",
+          "data": {
+            "ssid": "Network",
+            "password": "Network password"
+          },
+          "data_description": {
+            "password": "Empty for an open network. Sent to the camera through the bridge; neither keeps it."
+          }
         }
       },
       "error": {
@@ -163,11 +181,15 @@
         "already_configured": "This camera is already configured.",
         "discovery_failed": "The bridge could not search the network: type the camera address.",
         "no_cameras": "No new camera found on the network: type its address.",
-        "cannot_connect": "The Netvue bridge answered with an error: {error}."
+        "cannot_connect": "The Netvue bridge answered with an error: {error}.",
+        "wifi_password_short": "A secured network's password has at least 6 characters."
       },
       "abort": {
         "already_configured": "This camera is already configured.",
-        "reconfigure_successful": "Reconfiguration was successful"
+        "reconfigure_successful": "Reconfiguration was successful",
+        "wifi_sent": "Sent: the camera joins {ssid}. If it does not come back online, set it up again in the Netvue app.",
+        "wifi_none": "The camera picks up no Wi-Fi network.",
+        "wifi_scan_failed": "The camera's Wi-Fi networks could not be read: {error}"
       }
     }
   },
@@ -187,7 +209,8 @@
           "supervising": "Supervising",
           "stopping": "Stopping",
           "stopped": "Stopped",
-          "failed": "Failed"
+          "failed": "Failed",
+          "asleep": "Asleep"
         }
       },
       "diagnostic": {
@@ -208,6 +231,7 @@
           "video_interrupted": "Video stream interrupted or not ready",
           "session_stopping": "Stopping",
           "session_stopped": "Session stopped",
+          "asleep": "Asleep",
           "session_failed": "Session failed",
           "session_unknown": "Session status unknown"
         }
@@ -249,6 +273,12 @@
     "button": {
       "restart_session": {
         "name": "Restart bridge session"
+      },
+      "reboot": {
+        "name": "Reboot camera"
+      },
+      "format_sd": {
+        "name": "Format SD card"
       }
     },
     "switch": {
@@ -442,6 +472,12 @@
     },
     "no_camera": {
       "message": "Choose a camera of Netvue Bridge."
+    },
+    "command_not_offered": {
+      "message": "The bridge's Netvue account cannot send this command to {camera} now."
+    },
+    "command_failed": {
+      "message": "Unable to send the camera command: {error}"
     }
   },
   "issues": {
@@ -564,6 +600,10 @@
           "description": "End of the period; before the start, it is the next day."
         }
       }
+    },
+    "scan_wifi": {
+      "name": "List Wi-Fi networks",
+      "description": "The Wi-Fi networks each camera sees, through the Netvue cloud, as the Netvue app lists them: one per name, the strongest first."
     }
   }
 }

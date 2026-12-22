@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -280,5 +281,32 @@ func TestCommandWithoutLocalKey(t *testing.T) {
 	if _, err := client.Command(context.Background(), device, map[string]any{}, "control",
 		map[string]any{"sleep": true}, false); err == nil {
 		t.Fatal("a command without the camera's local key was sent")
+	}
+}
+
+// The app takes a reply on its command's action whose replyTo is its message
+// or empty, and an error reply as a failure (APK).
+func TestMatchingReplyAsTheApp(t *testing.T) {
+	body := func(topic, replyTo string, payload map[string]any) []byte {
+		data, _ := json.Marshal(map[string]any{"replyTo": replyTo, "payload": payload})
+		return append(binary.BigEndian.AppendUint16(nil, uint16(len(topic))), append([]byte(topic), data...)...)
+	}
+	networks := map[string]any{"wifilist": []any{}}
+	for _, test := range []struct {
+		name, topic, replyTo, action string
+		want                         map[string]any
+		fails                        bool
+	}{
+		{"its message", "cd/u/wifilist", "m1", "wifilist", networks, false},
+		{"empty replyTo", "cd/u/sysupgrade/x", "", "sysupgrade", networks, false},
+		{"another message", "cd/u/wifilist", "m2", "wifilist", nil, false},
+		{"another action", "cd/u/wifilist", "", "sysupgrade", nil, false},
+		{"error for it", "cd/u/error", "m1", "sysupgrade", nil, true},
+		{"error for another", "cd/u/error", "m2", "sysupgrade", nil, false},
+	} {
+		reply, err := matchingReply(body(test.topic, test.replyTo, networks), "m1", test.action)
+		if (err != nil) != test.fails || !reflect.DeepEqual(reply, test.want) {
+			t.Errorf("%s: reply %v, error %v", test.name, reply, err)
+		}
 	}
 }

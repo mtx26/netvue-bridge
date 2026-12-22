@@ -21,9 +21,9 @@ import (
 
 // TestWebPreview serves the web page at NETVUE_TEST_WEB_PREVIEW (host:port)
 // until it is stopped, to look at the page or take screenshots without a
-// camera nor the real cloud: three cameras that stream and a fake Netvue
-// cloud whose account owner@example.com, password owner-secret, owns two of
-// them and has the third shared. The API token is webTestToken. Built only
+// camera nor the real cloud: three cameras, two that stream and one asleep,
+// and a fake Netvue cloud whose account owner@example.com, password
+// owner-secret, owns two of them and has the third shared. The API token is webTestToken. Built only
 // with the webpreview tag, as CI allows no skipped test; run it in a
 // container on an internal network (docs/testing.md).
 func TestWebPreview(t *testing.T) {
@@ -50,6 +50,13 @@ func TestWebPreview(t *testing.T) {
 		"motion.on": true, "motion.sensitivity": 50, "motion.zone2": 0xf0, "motion.time2": weekdays, "sleepTimer": nights} {
 		fake.SetReported("SN-GARDEN", key, value)
 	}
+	// Commands: a newer firmware, a card to format, the networks the garden
+	// camera picks up; the entry camera is asleep.
+	fake.SetNewestFirmware("SN-GARDEN", "4203411801")
+	fake.SetReported("SN-GARDEN", "extStorage.status", 1)
+	fake.SetReported("SN-ENTRY", "sleep", true)
+	fake.WiFiNetworks = []map[string]any{{"ssid": "Home", "cryptType": 4, "signalLevel": -48},
+		{"ssid": "Home-guests", "cryptType": 1, "signalLevel": -63}, {"ssid": "Neighbour", "cryptType": 4, "signalLevel": -79}}
 	manager := newCloudManager(t, fake)
 	manager.runSession = func(ctx context.Context, _, _, _, _ string, _ *netvue.LiveTalkback, _ *slog.Logger,
 		event func(netvue.SessionEvent)) error {

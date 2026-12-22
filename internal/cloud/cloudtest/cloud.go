@@ -4,6 +4,7 @@
 package cloudtest
 
 import (
+	"cmp"
 	"crypto/hmac"
 	"crypto/md5"
 	"crypto/sha256"
@@ -44,6 +45,7 @@ type camera struct {
 	alerts        map[string]any
 	timeZone      cloud.TimeZone
 	name          string
+	newest        string // newestFirmware, romVersion when empty
 	writes        []map[string]any
 	alertWrites   []map[string]any
 	commands      []Published
@@ -147,6 +149,13 @@ func (f *Cloud) SetReported(serial, path string, value any) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	setPath(f.cameras[serial].reported, path, value)
+}
+
+// SetNewestFirmware sets the version the cloud offers the camera.
+func (f *Cloud) SetNewestFirmware(serial, version string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cameras[serial].newest = version
 }
 
 // Reported is a copy of the camera's reported state.
@@ -297,7 +306,7 @@ func (f *Cloud) devices(w http.ResponseWriter, _ *http.Request, account *user) {
 		devices = append(devices, map[string]any{
 			"serialNumber": serial, "deviceID": 500000 + index, "deviceName": c.name, "groupId": "group-" + serial,
 			"iotRegion": "eu-central-1", "iotEndpoint": f.host(), "ownerName": c.owner, "webEndpoint": f.server.URL,
-			"currentFirmware": c.reported["romVersion"], "newestFirmware": c.reported["romVersion"],
+			"currentFirmware": c.reported["romVersion"], "newestFirmware": cmp.Or[any](c.newest, c.reported["romVersion"]),
 			"ability": fmt.Sprintf(`{"CN":%d,"CN2":%d,"VI":%d}`, c.ability.CN, c.ability.CN2, c.ability.VI),
 		})
 	}

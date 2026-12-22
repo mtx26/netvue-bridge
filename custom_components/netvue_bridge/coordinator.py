@@ -17,7 +17,8 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpda
 
 from .bridge_api import (
     BRIDGE_REVISION, BridgeError, BridgeStatus, CameraCloud, CameraMetadata, SessionStatus, async_add_camera,
-    async_delete_camera, async_discover_cameras, async_get_status, async_set_cloud_setting, async_update_camera,
+    async_delete_camera, async_discover_cameras, async_get_status, async_run_cloud_command, async_set_cloud_setting,
+    async_update_camera,
     bridge_address, parse_camera, stream_url,
 )
 from .const import (
@@ -38,6 +39,11 @@ class CameraData(NamedTuple):
     session: SessionStatus | None
     rtsp_available: bool
     manager_error: str | None = None
+
+    @property
+    def asleep(self) -> bool:
+        """The bridge's Netvue account shows the camera asleep: no stream, no problem."""
+        return self.session is not None and self.session.state == "asleep"
 
 
 class CameraSettings(NamedTuple):
@@ -407,7 +413,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         added, owner access gained, a camera feature turned on. Less does not
         reload: the entities lacking data are unavailable, as during a bridge
         restart before its first cloud read."""
-        offered = {subentry_id: frozenset(session.cloud.settings)
+        offered = {subentry_id: frozenset((*session.cloud.settings, *session.cloud.commands))
                    for subentry_id, session in sessions.items() if session.cloud is not None}
         if self.data is None:
             self.cloud_offered = offered
@@ -532,6 +538,30 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             ) from exc
         # Not async_request_refresh: its debounce would show a second change seconds late.
         await self.async_refresh()
+
+    def cloud_command_offered(self, subentry_id: str, command: str) -> bool:
+        """Whether the bridge's account may send the command to the camera now."""
+        data = (self.data or {}).get(subentry_id)
+        cloud = data.session.cloud if data and data.session else None
+        return self.cloud_state == "connected" and cloud is not None and command in cloud.commands
+
+    async def async_run_cloud_command(self, subentry_id: str, command: str, body: dict | None = None):
+        """Send a camera command through the bridge's Netvue account, then read the
+        bridge again; its result."""
+        camera = self.cameras.get(subentry_id)
+        if camera is None or not self.cloud_command_offered(subentry_id, command):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="command_not_offered",
+                translation_placeholders={"camera": camera.title if camera else subentry_id})
+        try:
+            result = await async_run_cloud_command(self.hass, camera.host, command, body)
+        except BridgeError as exc:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="command_failed",
+                translation_placeholders={"error": str(exc)},
+            ) from exc
+        await self.async_refresh()
+        return result
 
     def stream_url(self, name: str) -> str:
         """Where Home Assistant reads a stream of this bridge."""

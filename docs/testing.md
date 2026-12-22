@@ -128,8 +128,8 @@ what the real cloud accepts.
 
 ## Web page preview
 
-`TestWebPreview` serves the web page with three streaming cameras that need
-no camera and the fake cloud, whose account `owner@example.com` /
+`TestWebPreview` serves the web page with three simulated cameras (two
+streaming, one asleep once the account is entered) and the fake cloud, whose account `owner@example.com` /
 `owner-secret` owns two of them and has the third shared. Built only with
 the `webpreview` tag, it serves at `NETVUE_TEST_WEB_PREVIEW` until stopped, with
 the API token `0123456789abcdef-token`. On a host that runs a bridge, keep it in a

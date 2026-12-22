@@ -142,6 +142,13 @@
         },
         "reconfigure": {
           "title": "Modifier la caméra",
+          "menu_options": {
+            "camera": "Nom, adresse et qualité",
+            "wifi": "Réseau Wi-Fi"
+          }
+        },
+        "camera": {
+          "title": "Modifier la caméra",
           "description": "Une nouvelle adresse ou qualité redémarre la session du pont.",
           "data": {
             "name": "Nom",
@@ -155,6 +162,17 @@
             "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ 0,3 Mbit/s au lieu de 2,3, pour une caméra dont le Wi-Fi décroche en HD.",
             "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à l'instance Frigate choisie dans les réglages du pont. Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
           }
+        },
+        "wifi": {
+          "title": "Réseau Wi-Fi",
+          "description": "Les réseaux que la caméra capte, le meilleur signal d'abord. Attention : la caméra quitte son réseau actuel pour celui choisi. Avec un mauvais mot de passe, elle reste hors ligne jusqu'à sa nouvelle configuration dans l'application Netvue, et rien ne confirme qu'elle a rejoint le réseau.",
+          "data": {
+            "ssid": "Réseau",
+            "password": "Mot de passe du réseau"
+          },
+          "data_description": {
+            "password": "Vide pour un réseau ouvert. Envoyé à la caméra par le pont ; aucun des deux ne le garde."
+          }
         }
       },
       "error": {
@@ -163,11 +181,15 @@
         "already_configured": "Cette caméra est déjà configurée.",
         "discovery_failed": "Le pont n'a pas pu chercher sur le réseau : tapez l'adresse de la caméra.",
         "no_cameras": "Aucune nouvelle caméra trouvée sur le réseau : tapez son adresse.",
-        "cannot_connect": "Le pont Netvue a répondu par une erreur : {error}."
+        "cannot_connect": "Le pont Netvue a répondu par une erreur : {error}.",
+        "wifi_password_short": "Le mot de passe d'un réseau protégé a au moins 6 caractères."
       },
       "abort": {
         "already_configured": "Cette caméra est déjà configurée.",
-        "reconfigure_successful": "La reconfiguration a réussi"
+        "reconfigure_successful": "La reconfiguration a réussi",
+        "wifi_sent": "Envoyé : la caméra rejoint {ssid}. Si elle ne revient pas en ligne, configurez-la à nouveau dans l'application Netvue.",
+        "wifi_none": "La caméra ne capte aucun réseau Wi-Fi.",
+        "wifi_scan_failed": "Impossible de lire les réseaux Wi-Fi de la caméra : {error}"
       }
     }
   },
@@ -187,7 +209,8 @@
           "supervising": "Supervision en cours",
           "stopping": "Arrêt en cours",
           "stopped": "Arrêtée",
-          "failed": "Échec"
+          "failed": "Échec",
+          "asleep": "En veille"
         }
       },
       "diagnostic": {
@@ -208,6 +231,7 @@
           "video_interrupted": "Flux vidéo interrompu ou pas prêt",
           "session_stopping": "Arrêt en cours",
           "session_stopped": "Session arrêtée",
+          "asleep": "En veille",
           "session_failed": "Échec de la session",
           "session_unknown": "État de session inconnu"
         }
@@ -249,6 +273,12 @@
     "button": {
       "restart_session": {
         "name": "Relancer la session du pont"
+      },
+      "reboot": {
+        "name": "Redémarrer la caméra"
+      },
+      "format_sd": {
+        "name": "Formater la carte SD"
       }
     },
     "switch": {
@@ -442,6 +472,12 @@
     },
     "no_camera": {
       "message": "Choisissez une caméra de Netvue Bridge."
+    },
+    "command_not_offered": {
+      "message": "Le compte Netvue du pont ne peut pas envoyer cette commande à {camera} pour le moment."
+    },
+    "command_failed": {
+      "message": "Impossible d'envoyer la commande à la caméra : {error}"
     }
   },
   "issues": {
@@ -564,6 +600,10 @@
           "description": "Fin de la période ; avant le début, c'est le lendemain."
         }
       }
+    },
+    "scan_wifi": {
+      "name": "Lister les réseaux Wi-Fi",
+      "description": "Les réseaux Wi-Fi que voit chaque caméra, par le cloud Netvue, comme l'app Netvue les liste : un par nom, le plus fort en premier."
     }
   }
 }

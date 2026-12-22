@@ -12,9 +12,10 @@ from homeassistant.config_entries import (
 from homeassistant.const import CONF_EMAIL, CONF_NAME, CONF_PASSWORD
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.selector import (
-    BooleanSelector, ConfigEntrySelector, ConfigEntrySelectorConfig, SelectSelector,
+    BooleanSelector, ConfigEntrySelector, ConfigEntrySelectorConfig, SelectOptionDict, SelectSelector,
     SelectSelectorConfig, SelectSelectorMode, TextSelector, TextSelectorConfig, TextSelectorType,
 )
 
@@ -243,6 +244,8 @@ class CameraSubentryFlow(ConfigSubentryFlow):
     _found: list[str] | None = None
     # Serial number of each camera the LAN search found, by address.
     _serials: dict[str, str | None] = {}
+    # The Wi-Fi networks the camera sees, as the bridge lists them.
+    _networks: list[dict[str, Any]] = []
 
     def _frigate_schema(self, default: bool) -> dict:
         """The "Add to Frigate" choice, only with a Frigate instance chosen."""
@@ -340,6 +343,16 @@ class CameraSubentryFlow(ConfigSubentryFlow):
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
+        """The camera, or its Wi-Fi network when the bridge's account may change it."""
+        coordinator = getattr(self._get_entry(), "runtime_data", None)
+        if coordinator is not None and coordinator.cloud_command_offered(
+                self._get_reconfigure_subentry().subentry_id, "change_wifi"):
+            return self.async_show_menu(step_id="reconfigure", menu_options=["camera", "wifi"])
+        return await self.async_step_camera()
+
+    async def async_step_camera(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
         subentry = self._get_reconfigure_subentry()
         errors, placeholders = {}, {}
         if user_input is not None:
@@ -361,7 +374,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                     self._get_entry(), subentry, title=name, data=data)
             errors["base"] = error
         return self.async_show_form(
-            step_id="reconfigure", errors=errors,
+            step_id="camera", errors=errors,
             data_schema=self.add_suggested_values_to_schema(vol.Schema({
                 vol.Required(CONF_NAME): str,
                 vol.Required(CONF_HOST): str,
@@ -374,4 +387,46 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                                        subentry.title),
                 CONF_HOST: subentry.data[CONF_HOST]}),
             description_placeholders=placeholders,
+        )
+
+    async def async_step_wifi(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Move the camera to a network it sees. A form, not an action: Home
+        Assistant keeps no flow input, and the bridge keeps no password."""
+        coordinator = self._get_entry().runtime_data
+        subentry_id = self._get_reconfigure_subentry().subentry_id
+        errors, placeholders = {}, {}
+        if user_input is None:
+            try:
+                result = await coordinator.async_run_cloud_command(subentry_id, "scan_wifi")
+            except HomeAssistantError as exc:
+                return self.async_abort(reason="wifi_scan_failed", description_placeholders={"error": str(exc)})
+            self._networks = (result or {}).get("networks") or []
+            if not self._networks:
+                return self.async_abort(reason="wifi_none")
+        else:
+            ssid, password = user_input["ssid"], user_input.get(CONF_PASSWORD, "")
+            secured = next((network["secured"] for network in self._networks
+                            if network["ssid"] == ssid), True)
+            if secured and len(password) < 6:
+                errors[CONF_PASSWORD] = "wifi_password_short"
+            else:
+                try:
+                    await coordinator.async_run_cloud_command(
+                        subentry_id, "change_wifi", {"ssid": ssid, "password": password})
+                except HomeAssistantError as exc:
+                    placeholders["error"], errors["base"] = str(exc), "cannot_connect"
+                else:
+                    return self.async_abort(reason="wifi_sent", description_placeholders={"ssid": ssid})
+        options = [SelectOptionDict(value=network["ssid"], label=" · ".join(
+            [network["ssid"], *([f"{network['signal_dbm']} dBm"] if network.get("signal_dbm") is not None else []),
+             *(["🔒"] if network["secured"] else [])])) for network in self._networks]
+        return self.async_show_form(
+            step_id="wifi", errors=errors, description_placeholders=placeholders,
+            data_schema=self.add_suggested_values_to_schema(vol.Schema({
+                vol.Required("ssid"): SelectSelector(SelectSelectorConfig(
+                    options=options, mode=SelectSelectorMode.LIST)),
+                vol.Optional(CONF_PASSWORD, default=""): _PASSWORD,
+            }), {"ssid": user_input["ssid"]} if user_input else {}),
         )
