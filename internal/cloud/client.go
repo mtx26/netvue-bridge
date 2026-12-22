@@ -1,0 +1,349 @@
+// Package cloud speaks to the Netvue cloud the way the Netvue app does: REST
+// requests signed with nvs1, the camera's AWS IoT shadow signed with SigV4, and
+// one-shot MQTT commands (docs/netvue-cloud.md). It is optional: the cameras'
+// video never goes through it.
+package cloud
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/md5"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Account is what the bridge keeps of a Netvue account. The MD5 of the
+// password is what the login sends: it is equivalent to the password.
+type Account struct {
+	Email       string `json:"email"`
+	PasswordMD5 string `json:"password_md5"`
+	// UCID and UDID identify the client; the cloud accepts random values
+	// (Real, 2026-12-22), so no value of the Netvue app is shipped.
+	UCID string `json:"ucid"`
+	UDID string `json:"udid"`
+}
+
+// NewAccount keeps the password's MD5 and draws the client identifiers.
+func NewAccount(email, password string) Account {
+	sum := md5.Sum([]byte(password))
+	return Account{Email: email, PasswordMD5: hex.EncodeToString(sum[:]), UCID: randomHex(5), UDID: randomHex(16)}
+}
+
+// Endpoints are the cloud's REST hosts.
+type Endpoints struct {
+	API2, Local string
+}
+
+var ProductionEndpoints = Endpoints{API2: "https://api2.nvts.co", Local: "https://localweb.nvts.co"}
+
+var (
+	// ErrLoginRefused: wrong e-mail or password.
+	ErrLoginRefused = errors.New("Netvue login refused")
+	// ErrForbidden: the account may not do this, or the camera is not on it.
+	ErrForbidden = errors.New("refused by the Netvue cloud")
+	// ErrUnavailable: the cloud did not answer, or failed.
+	ErrUnavailable = errors.New("Netvue cloud unavailable")
+)
+
+// apiError is a reply other than 200 or 204, with the cloud's {"ret","msg"}.
+type apiError struct {
+	status, ret int
+	msg         string
+}
+
+func (e *apiError) Error() string {
+	return fmt.Sprintf("Netvue cloud: HTTP %d, ret %d", e.status, e.ret)
+}
+
+func (e *apiError) Is(target error) bool {
+	switch target {
+	case ErrForbidden:
+		return e.status == http.StatusForbidden || e.ret == 12 || e.ret == 13 || e.ret == 14
+	case ErrUnavailable:
+		return e.status >= 500
+	}
+	return false
+}
+
+// Client is safe for concurrent use; it logs in on the first request.
+type Client struct {
+	account   Account
+	endpoints Endpoints
+	http      *http.Client
+
+	// authMu serializes logins and token refreshes.
+	authMu sync.Mutex
+	mu     sync.Mutex
+	// offset is the server's time minus ours (ret 84).
+	offset       time.Duration
+	userID       string
+	token        string
+	refreshToken string
+	username     string
+	local        string
+}
+
+func NewClient(account Account, endpoints Endpoints, httpClient *http.Client) *Client {
+	return &Client{account: account, endpoints: endpoints, http: httpClient, local: endpoints.Local}
+}
+
+// Username is the login reply's user name (not the e-mail), empty before the login.
+func (c *Client) Username() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.username
+}
+
+// Login logs in again even when logged in.
+func (c *Client) Login(ctx context.Context) error {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	return c.loginLocked(ctx)
+}
+
+func (c *Client) loginLocked(ctx context.Context) error {
+	var reply struct {
+		UserID        json.RawMessage `json:"userId"`
+		Token         string          `json:"token"`
+		RefreshToken  string          `json:"refreshToken"`
+		Username      string          `json:"username"`
+		LocalEndpoint string          `json:"localEndpoint"`
+	}
+	body := map[string]string{"username": c.account.Email, "password": c.account.PasswordMD5}
+	err := c.send(ctx, http.MethodPost, c.endpoints.API2+"/users/login", body, &reply, false)
+	var api *apiError
+	if errors.As(err, &api) && api.status < 500 {
+		return fmt.Errorf("%w (HTTP %d, ret %d)", ErrLoginRefused, api.status, api.ret)
+	}
+	if err != nil {
+		return err
+	}
+	userID := strings.Trim(string(reply.UserID), `"`)
+	if userID == "" || reply.Token == "" {
+		return fmt.Errorf("%w: login reply without user or token", ErrUnavailable)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.userID, c.token, c.refreshToken, c.username = userID, reply.Token, reply.RefreshToken, reply.Username
+	if reply.LocalEndpoint != "" {
+		c.local = strings.TrimSuffix(reply.LocalEndpoint, "/")
+	}
+	return nil
+}
+
+func (c *Client) loggedIn() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.token != ""
+}
+
+func (c *Client) ensureLogin(ctx context.Context) error {
+	if c.loggedIn() {
+		return nil
+	}
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	if c.loggedIn() {
+		return nil
+	}
+	return c.loginLocked(ctx)
+}
+
+// localURL is path on the account's local host, known once logged in.
+func (c *Client) localURL(path string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.local + path
+}
+
+// refresh renews the token, signed with the old one; an invalid refresh
+// token logs in again.
+func (c *Client) refresh(ctx context.Context) error {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	c.mu.Lock()
+	body := map[string]string{"token": c.token, "refreshToken": c.refreshToken}
+	c.mu.Unlock()
+	var reply struct{ Token, RefreshToken string }
+	err := c.send(ctx, http.MethodPost, c.localURL("/v1/auth/refreshtoken"), body, &reply, true)
+	if err != nil || reply.Token == "" {
+		var api *apiError
+		if err == nil || errors.As(err, &api) && api.status < 500 {
+			return c.loginLocked(ctx)
+		}
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.token, c.refreshToken = reply.Token, reply.RefreshToken
+	return nil
+}
+
+// do sends a signed request, logging in first if needed. A wrong clock, an
+// expired token or an invalid refresh token are each fixed and replayed once.
+func (c *Client) do(ctx context.Context, method, url string, body, reply any) error {
+	if err := c.ensureLogin(ctx); err != nil {
+		return err
+	}
+	skewed, renewed := false, false
+	for {
+		err := c.send(ctx, method, url, body, reply, true)
+		var api *apiError
+		if !errors.As(err, &api) {
+			return err
+		}
+		switch {
+		case api.ret == 84 && !skewed:
+			skewed = true
+			if !c.resync(api.msg) {
+				return err
+			}
+		case (api.ret == 73 || api.ret == 113) && !renewed:
+			renewed = true
+			if err := c.refresh(ctx); err != nil {
+				return err
+			}
+		case (api.ret == 117 || api.ret == 118 || api.ret == 128) && !renewed:
+			renewed = true
+			if err := c.Login(ctx); err != nil {
+				return err
+			}
+		default:
+			return err
+		}
+	}
+}
+
+// resync takes the server's time from a ret 84 message, {"time": ms}.
+func (c *Client) resync(msg string) bool {
+	decoder := json.NewDecoder(strings.NewReader(msg))
+	decoder.UseNumber()
+	var payload struct{ Time any }
+	if decoder.Decode(&payload) != nil {
+		return false
+	}
+	var ms int64
+	switch value := payload.Time.(type) {
+	case json.Number:
+		parsed, err := value.Int64()
+		if err != nil {
+			return false
+		}
+		ms = parsed
+	case string:
+		parsed, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			return false
+		}
+		ms = parsed
+	default:
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.offset = time.Until(time.UnixMilli(ms))
+	return true
+}
+
+// maxReply bounds what is read of a reply; the camera list is far smaller.
+const maxReply = 4 << 20
+
+func (c *Client) send(ctx context.Context, method, url string, body, reply any, signed bool) error {
+	var payload io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		payload = bytes.NewReader(data)
+	}
+	request, err := http.NewRequestWithContext(ctx, method, url, payload)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	now := strconv.FormatInt(time.Now().Add(c.offset).UnixMilli(), 10)
+	userID, token := c.userID, c.token
+	c.mu.Unlock()
+	header := request.Header
+	header.Set("x-nvs-ucid", c.account.UCID)
+	header.Set("x-nvs-udid", c.account.UDID)
+	header.Set("x-nvs-uuid", randomUUID())
+	header.Set("x-nvs-time", now)
+	header.Set("x-nvs-version", `{"signature":2}`)
+	header.Set("Content-Type", "application/json")
+	header.Set("Accept", "application/json")
+	if signed {
+		header.Set("x-nvs-userid", userID)
+		header.Set("x-nvs-signature", signature(c.account.UCID, c.account.UDID, userID, token, now))
+	}
+	response, err := c.http.Do(request)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxReply))
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusNoContent {
+		failure := &apiError{status: response.StatusCode}
+		var detail struct {
+			Ret int    `json:"ret"`
+			Msg string `json:"msg"`
+		}
+		if json.Unmarshal(data, &detail) == nil {
+			failure.ret, failure.msg = detail.Ret, detail.Msg
+		}
+		return failure
+	}
+	if reply == nil || len(bytes.TrimSpace(data)) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(data, reply); err != nil {
+		return fmt.Errorf("%w: unexpected reply: %v", ErrUnavailable, err)
+	}
+	return nil
+}
+
+// signature is nvs1: a chain of HMAC-SHA256 whose secret is the user's token.
+// Neither the method, the path nor the body is signed.
+func signature(ucid, udid, userID, token, now string) string {
+	key := hmacHex(ucid, "nvs1"+token)
+	key = hmacHex(udid, key)
+	key = hmacHex(userID, key)
+	key = hmacHex(now, key)
+	return hmacHex("nvs1_request", key)
+}
+
+func hmacHex(message, key string) string {
+	mac := hmac.New(sha256.New, []byte(key))
+	mac.Write([]byte(message))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func randomHex(bytes int) string {
+	data := make([]byte, bytes)
+	_, _ = rand.Read(data)
+	return hex.EncodeToString(data)
+}
+
+func randomUUID() string {
+	data := make([]byte, 16)
+	_, _ = rand.Read(data)
+	data[6] = data[6]&0x0f | 0x40
+	data[8] = data[8]&0x3f | 0x80
+	text := hex.EncodeToString(data)
+	return text[:8] + "-" + text[8:12] + "-" + text[12:16] + "-" + text[16:20] + "-" + text[20:]
+}
