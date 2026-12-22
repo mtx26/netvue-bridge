@@ -136,7 +136,7 @@ func (f *Cloud) AddCamera(serial string, ability cloud.Ability, owner string, sh
 		desired: map[string]any{},
 		alerts: map[string]any{"motion": map[string]any{"cooldownInS": 300},
 			"push": map[string]any{"motion": map[string]any{"enable": true, "useFilter": false, "filters": []any{}}}},
-		timeZone: cloud.TimeZone{Name: "Europe/Paris", Offset: 100, SummerTime: true},
+		timeZone: cloud.TimeZone{Name: "Europe/Paris", Offset: 200, SummerTime: true},
 		name:     "Camera " + serial,
 	}
 	f.order = append(f.order, serial)
