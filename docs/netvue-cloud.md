@@ -9,9 +9,11 @@ to redo it in the bridge or in Home Assistant. The LAN is described in
 
 **Level of evidence.** Everything comes from the static analysis of the APK,
 decompiled by jadx on 2026-12-15: **APK** in the tables, unless marked **Real**
-(observed on the owner's cameras or account), **Hint** (name with no caller)
+(observed on our cameras or account), **Hint** (name with no caller)
 or **Hypothesis**. Test 1 of 2026-12-15 (read-only, see the end) confirmed the
-login, the signature, the list, the STS and the shadow read. The secret values
+login, the signature, the list, the STS and the shadow read; tests 2 and 3 of
+2026-12-22, with a shared account, showed the shadow write refused with STS
+type 2 and the MQTT Wi-Fi list working. The secret values
 embedded in the APK (application identifier, SmartLink key) are not copied
 here.
 
@@ -138,7 +140,8 @@ user's `token`: no application secret.
 
 **Login**: `POST {api2}/users/login`, unsigned, body
 `{"username": e-mail, "password": hexadecimal MD5 of the password}`;
-reply `userId`, `token`, `refreshToken`, `region`, `localEndpoint` (Real:
+reply `userId`, `token`, `refreshToken`, `username` (not the e-mail, Real),
+`region`, `localEndpoint` (Real:
 `region` `eu-central-1`, `localEndpoint` `https://eu-central-1-localweb.nvts.co`;
 list and STS answer on the latter as on `local`). This hash is equivalent to
 the password: keep it in a Docker secret.
@@ -173,9 +176,15 @@ official AWS libraries are enough.
 
 - Read (Real, shared account, STS type 2; type 1 answers 403
   `ForbiddenException` to a non-owner account): `state.reported` is the state; the application displays `desired`
-  if it exists, otherwise `reported`.
+  if it exists, otherwise `reported`. Real `desired` keys: `connected`,
+  `flip`, `motion`, `nightVisionMode`, `sleepTimer`, `speakerVolume`,
+  `startUpTone`, `statusLight`.
 - Write: `{"state":{"desired":{…}}}`; success is HTTP 200, the camera then
-  applies it and updates `reported` (delay unknown).
+  applies it and updates `reported` (delay unknown). With STS type 2, a
+  shared account cannot write (Real: `statusLight` answers HTTP 403, nothing
+  changes). Type 1 already refuses it the read (Real) and the application
+  uses type 2 for a shared camera's shadow (APK): the owner's account is
+  probably needed (Hypothesis; a type 1 write was not tried).
 - Enumerations are written by their rank, `speaker`, `video`, `time` objects
   flattened at the root (`speakerVolume`, not `speaker.volume`).
 
@@ -196,13 +205,19 @@ official AWS libraries are enough.
 | `romVersion`, `upgradeState` | string, int | Firmware; 0 nothing, 1 download, 2 and 4 reboot, 3 update, 5 verification, 6 final reboot, −1 failure | No |
 | `localKey` | string | Local key (secret) | No |
 | `connected`, `lightBrightness`, `gitSha`, `libVersion`, `extStorageAvailable` | — | Seen on real cameras, meaning not analyzed | — |
-| `ability`, `protocolVersion` | object | Capabilities, version | No |
+| `ability`, `protocolVersion` | object | Capabilities, version (Real: `protocolVersion.client` is text, `"104"`) | No |
 
-**MQTT**: `wss://{iotEndpoint}:443/mqtt` presigned with SigV4, MQTT 3.1.1,
-client id `{username}:NNNNNNNN`, keepalive 300 s, clean session; STS type 1
-(owner) or 2 (share), like the shadow.
+**MQTT**: `wss://{iotEndpoint}:443/mqtt` presigned with SigV4
+(`X-Amz-SignedHeaders=host`, `X-Amz-Security-Token` appended after the
+signature), MQTT 3.1.1,
+client id `{username}:NNNNNNNN` (8 random digits), keepalive 300 s, clean
+session. The application always uses STS type 1, whatever the account
+(APK); a shared account obtains it and connects (Real). `{username}` is the
+login reply's `username`, lowercased (APK). The application signs the host
+with `:443`; signed without the port, the URL is accepted too (Real).
 Subscriptions `cs/{username}/#` and `cd/{username}/#` (shadow pushes,
-replies, errors `{"ret","message"}`). Commands at QoS 0, envelope:
+replies, errors `{"ret","message"}`; Real: both granted to a shared
+account). Commands at QoS 0, envelope:
 
 ```json
 {"clientId":"…","messageId":"<uuid>","replyTo":"","version":"1",
@@ -215,17 +230,17 @@ replies, errors `{"ret","message"}`). Commands at QoS 0, envelope:
 | `dc/{DSN}/reboot` | `username` | None |
 | `dc/{DSN}/sysupgrade` | `username` | `cd/{username}/sysupgrade/…` (15 s), then `upgradeState` |
 | `dc/{DSN}/extformat` | `username` | `extStorage.status` |
-| `dc/{DSN}/wifilist` | `username` | `cd/{username}/wifilist/…` (15 s) |
+| `dc/{DSN}/wifilist` | `username` | `cd/{username}/wifilist` (15 s), `replyTo` = `messageId`, `payload.wifilist` = `[{ssid, cryptType, hidden, signalLevel}]` (Real, shared account; `signalLevel` negative, presumably dBm) |
 
 Reboot, firmware and formatting are reserved to the owner by the application;
-what the STS IAM policy imposes on top of that is unknown.
+the type 1 STS policy lets a shared account publish `wifilist` (Real), the
+other commands were not tried.
 
 ## Unknowns
 
-- Shadow write and MQTT commands with a shared account: does the type 2 STS
-  policy allow them? (Real, test 1: the read does; `desired` contains
-  `connected`, `flip`, `motion`, `nightVisionMode`, `sleepTimer`,
-  `speakerVolume`, `startUpTone`, `statusLight`.)
+- Shadow write by a shared account with STS type 1.
+- MQTT commands other than `wifilist` with a shared account (`control`,
+  including `wifi`).
 - Does a login from the bridge disconnect the phone? (no e-mail verification
   was requested in test 1)
 - Equality of `reported.localKey` and `P[4]`.
@@ -242,9 +257,12 @@ Each one requires explicit authorization; no secret is logged.
    fourth with type 2): account login, camera list (note `CTV`,
    `onIot`, the presence of `iotEndpoint`), STS of the account's type (1 owner, 2 share), read of a camera's shadow
    (key names and non-sensitive values). No write.
-2. **Reversible setting**: `statusLight` inverted in `desired`, read back
-   until `reported` (30 s at most) and observation of the light, then return
-   to the initial value. Never `vcodec` or `flip`.
-3. **MQTT listening** during test 2, 60 s, no publication.
+2. **Reversible setting** (done on 2026-12-22 with the shared account: HTTP
+   403, nothing changed; to redo with the owner's account): `statusLight`
+   inverted in `desired`, read back until `reported` (30 s at most) and
+   observation of the light, then return to the initial value. Never
+   `vcodec` or `flip`.
+3. **MQTT Wi-Fi list** (done on 2026-12-22): one `wifilist`, 15 s of
+   listening, no reconnection.
 4. **Reset test camera**: QR produced locally, then discovery: key present?
    login and 20 s live view? It would leave the Netvue account.

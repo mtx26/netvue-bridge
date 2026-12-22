@@ -81,7 +81,9 @@ Capabilities: `ability` masks (`P[6]`, then REST, then shadow): flip
 ## Observed cameras
 
 Cameras 1 and 2 are Vigil units with firmware `4203411735`; their exact
-reference is not known. The firmware of camera 3 was not recorded.
+reference is not known. The cloud list gives product code `J11` and
+firmware `4203411735` for two cameras, `J29` and `4204111735` for the third
+(Real, 2026-12-22).
 
 ## Discovery, connection and metadata
 
@@ -164,7 +166,6 @@ These tests are to be authorized one by one.
 
 - **Only one camera family observed.** Only Vigil units have been seen,
   with no doorbell, no battery or floodlight model, and no SD card.
-  The firmware of camera 3 is to be read passively.
 - **Settings through `Q6`/`Q7`.** The format is known (APK); on Vigil, `Q6`
   does not answer, even like the application (Real, 2026-12-15, one 15 s
   session, no `Q7`). The settings of these cameras go through the cloud. A
