@@ -355,8 +355,11 @@ func TestCloudSecretsNeverInStatusOrLogs(t *testing.T) {
 			t.Errorf("status holds %q", secret)
 		}
 	}
-	// The status names the account's e-mail and the camera's serial on
-	// purpose (the page shows them); the logs do not.
+	// The status names the account's e-mail once, in cloud.email, and the
+	// camera's serial on purpose (the page shows them); the logs do neither.
+	if n := strings.Count(status, ownerEmail); n != 1 {
+		t.Errorf("status names the e-mail %d times, want once (cloud.email):\n%s", n, status)
+	}
 	for _, secret := range append(secrets, ownerEmail, "SN-HIDDEN-1") {
 		if strings.Contains(logs.String(), secret) {
 			t.Errorf("logs hold %q:\n%s", secret, logs.String())
