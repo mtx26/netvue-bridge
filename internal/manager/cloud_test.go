@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -708,19 +709,25 @@ func mustJSON(value any) string {
 	return string(data)
 }
 
-// gateTransport holds the first GET of a time zone until released.
+// gateTransport holds the first request that matches until released, and
+// counts them.
 type gateTransport struct {
 	base    http.RoundTripper
+	match   func(*http.Request) bool
 	mu      sync.Mutex
 	held    bool
+	matched int
 	hit     chan struct{}
 	release chan struct{}
 }
 
 func (gate *gateTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	gate.mu.Lock()
-	hold := !gate.held && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/timezone")
+	hold := !gate.held && gate.match(r)
 	gate.held = gate.held || hold
+	if gate.match(r) {
+		gate.matched++
+	}
 	gate.mu.Unlock()
 	if hold {
 		close(gate.hit)
@@ -735,25 +742,22 @@ func TestCloudReadKeepsConcurrentWrite(t *testing.T) {
 	fake := newFakeCloud(t)
 	fake.AddCamera("SN1", ourCameras, "owner_a")
 	manager := ownerManager(t, fake)
-	gate := &gateTransport{base: manager.cloudHTTP.Transport, hit: make(chan struct{}), release: make(chan struct{})}
-	manager.cloudHTTP.Transport = gate
+	gate := newGate(manager, func(r *http.Request) bool {
+		return r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/timezone")
+	})
 	read := make(chan error)
 	go func() { read <- manager.readCloud(context.Background()) }()
 	<-gate.hit
-	written := make(chan struct{})
-	go func() {
-		defer close(written)
-		putSetting(t, manager, "flip", true, http.StatusOK)
-	}()
-	select {
-	case <-written:
-	case <-time.After(200 * time.Millisecond):
-	}
+	written := make(chan int, 1)
+	go func() { written <- putSettingCode(manager, "flip", true) }()
+	time.Sleep(200 * time.Millisecond) // the write is done, or waits for the read
 	close(gate.release)
 	if err := <-read; err != nil {
 		t.Fatal(err)
 	}
-	<-written
+	if code := <-written; code != http.StatusOK {
+		t.Fatalf("write %d", code)
+	}
 	status, _ := cloudStatus(t, manager)
 	if got := status.Cameras[0].Cloud.Settings["flip"].Value; got != true {
 		t.Errorf("flip %v after the read, the camera has %v", got, fake.Reported("SN1")["flip"])
@@ -766,6 +770,8 @@ func TestCloudWriteLoginRefused(t *testing.T) {
 	fake := newFakeCloud(t)
 	fake.AddCamera("SN1", ourCameras, "owner_a")
 	manager := ownerManager(t, fake)
+	gate := newGate(manager, isLogin)
+	close(gate.release)
 	fake.RefuseLogins(true)
 	fake.ExpireTokens()
 	result := request(t, manager.Handler(), http.MethodPut, "/api/v1/cameras/192.168.10.20/cloud/settings/flip",
@@ -776,10 +782,9 @@ func TestCloudWriteLoginRefused(t *testing.T) {
 	if status, _ := cloudStatus(t, manager); status.Cloud.State != cloudAuthenticationFailed {
 		t.Errorf("state %q", status.Cloud.State)
 	}
-	logins := fake.Logins()
 	putSetting(t, manager, "flip", true, http.StatusNotFound)
-	if fake.Logins() != logins {
-		t.Error("the refused password was tried again")
+	if gate.logins() != 1 {
+		t.Errorf("%d logins with the refused password, want 1", gate.logins())
 	}
 }
 
@@ -810,14 +815,66 @@ func TestCloudWriteBounded(t *testing.T) {
 	manager := ownerManager(t, fake)
 	manager.cloudHTTP.Transport = blockingTransport{}
 	manager.cloudLogin = 50 * time.Millisecond
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		putSetting(t, manager, "flip", true, http.StatusBadGateway)
-	}()
+	done := make(chan int, 1)
+	go func() { done <- putSettingCode(manager, "flip", true) }()
 	select {
-	case <-done:
+	case code := <-done:
+		if code != http.StatusBadGateway {
+			t.Errorf("write %d", code)
+		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("the write still waits for the cloud")
+	}
+}
+
+func (gate *gateTransport) logins() int {
+	gate.mu.Lock()
+	defer gate.mu.Unlock()
+	return gate.matched
+}
+
+func isLogin(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/users/login") }
+
+func newGate(manager *Manager, match func(*http.Request) bool) *gateTransport {
+	gate := &gateTransport{base: manager.cloudHTTP.Transport, match: match,
+		hit: make(chan struct{}), release: make(chan struct{})}
+	manager.cloudHTTP.Transport = gate
+	return gate
+}
+
+// putSettingCode is putSetting for another goroutine: the test checks the status.
+func putSettingCode(manager *Manager, key string, value any) int {
+	body, _ := json.Marshal(map[string]any{"value": value})
+	result := httptest.NewRecorder()
+	manager.Handler().ServeHTTP(result, httptest.NewRequest(http.MethodPut,
+		"/api/v1/cameras/192.168.10.20/cloud/settings/"+key, bytes.NewReader(body)))
+	return result.Code
+}
+
+// The write, then the read, queued behind a write that met a refused login
+// do not try that password again.
+func TestCloudRefusalStopsQueuedRequests(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	gate := newGate(manager, isLogin)
+	fake.RefuseLogins(true)
+	fake.ExpireTokens()
+	first, queued, read := make(chan int, 1), make(chan int, 1), make(chan error, 1)
+	go func() { first <- putSettingCode(manager, "flip", true) }()
+	<-gate.hit
+	go func() { queued <- putSettingCode(manager, "status_light", false) }()
+	go func() { read <- manager.readCloud(context.Background()) }()
+	time.Sleep(100 * time.Millisecond) // both wait for the write
+	close(gate.release)
+	if code := <-first; code != http.StatusUnprocessableEntity {
+		t.Errorf("first write %d", code)
+	}
+	if code := <-queued; code != http.StatusNotFound {
+		t.Errorf("queued write %d", code)
+	}
+	<-read
+	if gate.logins() != 1 {
+		t.Errorf("%d logins with the refused password, want 1", gate.logins())
 	}
 }

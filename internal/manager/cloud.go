@@ -184,6 +184,10 @@ func cloudRetryDelay(err error, failures int) time.Duration {
 // a change of account meanwhile drops this read. A refused account is not
 // read again: only a new account or a restart tries its password.
 func (manager *Manager) readCloud(ctx context.Context) error {
+	// Not during a write: this read would bring back the values from before
+	// it, and the account is checked after the write that may refuse it.
+	manager.cloud.writeMu.Lock()
+	defer manager.cloud.writeMu.Unlock()
 	manager.cloud.mu.Lock()
 	client := manager.cloud.client
 	refused := manager.cloud.status.State == cloudAuthenticationFailed
@@ -191,9 +195,6 @@ func (manager *Manager) readCloud(ctx context.Context) error {
 	if client == nil || refused {
 		return nil
 	}
-	// Not during a write: this read would bring back the values from before it.
-	manager.cloud.writeMu.Lock()
-	defer manager.cloud.writeMu.Unlock()
 	cameras, err := readCloudCameras(ctx, client, manager.cameraSerials(), time.Now())
 	manager.cloud.mu.Lock()
 	defer manager.cloud.mu.Unlock()
@@ -415,6 +416,10 @@ func (manager *Manager) writeCloudSetting(ctx context.Context, host, key string,
 		return Camera{}, ErrCameraNotFound
 	}
 	index := slices.IndexFunc(cloud.Settings, func(setting cloud.Setting) bool { return setting.Key == key })
+	// The account is checked once the writes before this one are done: one
+	// of them may have found it refused.
+	manager.cloud.writeMu.Lock()
+	defer manager.cloud.writeMu.Unlock()
 	manager.cloud.mu.Lock()
 	client := manager.cloud.client
 	refused := manager.cloud.status.State == cloudAuthenticationFailed
@@ -432,9 +437,6 @@ func (manager *Manager) writeCloudSetting(ctx context.Context, host, key string,
 			manager.cloud.mu.Unlock()
 		}
 	}()
-
-	manager.cloud.writeMu.Lock()
-	defer manager.cloud.writeMu.Unlock()
 	device, err := readDevice(ctx, client, serial)
 	if err != nil {
 		return Camera{}, err
