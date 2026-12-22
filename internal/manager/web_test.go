@@ -495,7 +495,9 @@ func TestWebPageFilesAndContentSecurityPolicy(t *testing.T) {
 		response := client.do("GET", path, "", false)
 		policy := response.Header().Get("Content-Security-Policy")
 		if response.Code != http.StatusOK || response.Header().Get("Content-Type") != kind+"; charset=utf-8" ||
-			!strings.HasPrefix(policy, "default-src 'self';") || strings.Contains(policy, "unsafe") || response.Body.Len() == 0 {
+			!strings.HasPrefix(policy, "default-src 'self';") || strings.Contains(policy, "unsafe") || response.Body.Len() == 0 ||
+			// The Wi-Fi QR code is shown from a blob URL.
+			!strings.Contains(policy, "img-src 'self' blob:") {
 			t.Fatalf("GET %s: %d %q, CSP %q", path, response.Code, response.Header().Get("Content-Type"), policy)
 		}
 		if path != "/" && !strings.Contains(page.Body.String(), `"`+path+`"`) {
