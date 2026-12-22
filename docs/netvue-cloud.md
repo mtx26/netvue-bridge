@@ -12,8 +12,9 @@ decompiled by jadx on 2026-12-15: **APK** in the tables, unless marked **Real**
 (observed on our cameras or account), **Hint** (name with no caller)
 or **Hypothesis**. Test 1 of 2026-12-15 (read-only, see the end) confirmed the
 login, the signature, the list, the STS and the shadow read; tests 2 and 3 of
-2026-12-22, with a shared account, showed the shadow write refused with STS
-type 2 and the MQTT Wi-Fi list working. The secret values
+2026-12-22 showed the shadow write refused to a shared account (STS type 2)
+and accepted from the owner's account, and the MQTT Wi-Fi list working with a
+shared account. The secret values
 embedded in the APK (application identifier, SmartLink key) are not copied
 here.
 
@@ -180,11 +181,11 @@ official AWS libraries are enough.
   `flip`, `motion`, `nightVisionMode`, `sleepTimer`, `speakerVolume`,
   `startUpTone`, `statusLight`.
 - Write: `{"state":{"desired":{…}}}`; success is HTTP 200, the camera then
-  applies it and updates `reported` (delay unknown). With STS type 2, a
-  shared account cannot write (Real: `statusLight` answers HTTP 403, nothing
-  changes). Type 1 already refuses it the read (Real) and the application
-  uses type 2 for a shared camera's shadow (APK): the owner's account is
-  probably needed (Hypothesis; a type 1 write was not tried).
+  applies it and updates `reported`. Real (owner's account, STS type 1,
+  `statusLight`): HTTP 200, `reported` follows in about 3 s, `desired` keeps
+  the written value. With STS type 2, a shared account cannot write (Real:
+  HTTP 403, nothing changes); a type 1 write by a shared account was not
+  tried (its read is already refused).
 - Enumerations are written by their rank, `speaker`, `video`, `time` objects
   flattened at the root (`speakerVolume`, not `speaker.volume`).
 
@@ -238,13 +239,14 @@ other commands were not tried.
 
 ## Unknowns
 
-- Shadow write by a shared account with STS type 1.
+- Shadow write by a shared account with STS type 1 (unlikely: its read is
+  refused).
 - MQTT commands other than `wifilist` with a shared account (`control`,
   including `wifi`).
 - Does a login from the bridge disconnect the phone? (no e-mail verification
   was requested in test 1)
 - Equality of `reported.localKey` and `P[4]`.
-- Delay before a `desired` is applied, clearing of `desired` by the camera.
+- Delay before `desired` is applied for settings other than `statusLight`.
 - Camera never bound: does it have a local key, does it work over the LAN?
 - SmartLink in broadcast, `Q9` on UDP 36869 (receiver never started by the
   application).
@@ -257,11 +259,10 @@ Each one requires explicit authorization; no secret is logged.
    fourth with type 2): account login, camera list (note `CTV`,
    `onIot`, the presence of `iotEndpoint`), STS of the account's type (1 owner, 2 share), read of a camera's shadow
    (key names and non-sensitive values). No write.
-2. **Reversible setting** (done on 2026-12-22 with the shared account: HTTP
-   403, nothing changed; to redo with the owner's account): `statusLight`
-   inverted in `desired`, read back until `reported` (30 s at most) and
-   observation of the light, then return to the initial value. Never
-   `vcodec` or `flip`.
+2. **Reversible setting** (done on 2026-12-22: shared account HTTP 403;
+   owner's account HTTP 200, `reported` in about 3 s, restored): `statusLight`
+   inverted in `desired`, read back until `reported` (30 s at most), then
+   return to the initial value. Never `vcodec` or `flip`.
 3. **MQTT Wi-Fi list** (done on 2026-12-22): one `wifilist`, 15 s of
    listening, no reconnection.
 4. **Reset test camera**: QR produced locally, then discovery: key present?
