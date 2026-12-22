@@ -1047,6 +1047,20 @@ func TestWakeAnswersOnceTheVideoIsBack(t *testing.T) {
 	}
 }
 
+// Turning sleep off on an awake camera wakes nothing: no wait, even before
+// its first frame (an automation turning sleep off each morning).
+func TestSleepOffOnAwakeCameraAnswersAtOnce(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager, _ := sleepyManager(t, fake)
+	manager.wakeWait = 5 * time.Second
+	started := time.Now()
+	putSetting(t, manager, "sleep", false, http.StatusOK)
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("sleep off on an awake camera answered after %v", elapsed)
+	}
+}
+
 // Without a cloud that says it sleeps, the bridge streams as usual.
 func TestCloudFailureEndsAsleep(t *testing.T) {
 	fake := newFakeCloud(t)

@@ -147,7 +147,8 @@ model on the LAN ([commands](./netvue-commands.md)).
 A camera the bridge's Netvue account shows asleep has no stream: its
 diagnosis is **Asleep**, its problem sensors stay `off`, and its camera
 shows a still image that says it is asleep. **Sleep mode** wakes it: the
-switch turns off once the video is back (10 s at most).
+switch turns off once the video is back, or 10 s after the camera woke
+without it.
 
 ### Netvue actions
 

@@ -523,6 +523,10 @@ func (manager *Manager) writeCloudSetting(ctx context.Context, host, key string,
 		return Camera{}, errCloudNotOffered
 	}
 	setting := cloud.Settings[index]
+	// Only a wake has a first frame to wait for.
+	manager.mu.RLock()
+	waking := key == "sleep" && value == false && manager.cameras[host] != nil && manager.cameras[host].State == stateAsleep
+	manager.mu.RUnlock()
 	err = manager.cloudOperation(ctx, host, func(client *cloud.Client, device cloud.Device, owner bool,
 		state cloud.State) error {
 		if !setting.Available(device.Ability) {
@@ -565,7 +569,7 @@ func (manager *Manager) writeCloudSetting(ctx context.Context, host, key string,
 	if err != nil {
 		return Camera{}, err
 	}
-	if key == "sleep" && value == false {
+	if waking {
 		manager.awaitFirstFrame(ctx, host)
 	}
 	camera, found := manager.Camera(host)
@@ -583,8 +587,7 @@ func (manager *Manager) awaitFirstFrame(ctx context.Context, host string) {
 	for time.Now().Before(deadline) {
 		manager.mu.RLock()
 		session := manager.cameras[host]
-		starting := session != nil && session.State == stateSupervising &&
-			session.health != nil && session.health.lastFrame.IsZero()
+		starting := session != nil && session.State == stateSupervising && session.health.lastFrame.IsZero()
 		manager.mu.RUnlock()
 		if !starting {
 			return

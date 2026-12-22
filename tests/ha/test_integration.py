@@ -1880,7 +1880,11 @@ class CloudCommandTests(HassTestCase):
                    new=AsyncMock()) as stream_image:
             full = await camera.async_get_image(self.hass, entity_id)
             badge = await camera.async_get_image(self.hass, entity_id, width=80, height=80)
+            # Its text follows Home Assistant's language.
+            self.hass.config.language = "fr"
+            french = await camera.async_get_image(self.hass, entity_id)
         stream_image.assert_not_awaited()
+        self.assertNotEqual(french.content, full.content)
         with Image.open(BytesIO(full.content)) as image:
             self.assertEqual((image.format, image.size), ("JPEG", (640, 360)))
         with Image.open(BytesIO(badge.content)) as image:
