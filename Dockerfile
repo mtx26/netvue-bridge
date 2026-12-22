@@ -26,9 +26,10 @@ RUN mkdir -p /out/licenses/go && cp LICENSE /out/licenses/ \
     done
 
 # Minimal static LGPL FFmpeg: the raw PCM -> AAC-LC/ADTS encode of the
-# microphone (internal/manager/opus_aac.go; Opus is decoded in Go), and the
-# copy of an RTSP stream to fragmented MP4 for the web live view
-# (internal/manager/web.go). Debian's full ffmpeg package made up most of the image.
+# microphone (internal/manager/opus_aac.go; Opus is decoded in Go), the copy
+# of an RTSP stream to fragmented MP4 for the web live view, and a keyframe to
+# JPEG for the web page's stills (internal/manager/web.go). Debian's full
+# ffmpeg package made up most of the image.
 FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS ffmpeg
 ARG TARGETARCH
 WORKDIR /ffmpeg
@@ -55,6 +56,7 @@ RUN case "$TARGETARCH" in \
       --enable-encoder=aac --enable-muxer=adts --enable-filter=aresample \
       --enable-network --enable-protocol=tcp --enable-demuxer=rtsp \
       --enable-parser=h264,aac --enable-muxer=mp4 \
+      --enable-decoder=h264 --enable-filter=scale --enable-encoder=mjpeg --enable-muxer=mjpeg \
       --enable-cross-compile --cross-prefix="$arch-linux-gnu-" \
       --arch="$arch" --target-os=linux --extra-ldflags=-static \
     && make -j"$(nproc)" ffmpeg

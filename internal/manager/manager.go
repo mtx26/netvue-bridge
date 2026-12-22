@@ -314,6 +314,7 @@ type Manager struct {
 	runSubStream func(context.Context, string, string, string, *slog.Logger, func(netvue.SessionEvent)) error
 	ffmpegPath   func() (string, error)
 	liveViewers  chan struct{} // web live views, each an FFmpeg process
+	stills       chan struct{} // the web page's still images, taken one at a time
 	discoverLAN  func(context.Context, string) ([]netvue.DiscoveryResult, error)
 	discovered   map[string]netvue.DiscoveryResult
 	cameras      map[string]*cameraSession
@@ -425,6 +426,7 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 		cameras:       make(map[string]*cameraSession),
 		closeComplete: make(chan struct{}),
 		liveViewers:   make(chan struct{}, defaultSettings.webViewers),
+		stills:        make(chan struct{}, 1),
 		instanceID:    randomHex(16),
 	}
 	return manager, nil

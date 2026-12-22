@@ -104,6 +104,7 @@ request carries `Authorization: Bearer <token>`.
 | `POST /api/v1/cameras/{host}/stop` | Stops the session without removing the camera |
 | `DELETE /api/v1/cameras/{host}` | Stops and removes the camera: `{"status": "deleted"}`, 404 if absent |
 | `GET /api/v1/cameras/{host}/live.mp4` | Live view as fragmented MP4 (`?quality=sd`: substream), copied by FFmpeg without re-encoding; at most 4 live views by default (`NETVUE_WEB_MAX_VIEWERS`, 503 beyond), 502 if the RTSP stream is missing |
+| `GET /api/v1/cameras/{host}/still.jpg` | One JPEG image of the camera, decoded by FFmpeg from a keyframe of its substream while it runs, otherwise of its main stream (at most 960 pixels wide); one at a time, the others wait for their turn; 502 if no keyframe comes within 15 s or the RTSP stream is missing |
 | `POST /api/v1/discovery` | UDP broadcast on the `--source` network, listening for 2 s; `{"cameras": [{"host": "…", "connection_port": 5555, "metadata": {…}}]}`; 409 if a search is already running |
 
 Body validation rules:
@@ -193,7 +194,8 @@ its next update (30 s at most).
 `http://<--listen address>/` opens an interface in French or English
 (according to the browser, then the FR | EN choice in the header, remembered
 by the browser), with or without Home Assistant. An eye in each password field
-shows what is typed. Each camera is a tile: a touch opens its live view, a
+shows what is typed. Each camera is a tile: it shows the camera's latest
+image with the time it was taken, a touch opens its live view, a
 badge says its state in words (online, reconnecting, frozen image, offline,
 stopped; an offline tile says for how long), and its last error shows only
 while it is not doing well. The camera's address is in its edit dialog.
@@ -221,7 +223,7 @@ answers 404.
 - With `NETVUE_API_TOKEN_FILE`, creation also asks for the token.
 - Without a token, the API listens only on loopback, open to any process on
   the machine (Home Assistant, Frigate): the account protects the interface
-  and the live view, not the rest of the API.
+  and the cameras' live view and images, not the rest of the API.
 - The password (at least 8 characters) is stored hashed (PBKDF2-SHA256,
   600,000 iterations) in `admin.json`, next to `NETVUE_CAMERAS_FILE`.
   Deleting this file and restarting the bridge resets the account. An
@@ -237,8 +239,8 @@ answers 404.
   already running) is logged with the client address, never the password;
   `X-Forwarded-For` is only copied alongside.
 - Changing the password closes the other sessions.
-- Logged out, the browser no longer has access to the live view (401). With a
-  token, it no longer has access to the rest of the API either.
+- Logged out, the browser no longer has access to the live view and the
+  camera images (401). With a token, it no longer has access to the rest of the API either.
 - The API always accepts the token: Home Assistant is not affected.
 - The login page says which password it expects and, under **Forgot the
   password?**, how to reset the account (above).
@@ -265,6 +267,12 @@ fragmented MP4 for the `<video>` element, without re-encoding.
   and Firefox are expected to work, but not open-source Chromium (no H.264).
   Safari and iOS are not verified: this endless stream, without partial
   requests, may not work for them.
+
+**Camera images**: the page asks the bridge for an image of each online
+camera when it opens, then once a minute while it is visible (`still.jpg`,
+above). Each image is a short FFmpeg process that waits for the next
+keyframe, usually a few seconds; an image that fails leaves the previous one
+in place, and an offline camera keeps its plain tile.
 
 ## Version and health check
 

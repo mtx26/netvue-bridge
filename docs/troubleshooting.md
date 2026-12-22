@@ -83,8 +83,9 @@ answer. An API outage does not hide an RTSP stream that is still active.
   changed from another session); log in again.
 - **503 on a live view**: four live views are already open (close one),
   FFmpeg is not found in the image, or the bridge is stopping.
-- **502 on a live view**: the camera's RTSP stream is not published (see the
-  Diagnosis or the bridge log).
+- **502 on a live view or a camera image** (`still.jpg`): the camera's RTSP
+  stream is not published, or sent no keyframe within 15 s (see the
+  Diagnosis or the bridge log). The tile keeps its previous image.
 
 ### Port 8554 is taken / the bridge stops at startup
 
