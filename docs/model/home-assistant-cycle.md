@@ -18,7 +18,7 @@ sequenceDiagram
     participant Flow as Config flow
     participant Entry as Bridge entry
     participant Coord as Coordinator
-    participant Link as Frigate link
+    participant FLink as Frigate link
     participant Bridge as Netvue bridge<br/>API, RTSP
 
     Note over User,Bridge: Add the bridge entry
@@ -42,7 +42,7 @@ sequenceDiagram
         Entry-->>User: not ready, retried later
     else bridge answers
         Entry->>Coord: first update
-        Entry->>Link: start in the background<br/>(Frigate link)
+        Entry->>FLink: start in the background<br/>(Frigate link)
     end
     Note over Entry,Bridge: Unloading or deleting the entry<br/>stops no bridge session:<br/>Frigate keeps reading them.
     Note over User,Bridge: Reconfigure or reauthenticate
@@ -69,7 +69,7 @@ sequenceDiagram
     participant Flow as Config flow
     participant Entry as Bridge entry
     participant Coord as Coordinator
-    participant Link as Frigate link
+    participant FLink as Frigate link
     participant Bridge as Netvue bridge<br/>API, RTSP
 
     Note over User,Bridge: Update, every 30 s
@@ -115,14 +115,14 @@ sequenceDiagram
         Flow->>Bridge: PATCH /cameras/{host} {host, quality, name}
         Flow->>Entry: same subentry<br/>and stream, reload
     else rename on the device page
-        User->>Link: renames the device<br/>(device registry event)
-        Link->>Coord: send the name
+        User->>FLink: renames the device<br/>(device registry event)
+        FLink->>Coord: send the name
         Coord->>Bridge: PATCH /cameras/{host} {name}
-        Link->>Link: name sync, with a Frigate<br/>instance (Frigate link)
+        FLink->>FLink: name sync, with a Frigate<br/>instance (Frigate link)
     else delete in HA
         User->>Entry: deletes the camera
         Entry->>Bridge: DELETE /cameras/{host}, then reload
-        Note over Link: Frigate keeps the camera:<br/>nothing is removed there.
+        Note over FLink: Frigate keeps the camera:<br/>nothing is removed there.
     else add, change or delete in the bridge web page
         User->>Bridge: POST, PATCH or DELETE
         Note over Coord,Bridge: HA copies it at<br/>the next update.
@@ -141,41 +141,41 @@ sequenceDiagram
     actor User
     participant Entry as Bridge entry
     participant Coord as Coordinator
-    participant Link as Frigate link
+    participant FLink as Frigate link
     participant Bridge as Netvue bridge<br/>API, RTSP
     participant Frigate as Frigate<br/>API
 
     Note over User,Frigate: With a Frigate instance chosen in the entry
     loop each load, one at a time: cameras with<br/>Add to Frigate, never offered
-        Link->>Frigate: GET config
+        FLink->>Frigate: GET config
         alt Frigate reads its stream (any name)<br/>and has its go2rtc stream
-            Link->>Entry: offered, nothing written
+            FLink->>Entry: offered, nothing written
         else name taken, or HTTP below 500 (401: authenticated port)
-            Link-->>User: repair "not added to Frigate"
+            FLink-->>User: repair "not added to Frigate"
         else unreachable, HTTP 5xx, too slow
-            Note over Link: Tried again<br/>at the next load.
+            Note over FLink: Tried again<br/>at the next load.
         else name free, or the camera has this name<br/>but no go2rtc stream
-            Link->>Frigate: PUT config/set: camera, detect<br/>on _sd, record the main stream<br/>(skipped if it has the camera)
-            Link->>Frigate: PUT config/set and<br/>go2rtc/streams: go2rtc stream
+            FLink->>Frigate: PUT config/set: camera, detect<br/>on _sd, record the main stream<br/>(skipped if it has the camera)
+            FLink->>Frigate: PUT config/set and<br/>go2rtc/streams: go2rtc stream
             alt go2rtc stream refused
-                Link-->>User: repair "go2rtc #lt;name#gt;"
+                FLink-->>User: repair "go2rtc #lt;name#gt;"
             else written
-                Link->>Entry: offered, with its Frigate name
+                FLink->>Entry: offered, with its Frigate name
             end
         end
     end
-    Link->>Link: reload the Frigate<br/>integration if added
+    FLink->>FLink: reload the Frigate<br/>integration if added
 
     opt Frigate starts (MQTT <prefix>/available if HA has MQTT and a Frigate is chosen,<br/>retained, so also at each load), or a device is renamed
-        Link->>Frigate: GET config<br/>(retried for about 5 minutes)
-        Link->>Entry: Frigate name of each<br/>camera, found by its stream
-        Link->>Coord: streams Frigate<br/>detects on
-        Link->>Frigate: PUT config/set: friendly_name<br/>= name in HA, no restart
+        FLink->>Frigate: GET config<br/>(retried for about 5 minutes)
+        FLink->>Entry: Frigate name of each<br/>camera, found by its stream
+        FLink->>Coord: streams Frigate<br/>detects on
+        FLink->>Frigate: PUT config/set: friendly_name<br/>= name in HA, no restart
         opt bridge on another host: RTSP password derived from its token
-            Link->>Frigate: GET config/raw_paths<br/>(config hides the credentials)
-            Link->>Bridge: GET /status:<br/>token accepted?
-            Link->>Frigate: PUT config/set: bridge URLs with<br/>the new password, one at a time
-            Note over Link,Frigate: Frigate keeps the URLs it got.<br/>A camera changes only if each input<br/>is exactly as Netvue Bridge writes it:<br/>no other secret is written in clear.
+            FLink->>Frigate: GET config/raw_paths<br/>(config hides the credentials)
+            FLink->>Bridge: GET /status:<br/>token accepted?
+            FLink->>Frigate: PUT config/set: bridge URLs with<br/>the new password, one at a time
+            Note over FLink,Frigate: Frigate keeps the URLs it got.<br/>A camera changes only if each input<br/>is exactly as Netvue Bridge writes it:<br/>no other secret is written in clear.
         end
     end
 ```

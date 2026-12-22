@@ -31,7 +31,7 @@ In reading order:
 | [Compatibility](./compatibility.md) | Software that reads, records or uses the streams, and level of evidence |
 | [Third-party licences](./licences.md) | Licences of the libraries, FFmpeg and the image base shipped with the bridge |
 | [Roadmap](./roadmap.md) | What remains to develop or to validate in real use |
-| [UML diagrams](./uml/README.md) | Architecture and sequence diagrams |
+| [Software model](./model/README.md) | UML model: architecture, classes, use cases, sequences, states, data |
 | [Contributing](../CONTRIBUTING.md) | Contribution rules, commits and pull requests |
 
 ## Protocol reference

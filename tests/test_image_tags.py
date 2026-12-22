@@ -141,6 +141,8 @@ class PublishWorkflowTest(unittest.TestCase):
         for _ in range(5):
             self.assertEqual(self.scope(long_list), "run_heavy=true\n")
         self.assertEqual(self.scope("docs/testing.md\nREADME.md\ndocs/uml/x.md\n"), "run_heavy=false\n")
+        # The model sync tests read docs/model.
+        self.assertEqual(self.scope("docs/testing.md\ndocs/model/data.md\n"), "run_heavy=true\n")
         self.assertEqual(self.scope(""), "run_heavy=true\n")
         self.assertEqual(self.scope("docs/testing.md\n", grep_status=2), "run_heavy=true\n")
         self.assertEqual(self.scope("docs/testing.md\n", event="push"), "run_heavy=true\n")

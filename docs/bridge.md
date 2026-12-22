@@ -149,7 +149,8 @@ Camera state:
 
 `state` is `supervising`, `stopping`, `stopped` or `failed`; `health.state`
 is `connected`, `degraded`, `reconnecting`, `unavailable` or `recovered`;
-`sub_stream.state` is `connecting`, `connected` or `unavailable`.
+`sub_stream.state` is `connecting`, `connected` or `unavailable`
+([transitions](./model/camera-states.md)).
 `sub_stream` is absent if the substream is disabled or the camera is in `sd`.
 The fields `metadata`, `health`, `sub_stream`, `connection_port`, `error`,
 `last_error` and `name` are optional.

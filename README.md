@@ -87,6 +87,8 @@ break.
   software's level of evidence.
 - [Roadmap](docs/roadmap.md): what remains to develop or to validate in real
   use.
+- [Software model](docs/model/README.md): UML model of the architecture,
+  classes, behaviour and data.
 
 ## Security
 
