@@ -2,7 +2,7 @@
 # Supervisor builds the Dockerfile here from the published image: `version`
 # is that image's tag, raised with the integration's manifest version.
 name: Netvue Bridge
-version: "1.8.0"
+version: "1.9.0"
 slug: netvue_bridge
 description: Local bridge from Netvue cameras to RTSP, for the Netvue Bridge integration of Home Assistant
 url: https://github.com/mtx26/netvue-bridge
