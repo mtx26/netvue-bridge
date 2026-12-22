@@ -1,0 +1,643 @@
+// Package cloudtest is a fake Netvue cloud for tests: REST, the cameras'
+// shadows and MQTT commands on one TLS server. It checks every nvs1 and SigV4
+// signature with its own code, so it does not only agree with the client.
+package cloudtest
+
+import (
+	"crypto/hmac"
+	"crypto/md5"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/mtx26/netvue-bridge/internal/cloud"
+)
+
+// Published is an MQTT command a client sent to a camera.
+type Published struct {
+	Topic   string
+	Payload map[string]any
+}
+
+type user struct {
+	passwordMD5, username, userID, token string
+}
+
+type camera struct {
+	serial, owner string
+	shared        []string
+	ability       cloud.Ability
+	reported      map[string]any
+	desired       map[string]any
+	alerts        map[string]any
+	timeZone      cloud.TimeZone
+	name          string
+	writes        []map[string]any
+	alertWrites   []map[string]any
+	commands      []Published
+}
+
+// Cloud is the fake; its fields are set before the requests they affect.
+type Cloud struct {
+	t      testing.TB
+	server *httptest.Server
+	mu     sync.Mutex
+	users  map[string]*user // by e-mail
+	// cameras by serial, in the order added.
+	cameras map[string]*camera
+	order   []string
+	// ApplyDelay is how long a camera takes to apply a desired write.
+	ApplyDelay time.Duration
+	// WiFiNetworks answer wifilist.
+	WiFiNetworks []map[string]any
+	down         bool
+	refuseLogins bool
+	failNext     []int
+	logins       int
+}
+
+func New(t testing.TB) *Cloud {
+	f := &Cloud{t: t, users: map[string]*user{}, cameras: map[string]*camera{},
+		WiFiNetworks: []map[string]any{{"ssid": "home", "cryptType": 4, "hidden": false, "signalLevel": -48}}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /users/login", f.login)
+	mux.HandleFunc("GET /v1/devices/v3", f.signed(f.devices))
+	mux.HandleFunc("GET /v1/sts/client", f.signed(f.sts))
+	mux.HandleFunc("GET /devices/{serial}/settings", f.signed(f.getAlerts))
+	mux.HandleFunc("PUT /devices/{serial}/settings", f.signed(f.putAlerts))
+	mux.HandleFunc("GET /v1/device/{serial}/timezone", f.signed(f.getTimeZone))
+	mux.HandleFunc("POST /v1/device/{serial}/timezone", f.signed(f.setTimeZone))
+	mux.HandleFunc("PUT /v1/device/{id}", f.signed(f.rename))
+	mux.HandleFunc("GET /things/{serial}/shadow", f.shadow)
+	mux.HandleFunc("POST /things/{serial}/shadow", f.shadow)
+	mux.HandleFunc("GET /mqtt", f.mqtt)
+	f.server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		down := f.down
+		var status int
+		if len(f.failNext) > 0 {
+			status, f.failNext = f.failNext[0], f.failNext[1:]
+		}
+		f.mu.Unlock()
+		switch {
+		case down:
+			http.Error(w, "down", http.StatusServiceUnavailable)
+		case status != 0:
+			w.WriteHeader(status)
+			fmt.Fprint(w, `{"ret":0,"msg":"injected failure"}`)
+		default:
+			mux.ServeHTTP(w, r)
+		}
+	}))
+	t.Cleanup(f.server.Close)
+	return f
+}
+
+func (f *Cloud) Endpoints() cloud.Endpoints {
+	return cloud.Endpoints{API2: f.server.URL, Local: f.server.URL}
+}
+
+// HTTPClient trusts the fake's certificate.
+func (f *Cloud) HTTPClient() *http.Client { return f.server.Client() }
+
+func (f *Cloud) host() string { return strings.TrimPrefix(f.server.URL, "https://") }
+
+// AddUser adds an account; username is the login reply's, not the e-mail.
+func (f *Cloud) AddUser(email, password, username string) {
+	sum := md5.Sum([]byte(password))
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.users[email] = &user{passwordMD5: hex.EncodeToString(sum[:]), username: username,
+		userID: strconv.Itoa(1000 + len(f.users))}
+}
+
+// AddCamera adds a camera owned by the user name owner, shared with others.
+func (f *Cloud) AddCamera(serial string, ability cloud.Ability, owner string, sharedWith ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cameras[serial] = &camera{serial: serial, owner: owner, shared: sharedWith, ability: ability,
+		reported: map[string]any{
+			"localKey": "local-key-" + serial, "protocolVersion": map[string]any{"client": "104"},
+			"connected": true, "sleep": false, "romVersion": "4203411735",
+			"netStatus": map[string]any{"wifiSsid": "home", "wifiSignalStrength": -55},
+		},
+		desired: map[string]any{},
+		alerts: map[string]any{"motion": map[string]any{"cooldownInS": 300},
+			"push": map[string]any{"motion": map[string]any{"enable": true, "useFilter": false, "filters": []any{}}}},
+		timeZone: cloud.TimeZone{Name: "Europe/Paris", Offset: 200, SummerTime: true},
+		name:     "Camera " + serial,
+	}
+	f.order = append(f.order, serial)
+}
+
+// SetReported sets a reported value at a dotted path, as the camera would.
+func (f *Cloud) SetReported(serial, path string, value any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	setPath(f.cameras[serial].reported, path, value)
+}
+
+// Reported is a copy of the camera's reported state.
+func (f *Cloud) Reported(serial string) map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return clone(f.cameras[serial].reported)
+}
+
+// Writes are the shadow desired documents written, in order.
+func (f *Cloud) Writes(serial string) []map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]map[string]any(nil), f.cameras[serial].writes...)
+}
+
+// AlertWrites are the REST alert settings bodies written, in order.
+func (f *Cloud) AlertWrites(serial string) []map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]map[string]any(nil), f.cameras[serial].alertWrites...)
+}
+
+// Commands are the MQTT commands published to the camera, in order.
+func (f *Cloud) Commands(serial string) []Published {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]Published(nil), f.cameras[serial].commands...)
+}
+
+// SetDown makes every request fail with HTTP 503.
+func (f *Cloud) SetDown(down bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.down = down
+}
+
+// RefuseLogins refuses every password.
+func (f *Cloud) RefuseLogins(refuse bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refuseLogins = refuse
+}
+
+// FailNext answers the next request with status, whatever it is.
+func (f *Cloud) FailNext(status int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failNext = append(f.failNext, status)
+}
+
+// Logins counts the successful logins.
+func (f *Cloud) Logins() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.logins
+}
+
+func (f *Cloud) login(w http.ResponseWriter, r *http.Request) {
+	var body struct{ Username, Password string }
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	account := f.users[body.Username]
+	if f.refuseLogins || account == nil || account.passwordMD5 != body.Password {
+		w.WriteHeader(http.StatusUnauthorized)
+		fmt.Fprint(w, `{"ret":20,"msg":"wrong user name or password"}`)
+		return
+	}
+	f.logins++
+	account.token = fmt.Sprintf("token-%s-%d", account.userID, f.logins)
+	json.NewEncoder(w).Encode(map[string]any{"userId": json.Number(account.userID), "token": account.token,
+		"refreshToken": "refresh-" + account.token, "username": account.username, "region": "eu-central-1",
+		"localEndpoint": f.server.URL})
+}
+
+// signed checks nvs1 and passes the caller's account to the handler.
+func (f *Cloud) signed(handler func(http.ResponseWriter, *http.Request, *user)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		var caller *user
+		for _, account := range f.users {
+			if account.userID == r.Header.Get("x-nvs-userid") && account.token != "" {
+				caller = account
+			}
+		}
+		valid := caller != nil && r.Header.Get("x-nvs-signature") == nvs1(r.Header.Get("x-nvs-ucid"),
+			r.Header.Get("x-nvs-udid"), caller.userID, caller.token, r.Header.Get("x-nvs-time"))
+		f.mu.Unlock()
+		if !valid {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{"ret":73,"msg":"invalid signature"}`)
+			return
+		}
+		handler(w, r, caller)
+	}
+}
+
+func nvs1(ucid, udid, userID, token, now string) string {
+	key := hmacHex(ucid, "nvs1"+token)
+	for _, message := range []string{udid, userID, now} {
+		key = hmacHex(message, key)
+	}
+	return hmacHex("nvs1_request", key)
+}
+
+func hmacHex(message, key string) string {
+	mac := hmac.New(sha256.New, []byte(key))
+	mac.Write([]byte(message))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// visible is whether the account owns the camera or has it shared.
+func (c *camera) visible(account *user) bool {
+	if strings.EqualFold(c.owner, account.username) {
+		return true
+	}
+	for _, name := range c.shared {
+		if strings.EqualFold(name, account.username) {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *Cloud) devices(w http.ResponseWriter, _ *http.Request, account *user) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	devices := []map[string]any{}
+	for index, serial := range f.order {
+		c := f.cameras[serial]
+		if !c.visible(account) {
+			continue
+		}
+		devices = append(devices, map[string]any{
+			"serialNumber": serial, "deviceID": 500000 + index, "deviceName": c.name, "groupId": "group-" + serial,
+			"iotRegion": "eu-central-1", "iotEndpoint": f.host(), "ownerName": c.owner, "webEndpoint": f.server.URL,
+			"currentFirmware": c.reported["romVersion"], "newestFirmware": c.reported["romVersion"],
+			"ability": fmt.Sprintf(`{"CN":%d,"CN2":%d,"VI":%d}`, c.ability.CN, c.ability.CN2, c.ability.VI),
+		})
+	}
+	json.NewEncoder(w).Encode(map[string]any{"devices": devices})
+}
+
+// Access keys name the account and the STS type: the fake knows who signs.
+func (f *Cloud) sts(w http.ResponseWriter, r *http.Request, account *user) {
+	key := "AK-" + account.userID + "-" + r.URL.Query().Get("type")
+	json.NewEncoder(w).Encode(map[string]any{"accessKeyId": key, "secretAccessKey": "SK-" + key,
+		"sessionToken": "ST-" + key, "expireTime": 3600})
+}
+
+// caller finds the account and STS type of an access key.
+func (f *Cloud) caller(key string) (*user, string) {
+	parts := strings.Split(key, "-")
+	if len(parts) != 3 || parts[0] != "AK" {
+		return nil, ""
+	}
+	for _, account := range f.users {
+		if account.userID == parts[1] {
+			return account, parts[2]
+		}
+	}
+	return nil, ""
+}
+
+func (f *Cloud) cameraFor(w http.ResponseWriter, serial string, account *user) *camera {
+	c := f.cameras[serial]
+	if c == nil || !c.visible(account) {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"ret":14,"msg":"not on the account"}`)
+		return nil
+	}
+	return c
+}
+
+func (f *Cloud) getAlerts(w http.ResponseWriter, r *http.Request, account *user) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if c := f.cameraFor(w, r.PathValue("serial"), account); c != nil {
+		json.NewEncoder(w).Encode(c.alerts)
+	}
+}
+
+func (f *Cloud) putAlerts(w http.ResponseWriter, r *http.Request, account *user) {
+	var patch map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if c := f.cameraFor(w, r.PathValue("serial"), account); c != nil {
+		c.alertWrites = append(c.alertWrites, patch)
+		merge(c.alerts, patch)
+	}
+}
+
+func (f *Cloud) getTimeZone(w http.ResponseWriter, r *http.Request, account *user) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if c := f.cameraFor(w, r.PathValue("serial"), account); c != nil {
+		json.NewEncoder(w).Encode(c.timeZone)
+	}
+}
+
+func (f *Cloud) setTimeZone(w http.ResponseWriter, r *http.Request, account *user) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if c := f.cameraFor(w, r.PathValue("serial"), account); c != nil {
+		_ = json.NewDecoder(r.Body).Decode(&c.timeZone)
+	}
+}
+
+func (f *Cloud) rename(w http.ResponseWriter, r *http.Request, account *user) {
+	var body struct{ Name string }
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for index, serial := range f.order {
+		c := f.cameras[serial]
+		if strconv.Itoa(500000+index) == r.PathValue("id") && strings.EqualFold(c.owner, account.username) {
+			c.name = body.Name
+			return
+		}
+	}
+	w.WriteHeader(http.StatusBadRequest)
+	fmt.Fprint(w, `{"ret":14,"msg":"not owned"}`)
+}
+
+// shadow checks SigV4 and the real access rules: STS type 1 reads only for
+// the owner, and only the owner writes.
+func (f *Cloud) shadow(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	account, kind := f.checkSigV4(r, body)
+	c := f.cameras[r.PathValue("serial")]
+	if account == nil || c == nil || !c.visible(account) {
+		http.Error(w, `{"message":"Forbidden"}`, http.StatusForbidden)
+		return
+	}
+	owner := strings.EqualFold(c.owner, account.username)
+	if (kind == "1" && !owner) || (r.Method == http.MethodPost && !owner) {
+		http.Error(w, `{"message":"Forbidden"}`, http.StatusForbidden)
+		return
+	}
+	if r.Method == http.MethodPost {
+		var update struct {
+			State struct {
+				Desired map[string]any `json:"desired"`
+			} `json:"state"`
+		}
+		if err := json.Unmarshal(body, &update); err != nil || update.State.Desired == nil {
+			http.Error(w, `{"message":"bad shadow document"}`, http.StatusBadRequest)
+			return
+		}
+		c.writes = append(c.writes, update.State.Desired)
+		merge(c.desired, update.State.Desired)
+		desired := clone(update.State.Desired)
+		apply := func() {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			merge(c.reported, desired)
+		}
+		if f.ApplyDelay > 0 {
+			time.AfterFunc(f.ApplyDelay, apply)
+		} else {
+			merge(c.reported, desired)
+		}
+	}
+	state := map[string]any{"reported": c.reported}
+	if len(c.desired) > 0 {
+		state["desired"] = c.desired
+	}
+	json.NewEncoder(w).Encode(map[string]any{"state": state})
+}
+
+// checkSigV4 recomputes the header signature; the caller holds f.mu.
+func (f *Cloud) checkSigV4(r *http.Request, body []byte) (*user, string) {
+	authorization := r.Header.Get("Authorization")
+	const prefix = "AWS4-HMAC-SHA256 Credential="
+	if !strings.HasPrefix(authorization, prefix) {
+		return nil, ""
+	}
+	fields := strings.Split(strings.TrimPrefix(authorization, prefix), ", ")
+	if len(fields) != 3 {
+		return nil, ""
+	}
+	credential := strings.SplitN(fields[0], "/", 2)
+	account, kind := f.caller(credential[0])
+	if account == nil || len(credential) != 2 {
+		return nil, ""
+	}
+	stamp, token := r.Header.Get("x-amz-date"), r.Header.Get("x-amz-security-token")
+	payload := sha256.Sum256(body)
+	canonical := strings.Join([]string{r.Method, r.URL.EscapedPath(), r.URL.RawQuery,
+		"host:" + r.Host + "\nx-amz-date:" + stamp + "\nx-amz-security-token:" + token + "\n",
+		"host;x-amz-date;x-amz-security-token", hex.EncodeToString(payload[:])}, "\n")
+	if token != "ST-"+credential[0] || fields[2] != "Signature="+sigV4(canonical, credential[0], stamp) {
+		return nil, ""
+	}
+	return account, kind
+}
+
+func sigV4(canonical, accessKey, stamp string) string {
+	if len(stamp) < 8 {
+		return ""
+	}
+	hash := sha256.Sum256([]byte(canonical))
+	scope := stamp[:8] + "/eu-central-1/iotdata/aws4_request"
+	key := []byte("AWS4SK-" + accessKey)
+	for _, part := range []string{stamp[:8], "eu-central-1", "iotdata", "aws4_request",
+		"AWS4-HMAC-SHA256\n" + stamp + "\n" + scope + "\n" + hex.EncodeToString(hash[:])} {
+		mac := hmac.New(sha256.New, key)
+		mac.Write([]byte(part))
+		key = mac.Sum(nil)
+	}
+	return hex.EncodeToString(key)
+}
+
+// mqtt serves one MQTT 3.1.1 session over WebSocket, presigned as AWS IoT wants.
+func (f *Cloud) mqtt(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	credential := strings.SplitN(query.Get("X-Amz-Credential"), "/", 2)
+	stamp := query.Get("X-Amz-Date")
+	// The canonical query is the signed part, before the signature.
+	signed := r.URL.RawQuery[:max(0, strings.Index(r.URL.RawQuery, "&X-Amz-Signature="))]
+	empty := sha256.Sum256(nil)
+	canonical := strings.Join([]string{"GET", "/mqtt", signed, "host:" + r.Host + "\n", "host",
+		hex.EncodeToString(empty[:])}, "\n")
+	f.mu.Lock()
+	account, kind := f.caller(credential[0])
+	f.mu.Unlock()
+	if account == nil || kind != "1" || query.Get("X-Amz-Signature") != sigV4(canonical, credential[0], stamp) ||
+		query.Get("X-Amz-Security-Token") != "ST-"+credential[0] {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	upgrader := websocket.Upgrader{Subprotocols: []string{"mqtt"}}
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	var buffer []byte
+	for {
+		_, data, err := conn.ReadMessage()
+		if err != nil {
+			return
+		}
+		buffer = append(buffer, data...)
+		for {
+			kind, body, rest, ok := split(buffer)
+			if !ok {
+				break
+			}
+			buffer = rest
+			switch kind >> 4 {
+			case 1:
+				conn.WriteMessage(websocket.BinaryMessage, []byte{0x20, 0x02, 0x00, 0x00})
+			case 8:
+				conn.WriteMessage(websocket.BinaryMessage, []byte{0x90, 0x03, body[0], body[1], 0x00})
+			case 3:
+				if reply := f.command(body, account); reply != nil {
+					conn.WriteMessage(websocket.BinaryMessage, reply)
+				}
+			case 14:
+				return
+			}
+		}
+	}
+}
+
+// command applies a PUBLISH body as the camera would and gives the reply packet.
+func (f *Cloud) command(body []byte, account *user) []byte {
+	length := int(binary.BigEndian.Uint16(body))
+	topic := string(body[2 : 2+length])
+	var envelope struct {
+		MessageID string         `json:"messageId"`
+		Payload   map[string]any `json:"payload"`
+	}
+	if json.Unmarshal(body[2+length:], &envelope) != nil {
+		return nil
+	}
+	parts := strings.Split(topic, "/")
+	if len(parts) != 3 || parts[0] != "dc" {
+		return nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.cameras[parts[1]]
+	if c == nil || !c.visible(account) || envelope.Payload["token"] != c.reported["localKey"] {
+		return nil
+	}
+	c.commands = append(c.commands, Published{Topic: topic, Payload: envelope.Payload})
+	var reply map[string]any
+	switch parts[2] {
+	case "control":
+		for _, key := range []string{"sleep", "light"} {
+			if value, ok := envelope.Payload[key]; ok {
+				c.reported[key] = value
+			}
+		}
+		if ring, ok := envelope.Payload["buzzer_ring"].(map[string]any); ok {
+			c.reported["buzzer_ring"] = ring["on"]
+		}
+	case "wifilist":
+		reply = map[string]any{"wifilist": f.WiFiNetworks}
+	case "sysupgrade":
+		reply = map[string]any{}
+		c.reported["upgradeState"] = 1
+	}
+	if reply == nil {
+		return nil
+	}
+	data, _ := json.Marshal(map[string]any{"replyTo": envelope.MessageID, "payload": reply})
+	replyTopic := "cd/" + strings.ToLower(account.username) + "/" + parts[2]
+	packet := binary.BigEndian.AppendUint16(nil, uint16(len(replyTopic)))
+	packet = append(append(packet, replyTopic...), data...)
+	return append(append([]byte{0x30}, remaining(len(packet))...), packet...)
+}
+
+func split(data []byte) (byte, []byte, []byte, bool) {
+	length, multiplier := 0, 1
+	for index := 1; index < len(data) && index <= 4; index++ {
+		length += int(data[index]&0x7f) * multiplier
+		multiplier *= 128
+		if data[index] < 0x80 {
+			start := index + 1
+			if start+length > len(data) {
+				return 0, nil, nil, false
+			}
+			return data[0], data[start : start+length], data[start+length:], true
+		}
+	}
+	return 0, nil, nil, false
+}
+
+func remaining(length int) []byte {
+	var encoded []byte
+	for {
+		digit := byte(length % 128)
+		length /= 128
+		if length > 0 {
+			digit |= 0x80
+		}
+		encoded = append(encoded, digit)
+		if length == 0 {
+			return encoded
+		}
+	}
+}
+
+// merge copies patch into target, object by object, as a shadow update does.
+func merge(target, patch map[string]any) {
+	for key, value := range patch {
+		if object, ok := value.(map[string]any); ok {
+			existing, ok := target[key].(map[string]any)
+			if !ok {
+				existing = map[string]any{}
+				target[key] = existing
+			}
+			merge(existing, object)
+			continue
+		}
+		target[key] = value
+	}
+}
+
+func setPath(target map[string]any, path string, value any) {
+	keys := strings.Split(path, ".")
+	for _, key := range keys[:len(keys)-1] {
+		next, ok := target[key].(map[string]any)
+		if !ok {
+			next = map[string]any{}
+			target[key] = next
+		}
+		target = next
+	}
+	target[keys[len(keys)-1]] = value
+}
+
+func clone(source map[string]any) map[string]any {
+	copied := maps.Clone(source)
+	for key, value := range copied {
+		if object, ok := value.(map[string]any); ok {
+			copied[key] = clone(object)
+		}
+	}
+	return copied
+}
