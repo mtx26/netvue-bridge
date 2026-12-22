@@ -107,18 +107,18 @@ firmware `4203411735` for two cameras, `J29` and `4204111735` for the third
 | Received audio | Channel `[2,0]` in `Q3`, then `Q=5,V=1,P=[1]`; media type 201/2 | Yes; video only if audio is refused | APK + Real (AAC-LC ADTS, 8 kHz mono); `A=5` reply: unknown | Cameras 1 and 2 | Simulator (audio and `RejectAudioSelection`) |
 | Application audio activation | `Q=7,V=1,P=[[0,1,[true]]]` (`audioOn`) | No (effect and persistence unknown) | APK; Real: not needed to receive audio | Camera 2 | None needed |
 | Speech (talkback) | `Q=5,V=1,P=[3]`, then type 201 with first byte `0x20`, AAC-LC ADTS | Yes: `live_talkback.go`, RTSP backchannel | APK + Real (sound heard on the speaker through HA on 2026-12-09); push-to-talk: APK | Production cameras | Simulator (`TestLiveTalk*`, backchannel) |
-| Speaker volume | Cloud shadow `speakerVolume`; over the LAN, `[0,13,[volume]]` is sent only as a factory value | No | APK; `canIPCSpeakerVolumeSet` true | — | `Q6` read only (see Gaps) |
+| Speaker volume | Cloud shadow `speakerVolume` (0–100); over the LAN, `[0,13,[volume]]` is sent only as a factory value | No | APK + Real (cloud write with the owner's account, 2026-12-22) | Cameras 1 and 2 | Done through the cloud ([cloud](./netvue-cloud.md#aws-iot)) |
 
 ## Camera settings
 
 | Function | LAN command or message | In the bridge | Evidence | Observed on | Proposed test |
 |---|---|---|---|---|---|
 | Light, floodlight | IoT camera: AWS IoT command `light`; LAN `[0,3,[on]]` for the others; `Q6 [[],[3]]` in LIVE, reply logged; state in `P[5][2]` | No | APK | Camera 2 | Bounded real: `Q6 LIGHT` read during a LIVE, 20 s at most |
-| Siren | Unknown | No | No evidence | — | None before a hint in the APK |
+| Siren | IoT camera: shadow `buzzer`, `control` field `buzzer_ring`; offered when `CN2 & 1073741824` | No | APK; capability false on our cameras | — | Not applicable |
 | Image flip | IoT camera: shadow `flip`; LAN `[0,2,[on]]`, sent by the application only as a factory value | No | APK; `canFlip` true | Cameras 1 and 2 | Reversible real test on one camera, authorized (see Gaps) |
 | Dynamic exposure | IoT camera: AWS IoT command; LAN `[0,14,[w,h]]` for the others | No | APK | — | Same as flip |
 | Brightness | No command | No | APK + Real: `isBrightnessAdjustable=false` | Cameras 1 and 2 | Not applicable |
-| Night vision, status light, startup beep, sleep | Cloud shadow (`nightVisionMode` 0 auto, 1 always, 2 never; `statusLight`; `startUpTone`; `sleepTimer` ranges); sleep: AWS IoT command `control.sleep`; the application's LAN sleep always returns a failure | No | Cloud only (APK); capabilities true | Cameras 1 and 2 | Not applicable over the LAN |
+| Night vision, status light, startup beep, sleep | Cloud shadow (`nightVisionMode` 0 auto, 1 always, 2 never; `statusLight`; `startUpTone`; `sleepTimer` ranges); sleep: AWS IoT command `control.sleep`; the application's LAN sleep always returns a failure | No | Cloud only: APK + Real (writes with the owner's account, `sleep` with a shared account, 2026-12-22) | Cameras 1 and 2 | Done through the cloud ([cloud](./netvue-cloud.md#aws-iot)) |
 | Detection settings | Not over the LAN: AWS IoT (`control`/`shadow`) | No (detection by Frigate) | Cloud only | — | Not applicable over the LAN |
 
 ## Events
@@ -147,7 +147,7 @@ firmware `4203411735` for two cameras, `J29` and `4204111735` for the third
 | Channel list | `Q=2` | No | APK + Real: no reply | Camera 2 | Real: try `V=2` |
 | Plugin read | `Q=6,V=1`, `P=[[],[]]` or `[[],[types]]` | No | APK + Real: no `A=6` reply (2026-12-15: `[[],[3]]` alone, `[[],[]]` alone, then grouped with an SD LIVE like the application; only `Q=15` and `A=3` come back) | Camera 2; "Garden" camera on 2026-12-15 (`clientVersion` 104) | Not applicable: the firmware does not serve `Q6` |
 | Wi-Fi change | IoT camera: AWS IoT `wifi {ssid, pwd}`; LAN `Q7` `WIFI` (clear-text password, no confirmation) for the others; offline camera: new commissioning | No | APK + Real (version 104) | — | None: permanent change, contains a secret |
-| Time, time zone | REST `/v1/device/{serial}/timezone` for an IoT camera; `SYNCTIME`/`TIMEZONE` with no sender in the application | No | APK | — | Cloud test (see [cloud](./netvue-cloud.md)) |
+| Time, time zone | REST `/v1/device/{serial}/timezone` for an IoT camera; `SYNCTIME`/`TIMEZONE` with no sender in the application | No | APK + Real (cloud read, 2026-12-22) | Cameras 1 and 2 | Cloud write not tried |
 | Reboot | AWS IoT `reboot`, owner only; exception over the LAN | No | Cloud only (APK) | — | None |
 | Factory reset | No command: camera button | No | Hint | — | None |
 | Firmware update | AWS IoT `sysupgrade`; the camera downloads it itself; exception over the LAN; version offered by the cloud (`newestFirmware`) | No | Cloud only (APK) | — | No real test |

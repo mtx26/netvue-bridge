@@ -108,6 +108,12 @@ the cause may go away (session limit, Netvue application open). The `run` and
 During recoverable retries, the camera's `state` field in the bridge API stays
 `supervising`.
 
+A camera put to sleep from the Netvue cloud ([MQTT `sleep`](./netvue-cloud.md#aws-iot))
+answers neither the session nor discovery: recoverable errors (`LIVE packet`,
+then `discovery`). Real, 2026-12-22: for a 10 s sleep, `health` turned
+`unavailable` after about 10 s, and video resumed about 8 s after the wake, at
+the next retry: 17.9 s without video in all.
+
 ### Per-camera health
 
 The API exposes `health` separately: `connected` after video publication,
