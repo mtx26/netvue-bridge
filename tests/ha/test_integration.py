@@ -14,9 +14,10 @@ import probatio
 from homeassistant.components import camera, websocket_api
 from homeassistant.components.camera.webrtc import DATA_WEBRTC_PROVIDERS
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import callback
+from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_READ_ONLY
+from homeassistant.core import Context, callback
 from homeassistant.const import EntityCategory
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -1933,6 +1934,20 @@ class CloudSettingTests(HassTestCase):
         for key in ("name", "description", "fields.zones.name", "fields.zones.description"):
             self.assertTrue(all((await _translated(
                 self.hass, "services", f"set_detection_zones.{key}")).values()), key)
+
+    async def test_actions_check_the_users_rights(self):
+        cam = await self.owner_camera()
+        target = {"entity_id": self.entity_id(cam, "camera"), "zones": [1]}
+        # The first user is the owner, who may do anything.
+        admin = await self.hass.auth.async_create_user("Admin", group_ids=[GROUP_ID_ADMIN])
+        reader = await self.hass.auth.async_create_user("Reader", group_ids=[GROUP_ID_READ_ONLY])
+        with self.assertRaises(Unauthorized):
+            await self.hass.services.async_call(DOMAIN, "set_detection_zones", target, blocking=True,
+                                                context=Context(user_id=reader.id))
+        self.assertEqual(self.bridge.setting_writes, [])
+        await self.hass.services.async_call(DOMAIN, "set_detection_zones", target, blocking=True,
+                                            context=Context(user_id=admin.id))
+        self.assertEqual(self.bridge.setting_writes, [(HOST, "motion_zones", {"value": [1]})])
 
     async def test_set_detection_schedule_service_max_five(self):
         cam = await self.owner_camera()

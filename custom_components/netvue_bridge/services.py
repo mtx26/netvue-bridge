@@ -6,10 +6,11 @@ from typing import Any
 
 import voluptuous as vol
 
+from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.components.camera import DOMAIN as CAMERA_DOMAIN
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, callback
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError, Unauthorized, UnknownUser
 from homeassistant.helpers import config_validation as cv, entity_registry as er, service
 
 from .const import DOMAIN
@@ -63,13 +64,19 @@ SERVICES: dict[str, tuple[vol.Schema, str, Callable[[Mapping[str, Any]], Any]]] 
 
 async def _async_cameras(call: ServiceCall) -> list[tuple[NetvueCoordinator, str]]:
     """The integration's cameras the action targets, available or not: one asleep
-    has no stream, and Home Assistant's entity actions skip it."""
+    has no stream, and Home Assistant's entity actions skip it. As they do, the
+    user must be allowed to control each one, checked before any is written."""
     hass, registry = call.hass, er.async_get(call.hass)
+    user = None
+    if call.context.user_id and (user := await hass.auth.async_get_user(call.context.user_id)) is None:
+        raise UnknownUser(context=call.context)
     cameras = []
     for entity_id in sorted(await service.async_extract_entity_ids(call)):
         entity = registry.async_get(entity_id)
         if entity is None or entity.platform != DOMAIN or entity.domain != CAMERA_DOMAIN:
             continue
+        if user is not None and not user.permissions.check_entity(entity_id, POLICY_CONTROL):
+            raise Unauthorized(context=call.context, entity_id=entity_id, permission=POLICY_CONTROL)
         entry = hass.config_entries.async_get_entry(entity.config_entry_id)
         if entry is not None and entry.state is ConfigEntryState.LOADED:
             cameras.append((entry.runtime_data, entity.config_subentry_id))
