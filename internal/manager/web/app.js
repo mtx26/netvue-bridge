@@ -63,7 +63,7 @@ const texts = {
     firmwareCurrent: "Firmware à jour", firmwareUpdate: "Mise à jour du firmware disponible",
     duration: s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h",
     settings: "Réglages Netvue",
-    settingsHelp: "Changés par le compte Netvue du pont, un à la fois. Le panneau montre ensuite ce que la caméra indique : une valeur inchangée n'est pas encore appliquée.",
+    settingsHelp: "Changés par le compte Netvue du pont, un à la fois. Une valeur que la caméra n'a pas encore appliquée est signalée.",
     readOnly: "Affiché seulement : le pont ne le change pas encore.", saving: "Envoi…",
     notApplied: "Envoyé, mais la caméra ne l'affiche pas encore (en veille ou hors ligne ?).",
     valueRefused: "La caméra n'accepte pas cette valeur.",
@@ -173,7 +173,7 @@ const texts = {
     firmwareCurrent: "Firmware up to date", firmwareUpdate: "Firmware update available",
     duration: s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h",
     settings: "Netvue settings",
-    settingsHelp: "Changed by the bridge's Netvue account, one at a time. The panel then shows what the camera reports: a value that did not change is not applied yet.",
+    settingsHelp: "Changed by the bridge's Netvue account, one at a time. A value the camera has not applied yet is pointed out.",
     readOnly: "Shown only: the bridge does not change it yet.", saving: "Sending…",
     notApplied: "Sent, but the camera does not show it yet (asleep or offline?).",
     valueRefused: "The camera does not accept this value.",
@@ -256,10 +256,9 @@ function element(tag, text, className) {
   return node;
 }
 // A list being read.
-function spinner(label) {
+function spinner() {
   const node = element("span", undefined, "spinner");
-  node.setAttribute("role", "status");
-  node.setAttribute("aria-label", label);
+  node.setAttribute("aria-hidden", "true");
   return node;
 }
 
@@ -267,8 +266,9 @@ function spinner(label) {
 // nothing moves (a switch spins in its knob, a button keeps its width). A
 // button cannot be pressed again meanwhile.
 function setBusy(node, busy) {
+  if (!node) return;
   node.classList.toggle("busy", busy);
-  node.toggleAttribute("aria-busy", busy);
+  if (busy) node.setAttribute("aria-busy", "true"); else node.removeAttribute("aria-busy");
   if (node.tagName === "BUTTON") node.disabled = busy;
 }
 
@@ -686,7 +686,7 @@ function confirmCommand(command) {
     try {
       await call("POST", "/api/v1/cameras/" + host + "/cloud/commands/" + command);
     } catch (e) {
-      $("settings-error").textContent = e.message;
+      if (settingsHost === host) $("settings-error").textContent = e.message;
     }
     $("settings").inert = false;
     $("settings-status").textContent = "";
@@ -711,7 +711,8 @@ $("wifi-dialog").addEventListener("close", () => { wifiHost = null; $("wifi").re
 async function scanWiFi() {
   const host = wifiHost;
   $("wifi-error").textContent = $("wifi-done").textContent = "";
-  $("wifi-networks").replaceChildren(spinner(t.wifiSearching));
+  $("wifi-networks").replaceChildren(spinner());
+  $("wifi-status").textContent = t.wifiSearching;
   $("wifi-scan").disabled = true;
   try {
     const reply = await call("POST", "/api/v1/cameras/" + host + "/cloud/commands/scan_wifi");
@@ -735,6 +736,7 @@ async function scanWiFi() {
     $("wifi-networks").replaceChildren();
     $("wifi-error").textContent = e.message;
   }
+  $("wifi-status").textContent = "";
   $("wifi-scan").disabled = false;
 }
 $("wifi-scan").onclick = scanWiFi;
@@ -913,25 +915,29 @@ function confirmCodec() {
 async function saveSetting(key, value) {
   const host = settingsHost, selector = `.setting[data-key="${key}"]`;
   $("settings-error").textContent = "";
-  let row = $("settings").querySelector(selector);
+  // The keyboard stays on the setting, through each redraw.
+  const keyboard = $("settings").contains(document.activeElement);
+  const redraw = () => { drawSettings(); if (keyboard) $("setting-" + key)?.focus(); };
+  const row = $("settings").querySelector(selector);
   const apply = row && row.querySelector("form button, button.primary");
-  if (!apply) {
-    drawSettings();
-    row = $("settings").querySelector(selector);
-  }
-  if (apply || row) setBusy(apply || row, true);
+  if (!apply) redraw();
+  setBusy(apply || $("settings").querySelector(selector), true);
   $("settings-status").textContent = t.saving;
   $("settings").inert = true;
+  let problem = "";
   try {
     const shown = (await writeSetting(host, key, value)).cloud?.settings?.[key];
-    // A value of several parts may come back in another form: only a plain one is compared.
-    if (shown && typeof value !== "object" && shown.value !== value) $("settings-error").textContent = t.notApplied;
+    // A shadow setting shows the value asked, pending until the camera applies
+    // it; the others show the camera's, and only a plain one is compared.
+    if (shown && (shown.pending || typeof value !== "object" && shown.value !== value)) problem = t.notApplied;
   } catch (e) {
-    $("settings-error").textContent = e.message;
+    problem = e.message;
   }
   $("settings").inert = false;
   $("settings-status").textContent = "";
-  if (settingsHost === host) drawSettings();
+  if (settingsHost !== host) return render();
+  $("settings-error").textContent = problem;
+  redraw();
   render();
 }
 

@@ -190,7 +190,7 @@ select { font: inherit; font-size: 16px; min-height: 2.6rem; max-width: 100%; pa
    spins in its knob, a button keeps its width with its label hidden, another
    control shows it after its name. */
 .spinner, button.busy::after, .setting.busy .switch::after, .setting.busy .label::after {
-  animation: spin .8s linear infinite; border-radius: 50%; }
+  animation: spin .8s linear infinite; border-radius: 50%; box-sizing: border-box; }
 .spinner { display: block; width: 1.4rem; height: 1.4rem; margin: .5rem auto; border: 2px solid var(--line); border-top-color: var(--accent); }
 .setting.busy .switch::after { background: transparent; box-shadow: none; border: 2px solid var(--on-accent); border-top-color: transparent; }
 .setting.busy .switch:not(:checked)::after { border-color: var(--accent); border-top-color: transparent; }
