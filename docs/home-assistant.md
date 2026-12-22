@@ -300,7 +300,7 @@ file.
 | Item | Value |
 |---|---:|
 | Regular request to the bridge API | 5 s |
-| LAN search request (the bridge listens for 2 s) | 30 s |
+| LAN search request (the bridge listens for `NETVUE_DISCOVERY_DURATION`, 2 s by default, 20 s at most) | 30 s |
 | RTSP probe of a stream (`DESCRIBE`) | 4 s |
 | Coordinator update (state, RTSP probe) | every 30 s |
 | Search for a moved camera | at most every 5 min |

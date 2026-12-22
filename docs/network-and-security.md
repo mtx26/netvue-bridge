@@ -189,8 +189,9 @@ behind a TLS proxy. Account protections: [Go bridge](./bridge.md#web-interface).
   private ranges. Their key, video and speaker then travel in clear on that
   path: use it only through an encrypted VPN or a routed private link, never
   for a camera exposed to the Internet. Whoever can add a camera (API token
-  or web account) can then make the bridge send UDP and TCP to any unicast
-  IPv4 address.
+  or web account) can then make the bridge send discovery datagrams (UDP
+  36868) to any unicast IPv4 address, and connect over TCP to whatever
+  answers there as a camera.
 - The bridge logs neither camera key, nor token, nor raw data; it logs the
   cameras' display names, IPv4 addresses and stream names.
 - The bridge's container runs unprivileged (`cap_drop: ALL`), with a

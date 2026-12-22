@@ -1072,8 +1072,8 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-// NETVUE_ALLOW_NONPRIVATE=1 lets serve take cameras outside the private
-// ranges, behind a VPN for example; by default they are refused.
+// NETVUE_ALLOW_NONPRIVATE=1 lets serve take a source and cameras outside the
+// private ranges, behind a VPN for example; by default the source is refused.
 func TestNewAllowsNonPrivateCamerasOnlyWhenAsked(t *testing.T) {
 	server, err := netvue.ListenRTSP("127.0.0.1:0")
 	if err != nil {
