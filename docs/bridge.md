@@ -110,6 +110,7 @@ request carries `Authorization: Bearer <token>`.
 | `GET /api/v1/cameras/{host}/still.jpg` | One JPEG image of the camera, decoded by FFmpeg from a keyframe of its substream while it runs, otherwise of its main stream (at most 960 pixels wide). One at a time: each request has 15 s for its turn and its keyframe; 503 if its turn does not come or FFmpeg is missing, 502 if no keyframe comes or the RTSP stream is missing |
 | `PUT /api/v1/cloud/account` | Sets the Netvue account `{email, password}` once the cloud accepts the login, and reads it at once: 200 `{"state": "connected"}`; 422 `{"error": "netvue_login_refused"}`; 502 `{"error": "netvue_unreachable"}`, also after 25 s without an answer (Home Assistant waits 30 s); 400 without `NETVUE_CAMERAS_FILE` |
 | `DELETE /api/v1/cloud/account` | Forgets the account and what it read: 204 |
+| `PUT /api/v1/cameras/{host}/cloud/settings/{key}` | Changes one setting `{value}` (the form of `settings.{key}.value`; `null` clears a sleep schedule): 200 `Camera`. The bridge reads the camera afresh, sends that key alone, then reads it back after 1, 3 and 6 s until the camera shows it (asleep, it applies it later). 404 for an unknown camera or a setting it lacks; 403 `owner_only` for a shared account, `netvue_refused` when the cloud refuses; 400 for a bad value; 502 `netvue_unreachable` |
 | `POST /api/v1/discovery` | UDP broadcast on the `--source` network, listening for 2 s (`NETVUE_DISCOVERY_DURATION`); `{"cameras": [{"host": "…", "connection_port": 5555, "metadata": {…}}]}`; 409 if a search is already running |
 
 Body validation rules:
@@ -176,7 +177,7 @@ matched camera gets `cloud`:
 |---|---|
 | `access` | `owner` or `shared`: a shared account sees only the settings it may change ([netvue-cloud.md](./netvue-cloud.md)) |
 | `read_at` | Time of the last successful read; an unreachable cloud keeps the previous one |
-| `settings` | By key: `kind` (`switch`, `number`, `select`, `text`, `value`), `value` (`null` when unknown), `min` and `max`, `options`, `writable` (`false` for now) |
+| `settings` | By key: `kind` (`switch`, `number`, `select`, `text`, `value`), `value` (`null` when unknown), `min` and `max`, `options`, `writable` (the owner changes every setting, a shared account only `sleep` and `floodlight`) |
 | `commands` | The commands the camera and the account allow |
 | `firmware` | `installed`, `latest` and, when the camera reports it, `upgrade_state` (0 none, then the update's steps, −1 failure: [netvue-cloud.md](./netvue-cloud.md)) |
 | `wifi_signal_dbm`, `asleep` | Wi-Fi signal and sleep state reported by the camera |
