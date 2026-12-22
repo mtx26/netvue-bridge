@@ -572,3 +572,39 @@ func TestWebServesSettingsPanel(t *testing.T) {
 		}
 	}
 }
+
+func TestWebServesCommandsAndSleep(t *testing.T) {
+	client := newWebTest(t, filepath.Join(t.TempDir(), "admin.json"), http.NotFoundHandler())
+	html := client.do("GET", "/", "", false).Body.String()
+	script := client.do("GET", "/ui/app.js", "", false).Body.String()
+	for _, id := range []string{"wifi-dialog", "wifi-title", "wifi-networks", "wifi-password", "wifi-scan", "wifi-join",
+		"wifi-error", "wifi-done"} {
+		if !strings.Contains(html, `id="`+id+`"`) {
+			t.Errorf("the page has no #%s", id)
+		}
+	}
+	if !strings.Contains(script, `"/cloud/commands/"`) || !strings.Contains(script, `camera.state === "asleep"`) {
+		t.Error("app.js sends no command or does not show a camera asleep")
+	}
+	twice := func(pattern, what string) {
+		t.Helper()
+		if count := len(regexp.MustCompile(pattern).FindAllString(script, -1)); count != 2 {
+			t.Errorf("%s found %d times, want French and English", what, count)
+		}
+	}
+	for _, key := range []string{"asleepText", "wake", "commandGone", "firmwareInstalling", "wifiHelp", "wifiPassword",
+		"wifiJoin", "wifiSearching", "wifiNone", "wifiSecured", "wifiOpen", "wifiShort", "wifiTitle", "wifiWarn", "wifiSent",
+		"commandNames", "commandConfirm", "commandSent"} {
+		twice(`(?m)(^\s+|, )`+key+`: `, "text "+key)
+	}
+	twice(`status: \{[^}]*\basleep: "`, "state asleep")
+	twice(`groups: \{[^}]*\bdevice: "`, "group device")
+	// Each command the bridge may offer has its button, and each one with a
+	// direct effect its confirmation.
+	for command := range cloud.Commands {
+		twice(`\b`+string(command)+`: "`, "name of "+string(command))
+		if command != cloud.CommandScanWiFi && command != cloud.CommandChangeWiFi {
+			twice(`\b`+string(command)+`: \[`, "confirmation of "+string(command))
+		}
+	}
+}

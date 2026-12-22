@@ -139,6 +139,19 @@
   </div>
 </dialog>
 
+<dialog id="wifi-dialog" aria-labelledby="wifi-title">
+  <form id="wifi">
+    <h2 id="wifi-title"></h2>
+    <p class="hint" data-t="wifiHelp"></p>
+    <div id="wifi-networks" class="networks"></div>
+    <label for="wifi-password" data-t="wifiPassword"></label>
+    <input id="wifi-password" type="password" autocomplete="off" maxlength="64">
+    <p class="error" id="wifi-error" role="alert"></p>
+    <p class="ok" id="wifi-done" role="status"></p>
+    <div class="actions"><button type="submit" class="primary" id="wifi-join" data-t="wifiJoin"></button><button type="button" class="quiet" id="wifi-scan"></button><button type="button" class="quiet" data-close data-t="close"></button></div>
+  </form>
+</dialog>
+
 <dialog id="confirm-dialog" aria-labelledby="confirm-title">
   <h2 id="confirm-title"></h2>
   <p id="confirm-text"></p>

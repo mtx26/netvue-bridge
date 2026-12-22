@@ -37,7 +37,7 @@ const texts = {
       refused: "La caméra refuse la connexion du pont.", video: "La caméra n'envoie pas d'image.",
       other: "La connexion à la caméra a échoué." },
     stateLine: (height, fps, kbps) => [height && height + "p", fps && fps.toFixed(1) + " i/s", kbps && Math.round(kbps) + " kbit/s"].filter(Boolean).join(" · "),
-    status: { ok: "En ligne", warn: "Reconnexion…", slow: "Image figée", bad: "Hors ligne", stopped: "Arrêtée" },
+    status: { ok: "En ligne", warn: "Reconnexion…", slow: "Image figée", bad: "Hors ligne", stopped: "Arrêtée", asleep: "En veille" },
     offlineFor: d => "Hors ligne depuis " + d, unreachable: "Caméra injoignable",
     subLost: "Flux léger SD indisponible : la HD reste disponible.",
     watch: name => "Voir " + name + " en direct", actions: name => "Actions : " + name,
@@ -67,12 +67,27 @@ const texts = {
     valueRefused: "La caméra n'accepte pas cette valeur.", accountRefused: "Netvue refuse le compte du pont : saisissez-le à nouveau dans « Compte Netvue ».",
     ownerOnly: "Seul le propriétaire de la caméra peut changer ce réglage.", netvueRefused: "Le cloud Netvue refuse ce changement.",
     settingGone: "Ce réglage n'est plus proposé pour cette caméra.",
+    asleepText: "En veille : la caméra ne filme pas.", wake: "Réveiller",
+    firmwareInstalling: "Firmware en cours d'installation",
+    commandNames: { install_firmware: "Installer le firmware", reboot: "Redémarrer la caméra", format_sd: "Formater la carte SD",
+      scan_wifi: "Rechercher à nouveau", change_wifi: "Changer de réseau Wi-Fi" },
+    commandConfirm: {
+      install_firmware: ["Installer le firmware ?", "La caméra télécharge le nouveau firmware, l'installe puis redémarre : elle est coupée plusieurs minutes. Ne la débranchez pas pendant l'installation.", "Installer"],
+      reboot: ["Redémarrer la caméra ?", "Sa vidéo est coupée environ une minute.", "Redémarrer"],
+      format_sd: ["Formater la carte SD ?", "Tout le contenu de la carte SD de la caméra est effacé définitivement.", "Formater"] },
+    commandSent: "Envoyé à la caméra.", commandGone: "Cette commande n'est plus proposée pour cette caméra.",
+    wifiHelp: "Les réseaux que la caméra capte, le meilleur signal d'abord.", wifiSearching: "Recherche des réseaux…",
+    wifiNone: "La caméra ne capte aucun réseau.", wifiSecured: "Protégé", wifiOpen: "Ouvert",
+    wifiPassword: "Mot de passe du réseau", wifiShort: "Le mot de passe d'un réseau protégé a au moins 6 caractères.",
+    wifiJoin: "Rejoindre ce réseau", wifiTitle: "Changer de réseau Wi-Fi ?",
+    wifiWarn: ssid => "La caméra quitte son réseau actuel pour « " + ssid + " ». Avec un mauvais mot de passe, elle reste hors ligne jusqu'à sa nouvelle configuration dans l'application Netvue, et rien ne confirme qu'elle a rejoint le réseau.",
+    wifiSent: ssid => "Envoyé : la caméra rejoint « " + ssid + " ».",
     codecTitle: "Passer en H.265 ?", codecOk: "Passer en H.265",
     codecWarn: "Le pont ne lit que le H.264 : en H.265, la vidéo du pont, de Home Assistant et de Frigate s'arrête jusqu'au retour en H.264.",
     addPeriod: "+ Ajouter une période", allDay: "Sans période : toute la journée, tous les jours.",
     noSchedule: "Aucun planning.", apply: "Appliquer", slotIncomplete: "Chaque période a au moins un jour, un début et une fin.",
     groups: { camera: "Caméra", image: "Image", detection: "Détection Netvue", light: "Projecteur", chime: "Carillon",
-      notifications: "Notifications de l'app Netvue", other: "Autres" },
+      notifications: "Notifications de l'app Netvue", other: "Autres", device: "Maintenance" },
     settingNames: { name: "Nom Netvue", time_zone: "Fuseau horaire", sleep: "Mode veille", sleep_schedule: "Planning de veille",
       speaker_volume: "Volume du haut-parleur", startup_tone: "Son au démarrage", status_light: "Voyant d'état", siren: "Sirène",
       netvue_x: "Netvue X", flip: "Retourner l'image", distortion_correction: "Correction de la distorsion",
@@ -129,7 +144,7 @@ const texts = {
       refused: "The camera refuses the bridge's connection.", video: "The camera sends no image.",
       other: "The connection to the camera failed." },
     stateLine: (height, fps, kbps) => [height && height + "p", fps && fps.toFixed(1) + " fps", kbps && Math.round(kbps) + " kbit/s"].filter(Boolean).join(" · "),
-    status: { ok: "Online", warn: "Reconnecting…", slow: "Frozen image", bad: "Offline", stopped: "Stopped" },
+    status: { ok: "Online", warn: "Reconnecting…", slow: "Frozen image", bad: "Offline", stopped: "Stopped", asleep: "Asleep" },
     offlineFor: d => "Offline for " + d, unreachable: "Camera unreachable",
     subLost: "SD light stream unavailable: HD still works.",
     watch: name => "Watch " + name + " live", actions: name => "Actions: " + name,
@@ -159,12 +174,27 @@ const texts = {
     valueRefused: "The camera does not accept this value.", accountRefused: "Netvue refuses the bridge's account: enter it again in “Netvue account”.",
     ownerOnly: "Only the camera's owner can change this setting.", netvueRefused: "The Netvue cloud refuses this change.",
     settingGone: "This setting is no longer offered for this camera.",
+    asleepText: "Asleep: the camera does not film.", wake: "Wake up",
+    firmwareInstalling: "Firmware installing",
+    commandNames: { install_firmware: "Install the firmware", reboot: "Restart the camera", format_sd: "Format the SD card",
+      scan_wifi: "Search again", change_wifi: "Change the Wi-Fi network" },
+    commandConfirm: {
+      install_firmware: ["Install the firmware?", "The camera downloads the new firmware, installs it and restarts: it is off for several minutes. Do not unplug it during the installation.", "Install"],
+      reboot: ["Restart the camera?", "Its video stops for about a minute.", "Restart"],
+      format_sd: ["Format the SD card?", "Everything on the camera's SD card is erased for good.", "Format"] },
+    commandSent: "Sent to the camera.", commandGone: "This command is no longer offered for this camera.",
+    wifiHelp: "The networks the camera picks up, best signal first.", wifiSearching: "Searching for networks…",
+    wifiNone: "The camera picks up no network.", wifiSecured: "Secured", wifiOpen: "Open",
+    wifiPassword: "Network password", wifiShort: "A secured network's password has at least 6 characters.",
+    wifiJoin: "Join this network", wifiTitle: "Change the Wi-Fi network?",
+    wifiWarn: ssid => "The camera leaves its current network for “" + ssid + "”. With a wrong password it stays offline until it is set up again in the Netvue app, and nothing confirms that it joined the network.",
+    wifiSent: ssid => "Sent: the camera joins “" + ssid + "”.",
     codecTitle: "Switch to H.265?", codecOk: "Switch to H.265",
     codecWarn: "The bridge reads H.264 only: in H.265, the video of the bridge, Home Assistant and Frigate stops until H.264 is back.",
     addPeriod: "+ Add a period", allDay: "No period: all day, every day.",
     noSchedule: "No schedule.", apply: "Apply", slotIncomplete: "Each period needs at least one day, a start and an end.",
     groups: { camera: "Camera", image: "Image", detection: "Netvue detection", light: "Floodlight", chime: "Chime",
-      notifications: "Netvue app notifications", other: "Other" },
+      notifications: "Netvue app notifications", other: "Other", device: "Maintenance" },
     settingNames: { name: "Netvue name", time_zone: "Time zone", sleep: "Sleep mode", sleep_schedule: "Sleep schedule",
       speaker_volume: "Speaker volume", startup_tone: "Startup tone", status_light: "Status light", siren: "Siren",
       netvue_x: "Netvue X", flip: "Flip image", distortion_correction: "Distortion correction",
@@ -237,9 +267,10 @@ async function call(method, path, body) {
   if (!response.ok) {
     // The API answers in English: what the form can get wrong is said in the page's language.
     const message = (data && data.error) || "";
-    // A setting's path also starts with /api/v1/cameras: it is matched first.
-    const known = path.includes("/cloud/settings/") && { 400: t.valueRefused,
-        403: message === "owner_only" ? t.ownerOnly : t.netvueRefused, 404: t.settingGone,
+    // A setting's or a command's path also starts with /api/v1/cameras: it is matched first.
+    const known = /\/cloud\/(settings|commands)\//.test(path) && { 400: t.valueRefused,
+        403: message === "owner_only" ? t.ownerOnly : t.netvueRefused,
+        404: path.includes("/cloud/commands/") ? t.commandGone : t.settingGone,
         422: t.accountRefused, 502: t.cloudUnreachable }[response.status]
       || path.startsWith("/api/v1/cameras") && {
       400: message.includes("stream name") ? t.badStream : t.badHost, 409: t.conflict }[response.status]
@@ -431,6 +462,7 @@ $("discover").onclick = discover;
 // ok, warn or bad, with its label: what a glance at the card must tell.
 function level(camera) {
   const health = camera.health || {};
+  if (camera.state === "asleep") return ["sleep", t.status.asleep];
   if (camera.state === "stopped" || camera.state === "stopping") return ["bad", t.status.stopped];
   if (camera.state !== "supervising" || health.state === "unavailable") return ["bad", t.status.bad];
   if (health.state === "connected" || health.state === "recovered") return ["ok", t.status.ok];
@@ -450,6 +482,11 @@ function card(camera) {
   if (state === "bad") {
     // Offline, a live view could only fail.
     tile = element("div", health.downtime_seconds ? t.offlineFor(t.duration(health.downtime_seconds)) : t.unreachable, "tile off");
+  } else if (state === "sleep") {
+    tile = element("div", undefined, "tile off");
+    tile.append(element("span", t.asleepText));
+    const sleep = camera.cloud && camera.cloud.settings && camera.cloud.settings.sleep;
+    if (sleep && sleep.writable) tile.append(button(t.wake, "wake", () => wake(camera)));
   } else {
     tile = button(undefined, "tile", () => openLive(camera, "hd"));
     tile.setAttribute("aria-label", t.watch(name(camera)));
@@ -475,7 +512,8 @@ function card(camera) {
     const parts = [cloud.access === "owner" ? t.owner : t.shared];
     if (typeof cloud.wifi_signal_dbm === "number") parts.push(t.wifi(cloud.wifi_signal_dbm));
     // Versions are integers as text, compared as numbers as Home Assistant does.
-    if (firmware.installed && firmware.latest) parts.push(Number(firmware.latest) > Number(firmware.installed) ? t.firmwareUpdate : t.firmwareCurrent);
+    if (installing(firmware)) parts.push(t.firmwareInstalling);
+    else if (firmware.installed && firmware.latest) parts.push(Number(firmware.latest) > Number(firmware.installed) ? t.firmwareUpdate : t.firmwareCurrent);
     box.append(element("p", parts.join(" · "), "note"));
   }
   // The last error stays in the status after a recovery: shown only while the camera is not well.
@@ -488,6 +526,16 @@ function card(camera) {
   else if (state === "ok" && camera.sub_stream && !subStream(camera)) box.append(element("p", t.subLost, "note"));
   if (menuCamera === camera.host) { box.append($("menu")); more.setAttribute("aria-expanded", "true"); }
   return box;
+}
+
+// The Netvue states of an update in progress, as the app reads them.
+function installing(firmware) { return firmware.upgrade_state >= 1 && firmware.upgrade_state <= 6; }
+
+// Waking a camera is turning its sleep mode off: the bridge then restarts it.
+async function wake(camera) {
+  $("action-error").textContent = "";
+  try { await writeSetting(camera.host, "sleep", false); } catch (e) { $("action-error").textContent = e.message; }
+  render();
 }
 
 function toggleMenu(camera, box, more) {
@@ -571,8 +619,113 @@ function drawSettings() {
   $("settings").replaceChildren(...groups.flatMap(([group, keys]) => {
     const rows = keys.filter(key => settings[key]).map(key => settingRow(key, settings[key]));
     return rows.length ? [element("h3", t.groups[group]), ...rows] : [];
-  }));
+  }), ...commandRows(camera));
 }
+
+// The commands the bridge offers for the camera, after its settings, as in
+// the Netvue app. Scanning the Wi-Fi comes with changing it.
+function commandRows(camera) {
+  const cloud = (camera && camera.cloud) || {}, offered = cloud.commands || [], firmware = cloud.firmware || {};
+  const box = element("div", undefined, "commands");
+  for (const command of ["install_firmware", "reboot", "format_sd"]) {
+    if (!offered.includes(command) || command === "install_firmware" && installing(firmware)) continue;
+    const label = t.commandNames[command] + (command === "install_firmware" ? " " + firmware.latest : "");
+    box.append(button(label, command === "format_sd" ? "danger" : "", () => confirmCommand(command)));
+  }
+  if (offered.includes("change_wifi")) box.append(button(t.commandNames.change_wifi + "…", "", openWiFi));
+  const rows = installing(firmware) ? [element("p", t.firmwareInstalling, "hint")] : [];
+  if (box.childElementCount) rows.push(box);
+  return rows.length ? [element("h3", t.groups.device), ...rows] : [];
+}
+
+function confirmCommand(command) {
+  const [title, text, ok] = t.commandConfirm[command];
+  $("confirm-title").textContent = title;
+  $("confirm-text").textContent = text;
+  $("confirm-ok").textContent = ok;
+  $("confirm-ok").onclick = async () => {
+    $("confirm-dialog").close();
+    const host = settingsHost;
+    $("settings-error").textContent = "";
+    $("settings-done").textContent = t.saving;
+    try {
+      await call("POST", "/api/v1/cameras/" + host + "/cloud/commands/" + command);
+      $("settings-done").textContent = t.commandSent;
+    } catch (e) {
+      $("settings-done").textContent = "";
+      $("settings-error").textContent = e.message;
+    }
+    await refresh();
+    if (settingsHost === host) drawSettings();
+  };
+  $("confirm-dialog").showModal();
+}
+
+// The networks the camera picks up, read when the dialog opens: the camera
+// takes a few seconds to answer.
+let wifiHost;
+function openWiFi() {
+  wifiHost = settingsHost;
+  $("wifi-title").textContent = t.commandNames.change_wifi + " · " + name(cameras.find(camera => camera.host === wifiHost));
+  $("wifi-scan").textContent = t.commandNames.scan_wifi;
+  $("wifi").reset();
+  $("wifi-dialog").showModal();
+  scanWiFi();
+}
+$("wifi-dialog").addEventListener("close", () => { wifiHost = null; $("wifi").reset(); });
+async function scanWiFi() {
+  const host = wifiHost;
+  $("wifi-error").textContent = "";
+  $("wifi-done").textContent = t.wifiSearching;
+  $("wifi-networks").replaceChildren();
+  $("wifi-scan").disabled = true;
+  try {
+    const reply = await call("POST", "/api/v1/cameras/" + host + "/cloud/commands/scan_wifi");
+    if (wifiHost !== host) return;
+    const networks = (reply.result && reply.result.networks) || [];
+    $("wifi-networks").replaceChildren(...networks.map(network => {
+      const line = element("label", undefined, "network");
+      const pick = element("input");
+      pick.type = "radio";
+      pick.name = "ssid";
+      pick.value = network.ssid;
+      pick.required = true;
+      pick.dataset.secured = network.secured;
+      const about = [network.secured ? t.wifiSecured : t.wifiOpen];
+      if (typeof network.signal_dbm === "number") about.push(t.wifi(network.signal_dbm));
+      line.append(pick, element("span", network.ssid, "ssid"), element("span", about.join(" · "), "hint"));
+      return line;
+    }));
+    $("wifi-done").textContent = networks.length ? "" : t.wifiNone;
+  } catch (e) {
+    $("wifi-done").textContent = "";
+    $("wifi-error").textContent = e.message;
+  }
+  $("wifi-scan").disabled = false;
+}
+$("wifi-scan").onclick = scanWiFi;
+form("wifi", async () => {
+  const picked = $("wifi").querySelector('input[name="ssid"]:checked');
+  const ssid = picked.value, password = $("wifi-password").value, host = wifiHost;
+  if (picked.dataset.secured === "true" && password.length < 6) throw new Error(t.wifiShort);
+  $("confirm-title").textContent = t.wifiTitle;
+  $("confirm-text").textContent = t.wifiWarn(ssid);
+  $("confirm-ok").textContent = t.wifiJoin;
+  $("confirm-ok").onclick = async () => {
+    $("confirm-dialog").close();
+    $("wifi-error").textContent = "";
+    $("wifi-done").textContent = t.saving;
+    try {
+      await call("POST", "/api/v1/cameras/" + host + "/cloud/commands/change_wifi", { ssid, password });
+      $("wifi-password").value = "";
+      $("wifi-done").textContent = t.wifiSent(ssid);
+    } catch (e) {
+      $("wifi-done").textContent = "";
+      $("wifi-error").textContent = e.message;
+    }
+  };
+  $("confirm-dialog").showModal();
+});
 
 function settingRow(key, setting) {
   const row = element("div", undefined, "setting");
@@ -727,8 +880,7 @@ async function saveSetting(key, value) {
   $("settings-done").textContent = t.saving;
   $("settings").inert = true;
   try {
-    const camera = await call("PUT", "/api/v1/cameras/" + host + "/cloud/settings/" + key, { value });
-    cameras = cameras.map(other => other.host === host ? camera : other);
+    await writeSetting(host, key, value);
     $("settings-done").textContent = t.saved;
   } catch (e) {
     $("settings-done").textContent = "";
@@ -737,6 +889,11 @@ async function saveSetting(key, value) {
   $("settings").inert = false;
   if (settingsHost === host) drawSettings();
   render();
+}
+
+async function writeSetting(host, key, value) {
+  const camera = await call("PUT", "/api/v1/cameras/" + host + "/cloud/settings/" + key, { value });
+  cameras = cameras.map(other => other.host === host ? camera : other);
 }
 
 function openURLs(camera) {

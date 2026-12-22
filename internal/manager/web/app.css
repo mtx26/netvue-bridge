@@ -90,6 +90,9 @@ code { font-size: .85em; overflow-wrap: anywhere; }
 .pill.ok { background: var(--ok-soft); color: var(--ok); }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
 .pill.bad { background: var(--bad-soft); color: var(--bad); }
+.pill.sleep { background: var(--accent-soft); color: var(--accent); }
+.tile.off:has(.wake) { gap: .7rem; align-content: center; }
+.tile .wake { background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .3); color: #fff; }
 .more { border: 0; background: none; font-size: 1.3rem; line-height: 1; padding: .2rem .55rem; min-height: 2.4rem; }
 .note { margin: 0 1rem .8rem; font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
 .note.warn { color: var(--warn); }
@@ -147,6 +150,14 @@ legend { font-weight: 600; padding: 0; margin-bottom: .3rem; }
 .setting .control { flex: 0 1 auto; display: flex; justify-content: flex-end; }
 .setting > .hint { flex-basis: 100%; margin: 0; }
 .setting:has(.zones-box, .schedule) .control { flex-basis: 100%; justify-content: stretch; }
+.commands { display: flex; flex-wrap: wrap; gap: .5rem; padding: .55rem 0; border-top: 1px solid var(--line); }
+.networks { display: grid; gap: .35rem; margin-top: .8rem; max-height: 50vh; overflow-y: auto; }
+.network { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 .6rem; margin: 0; padding: .5rem .7rem;
+  border: 1px solid var(--line); border-radius: .5rem; font-weight: 500; cursor: pointer; }
+.network:has(:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.network input { grid-row: span 2; accent-color: var(--accent); }
+.network .ssid { overflow-wrap: anywhere; }
+.network .hint { margin: 0; }
 select { font: inherit; font-size: 16px; min-height: 2.6rem; max-width: 100%; padding: .4rem .6rem; border-radius: .5rem;
   border: 1px solid var(--field-line); background: var(--field); color: inherit; }
 .switch { appearance: none; flex: none; width: 3rem; min-height: 0; height: 1.75rem; padding: 0; margin: 0; border: 0; border-radius: 1rem;

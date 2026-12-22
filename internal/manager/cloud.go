@@ -697,17 +697,17 @@ func wifiNetworks(reply map[string]any) []wifiNetwork {
 		switch {
 		case at < 0:
 			networks = append(networks, network)
-		case signal(network) > signal(networks[at]):
+		case network.signal() > networks[at].signal():
 			networks[at] = network
 		}
 	}
 	slices.SortStableFunc(networks, func(a, b wifiNetwork) int {
-		return cmp.Or(cmp.Compare(signal(b), signal(a)), strings.Compare(a.SSID, b.SSID))
+		return cmp.Or(cmp.Compare(b.signal(), a.signal()), strings.Compare(a.SSID, b.SSID))
 	})
 	return networks
 }
 
-func signal(network wifiNetwork) int {
+func (network wifiNetwork) signal() int {
 	if network.SignalDBM == nil {
 		return math.MinInt
 	}
