@@ -69,6 +69,9 @@ COPY --from=ffmpeg /ffmpeg/ffmpeg /usr/local/bin/ffmpeg
 COPY --from=ffmpeg /ffmpeg/COPYING.LGPLv2.1 /ffmpeg/LICENSE.md /usr/share/licenses/ffmpeg/
 COPY --from=build /out/netvue-bridge /netvue-bridge
 COPY --from=build /out/licenses /usr/share/licenses/netvue-bridge
+# The Netvue cloud is reached over HTTPS: Go reads this root bundle.
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=build /usr/share/doc/ca-certificates/copyright /usr/share/licenses/ca-certificates/copyright
 LABEL org.opencontainers.image.source="https://github.com/mtx26/netvue-bridge"
 USER 10001:10001
 VOLUME /data
