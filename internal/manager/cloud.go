@@ -34,6 +34,8 @@ const (
 type CloudStatus struct {
 	State string `json:"state"`
 	Error string `json:"error,omitempty"`
+	// Email names the account in use, never its password.
+	Email string `json:"email,omitempty"`
 }
 
 // CameraCloud is what the Netvue cloud last gave about a camera.
@@ -374,7 +376,11 @@ func (manager *Manager) withCloud(cameras []Camera) []Camera {
 func (manager *Manager) cloudStatus() CloudStatus {
 	manager.cloud.mu.Lock()
 	defer manager.cloud.mu.Unlock()
-	return manager.cloud.status
+	status := manager.cloud.status
+	if manager.cloud.client != nil {
+		status.Email = manager.cloud.client.Email()
+	}
+	return status
 }
 
 // handlePutCloudAccount saves the account once the cloud accepts it. Its
@@ -527,7 +533,7 @@ func (manager *Manager) writeCloudSetting(ctx context.Context, host, key string,
 		}
 		patch, err := setting.Patch(value, state)
 		if err != nil {
-			return fmt.Errorf("%w: %v", errCloudValue, err)
+			return fmt.Errorf("%w: %w", errCloudValue, err)
 		}
 		if err := sendCloudSetting(ctx, client, device, setting, patch, state); err != nil {
 			return err
@@ -814,6 +820,8 @@ func writeCloudError(w http.ResponseWriter, err error, kind, name string) {
 		writeAPIError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, errOwnerOnly):
 		writeAPIError(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, cloud.ErrNoCategory):
+		writeAPIError(w, http.StatusBadRequest, "category_needed")
 	case errors.Is(err, errCloudValue):
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, ErrInvalidCamera), errors.Is(err, ErrCameraNotFound):
