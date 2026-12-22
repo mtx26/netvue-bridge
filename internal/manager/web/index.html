@@ -134,7 +134,7 @@
   <div id="settings" class="settings"></div>
   <div class="dialog-foot">
     <p class="error" id="settings-error" role="alert"></p>
-    <p class="ok" id="settings-done" role="status"></p>
+    <p class="visually-hidden" id="settings-status" role="status"></p>
     <div class="actions"><button type="button" class="quiet" data-close data-t="close"></button></div>
   </div>
 </dialog>
@@ -144,6 +144,7 @@
     <h2 id="wifi-title"></h2>
     <p class="hint" data-t="wifiHelp"></p>
     <div id="wifi-networks" class="networks"></div>
+    <p class="visually-hidden" id="wifi-status" role="status"></p>
     <label for="wifi-password" data-t="wifiPassword"></label>
     <input id="wifi-password" type="password" autocomplete="off" maxlength="64">
     <p class="error" id="wifi-error" role="alert"></p>
@@ -184,7 +185,6 @@
     <label for="cloud-password" data-t="cloudPassword"></label>
     <input id="cloud-password" type="password" autocomplete="off" required>
     <p class="error" id="cloud-error" role="alert"></p>
-    <p class="ok" id="cloud-done" role="status"></p>
     <div class="actions"><button class="primary" data-t="save"></button><button type="button" class="danger" id="cloud-remove" data-t="removeCloud"></button><button type="button" class="quiet" data-close data-t="close"></button></div>
   </form>
 </dialog>

@@ -593,19 +593,26 @@ func TestCloudWriteReadsBack(t *testing.T) {
 	fake.AddCamera("SN1", ourCameras, "owner_a")
 	manager := ownerManager(t, fake)
 	fake.ApplyDelay = 15 * time.Millisecond
-	putSetting(t, manager, "status_light", true, http.StatusOK)
+	camera := putSetting(t, manager, "status_light", true, http.StatusOK)
 	if fake.Reported("SN1")["statusLight"] != true {
 		t.Error("the write returned before the camera applied it")
+	}
+	if camera.Cloud.Settings["status_light"].Pending {
+		t.Error("an applied value is pending")
 	}
 	// A camera that does not apply it (asleep): the write ends after the last read-back.
 	fake.ApplyDelay = time.Hour
 	started := time.Now()
-	camera := putSetting(t, manager, "status_light", false, http.StatusOK)
+	camera = putSetting(t, manager, "status_light", false, http.StatusOK)
 	if elapsed := time.Since(started); elapsed < 40*time.Millisecond || elapsed > 5*time.Second {
 		t.Errorf("returned after %v", elapsed)
 	}
 	if camera.Cloud.Settings["status_light"].Value != false {
 		t.Errorf("status_light %v: the desired value is shown", camera.Cloud.Settings["status_light"].Value)
+	}
+	// The value shown is the desired one: pending says the camera has not applied it.
+	if !camera.Cloud.Settings["status_light"].Pending {
+		t.Error("a value the camera has not applied is not pending")
 	}
 }
 

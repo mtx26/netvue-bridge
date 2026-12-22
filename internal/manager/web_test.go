@@ -514,7 +514,7 @@ func TestWebServesCloudPanel(t *testing.T) {
 	html := client.do("GET", "/", "", false).Body.String()
 	script := client.do("GET", "/ui/app.js", "", false).Body.String()
 	for _, id := range []string{"open-cloud", "cloud-dialog", "cloud-state", "cloud-email", "cloud-password",
-		"cloud-error", "cloud-done", "cloud-remove"} {
+		"cloud-error", "cloud-remove"} {
 		if !strings.Contains(html, `id="`+id+`"`) {
 			t.Errorf("the page has no #%s", id)
 		}
@@ -530,7 +530,7 @@ func TestWebServesCloudPanel(t *testing.T) {
 	}
 	// Each text of the panel and of the cards, in French and in English.
 	for _, key := range []string{"cloudAccount", "cloudHelp", "cloudStates", "loginRefused", "cloudUnreachable",
-		"removeCloud", "removeCloudTitle", "removeCloudText", "cloudEmail", "cloudPassword", "cloudSaved", "owner", "shared",
+		"removeCloud", "removeCloudTitle", "removeCloudText", "cloudEmail", "cloudPassword", "owner", "shared",
 		"wifi", "firmwareCurrent", "firmwareUpdate"} {
 		if count := len(regexp.MustCompile(`(?m)(^\s+|, )`+key+`: `).FindAllString(script, -1)); count != 2 {
 			t.Errorf("text %s found %d times, want French and English", key, count)
@@ -542,7 +542,7 @@ func TestWebServesSettingsPanel(t *testing.T) {
 	client := newWebTest(t, filepath.Join(t.TempDir(), "admin.json"), http.NotFoundHandler())
 	html := client.do("GET", "/", "", false).Body.String()
 	script := client.do("GET", "/ui/app.js", "", false).Body.String()
-	for _, id := range []string{"menu-settings", "settings-dialog", "settings-title", "settings", "settings-error", "settings-done"} {
+	for _, id := range []string{"menu-settings", "settings-dialog", "settings-title", "settings", "settings-error"} {
 		if !strings.Contains(html, `id="`+id+`"`) {
 			t.Errorf("the page has no #%s", id)
 		}
@@ -556,7 +556,7 @@ func TestWebServesSettingsPanel(t *testing.T) {
 			t.Errorf("%s found %d times, want French and English", what, count)
 		}
 	}
-	for _, key := range []string{"settings", "settingsHelp", "readOnly", "saving", "saved", "ownerOnly", "netvueRefused", "valueRefused", "accountRefused",
+	for _, key := range []string{"settings", "settingsHelp", "readOnly", "saving", "notApplied", "ownerOnly", "netvueRefused", "valueRefused", "accountRefused",
 		"settingGone", "codecTitle", "codecWarn", "codecOk", "addPeriod", "allDay", "noSchedule", "apply", "groups",
 		"settingNames", "optionNames", "days", "seconds"} {
 		twice(`(?m)(^\s+|, )`+key+`: `, "text "+key)
@@ -593,8 +593,8 @@ func TestWebServesCommandsAndSleep(t *testing.T) {
 		}
 	}
 	for _, key := range []string{"asleepText", "wake", "commandGone", "firmwareInstalling", "wifiHelp", "wifiPassword",
-		"wifiJoin", "wifiSearching", "wifiNone", "wifiSecured", "wifiOpen", "wifiShort", "wifiTitle", "wifiWarn", "wifiSent",
-		"commandNames", "commandConfirm", "commandSent"} {
+		"wifiJoin", "wifiSearching", "wifiNone", "wifiSecured", "wifiOpen", "wifiShort", "wifiTitle", "wifiWarn",
+		"commandNames", "commandConfirm"} {
 		twice(`(?m)(^\s+|, )`+key+`: `, "text "+key)
 	}
 	twice(`status: \{[^}]*\basleep: "`, "state asleep")

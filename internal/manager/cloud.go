@@ -60,6 +60,9 @@ type CloudSetting struct {
 	Max      *int     `json:"max,omitempty"`
 	Options  []string `json:"options,omitempty"`
 	Writable bool     `json:"writable"`
+	// Pending: the value shown is the one asked of the camera, which has not
+	// applied it yet (asleep or offline).
+	Pending bool `json:"pending,omitempty"`
 }
 
 type CloudFirmware struct {
@@ -329,6 +332,7 @@ func cameraCloud(device cloud.Device, owner bool, state cloud.State, now time.Ti
 		}
 		if value, ok := setting.Value(state); ok {
 			entry.Value = value
+			entry.Pending = setting.Channel == cloud.ChannelShadow && !applied(setting, state, value)
 		}
 		camera.Settings[setting.Key] = entry
 	}

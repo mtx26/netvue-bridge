@@ -185,3 +185,23 @@ select { font: inherit; font-size: 16px; min-height: 2.6rem; max-width: 100%; pa
 .days { display: flex; flex-wrap: wrap; gap: .25rem; }
 .days button { min-height: 2.25rem; padding: .2rem .5rem; font-size: .85rem; }
 .days button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+/* What is being sent shows a spinner in place, and nothing moves: a switch
+   spins in its knob, a button keeps its width with its label hidden, another
+   control shows it after its name. */
+.spinner, button.busy::after, .setting.busy .switch::after, .setting.busy .label::after {
+  animation: spin .8s linear infinite; border-radius: 50%; box-sizing: border-box; }
+.spinner { display: block; width: 1.4rem; height: 1.4rem; margin: .5rem auto; border: 2px solid var(--line); border-top-color: var(--accent); }
+.setting.busy .switch::after { background: transparent; box-shadow: none; border: 2px solid var(--on-accent); border-top-color: transparent; }
+.setting.busy .switch:not(:checked)::after { border-color: var(--accent); border-top-color: transparent; }
+.setting.busy:not(:has(.switch)) .label::after { content: ""; display: inline-block; width: .9rem; height: .9rem; margin-left: .6rem;
+  vertical-align: -.1rem; border: 2px solid var(--line); border-top-color: var(--accent); }
+button.busy { position: relative; color: transparent; }
+button.busy::after { content: ""; position: absolute; inset: 0; margin: auto; width: 1rem; height: 1rem;
+  border: 2px solid var(--muted); border-top-color: transparent; }
+button.primary.busy::after { border-color: var(--on-accent); border-top-color: transparent; }
+button.busy:disabled { opacity: 1; cursor: progress; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .spinner, button.busy::after, .setting.busy .switch::after, .setting.busy .label::after { animation-duration: 2.4s; } }
