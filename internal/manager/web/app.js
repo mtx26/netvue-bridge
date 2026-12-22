@@ -255,13 +255,21 @@ function element(tag, text, className) {
   if (className) node.className = className;
   return node;
 }
-// Shown on what is being sent, in place of a message: the control shows the
-// change once the bridge has made it.
-function spinner(label = t.saving) {
+// A list being read.
+function spinner(label) {
   const node = element("span", undefined, "spinner");
   node.setAttribute("role", "status");
   node.setAttribute("aria-label", label);
   return node;
+}
+
+// Marks what is being sent: the stylesheet draws a spinner in its place, so
+// nothing moves (a switch spins in its knob, a button keeps its width). A
+// button cannot be pressed again meanwhile.
+function setBusy(node, busy) {
+  node.classList.toggle("busy", busy);
+  node.toggleAttribute("aria-busy", busy);
+  if (node.tagName === "BUTTON") node.disabled = busy;
 }
 
 function button(text, className, action) {
@@ -334,14 +342,12 @@ function form(id, action) {
     event.preventDefault();
     const error = $(id + "-error");
     error.textContent = "";
-    const submit = $(id).querySelector('button:not([type="button"])'), busy = spinner();
-    submit.disabled = true;
-    submit.prepend(busy);
+    const submit = $(id).querySelector('button:not([type="button"])');
+    setBusy(submit, true);
     try { await action(); } catch (e) {
       error.textContent = e.status === 401 ? (id === "setup" ? t.wrongToken : t.wrongPassword) : e.message;
     }
-    busy.remove();
-    submit.disabled = false;
+    setBusy(submit, false);
   });
 }
 
@@ -398,17 +404,14 @@ $("cloud-remove").onclick = () => {
   $("confirm-ok").onclick = async () => {
     $("confirm-dialog").close();
     $("cloud-error").textContent = "";
-    const busy = spinner();
-    $("cloud-remove").disabled = true;
-    $("cloud-remove").prepend(busy);
+    setBusy($("cloud-remove"), true);
     try {
       await call("DELETE", "/api/v1/cloud/account");
       cloudState = "not_configured";
       cloudInUse = undefined;
       showCloudState();
     } catch (e) { $("cloud-error").textContent = e.message; }
-    busy.remove();
-    $("cloud-remove").disabled = false;
+    setBusy($("cloud-remove"), false);
     refresh();
   };
   $("confirm-dialog").showModal();
@@ -677,7 +680,8 @@ function confirmCommand(command) {
     $("confirm-dialog").close();
     const host = settingsHost;
     $("settings-error").textContent = "";
-    $("settings").querySelector(`[data-command="${command}"]`).prepend(spinner());
+    setBusy($("settings").querySelector(`[data-command="${command}"]`), true);
+    $("settings-status").textContent = t.saving;
     $("settings").inert = true;
     try {
       await call("POST", "/api/v1/cameras/" + host + "/cloud/commands/" + command);
@@ -685,6 +689,7 @@ function confirmCommand(command) {
       $("settings-error").textContent = e.message;
     }
     $("settings").inert = false;
+    $("settings-status").textContent = "";
     await refresh();
     if (settingsHost === host) drawSettings();
   };
@@ -743,9 +748,7 @@ form("wifi", async () => {
   $("confirm-ok").onclick = async () => {
     $("confirm-dialog").close();
     $("wifi-error").textContent = "";
-    const busy = spinner();
-    $("wifi-join").disabled = true;
-    $("wifi-join").prepend(busy);
+    setBusy($("wifi-join"), true);
     try {
       await call("POST", "/api/v1/cameras/" + host + "/cloud/commands/change_wifi", { ssid, password });
       // Sent: the camera leaves for that network; the list shows it come back.
@@ -753,8 +756,7 @@ form("wifi", async () => {
     } catch (e) {
       $("wifi-error").textContent = e.message;
     }
-    busy.remove();
-    $("wifi-join").disabled = false;
+    setBusy($("wifi-join"), false);
   };
   $("confirm-dialog").showModal();
 });
@@ -904,15 +906,21 @@ function confirmCodec() {
   $("confirm-dialog").showModal();
 }
 
-// One change at a time, as the bridge writes them. The control keeps the
-// camera's value, with a spinner, until the bridge has read the camera back:
-// the panel then shows what the camera shows, a refused change included.
+// One change at a time, as the bridge writes them; the panel then shows what
+// the camera shows, a refused change included. A control changed in one
+// gesture (switch, list, slider) keeps the camera's value, busy, until then;
+// one with an Apply button keeps what was entered and its button spins.
 async function saveSetting(key, value) {
-  const host = settingsHost;
+  const host = settingsHost, selector = `.setting[data-key="${key}"]`;
   $("settings-error").textContent = "";
-  drawSettings();
-  const row = $("settings").querySelector(`.setting[data-key="${key}"]`);
-  if (row) row.querySelector(".control").prepend(spinner());
+  let row = $("settings").querySelector(selector);
+  const apply = row && row.querySelector("form button, button.primary");
+  if (!apply) {
+    drawSettings();
+    row = $("settings").querySelector(selector);
+  }
+  if (apply || row) setBusy(apply || row, true);
+  $("settings-status").textContent = t.saving;
   $("settings").inert = true;
   try {
     const shown = (await writeSetting(host, key, value)).cloud?.settings?.[key];
@@ -922,6 +930,7 @@ async function saveSetting(key, value) {
     $("settings-error").textContent = e.message;
   }
   $("settings").inert = false;
+  $("settings-status").textContent = "";
   if (settingsHost === host) drawSettings();
   render();
 }

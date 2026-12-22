@@ -249,9 +249,11 @@ The **⋯** menu holds the less frequent actions. The interface lets you:
   its Wi-Fi signal and whether a newer firmware exists;
 - change the camera's Netvue settings (**⋯ → Netvue settings**, with a
   Netvue account): the settings the account may write, one at a time,
-  through the [bridge API](#http-api-serve). A control keeps the camera's
-  value, with a spinner, until the bridge has read the camera back; only a
-  refusal, or a value the camera does not show yet, is written out. Detection zones as a 4×3 grid
+  through the [bridge API](#http-api-serve). What is being sent spins in
+  place, with nothing moving (a switch in its knob, an Apply button in its
+  place): a switch, list or slider keeps the camera's value until the bridge
+  has read the camera back. Only a refusal, or a value the camera does not
+  show yet, is written out. Detection zones as a 4×3 grid
   over the latest image, schedules as periods of days, start and end.
   H.265 asks for confirmation, as the bridge reads H.264 only. The time zone
   is shown, not changed.
