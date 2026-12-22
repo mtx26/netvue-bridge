@@ -1,0 +1,70 @@
+set_detection_zones:
+  target:
+    entity:
+      integration: netvue_bridge
+      domain: camera
+  fields:
+    zones:
+      required: true
+      example: "[1, 2, 5, 6]"
+      selector:
+        select:
+          multiple: true
+          translation_key: zone_cell
+          options: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]
+set_detection_schedule:
+  target:
+    entity:
+      integration: netvue_bridge
+      domain: camera
+  fields:
+    slots:
+      required: false
+      selector:
+        object:
+          multiple: true
+          label_field: days
+          translation_key: slot
+          fields:
+            days:
+              required: true
+              selector:
+                select:
+                  multiple: true
+                  translation_key: weekday
+                  options: [sun, mon, tue, wed, thu, fri, sat]
+            start:
+              required: true
+              selector:
+                time:
+            end:
+              required: true
+              selector:
+                time:
+set_sleep_schedule:
+  target:
+    entity:
+      integration: netvue_bridge
+      domain: camera
+  fields: &one_slot
+    days:
+      required: false
+      selector:
+        select:
+          multiple: true
+          translation_key: weekday
+          options: [sun, mon, tue, wed, thu, fri, sat]
+    start:
+      required: false
+      selector:
+        time:
+    end:
+      required: false
+      selector:
+        time:
+set_floodlight_schedule:
+  target:
+    entity:
+      integration: netvue_bridge
+      domain: camera
+  fields: *one_slot

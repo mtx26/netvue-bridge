@@ -2,6 +2,7 @@ package cloud
 
 import (
 	"encoding/json"
+	"os"
 	"reflect"
 	"testing"
 )
@@ -337,6 +338,45 @@ func TestChime(t *testing.T) {
 	}{{`11`, digital}, {`0`, digital}, {`5`, mechanical}} {
 		if _, err := setting(t, "chime_duration").Patch(apiValue(t, test.value), test.state); err == nil {
 			t.Errorf("chime duration %s accepted", test.value)
+		}
+	}
+}
+
+// TestSettingsTranslatedInHomeAssistant: the integration makes an entity of
+// each setting, named by its key, or shows it on its settings sensor; a key
+// without a name there would show the device's name instead.
+func TestSettingsTranslatedInHomeAssistant(t *testing.T) {
+	raw, err := os.ReadFile("../../custom_components/netvue_bridge/strings.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var translations struct {
+		Entity map[string]map[string]struct {
+			Name            string            `json:"name"`
+			State           map[string]string `json:"state"`
+			StateAttributes map[string]struct {
+				Name string `json:"name"`
+			} `json:"state_attributes"`
+		} `json:"entity"`
+	}
+	if err := json.Unmarshal(raw, &translations); err != nil {
+		t.Fatal(err)
+	}
+	for _, setting := range Settings {
+		if setting.Kind == KindValue {
+			if translations.Entity["sensor"]["cloud_settings"].StateAttributes[setting.Key].Name == "" {
+				t.Errorf("%s: no name on the cloud_settings sensor", setting.Key)
+			}
+			continue
+		}
+		entity := translations.Entity[string(setting.Kind)][setting.Key]
+		if entity.Name == "" {
+			t.Errorf("%s: no %s name", setting.Key, setting.Kind)
+		}
+		for _, option := range setting.Options {
+			if entity.State[option] == "" {
+				t.Errorf("%s: no label for option %s", setting.Key, option)
+			}
 		}
 	}
 }

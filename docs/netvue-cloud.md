@@ -219,7 +219,7 @@ and the cloud refuses a shared account's shadow writes (Real).
 | `vcodec` | 0 H.264, 1 H.265 | Codec (**H.265 breaks the bridge**) | `CN2 & 67108864` and `CN2 & 134217728` |
 | `motion.on`, `motion.sensitivity` | bool, 0–100 | Netvue cloud motion detection, which notifies the application | `CN & 16384`; sensitivity `CN2 & 8`, shown while detection is on |
 | `motion.time2` | Up to 5 schedule records in one string | Detection schedule | `CN2 & 4096` |
-| `motion.zone2` | 12-bit mask, grid of 4 columns × 3 rows, bit i = cell i (4095: all) | Detection zones | `CN2 & 16` and `CN2 & 4096` |
+| `motion.zone2` | 12-bit mask, grid of 4 columns × 3 rows, bit i = cell i (4095: all); bit 0 top left, row by row (APK) | Detection zones | `CN2 & 16` and `CN2 & 4096` |
 | `motion.pir` | Always true | PIR-assisted detection | Not offered |
 | `motion.time`, `motion.zone` | `"H:MM-H:MM"`, cells of the same grid | Old format, written back as read | Not offered with `CN2 & 4096` |
 | `motion.bd` | — | Human detection ("Lab" menu) | `CN2 & 4194304` and the build flag `USE_LAB_FEATURES`, true in 5.27.0 |
@@ -300,8 +300,8 @@ signature, token refresh and clock resynchronization, camera list, STS,
 time zone, rename, alert settings, shadow read and write, one-shot MQTT
 commands, and the catalog of settings and commands with the application's
 conditions (`Settings`, `Commands`). `internal/cloud/cloudtest` is a fake
-cloud for offline tests. The bridge does not use them yet
-([#131](https://github.com/mtx26/netvue-bridge/issues/131)).
+cloud for offline tests. The manager uses them for its Netvue account
+([bridge API](./bridge.md#http-api-serve)).
 
 ## Unknowns
 

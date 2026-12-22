@@ -84,6 +84,8 @@ class FakeBridge:
         # Bodies of the Netvue accounts sent; the status and error of a refused one.
         self.accounts: list[dict] = []
         self.cloud_refusal: tuple[int, str] | None = None
+        # Address, key and body of each camera setting written.
+        self.setting_writes: list[tuple[str, str, dict]] = []
         self.restart()
         self.port = _free_port(host)
         self._runner: web.AppRunner | None = None
@@ -118,6 +120,7 @@ class FakeBridge:
         app.router.add_delete(base + "/{host}", self._delete)
         app.router.add_put("/api/v1/cloud/account", self._put_account)
         app.router.add_delete("/api/v1/cloud/account", self._delete_account)
+        app.router.add_put(base + "/{host}/cloud/settings/{key}", self._put_setting)
         self._runner = web.AppRunner(app)
         await self._runner.setup()
         await web.TCPSite(self._runner, self.host, self.port).start()
@@ -226,6 +229,23 @@ class FakeBridge:
         for camera in self.cameras.values():
             camera.pop("cloud", None)
         return web.Response(status=204)
+
+    async def _put_setting(self, request):
+        if (forced := self._forced(request)) is not None:
+            return forced
+        host, key = request.match_info["host"], request.match_info["key"]
+        body = await request.json()
+        self.setting_writes.append((host, key, body))
+        # Like the bridge: 404 for a setting the camera's cloud does not offer,
+        # 403 for one the account may not change; else the camera, read back.
+        camera = self.cameras.get(host) or {}
+        setting = (camera.get("cloud") or {}).get("settings", {}).get(key)
+        if setting is None:
+            return web.json_response({"error": "setting not offered"}, status=404)
+        if not setting.get("writable"):
+            return web.json_response({"error": "owner_only"}, status=403)
+        setting["value"] = body["value"]
+        return web.json_response(camera)
 
     def add(self, host: str, stream_name: str, **fields) -> None:
         """A camera added in the bridge's web page."""
