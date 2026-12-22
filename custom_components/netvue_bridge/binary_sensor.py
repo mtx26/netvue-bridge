@@ -52,7 +52,9 @@ class NetvueCameraUnavailableSensor(NetvueEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool | None:
-        return not self.data.rtsp_available if self.data is not None else None
+        if self.data is None:
+            return None
+        return not self.data.rtsp_available and not self.data.asleep
 
 
 class NetvueDetectionUnavailableSensor(NetvueEntity, BinarySensorEntity):
@@ -66,6 +68,8 @@ class NetvueDetectionUnavailableSensor(NetvueEntity, BinarySensorEntity):
     def is_on(self) -> bool | None:
         # No session while the bridge itself is unreachable.
         session = self.data.session if self.data is not None else None
+        if self.data is not None and self.data.asleep:
+            return False
         if self.data is not None and (
                 self.subentry_id in self.coordinator.frigate_detects_main
                 # One SD session serves the main stream and the sub-stream.

@@ -187,7 +187,8 @@
           "supervising": "Supervision en cours",
           "stopping": "Arrêt en cours",
           "stopped": "Arrêtée",
-          "failed": "Échec"
+          "failed": "Échec",
+          "asleep": "En veille"
         }
       },
       "diagnostic": {
@@ -208,6 +209,7 @@
           "video_interrupted": "Flux vidéo interrompu ou pas prêt",
           "session_stopping": "Arrêt en cours",
           "session_stopped": "Session arrêtée",
+          "asleep": "En veille",
           "session_failed": "Échec de la session",
           "session_unknown": "État de session inconnu"
         }
@@ -249,6 +251,12 @@
     "button": {
       "restart_session": {
         "name": "Relancer la session du pont"
+      },
+      "reboot": {
+        "name": "Redémarrer la caméra"
+      },
+      "format_sd": {
+        "name": "Formater la carte SD"
       }
     },
     "switch": {
@@ -442,6 +450,12 @@
     },
     "no_camera": {
       "message": "Choisissez une caméra de Netvue Bridge."
+    },
+    "command_not_offered": {
+      "message": "Le compte Netvue du pont ne peut pas envoyer cette commande à {camera} pour le moment."
+    },
+    "command_failed": {
+      "message": "Impossible d'envoyer la commande à la caméra : {error}"
     }
   },
   "issues": {
@@ -562,6 +576,24 @@
         "end": {
           "name": "Fin",
           "description": "Fin de la période ; avant le début, c'est le lendemain."
+        }
+      }
+    },
+    "scan_wifi": {
+      "name": "Lister les réseaux Wi-Fi",
+      "description": "Les réseaux Wi-Fi que voit chaque caméra, par le cloud Netvue, comme l'app Netvue les liste : un par nom, le plus fort en premier."
+    },
+    "change_wifi": {
+      "name": "Changer de réseau Wi-Fi",
+      "description": "Fait passer la caméra sur un autre réseau Wi-Fi par le cloud Netvue. Attention : la caméra quitte son réseau actuel ; avec un nom ou un mot de passe erroné, elle reste hors ligne jusqu'à une nouvelle configuration dans l'app Netvue. Rien ne confirme qu'elle a rejoint le réseau.",
+      "fields": {
+        "ssid": {
+          "name": "Réseau",
+          "description": "Nom (SSID) du réseau, tel que le liste « Lister les réseaux Wi-Fi »."
+        },
+        "password": {
+          "name": "Mot de passe",
+          "description": "Vide pour un réseau ouvert, sinon 6 caractères au moins. Envoyé à la caméra seulement, gardé ni par Home Assistant ni par le pont."
         }
       }
     }

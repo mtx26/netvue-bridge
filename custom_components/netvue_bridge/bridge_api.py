@@ -74,6 +74,8 @@ class CameraCloud:
     firmware_installed: str | None
     firmware_latest: str | None
     wifi_signal_dbm: int | None
+    commands: tuple[str, ...] = ()  # those the camera and the account allow now
+    upgrade_state: int | None = None  # 1 to 6 while a firmware update runs
 
 
 class SessionStatus(NamedTuple):
@@ -200,13 +202,16 @@ def _camera_cloud(data) -> CameraCloud | None:
         return None
     settings, firmware = data.get("settings"), data.get("firmware")
     firmware = firmware if isinstance(firmware, dict) else {}
-    signal = data.get("wifi_signal_dbm")
+    signal, commands, upgrade = data.get("wifi_signal_dbm"), data.get("commands"), firmware.get("upgrade_state")
     return CameraCloud(
         data["access"],
         {key: value for key, value in settings.items() if isinstance(value, dict)}
         if isinstance(settings, dict) else {},
         _text(firmware.get("installed")), _text(firmware.get("latest")),
         signal if type(signal) is int else None,
+        tuple(command for command in commands if isinstance(command, str))
+        if isinstance(commands, list) else (),
+        upgrade if type(upgrade) is int else None,
     )
 
 
@@ -218,7 +223,7 @@ def _camera_health(health) -> CameraHealth | None:
     frame_rate, bitrate = health.get("frame_rate", 0.0), health.get("bitrate_kbps")
     width, height = health.get("width", 0), health.get("height", 0)
     if (health.get("state") not in (
-                "connected", "degraded", "reconnecting", "unavailable", "recovered"
+                "connected", "degraded", "reconnecting", "unavailable", "recovered", "asleep"
             )
             or (health.get("last_frame_at") is not None
                 and not isinstance(health["last_frame_at"], str))
@@ -254,7 +259,7 @@ def parse_camera(data, host: str, stream_name: str) -> SessionStatus:
     if (not isinstance(data, dict) or data.get("host") != host
             or data.get("stream_name") != stream_name
             or not _is_bridge_stream_url(data.get("rtsp_url"), stream_name)
-            or data.get("state") not in ("supervising", "stopping", "stopped", "failed")
+            or data.get("state") not in ("supervising", "stopping", "stopped", "failed", "asleep")
             or ("error" in data and not isinstance(data["error"], str))):
         raise BridgeError("Bridge returned inconsistent camera settings")
     port = data.get("connection_port")
@@ -329,6 +334,16 @@ async def async_set_cloud_setting(hass: HomeAssistant, host: str, key: str, valu
     the bridge answers once it read the change back."""
     await async_request(hass, "PUT", f"cameras/{quote(host, safe='.')}/cloud/settings/{quote(key, safe='')}",
                         timeout=CLOUD_TIMEOUT, json={"value": value})
+
+
+async def async_run_cloud_command(hass: HomeAssistant, host: str, command: str,
+                                  body: dict | None = None) -> Any:
+    """Send one camera command through the bridge's Netvue account (docs/bridge.md);
+    its result, the networks for scan_wifi."""
+    _, data = await async_request(
+        hass, "POST", f"cameras/{quote(host, safe='.')}/cloud/commands/{quote(command, safe='')}",
+        timeout=CLOUD_TIMEOUT, **({"json": body} if body is not None else {}))
+    return data.get("result") if isinstance(data, dict) else None
 
 
 async def async_add_camera(

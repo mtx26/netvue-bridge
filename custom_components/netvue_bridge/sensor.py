@@ -31,6 +31,7 @@ _DIAGNOSTIC_OPTIONS = [
     "video_interrupted",
     "session_stopping",
     "session_stopped",
+    "asleep",
     "session_failed",
     "session_unknown",
 ]
@@ -60,7 +61,7 @@ class NetvueSessionSensor(NetvueEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_entity_registry_enabled_default = False
-    _attr_options = ["supervising", "stopping", "stopped", "failed"]
+    _attr_options = ["supervising", "stopping", "stopped", "failed", "asleep"]
 
     @property
     def available(self) -> bool:
@@ -236,6 +237,8 @@ def _diagnostic_state(data: CameraData) -> str:
         return "session_stopping"
     if session.state == "stopped":
         return "session_stopped"
+    if session.state == "asleep":
+        return "asleep"
     if session.state == "failed":
         error = (session.error or "").casefold()
         if "authentication rejected" in error:

@@ -68,3 +68,24 @@ set_floodlight_schedule:
       integration: netvue_bridge
       domain: camera
   fields: *one_slot
+scan_wifi:
+  target:
+    entity:
+      integration: netvue_bridge
+      domain: camera
+change_wifi:
+  target:
+    entity:
+      integration: netvue_bridge
+      domain: camera
+  fields:
+    ssid:
+      required: true
+      example: "Home"
+      selector:
+        text:
+    password:
+      required: false
+      selector:
+        text:
+          type: password

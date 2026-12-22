@@ -187,7 +187,8 @@
           "supervising": "Supervising",
           "stopping": "Stopping",
           "stopped": "Stopped",
-          "failed": "Failed"
+          "failed": "Failed",
+          "asleep": "Asleep"
         }
       },
       "diagnostic": {
@@ -208,6 +209,7 @@
           "video_interrupted": "Video stream interrupted or not ready",
           "session_stopping": "Stopping",
           "session_stopped": "Session stopped",
+          "asleep": "Asleep",
           "session_failed": "Session failed",
           "session_unknown": "Session status unknown"
         }
@@ -249,6 +251,12 @@
     "button": {
       "restart_session": {
         "name": "Restart bridge session"
+      },
+      "reboot": {
+        "name": "Reboot camera"
+      },
+      "format_sd": {
+        "name": "Format SD card"
       }
     },
     "switch": {
@@ -442,6 +450,12 @@
     },
     "no_camera": {
       "message": "Choose a camera of Netvue Bridge."
+    },
+    "command_not_offered": {
+      "message": "The bridge's Netvue account cannot send this command to {camera} now."
+    },
+    "command_failed": {
+      "message": "Unable to send the camera command: {error}"
     }
   },
   "issues": {
@@ -562,6 +576,24 @@
         "end": {
           "name": "End",
           "description": "End of the period; before the start, it is the next day."
+        }
+      }
+    },
+    "scan_wifi": {
+      "name": "List Wi-Fi networks",
+      "description": "The Wi-Fi networks each camera sees, through the Netvue cloud, as the Netvue app lists them: one per name, the strongest first."
+    },
+    "change_wifi": {
+      "name": "Change Wi-Fi network",
+      "description": "Moves the camera to another Wi-Fi network through the Netvue cloud. Warning: the camera leaves its current network; with a wrong name or password it goes offline until it is set up again in the Netvue app. Nothing confirms that it joined the network.",
+      "fields": {
+        "ssid": {
+          "name": "Network",
+          "description": "Name (SSID) of the network, as listed by \"List Wi-Fi networks\"."
+        },
+        "password": {
+          "name": "Password",
+          "description": "Empty for an open network, otherwise at least 6 characters. Sent to the camera only, kept by neither Home Assistant nor the bridge."
         }
       }
     }

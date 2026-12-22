@@ -1,4 +1,5 @@
-"""Explicit restart of a camera session, to reconnect without waiting for the bridge."""
+"""Explicit restart of a camera session, to reconnect without waiting for the bridge,
+and the camera's one-shot Netvue commands."""
 
 from homeassistant.components.button import ButtonDeviceClass, ButtonEntity
 from homeassistant.config_entries import ConfigEntry
@@ -19,7 +20,10 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     for subentry_id in coordinator.cameras:
-        async_add_entities([NetvueRestartButton(coordinator, subentry_id, "restart")],
+        offered = coordinator.cloud_offered.get(subentry_id, frozenset())
+        async_add_entities([NetvueRestartButton(coordinator, subentry_id, "restart"),
+                            *(NetvueCommandButton(coordinator, subentry_id, command)
+                              for command in ("reboot", "format_sd") if command in offered)],
                            config_subentry_id=subentry_id)
 
 
@@ -31,8 +35,9 @@ class NetvueRestartButton(NetvueEntity, ButtonEntity):
     @property
     def available(self) -> bool:
         data = self.data
+        # An asleep camera wakes from its sleep setting alone.
         return (super().available and data is not None and data.session is not None
-                and data.session.state != "stopping")
+                and data.session.state not in ("stopping", "asleep"))
 
     async def async_press(self) -> None:
         data = self.data
@@ -48,3 +53,24 @@ class NetvueRestartButton(NetvueEntity, ButtonEntity):
                 translation_placeholders={"error": str(exc)},
             ) from exc
         await self.coordinator.async_request_refresh()
+
+
+class NetvueCommandButton(NetvueEntity, ButtonEntity):
+    """A one-shot command of the Netvue app, sent through the bridge's account."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator, subentry_id: str, command: str) -> None:
+        super().__init__(coordinator, subentry_id, command)
+        self.command = self._attr_translation_key = command
+        if command == "reboot":
+            self._attr_device_class = ButtonDeviceClass.RESTART
+        else:  # Formatting erases the card: the user enables it.
+            self._attr_entity_registry_enabled_default = False
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.cloud_command_offered(self.subentry_id, self.command)
+
+    async def async_press(self) -> None:
+        await self.coordinator.async_run_cloud_command(self.subentry_id, self.command)

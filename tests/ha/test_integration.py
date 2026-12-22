@@ -25,6 +25,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
 from homeassistant.components.web_rtc import async_register_ice_servers
+from homeassistant.components.update import UpdateEntityFeature
 from webrtc_models import RTCIceServer
 
 from custom_components import netvue_bridge as integration
@@ -1744,8 +1745,8 @@ class CloudTests(HassTestCase):
         self.assertEqual(state.state, "on")
         self.assertEqual((state.attributes["installed_version"], state.attributes["latest_version"]),
                          ("4203411735", "4203411800"))
-        # No install from Home Assistant yet.
-        self.assertEqual(state.attributes["supported_features"], 0)
+        # Not offered by the bridge (commands without install_firmware): progress only.
+        self.assertEqual(state.attributes["supported_features"], UpdateEntityFeature.PROGRESS)
         self.bridge.cameras[HOST]["cloud"]["firmware"]["installed"] = "4203411800"
         await self.refresh()
         self.assertEqual(self.state(cam, "update", "firmware").state, "off")
@@ -1825,6 +1826,114 @@ def _settings(writable: bool = True) -> dict:
         "floodlight_schedule": {"kind": "value", "value": None},
     }
     return {key: {**setting, "writable": writable} for key, setting in settings.items()}
+
+
+class CloudCommandTests(HassTestCase):
+    """Camera commands of the Netvue app, and sleep, through the bridge."""
+
+    async def owner_camera(self, **cloud) -> Camera:
+        self.bridge.cloud = {"state": "connected"}
+        self.bridge.add(HOST, STREAM_NAME, cloud=_cloud(**cloud))
+        return await self.create_entry()
+
+    async def call(self, domain: str, service: str, data: dict, **kwargs):
+        result = await self.hass.services.async_call(domain, service, data, blocking=True, **kwargs)
+        await self.hass.async_block_till_done()
+        return result
+
+    async def test_asleep_not_a_problem(self):
+        self.bridge.cloud = {"state": "connected"}
+        asleep = {"state": "asleep", "reconnection_count": 0, "downtime_seconds": 0}
+        self.bridge.add(HOST, STREAM_NAME, state="asleep", health=asleep,
+                        sub_stream={"state": "unavailable"},
+                        cloud=_cloud(settings={"sleep": {"kind": "switch", "value": True, "writable": True}},
+                                     asleep=True))
+        self.rtsp_available = False
+        cam = await self.create_entry()
+        self.assertEqual(self.state(cam, "binary_sensor", "unavailable").state, "off")
+        self.assertEqual(self.state(cam, "binary_sensor", "detection").state, "off")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "asleep")
+        self.assertTrue(all((await _translated(
+            self.hass, "entity", "sensor.diagnostic.state.asleep")).values()))
+        # Restarting the bridge session would not wake it.
+        self.assertEqual(self.state(cam, "button", "restart").state, "unavailable")
+        # Awake again, a missing stream is a problem again.
+        self.bridge.cameras[HOST].update(state="supervising", health={**asleep, "state": "reconnecting"})
+        await self.refresh()
+        self.assertEqual(self.state(cam, "binary_sensor", "unavailable").state, "on")
+
+    async def test_sleep_switch(self):
+        cam = await self.owner_camera(settings={"sleep": {"kind": "switch", "value": False, "writable": True}})
+        entity_id = self.entity_id(cam, "switch", "sleep")
+        # Switched in daily use, so not a configuration entity.
+        self.assertIsNone(er.async_get(self.hass).async_get(entity_id).entity_category)
+        await self.call("switch", "turn_on", {"entity_id": entity_id})
+        self.assertEqual(self.bridge.setting_writes, [(HOST, "sleep", {"value": True})])
+        self.assertEqual(self.hass.states.get(entity_id).state, "on")
+
+    async def test_reboot_button_owner_only(self):
+        cam = await self.owner_camera(commands=["format_sd", "reboot"])
+        await self.call("button", "press", {"entity_id": self.entity_id(cam, "button", "reboot")})
+        self.assertEqual(self.bridge.command_runs, [(HOST, "reboot", None)])
+        # Formatting erases the card: enabled by the user only.
+        entry = er.async_get(self.hass).async_get(self.entity_id(cam, "button", "format_sd"))
+        self.assertIsNotNone(entry.disabled_by)
+        for key in ("reboot", "format_sd"):
+            self.assertTrue(all((await _translated(self.hass, "entity", f"button.{key}.name")).values()))
+        # No longer offered: the button stays, unavailable.
+        self.bridge.cameras[HOST]["cloud"]["commands"] = []
+        await self.refresh()
+        self.assertEqual(self.state(cam, "button", "reboot").state, "unavailable")
+
+    async def test_reboot_button_absent_for_shared_account(self):
+        cam = await self.owner_camera(access="shared", commands=[])
+        self.assertIsNone(er.async_get(self.hass).async_get_entity_id(
+            "button", DOMAIN, f"{cam.id}_reboot"))
+
+    async def test_firmware_install_and_progress(self):
+        cam = await self.owner_camera(commands=["install_firmware", "reboot"])
+        state = self.state(cam, "update", "firmware")
+        self.assertEqual(state.state, "on")
+        self.assertTrue(state.attributes["supported_features"] & UpdateEntityFeature.INSTALL)
+        self.assertFalse(state.attributes["in_progress"])
+        await self.call("update", "install", {"entity_id": state.entity_id})
+        self.assertEqual(self.bridge.command_runs, [(HOST, "install_firmware", None)])
+        self.bridge.cameras[HOST]["cloud"]["firmware"]["upgrade_state"] = 3
+        await self.refresh()
+        self.assertTrue(self.state(cam, "update", "firmware").attributes["in_progress"])
+        # Not offered (no newer version for the app): no install.
+        self.bridge.cameras[HOST]["cloud"].update(commands=["reboot"])
+        self.bridge.cameras[HOST]["cloud"]["firmware"]["upgrade_state"] = 0
+        await self.refresh()
+        state = self.state(cam, "update", "firmware")
+        self.assertFalse(state.attributes["supported_features"] & UpdateEntityFeature.INSTALL)
+
+    async def test_scan_wifi_response(self):
+        cam = await self.owner_camera(commands=["change_wifi", "scan_wifi"])
+        self.bridge.wifi_networks = [{"ssid": "home", "signal_dbm": -48, "secured": True}]
+        camera_id = self.entity_id(cam, "camera")
+        response = await self.call(DOMAIN, "scan_wifi", {"entity_id": camera_id}, return_response=True)
+        self.assertEqual(response, {camera_id: {"networks": self.bridge.wifi_networks}})
+        self.assertEqual(self.bridge.command_runs, [(HOST, "scan_wifi", None)])
+
+    async def test_change_wifi_warning_and_call(self):
+        cam = await self.owner_camera(commands=["change_wifi", "scan_wifi"])
+        camera_id = self.entity_id(cam, "camera")
+        await self.call(DOMAIN, "change_wifi", {"entity_id": camera_id, "ssid": "garden",
+                                                "password": "wifi-secret-123"})
+        self.assertEqual(self.bridge.command_runs,
+                         [(HOST, "change_wifi", {"ssid": "garden", "password": "wifi-secret-123"})])
+        # The description warns that a wrong network takes the camera off line.
+        descriptions = await _translated(self.hass, "services", "change_wifi.description")
+        self.assertTrue(all(descriptions.values()))
+        self.assertNotEqual(descriptions["fr"], descriptions["en"])
+        # A command the camera does not offer is refused before reaching it.
+        self.bridge.cameras[HOST]["cloud"]["commands"] = []
+        await self.refresh()
+        with self.assertRaises(ServiceValidationError) as raised:
+            await self.call(DOMAIN, "change_wifi", {"entity_id": camera_id, "ssid": "garden", "password": ""})
+        self.assertEqual(raised.exception.translation_key, "command_not_offered")
+        self.assertEqual(len(self.bridge.command_runs), 1)
 
 
 class CloudSettingTests(HassTestCase):

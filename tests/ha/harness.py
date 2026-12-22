@@ -86,6 +86,9 @@ class FakeBridge:
         self.cloud_refusal: tuple[int, str] | None = None
         # Address, key and body of each camera setting written.
         self.setting_writes: list[tuple[str, str, dict]] = []
+        # Address, command and body of each camera command sent; scan_wifi's networks.
+        self.command_runs: list[tuple[str, str, dict | None]] = []
+        self.wifi_networks: list[dict] = []
         self.restart()
         self.port = _free_port(host)
         self._runner: web.AppRunner | None = None
@@ -121,6 +124,7 @@ class FakeBridge:
         app.router.add_put("/api/v1/cloud/account", self._put_account)
         app.router.add_delete("/api/v1/cloud/account", self._delete_account)
         app.router.add_put(base + "/{host}/cloud/settings/{key}", self._put_setting)
+        app.router.add_post(base + "/{host}/cloud/commands/{command}", self._run_command)
         self._runner = web.AppRunner(app)
         await self._runner.setup()
         await web.TCPSite(self._runner, self.host, self.port).start()
@@ -246,6 +250,19 @@ class FakeBridge:
             return web.json_response({"error": "owner_only"}, status=403)
         setting["value"] = body["value"]
         return web.json_response(camera)
+
+    async def _run_command(self, request):
+        if (forced := self._forced(request)) is not None:
+            return forced
+        host, command = request.match_info["host"], request.match_info["command"]
+        body = await request.json() if request.can_read_body else None
+        self.command_runs.append((host, command, body))
+        # Like the bridge: 404 for a command the camera's cloud does not offer now.
+        camera = self.cameras.get(host) or {}
+        if command not in (camera.get("cloud") or {}).get("commands", []):
+            return web.json_response({"error": "setting not offered"}, status=404)
+        result = {"networks": self.wifi_networks} if command == "scan_wifi" else None
+        return web.json_response({"result": result})
 
     def add(self, host: str, stream_name: str, **fields) -> None:
         """A camera added in the bridge's web page."""
