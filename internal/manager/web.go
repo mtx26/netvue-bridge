@@ -2,6 +2,8 @@ package manager
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
@@ -84,7 +86,7 @@ func newWebAuth(file, apiToken string) (*webAuth, error) {
 
 // Handler serves the interface's page and its /ui routes, and lets the API
 // through with the bearer token or a web session; without a token, the API
-// (on the loopback only) is open, but for the live view. Browsers' requests
+// (on the loopback only) is open, but for the live view and the stills. Browsers' requests
 // that change something must come from the interface's own page (CSRF).
 func (auth *webAuth) Handler(api http.Handler) http.Handler {
 	mux := http.NewServeMux()
@@ -142,11 +144,13 @@ func (auth *webAuth) guardAPI(api http.Handler) http.Handler {
 			api.ServeHTTP(w, r)
 			return
 		}
-		// Home Assistant never asks for the live view: without a token it
-		// still needs a session, so that a page of another site cannot start
-		// FFmpeg. Another page of the same site (another port of this host)
-		// gets the SameSite cookie: it can start one, never read the video.
-		open := auth.apiToken == "" && !strings.HasSuffix(r.URL.Path, "/live.mp4")
+		// Home Assistant never asks for the live view or a still: without a
+		// token they still need a session, so that a page of another site
+		// cannot start FFmpeg. Another page of the same site (another port of
+		// this host) gets the SameSite cookie: it can start one, never read
+		// the video.
+		open := auth.apiToken == "" && !strings.HasSuffix(r.URL.Path, "/live.mp4") &&
+			!strings.HasSuffix(r.URL.Path, "/still.jpg")
 		if open || auth.apiToken != "" && subtle.ConstantTimeCompare(
 			[]byte(r.Header.Get("Authorization")), []byte("Bearer "+auth.apiToken)) == 1 {
 			api.ServeHTTP(w, r)
@@ -463,4 +467,51 @@ func (manager *Manager) handleLive(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+// handleStill answers one JPEG image of a camera, for the web page's tiles:
+// from its sub-stream when it runs, lighter to decode.
+func (manager *Manager) handleStill(w http.ResponseWriter, r *http.Request) {
+	camera, found := manager.Camera(r.PathValue("host"))
+	if !found {
+		writeAPIError(w, http.StatusNotFound, ErrCameraNotFound.Error())
+		return
+	}
+	source := camera.RTSPURL
+	if camera.SubStream != nil && camera.SubStream.State == "connected" {
+		source += subStreamSuffix
+	}
+	// Covers the wait for a keyframe, as a stream starts with none.
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	// One still at a time: the page asks for all its tiles at once.
+	select {
+	case manager.stills <- struct{}{}:
+		defer func() { <-manager.stills }()
+	case <-ctx.Done():
+		writeAPIError(w, http.StatusServiceUnavailable, "too many stills")
+		return
+	}
+	ffmpeg, err := manager.ffmpeg()
+	if err != nil {
+		writeAPIError(w, http.StatusServiceUnavailable, "FFmpeg unavailable")
+		return
+	}
+	// Keyframes only are decoded, by one thread: the first one is the still.
+	// Arrival times: see handleLive.
+	cmd := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-loglevel", "error",
+		"-use_wallclock_as_timestamps", "1", "-rtsp_transport", "tcp", "-timeout", "10000000",
+		"-skip_frame", "nokey", "-threads", "1", "-i", source, "-an", "-frames:v", "1",
+		"-vf", "scale='min(960,iw)':-2", "-q:v", "4", "-f", "mjpeg", "pipe:1")
+	var image bytes.Buffer
+	var stderr stderrTail
+	cmd.Stdout, cmd.Stderr = &image, &stderr
+	if err := cmd.Run(); err != nil || image.Len() == 0 {
+		writeAPIError(w, http.StatusBadGateway, stderr.annotate(errors.New("still unavailable")).Error())
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(image.Bytes())
 }

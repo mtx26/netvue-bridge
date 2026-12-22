@@ -98,6 +98,9 @@ let cameras = [];
 let editing = null; // the camera being edited
 let menuCamera = null; // the camera whose menu is open
 let live = null; // one live view at a time: each one is an FFmpeg process in the bridge
+// Each camera's last still, kept across the renders: { asked, img, at }.
+const stills = new Map();
+let stillLoading = false;
 
 function setLanguage(choice) {
   lang = choice;
@@ -145,6 +148,7 @@ async function call(method, path, body) {
 async function show() {
   clearInterval(timer);
   closeLive();
+  stills.clear();
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   const session = await call("GET", "/ui/session");
   for (const id of ["setup", "login", "app", "open-account"]) $(id).hidden = true;
@@ -300,6 +304,12 @@ function card(camera) {
     const play = element("span", undefined, "play");
     play.innerHTML = playIcon;
     tile.append(element("span", camera.quality === "sd" ? "SD" : "HD", "q"), play);
+    const still = stills.get(camera.host);
+    // The time tells a still from the live view.
+    if (still && still.img) {
+      tile.prepend(still.img);
+      tile.append(element("span", still.at.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }), "at"));
+    }
   }
   const info = element("div", undefined, "info");
   const more = button("⋯", "more", event => { event.stopPropagation(); toggleMenu(camera, box, more); });
@@ -448,7 +458,35 @@ async function refresh() {
     rtspPort = status.rtsp_port;
     cameras = status.cameras;
     render();
+    takeStills();
   } catch (e) { /* shown at the next answer */ }
+}
+
+// A still of each online camera once a minute, while the page is seen. One
+// at a time: each one is a short FFmpeg process in the bridge, which takes
+// them one by one.
+function takeStills() {
+  for (const host of stills.keys()) if (!cameras.some(camera => camera.host === host)) stills.delete(host);
+  if (stillLoading || document.hidden || $("app").hidden) return;
+  const camera = cameras.find(camera => level(camera)[0] === "ok"
+    && Date.now() - ((stills.get(camera.host) || {}).asked || 0) >= 60000);
+  if (!camera) return;
+  const still = stills.get(camera.host) || {};
+  still.asked = Date.now();
+  stills.set(camera.host, still);
+  stillLoading = true;
+  const img = element("img", undefined, "still");
+  img.alt = "";
+  img.onload = img.onerror = event => {
+    stillLoading = false;
+    // A failed still keeps the previous one, with its time.
+    if (event.type === "load" && stills.get(camera.host) === still) {
+      [still.img, still.at] = [img, new Date()];
+      render();
+    }
+    takeStills();
+  };
+  img.src = "/api/v1/cameras/" + camera.host + "/still.jpg?t=" + still.asked;
 }
 
 // An eye button after each password field shows what was typed.

@@ -247,7 +247,81 @@ func TestWebLiveViewStreamsTheRTSPStreamAsMP4UntilTheBrowserLeaves(t *testing.T)
 	}
 }
 
-func TestWebAccountWithoutATokenGuardsTheLiveViewOnly(t *testing.T) {
+func TestWebStillIsOneJPEGFrameOfTheLightestRunningStream(t *testing.T) {
+	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
+		<-ctx.Done()
+		return nil
+	})
+	if _, _, err := manager.AddCamera("192.168.10.3", "garden", ""); err != nil {
+		t.Fatal(err)
+	}
+	still := func(host string) *httptest.ResponseRecorder {
+		result := httptest.NewRecorder()
+		manager.Handler().ServeHTTP(result, httptest.NewRequest("GET", "/api/v1/cameras/"+host+"/still.jpg", nil))
+		return result
+	}
+	arguments := fakeFFmpeg(t, manager, "printf jpeg")
+	result := still("192.168.10.3")
+	used, _ := os.ReadFile(arguments)
+	if result.Code != http.StatusOK || result.Body.String() != "jpeg" ||
+		result.Header().Get("Content-Type") != "image/jpeg" || result.Header().Get("Cache-Control") != "no-store" ||
+		!strings.Contains(string(used), "-i rtsp://127.0.0.1:8554/garden ") || !strings.Contains(string(used), "-frames:v 1") {
+		t.Fatalf("still: %d %q %v, FFmpeg arguments: %s", result.Code, result.Body, result.Header(), used)
+	}
+	// The sub-stream, lighter to decode, once it sends frames.
+	manager.mu.Lock()
+	manager.cameras["192.168.10.3"].subStream = &subStreamHealth{}
+	manager.mu.Unlock()
+	if result = still("192.168.10.3"); result.Code != http.StatusOK {
+		t.Fatalf("still while the sub-stream connects: %d %s", result.Code, result.Body)
+	}
+	if used, _ = os.ReadFile(arguments); !strings.Contains(string(used), "-i rtsp://127.0.0.1:8554/garden ") {
+		t.Fatalf("FFmpeg arguments while the sub-stream connects: %s", used)
+	}
+	manager.mu.Lock()
+	manager.cameras["192.168.10.3"].subStream = &subStreamHealth{lastFrame: time.Now()}
+	manager.mu.Unlock()
+	if camera, _ := manager.Camera("192.168.10.3"); camera.SubStream == nil || camera.SubStream.State != "connected" {
+		t.Fatalf("sub-stream: %+v", camera.SubStream)
+	}
+	if result = still("192.168.10.3"); result.Code != http.StatusOK {
+		t.Fatalf("still of the sub-stream: %d %s", result.Code, result.Body)
+	}
+	if used, _ = os.ReadFile(arguments); !strings.Contains(string(used), "-i rtsp://127.0.0.1:8554/garden_sd ") {
+		t.Fatalf("FFmpeg arguments: %s", used)
+	}
+
+	// No frame: an error, not an empty image.
+	for script, want := range map[string]string{
+		"echo 'method DESCRIBE failed: 404 Not Found' >&2; exit 1": "404 Not Found",
+		"exit 0": "still unavailable",
+	} {
+		fakeFFmpeg(t, manager, script)
+		if result = still("192.168.10.3"); result.Code != http.StatusBadGateway || !strings.Contains(result.Body.String(), want) {
+			t.Fatalf("%s: %d %s", script, result.Code, result.Body)
+		}
+	}
+	if result = still("192.168.10.4"); result.Code != http.StatusNotFound {
+		t.Fatalf("unknown camera: %d", result.Code)
+	}
+
+	// One still at a time: the others wait for their turn.
+	fakeFFmpeg(t, manager, "printf jpeg")
+	manager.stills <- struct{}{}
+	done := make(chan *httptest.ResponseRecorder)
+	go func() { done <- still("192.168.10.3") }()
+	select {
+	case result = <-done:
+		t.Fatalf("still taken during another one: %d", result.Code)
+	case <-time.After(200 * time.Millisecond):
+	}
+	<-manager.stills
+	if result = <-done; result.Code != http.StatusOK {
+		t.Fatalf("still after its turn: %d %s", result.Code, result.Body)
+	}
+}
+
+func TestWebAccountWithoutATokenGuardsTheVideoOnly(t *testing.T) {
 	auth, err := newWebAuth(filepath.Join(t.TempDir(), "admin.json"), "")
 	if err != nil {
 		t.Fatal(err)
@@ -261,8 +335,10 @@ func TestWebAccountWithoutATokenGuardsTheLiveViewOnly(t *testing.T) {
 	// ...but not to other sites' pages, nor is the live view.
 	client.want("DELETE", "/api/v1/cameras/192.168.10.3", "", true, http.StatusForbidden)
 	client.want("GET", "/api/v1/cameras/192.168.10.3/live.mp4", "", false, http.StatusUnauthorized)
+	client.want("GET", "/api/v1/cameras/192.168.10.3/still.jpg", "", false, http.StatusUnauthorized)
 	client.want("POST", "/ui/login", `{"password":"long enough"}`, false, http.StatusNoContent)
 	client.want("GET", "/api/v1/cameras/192.168.10.3/live.mp4", "", false, http.StatusOK)
+	client.want("GET", "/api/v1/cameras/192.168.10.3/still.jpg", "", false, http.StatusOK)
 	// Only the loopback's names: another one may be DNS rebinding.
 	for host, want := range map[string]int{
 		"127.0.0.1:8765": http.StatusOK, "localhost:8765": http.StatusOK, "[::1]:8765": http.StatusOK,
