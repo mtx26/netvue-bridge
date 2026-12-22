@@ -29,14 +29,19 @@ DISCOVERY_TIMEOUT = 30
 # The bridge talks to the Netvue cloud before it answers: it logs in, or writes
 # a setting and reads it back.
 CLOUD_TIMEOUT = 30
+# The bridge's setup search waits 120 s for a new camera; its binding retries.
+SETUP_SEARCH_TIMEOUT = 130
+SETUP_BIND_TIMEOUT = 60
 
 
 class BridgeError(Exception):
     """The bridge is unreachable, refused the request or answered unexpectedly."""
 
-    def __init__(self, message: str, status: int | None = None) -> None:
+    def __init__(self, message: str, status: int | None = None, reason: str | None = None) -> None:
         super().__init__(message)
         self.status = status
+        # The bridge's {"error": ...}, which tells refusals of one status apart.
+        self.reason = reason
 
 
 @dataclass(frozen=True)
@@ -136,9 +141,10 @@ def validate_bridge_url(value: str) -> str:
 
 async def async_request(
     hass: HomeAssistant, method: str, path: str, *, address: BridgeAddress | None = None,
-    ok: tuple[int, ...] = (200,), timeout: float = REQUEST_TIMEOUT, **kwargs,
+    ok: tuple[int, ...] = (200,), timeout: float = REQUEST_TIMEOUT, raw: bool = False, **kwargs,
 ) -> tuple[int, Any]:
-    """Return the status and JSON body (None without one) of an accepted response."""
+    """Return the status and JSON body (None without one) of an accepted response,
+    or its bytes when raw."""
     address = address or bridge_address(hass)
     if address.token:
         kwargs["headers"] = {**kwargs.get("headers", {}),
@@ -152,7 +158,10 @@ async def async_request(
                 if response.status == 401:
                     raise BridgeError("The bridge refused the API token", 401)
                 if response.status not in ok:
-                    raise BridgeError(await _refusal(response), response.status)
+                    message, reason = await _refusal(response)
+                    raise BridgeError(message, response.status, reason)
+                if raw:
+                    return response.status, await response.read()
                 if response.content_type != "application/json":
                     return response.status, None
                 try:
@@ -163,15 +172,18 @@ async def async_request(
         raise BridgeError("Cannot reach the Netvue bridge") from exc
 
 
-async def _refusal(response: ClientResponse) -> str:
-    """The status of a refused request, and the bridge's reason ({"error": ...})."""
+async def _refusal(response: ClientResponse) -> tuple[str, str | None]:
+    """The message of a refused request, with the bridge's reason ({"error": ...}),
+    and that reason."""
     message = f"Bridge returned HTTP {response.status}"
     try:
         body = await response.json() if response.content_type == "application/json" else None
     except (ValueError, ClientError):
         body = None
     reason = body.get("error") if isinstance(body, dict) else None
-    return f"{message}: {reason}" if isinstance(reason, str) and reason else message
+    if not isinstance(reason, str) or not reason:
+        return message, None
+    return f"{message}: {reason}", reason
 
 
 def _text(value) -> str | None:
@@ -289,6 +301,7 @@ class BridgeStatus(NamedTuple):
     # State of the bridge's Netvue account (not_configured, connected,
     # authentication_failed, unreachable); None from a bridge older than it.
     cloud: str | None = None
+    cloud_email: str | None = None
 
 
 async def async_get_status(
@@ -310,7 +323,8 @@ async def async_get_status(
         revision if type(revision) is int else None,
         instance if isinstance(instance, str) and instance else None,
         port,
-        _text(data["cloud"].get("state")) if isinstance(data.get("cloud"), dict) else None,
+        *((_text(data["cloud"].get("state")), _text(data["cloud"].get("email")))
+          if isinstance(data.get("cloud"), dict) else (None, None)),
     )
 
 
@@ -385,6 +399,43 @@ async def async_delete_camera(
     """Stop and forget the camera's session; an absent camera is not an error."""
     await async_request(hass, "DELETE", f"cameras/{quote(host, safe='.')}",
                         address=address, ok=(200, 404))
+
+
+async def async_wifi_qr(hass: HomeAssistant, ssid: str, password: str, language: str) -> bytes:
+    """The PNG of the Wi-Fi QR code a camera in setup mode reads; the password only
+    passes through the bridge."""
+    _, image = await async_request(hass, "POST", "wifi-qr", raw=True,
+                                   json={"ssid": ssid, "password": password, "language": language})
+    return image
+
+
+async def async_setup_search(hass: HomeAssistant) -> list[dict[str, str]]:
+    """The cameras on the LAN that the bridge's Netvue account lacks, {host, serial,
+    wifi_ssid}: the bridge searches until one answers, 120 s at most."""
+    _, data = await async_request(hass, "POST", "setup/search", timeout=SETUP_SEARCH_TIMEOUT)
+    cameras = data.get("cameras") if isinstance(data, dict) else None
+    if not isinstance(cameras, list):
+        raise BridgeError("Bridge returned invalid search results")
+    found = []
+    for camera in cameras:
+        try:
+            host = validate_host(camera["host"])
+        except (TypeError, KeyError, ValueError) as exc:
+            raise BridgeError("Bridge returned invalid search results") from exc
+        if isinstance(serial := camera.get("serial"), str) and serial:
+            found.append({"host": host, "serial": serial, "wifi_ssid": _text(camera.get("wifi_ssid")) or ""})
+    return found
+
+
+async def async_setup_bind(hass: HomeAssistant, host: str, name: str, time_zone: str) -> str:
+    """Give a camera of the last search to the bridge's Netvue account, in the time
+    zone given; its serial number."""
+    _, data = await async_request(hass, "POST", "setup/bind", timeout=SETUP_BIND_TIMEOUT,
+                                  json={"host": host, "name": name, "time_zone": time_zone})
+    serial = data.get("serial") if isinstance(data, dict) else None
+    if not isinstance(serial, str) or not serial:
+        raise BridgeError("Bridge returned an invalid binding")
+    return serial
 
 
 async def async_discover_cameras(hass: HomeAssistant) -> dict[str, str | None]:

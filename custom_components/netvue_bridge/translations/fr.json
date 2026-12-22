@@ -126,6 +126,14 @@
       "step": {
         "user": {
           "title": "Ajouter une caméra Netvue",
+          "description": "Comment l'ajouter ?",
+          "menu_options": {
+            "installed": "Caméra déjà installée",
+            "new": "Nouvelle caméra ou caméra réinitialisée"
+          }
+        },
+        "installed": {
+          "title": "Ajouter une caméra Netvue",
           "description": "Le pont a cherché sur le réseau local : choisissez une caméra ou tapez son adresse IPv4. Sa session démarre aussitôt.",
           "data": {
             "name": "Nom",
@@ -139,6 +147,43 @@
             "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ 0,3 Mbit/s au lieu de 2,3, pour une caméra dont le Wi-Fi décroche en HD.",
             "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à l'instance Frigate choisie dans les réglages du pont. Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
           }
+        },
+        "new": {
+          "title": "Nouvelle caméra",
+          "description": "Elle sera rattachée au compte Netvue du pont ({email}). Le mot de passe Wi-Fi n'est pas enregistré.",
+          "data": {
+            "name": "Nom",
+            "link": "Connexion",
+            "wifi_ssid": "Réseau Wi-Fi",
+            "wifi_password": "Mot de passe Wi-Fi",
+            "quality": "Qualité vidéo",
+            "frigate": "Ajouter à Frigate"
+          },
+          "data_description": {
+            "link": "Wi-Fi : on montre à la caméra un code qui lui donne le réseau. Câble Ethernet : branchez-la d'abord sur le réseau du pont.",
+            "wifi_ssid": "Pour le Wi-Fi seulement. Proposé : le réseau de vos caméras, puis celui de vos téléphones dans l'app Home Assistant.",
+            "wifi_password": "Pour le Wi-Fi seulement ; vide pour un réseau ouvert. Mis seulement dans le code que lit la caméra."
+          }
+        },
+        "code": {
+          "title": "Montrer le code à la caméra",
+          "description": "1. Appuyez sur le bouton Wi-Fi de la caméra : son voyant clignote en vert.\n2. Montrez-lui ce code, face à l'objectif.\n3. Quand elle dit « ding-dong », cliquez sur Suivant.\n\n{qr}"
+        },
+        "search": {
+          "title": "Nouvelle caméra"
+        },
+        "pick": {
+          "title": "Plusieurs caméras trouvées",
+          "description": "Plusieurs caméras du réseau ne sont pas encore dans le compte Netvue du pont. Laquelle mettre en service ?",
+          "data": {
+            "host": "Caméra"
+          },
+          "data_description": {
+            "host": "Son adresse et la fin de son numéro de série, comme sur son étiquette."
+          }
+        },
+        "bind": {
+          "title": "Nouvelle caméra"
         },
         "reconfigure": {
           "title": "Modifier la caméra",
@@ -175,6 +220,10 @@
           }
         }
       },
+      "progress": {
+        "search": "Le pont cherche la caméra sur le réseau, puis la rattache à son compte Netvue. Cela prend jusqu'à 2 minutes.",
+        "bind": "Le pont rattache la caméra à son compte Netvue."
+      },
       "error": {
         "invalid_host": "Saisissez une adresse IPv4.",
         "invalid_name": "Saisissez un nom.",
@@ -182,14 +231,22 @@
         "discovery_failed": "Le pont n'a pas pu chercher sur le réseau : tapez l'adresse de la caméra.",
         "no_cameras": "Aucune nouvelle caméra trouvée sur le réseau : tapez son adresse.",
         "cannot_connect": "Le pont Netvue a répondu par une erreur : {error}.",
-        "wifi_password_short": "Le mot de passe d'un réseau protégé a au moins 6 caractères."
+        "wifi_password_short": "Le mot de passe d'un réseau protégé a au moins 6 caractères.",
+        "none_found": "Aucune nouvelle caméra n'a répondu en 2 minutes. Vérifiez qu'elle a dit « ding-dong » et qu'elle est sur le réseau du pont, puis réessayez.",
+        "none_found_wired": "Aucune nouvelle caméra n'a répondu en 2 minutes. Vérifiez qu'elle est branchée sur le réseau du pont, puis réessayez.",
+        "wifi_ssid_invalid": "Entrez le nom du réseau (32 octets au plus).",
+        "wifi_password_long": "Le mot de passe a 63 caractères au plus."
       },
       "abort": {
         "already_configured": "Cette caméra est déjà configurée.",
         "reconfigure_successful": "La reconfiguration a réussi",
         "wifi_sent": "Envoyé : la caméra rejoint {ssid}. Si elle ne revient pas en ligne, configurez-la à nouveau dans l'application Netvue.",
         "wifi_none": "La caméra ne capte aucun réseau Wi-Fi.",
-        "wifi_scan_failed": "Impossible de lire les réseaux Wi-Fi de la caméra : {error}"
+        "wifi_scan_failed": "Impossible de lire les réseaux Wi-Fi de la caméra : {error}",
+        "cloud_account_needed": "Donnez d'abord un compte Netvue au pont : ⋮ puis Reconfigurer sur le pont, section « Compte Netvue ».",
+        "owned_elsewhere": "Cette caméra est sur un autre compte Netvue : son propriétaire doit d'abord la retirer dans l'app Netvue.",
+        "setup_failed": "La caméra n'a pas pu être mise en service : {error}",
+        "bound_already_configured": "La caméra est maintenant sur le compte Netvue du pont. Elle était déjà dans Home Assistant."
       }
     }
   },
@@ -544,6 +601,12 @@
         "days": "Jours",
         "start": "Début",
         "end": "Fin"
+      }
+    },
+    "link": {
+      "options": {
+        "wifi": "Wi-Fi",
+        "wired": "Câble Ethernet"
       }
     }
   },

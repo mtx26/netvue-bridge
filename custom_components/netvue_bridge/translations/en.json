@@ -126,6 +126,14 @@
       "step": {
         "user": {
           "title": "Add a Netvue camera",
+          "description": "How to add it?",
+          "menu_options": {
+            "installed": "Camera already installed",
+            "new": "New or reset camera"
+          }
+        },
+        "installed": {
+          "title": "Add a Netvue camera",
           "description": "The bridge searched the local network: pick a camera or type its IPv4 address. Its session starts right away.",
           "data": {
             "name": "Name",
@@ -139,6 +147,43 @@
             "quality": "HD: 1080p. SD only: 360p for every stream (live, recording, detection), about 0.3 Mbit/s instead of 2.3, for a camera whose Wi-Fi drops in HD.",
             "frigate": "Frigate detects and records this camera: Netvue Bridge adds it once to the Frigate instance chosen in the bridge settings. Unchecked, nothing is added; nothing is ever removed from Frigate."
           }
+        },
+        "new": {
+          "title": "New camera",
+          "description": "It will be added to the bridge's Netvue account ({email}). The Wi-Fi password is not saved.",
+          "data": {
+            "name": "Name",
+            "link": "Connection",
+            "wifi_ssid": "Wi-Fi network",
+            "wifi_password": "Wi-Fi password",
+            "quality": "Video quality",
+            "frigate": "Add to Frigate"
+          },
+          "data_description": {
+            "link": "Wi-Fi: the camera is shown a code that gives it the network. Ethernet cable: plug it into the bridge's network first.",
+            "wifi_ssid": "For Wi-Fi only. Suggested: your cameras' network, then your phones' in the Home Assistant app.",
+            "wifi_password": "For Wi-Fi only; empty for an open network. Only put in the code the camera reads."
+          }
+        },
+        "code": {
+          "title": "Show the code to the camera",
+          "description": "1. Press the camera's Wi-Fi button: its light flashes green.\n2. Show it this code, facing the lens.\n3. When it says “ding-dong”, select Next.\n\n{qr}"
+        },
+        "search": {
+          "title": "New camera"
+        },
+        "pick": {
+          "title": "Several cameras found",
+          "description": "Several cameras on the network are not on the bridge's Netvue account yet. Which one to set up?",
+          "data": {
+            "host": "Camera"
+          },
+          "data_description": {
+            "host": "Its address, and the end of its serial number, as on its label."
+          }
+        },
+        "bind": {
+          "title": "New camera"
         },
         "reconfigure": {
           "title": "Change the camera",
@@ -175,6 +220,10 @@
           }
         }
       },
+      "progress": {
+        "search": "The bridge looks for the camera on the network, then adds it to its Netvue account. This takes up to 2 minutes.",
+        "bind": "The bridge adds the camera to its Netvue account."
+      },
       "error": {
         "invalid_host": "Enter an IPv4 address.",
         "invalid_name": "Enter a name.",
@@ -182,14 +231,22 @@
         "discovery_failed": "The bridge could not search the network: type the camera address.",
         "no_cameras": "No new camera found on the network: type its address.",
         "cannot_connect": "The Netvue bridge answered with an error: {error}.",
-        "wifi_password_short": "A secured network's password has at least 6 characters."
+        "wifi_password_short": "A secured network's password has at least 6 characters.",
+        "none_found": "No new camera answered in 2 minutes. Check that it said “ding-dong” and that it is on the bridge's network, then try again.",
+        "none_found_wired": "No new camera answered in 2 minutes. Check that it is plugged into the bridge's network, then try again.",
+        "wifi_ssid_invalid": "Enter the network name (32 bytes at most).",
+        "wifi_password_long": "The password has 63 characters at most."
       },
       "abort": {
         "already_configured": "This camera is already configured.",
         "reconfigure_successful": "Reconfiguration was successful",
         "wifi_sent": "Sent: the camera joins {ssid}. If it does not come back online, set it up again in the Netvue app.",
         "wifi_none": "The camera picks up no Wi-Fi network.",
-        "wifi_scan_failed": "The camera's Wi-Fi networks could not be read: {error}"
+        "wifi_scan_failed": "The camera's Wi-Fi networks could not be read: {error}",
+        "cloud_account_needed": "Give the bridge a Netvue account first: ⋮ then Reconfigure on the bridge, section “Netvue account”.",
+        "owned_elsewhere": "This camera is on another Netvue account: its owner must remove it in the Netvue app first.",
+        "setup_failed": "The camera could not be set up: {error}",
+        "bound_already_configured": "The camera is now on the bridge's Netvue account. It was already in Home Assistant."
       }
     }
   },
@@ -544,6 +601,12 @@
         "days": "Days",
         "start": "Start",
         "end": "End"
+      }
+    },
+    "link": {
+      "options": {
+        "wifi": "Wi-Fi",
+        "wired": "Ethernet cable"
       }
     }
   },
