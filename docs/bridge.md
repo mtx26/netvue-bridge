@@ -234,9 +234,10 @@ while it is not doing well, in the page's language (the technical text of the
 API is in its tooltip). The camera's address is in its edit dialog.
 The **⋯** menu holds the less frequent actions; the account button in the
 header holds the Netvue account, the page's password and logging out. A
-dialog closes with its cross at the top right or Escape, and the live view,
-the RTSP URLs and the settings also with a click beside them. The interface
-lets you:
+dialog closes with its cross at the top right (a confirmation with Cancel) or
+Escape; where the browser supports `closedby`, the live view, the RTSP URLs
+and the settings also close with a click beside them. The interface lets
+you:
 
 - add a camera: the dialog searches the network by itself and lists the
   cameras found, those already added greyed out; an address can also be

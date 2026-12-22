@@ -13,10 +13,10 @@
   <span class="langs"><button type="button" data-lang="fr" lang="fr">FR</button><button type="button" data-lang="en" lang="en">EN</button></span>
   <button type="button" id="open-user" class="user" popovertarget="user-menu" data-label="account" hidden><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></button>
   <!-- A native popover: Escape and a click elsewhere close it. -->
-  <div class="menu user-menu" id="user-menu" role="menu" popover>
-    <button type="button" role="menuitem" id="open-cloud" popovertarget="user-menu" popovertargetaction="hide" data-t="cloudAccount"></button>
-    <button type="button" role="menuitem" id="open-account" popovertarget="user-menu" popovertargetaction="hide" data-t="changePassword"></button>
-    <button type="button" role="menuitem" id="logout" popovertarget="user-menu" popovertargetaction="hide" data-t="logout"></button>
+  <div class="menu user-menu" id="user-menu" popover>
+    <button type="button" id="open-cloud" data-t="cloudAccount"></button>
+    <button type="button" id="open-account" data-t="changePassword"></button>
+    <button type="button" id="logout" popovertarget="user-menu" popovertargetaction="hide" data-t="logout"></button>
   </div>
 </header>
 
@@ -85,7 +85,7 @@
 
 <dialog id="camera-dialog" aria-labelledby="camera-title">
   <form id="camera">
-    <header class="dialog-head"><div><h2 id="camera-title"></h2><p class="subtitle" id="camera-sub"></p></div><button type="button" class="close" data-close data-label="close"></button></header>
+    <div class="dialog-head"><div><h2 id="camera-title"></h2><p class="subtitle" id="camera-sub"></p></div><button type="button" class="close" data-close data-label="close"></button></div>
     <div id="found-box">
       <p class="lead" id="found-status"></p>
       <div class="found" id="found"></div>
@@ -125,7 +125,7 @@
 </dialog>
 
 <dialog id="urls-dialog" aria-labelledby="urls-title" closedby="any">
-  <header class="dialog-head"><div><h2 id="urls-title" data-t="urls"></h2><p class="subtitle" id="urls-sub"></p></div><button type="button" class="close" data-close data-label="close"></button></header>
+  <div class="dialog-head"><div><h2 id="urls-title" data-t="urls"></h2><p class="subtitle" id="urls-sub"></p></div><button type="button" class="close" data-close data-label="close"></button></div>
   <p class="hint" data-t="urlsHelp"></p>
   <div id="urls"></div>
   <p class="hint" id="urls-private" data-t="rtspHelp"></p>
@@ -133,7 +133,7 @@
 
 <!-- Drawn from the camera's cloud settings, by kind; each change is sent alone. -->
 <dialog id="settings-dialog" aria-labelledby="settings-title" class="wide-dialog" closedby="any">
-  <header class="dialog-head"><div><h2 id="settings-title" data-t="settings"></h2><p class="subtitle" id="settings-sub"></p></div><button type="button" class="close" data-close data-label="close"></button></header>
+  <div class="dialog-head"><div><h2 id="settings-title" data-t="settings"></h2><p class="subtitle" id="settings-sub"></p></div><button type="button" class="close" data-close data-label="close"></button></div>
   <p class="hint" data-t="settingsHelp"></p>
   <div id="settings" class="settings"></div>
   <p class="visually-hidden" id="settings-status" role="status"></p>
@@ -142,7 +142,7 @@
 
 <dialog id="wifi-dialog" aria-labelledby="wifi-title">
   <form id="wifi">
-    <header class="dialog-head"><div><h2 id="wifi-title"></h2><p class="subtitle" id="wifi-sub"></p></div><button type="button" class="close" data-close data-label="close"></button></header>
+    <div class="dialog-head"><div><h2 id="wifi-title"></h2><p class="subtitle" id="wifi-sub"></p></div><button type="button" class="close" data-close data-label="close"></button></div>
     <p class="hint" data-t="wifiHelp"></p>
     <div id="wifi-networks" class="networks"></div>
     <p class="visually-hidden" id="wifi-status" role="status"></p>
@@ -162,7 +162,7 @@
 
 <dialog id="account-dialog" aria-labelledby="account-title">
   <form id="password">
-    <header class="dialog-head"><div><h2 id="account-title" data-t="pagePassword"></h2></div><button type="button" class="close" data-close data-label="close"></button></header>
+    <div class="dialog-head"><div><h2 id="account-title" data-t="pagePassword"></h2></div><button type="button" class="close" data-close data-label="close"></button></div>
     <p class="hint" data-t="changePasswordHelp"></p>
     <label for="current-password" data-t="currentPassword"></label>
     <input id="current-password" type="password" autocomplete="current-password" required>
@@ -176,7 +176,7 @@
 
 <dialog id="cloud-dialog" aria-labelledby="cloud-title">
   <form id="cloud">
-    <header class="dialog-head"><div><h2 id="cloud-title" data-t="cloudAccount"></h2></div><button type="button" class="close" data-close data-label="close"></button></header>
+    <div class="dialog-head"><div><h2 id="cloud-title" data-t="cloudAccount"></h2></div><button type="button" class="close" data-close data-label="close"></button></div>
     <p class="lead" id="cloud-state" role="status"></p>
     <p class="hint" data-t="cloudHelp"></p>
     <label for="cloud-email" data-t="cloudEmail"></label>

@@ -323,6 +323,7 @@ async function show() {
   closeLive();
   stills.clear();
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  $("user-menu").hidePopover();
   const session = await call("GET", "/ui/session");
   for (const id of ["setup", "login", "app", "open-user"]) $(id).hidden = true;
   if (session.setup) {
@@ -372,7 +373,10 @@ form("password", async () => {
   $("password").reset();
   $("password-done").textContent = t.passwordChanged;
 });
+// Closed by hand, not by its button's popovertarget: the dialog then gives the
+// focus back to the account button, not to a hidden menu entry.
 $("open-account").onclick = () => {
+  $("user-menu").hidePopover();
   $("password").reset();
   $("password-error").textContent = $("password-done").textContent = "";
   $("account-dialog").showModal();
@@ -386,6 +390,7 @@ function showCloudState() {
   $("cloud-remove").hidden = !cloudState || cloudState === "not_configured";
 }
 $("open-cloud").onclick = () => {
+  $("user-menu").hidePopover();
   $("cloud").reset();
   $("cloud-error").textContent = "";
   showCloudState();
@@ -489,6 +494,7 @@ async function discover() {
   } catch (e) {
     // 409: a search already runs (another tab); its result is not ours to wait for.
     $("found-status").textContent = e.status === 409 ? t.foundNone : t.searchFailed;
+    $("found-status").title = e.status === 409 ? "" : e.message;
   }
   $("discover").disabled = false;
 }
@@ -546,10 +552,11 @@ function card(camera) {
     const cloud = camera.cloud, firmware = cloud.firmware || {};
     const facts = element("p", undefined, "facts");
     facts.append(element("span", cloud.access === "owner" ? t.owner : t.shared));
-    if (typeof cloud.wifi_signal_dbm === "number") facts.append(element("span", t.wifi(cloud.wifi_signal_dbm), "wifi"));
+    if (typeof cloud.wifi_signal_dbm === "number") facts.append(element("span", t.wifi(cloud.wifi_signal_dbm)));
     // Versions are integers as text, compared as numbers as Home Assistant does.
     if (installing(firmware)) facts.append(element("span", t.firmwareInstalling, "accent"));
-    else if (firmware.installed && Number(firmware.latest) > Number(firmware.installed)) facts.append(element("span", t.firmwareUpdate, "accent"));
+    else if (firmware.installed && firmware.latest) facts.append(Number(firmware.latest) > Number(firmware.installed)
+      ? element("span", t.firmwareUpdate, "accent") : element("span", t.firmwareCurrent));
     box.append(facts);
   }
   // The last error stays in the status after a recovery: shown only while the camera is not well.
@@ -775,7 +782,9 @@ function settingRow(key, setting) {
   const id = "setting-" + key;
   const control = element("div", undefined, "control");
   const plain = !setting.writable && ["text", "select", "number"].includes(setting.kind);
-  control.append(plain ? element("span", setting.kind === "select" ? optionLabel(key, String(setting.value)) : String(setting.value), "value")
+  const shown = setting.value === null || setting.value === undefined ? "–"
+    : setting.kind === "select" ? optionLabel(key, String(setting.value)) : String(setting.value);
+  control.append(plain ? element("span", shown, "value")
     : (settingControls[setting.kind] || shownValue)(key, setting, id));
   // A value made of several parts has no single field to label.
   const label = element(setting.kind === "value" || plain ? "span" : "label", t.settingNames[key] || key, "label");

@@ -32,7 +32,7 @@ a { color: var(--accent); }
 .user svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .user:hover, .user:has(+ .user-menu:popover-open) { background: #22282d; }
 /* Under the account button, at the top right; the stylesheet's display would show it closed. */
-.menu.user-menu { position: fixed; inset: 3.9rem max(1rem, 4vw) auto auto; margin: 0; color: var(--text); }
+.menu.user-menu { position: absolute; inset: 3.9rem max(1rem, 4vw) auto auto; margin: 0; color: var(--text); }
 .menu.user-menu:not(:popover-open) { display: none; }
 
 main { flex: 1; width: 100%; max-width: 78rem; margin: 0 auto; padding: 1.5rem max(1rem, 4vw); }
@@ -116,7 +116,6 @@ code { font-size: .85em; overflow-wrap: anywhere; }
 dialog { border: 1px solid var(--line); border-radius: .9rem; padding: 1.5rem; width: min(32rem, calc(100% - 2rem));
   max-height: calc(100% - 2rem); background: var(--card); color: var(--text); box-shadow: var(--shadow); }
 dialog::backdrop { background: rgba(10, 12, 14, .6); }
-dialog hr { border: 0; border-top: 1px solid var(--line); margin: 1.25rem 0 0; }
 .actions { display: flex; gap: .5rem; flex-wrap: wrap; justify-content: flex-end; margin-top: 1.5rem; }
 .actions .danger { margin-right: auto; }
 .found { display: grid; border: 1px solid var(--line); border-radius: .6rem; overflow: hidden; }
@@ -149,7 +148,8 @@ legend { font-weight: 600; padding: 0; margin-bottom: .3rem; }
 .seg button { border: 0; border-radius: 0; background: none; min-height: 2.4rem; }
 .seg button[aria-pressed="true"] { background: #fff; color: #111; }
 
-.wide-dialog { width: min(40rem, calc(100% - 2rem)); }
+/* The sticky head must not cover the field that has the keyboard. */
+.wide-dialog { width: min(40rem, calc(100% - 2rem)); scroll-padding-top: 6rem; }
 /* The panel scrolls: its title, its close button and a problem stay in view. */
 .wide-dialog .dialog-head { position: sticky; top: -1.5rem; z-index: 1; margin: -1.5rem -1.5rem 0; padding: 1.5rem 1.5rem .75rem; background: var(--card); }
 .dialog-foot { position: sticky; bottom: -1.5rem; margin: 1rem -1.5rem -1.5rem; padding: 0 1.5rem 1.25rem; background: var(--card); }
@@ -193,7 +193,7 @@ select { font: inherit; font-size: 16px; min-height: 2.6rem; max-width: 100%; pa
 .slot .days { flex-basis: 100%; }
 .slot input { width: auto; }
 .days { display: flex; flex-wrap: wrap; gap: .25rem; }
-.days button { min-height: 2.5rem; min-width: 2.75rem; padding: .2rem .5rem; font-size: .85rem; }
+.days button { min-height: 2.75rem; min-width: 2.75rem; padding: .2rem .5rem; font-size: .85rem; }
 .days button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
 /* What is being sent shows a spinner in place, and nothing moves: a switch
