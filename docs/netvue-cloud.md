@@ -14,7 +14,8 @@ or **Hypothesis**. Test 1 of 2026-12-15 (read-only, see the end) confirmed the
 login, the signature, the list, the STS and the shadow read; tests 2 and 3 of
 2026-12-22 showed the shadow write refused to a shared account (both STS
 types) and accepted from the owner's account, and the MQTT Wi-Fi list and sleep
-working with a shared account. The secret values
+working with a shared account; test 4 of the same day ran the owner's
+commands, a sleep schedule, a sign-up and a share. The secret values
 embedded in the APK (application identifier, SmartLink key) are not copied
 here.
 
@@ -172,7 +173,10 @@ checked for real.
 | Time zone | `GET`/`POST {wep}/v1/device/{DSN}/timezone` | `{timezoneName, timezone, summerTime}`: `timezone` is the zone's summer offset all year as hhmm (Paris 200, Kolkata 530), `summerTime` whether the zone has summer time, not whether it is in force (APK, settings screen). Real read: a camera of ours, set up by the application in a zone with summer time, holds `100` and `false`, which this formula does not give: the bridge shows the zone and does not write it. The application never uses the shadow for it |
 | Rename | `PUT {wep}/v1/device/{deviceID}` | `{"name"}` |
 | Unbinding | `DELETE {wep}/v1/device/{deviceID}?type=owned`, `?type=shared` for a camera shared with the account | — |
-| Cloud alert settings | `GET`/`PUT {api2}/devices/{sn}/settings` | `motion.cooldownInS` (0, 60, 120, 180, 300, 600, 1800 or 3600 s; below 300 the application asks for a subscription; PUT `{"motion":{"cooldownInS":N}}`), `push.{motion,doorbell}.{enable,useFilter,filters}`, filters among `other_motion`, `person`, `pet`, `animal`, `vehicle`, `package`, `bird` (APK; Real: 300 s, notifications on, no filter). `filters` is a whitelist read only when `useFilter` is true, and only the `motion` group has one: a category change PUTs `{"push":{"motion":{"useFilter","filters":[the whole selection]}}}`, a group switch `{"push":{group:{"enable"}}}`. Without the AI subscription only `other_motion` works (APK). Offered with `CN & 16384` (motion), `CN2 & 4` (doorbell), the cooldown with either (APK). The reply also holds `desiredSettings.*`, a copy of the shadow that the application never reads (Real: it differs from the shadow on two cameras), and `motion.sensitivity`, `motion.userSettingOn`, `light.{enable,mode}`, `story.sensitivityMode`, unknown to APK 5.27.0 |
+| Sign-up | `POST https://localweb.nvts.co/v1/users/v4`, unsigned (the login's `x-nvs-*` headers with no user id or signature), `{"email","locale","password": lowercase hex MD5,"phone":""}`; no code, captcha or region | `{"userID"}`, no token (Real). The login works at once (Real, region `eu-central-1`); Netvue then e-mails a welcome and an activation link (`…/v1/user/emailverify?key=…`, Real), whose use is unknown. `ret` 3 user name taken, 4 e-mail taken, 5 wrong password; the application asks for 8 characters with an uppercase letter, a lowercase letter and a digit (APK) |
+| Share a camera (owner) | `POST {wep}/v1/sharings` `{"deviceid": numeric deviceID, "username": the invitee's user name or e-mail}` | `{"sharingid"}` (Real). The invitee accepts nothing: the camera is in its list at once, as shared (Real). `ret` 40002 no such user, 40014 not the owner, 40015 not shared, 40029 already shared, 40030 shared with the owner (APK) |
+| A camera's shares | `GET {local}/v1/sharings/device/{deviceID}?v=v1` | `{"sharings":[{"SID","TE","EE"}]}`: share id, invitee, enabled (Real: a new share is enabled at once). `PUT {wep}/v1/sharing/{id}` `{"enable"}` suspends or enables it, `DELETE {wep}/v1/sharing/{id}` removes it (APK); no permission levels (APK) |
+| Cloud alert settings | `GET`/`PUT {api2}/devices/{sn}/settings` | `motion.cooldownInS` (0, 60, 120, 180, 300, 600, 1800 or 3600 s; below 300 the application asks for a subscription; PUT `{"motion":{"cooldownInS":N}}`), `push.{motion,doorbell}.{enable,useFilter,filters}`, filters among `other_motion`, `person`, `pet`, `animal`, `vehicle`, `package`, `bird` (APK; Real: 300 s, notifications on, no filter). `filters` is a whitelist read only when `useFilter` is true, and only the `motion` group has one: a category change PUTs `{"push":{"motion":{"useFilter","filters":[the whole selection]}}}`, a group switch `{"push":{group:{"enable"}}}`. Filtering with no category is refused by the application ("pick at least one", `AlertFilterSettingPresenter.showAtLeastPickOneDialog`), and by the bridge. Without the AI subscription only `other_motion` works (APK). Offered with `CN & 16384` (motion), `CN2 & 4` (doorbell), the cooldown with either (APK). The reply also holds `desiredSettings.*`, a copy of the shadow that the application never reads (Real: it differs from the shadow on two cameras), and `motion.sensitivity`, `motion.userSettingOn`, `light.{enable,mode}`, `story.sensitivityMode`, unknown to APK 5.27.0 |
 
 ## AWS IoT
 
@@ -223,7 +227,7 @@ and the cloud refuses a shared account's shadow writes (Real).
 | `motion.pir` | Always true | PIR-assisted detection | Not offered |
 | `motion.time`, `motion.zone` | `"H:MM-H:MM"`, cells of the same grid | Old format, written back as read | Not offered with `CN2 & 4096` |
 | `motion.bd` | — | Human detection ("Lab" menu) | `CN2 & 4194304` and the build flag `USE_LAB_FEATURES`, true in 5.27.0 |
-| `sleepTimer` | One schedule record, `""` none | Sleep schedule | `CN2 & 2048` |
+| `sleepTimer` | One schedule record, `""` none | Sleep schedule; Real: the camera sets `reported.sleep` true for the period, then false | `CN2 & 2048` |
 | `soundDetect{on,sensitivity}` | bool, 0–100 | Sound detection | `VI & 256` |
 | `lightBrightness`, `lightTimer{manual,pir,scheduler,pirTriggerType}` | 0–100; `manual` 30, 60, 300, 600, 1200, 1800, 3600 or 7200 s; `pir` 10, 20, 30, 60, 120, 300, 600, 900 or 1200 s; `scheduler` one schedule record, `00100100` off; `pirTriggerType` 0 off, 1 day and night, 2 night only | Floodlight | Brightness `CN2 & 536870912`; `scheduler` `CN2 & 33554432`; `manual` `CN2 & 32` or `& 64`; `pir` the same or bit 31; `pirTriggerType` bit 31 |
 | `chime{type,shortcutTime}` | 0 digital, 1 mechanical, 2 none; written together with the ring in ms: 1000 to 10000 by 1000 (digital), 300 (mechanical), 0 (none) | Doorbell chime | `CN2 & 512` or `CN & 67108864` |
@@ -279,11 +283,11 @@ account. Commands at QoS 0, envelope:
 
 | Topic (`clientVersion` ≥ 102; before, the topics depend on the account and the command, APK) | `payload` in addition to `token` | Reply |
 |---|---|---|
-| `dc/{DSN}/control` | `sleep` (bool), `light` (bool), `buzzer_ring{on,duration}` (`duration` optional), `exposure{x,y}` or `wifi{ssid,pwd}` (clear-text password); no `username` | None; the state comes back through the shadow. Real (`sleep`, shared account): shadow push about 0.5 s after `sleep:true`, then `reported.sleep` true and `connected` still true; `sleep:false` wakes it the same way |
-| `dc/{DSN}/reboot` | `username` = the REST `ownerName`, as is | None; the app says "sent" at once |
+| `dc/{DSN}/control` | `sleep` (bool), `light` (bool), `buzzer_ring{on,duration}` (`duration` optional), `exposure{x,y}` or `wifi{ssid,pwd}` (clear-text password); no `username` | None; the state comes back through the shadow. Real (`sleep`, shared and owner's accounts): shadow push about 0.5 s after `sleep:true`, then `reported.sleep` true and `connected` still true; `sleep:false` wakes it the same way |
+| `dc/{DSN}/reboot` | `username` = the REST `ownerName`, as is | None; the app says "sent" at once. Real (owner): the camera left the LAN 2 s later and was back after 24 s |
 | `dc/{DSN}/sysupgrade` | `username` | `cd/{username}/sysupgrade/…` (15 s), content unread; then `upgradeState` |
 | `dc/{DSN}/extformat` | `username` | None; then `extStorage.status` |
-| `dc/{DSN}/wifilist` | `username` | `cd/{username}/wifilist` (15 s), `replyTo` = `messageId`, `payload.wifilist` = `[{ssid, cryptType, hidden, signalLevel}]` (Real, shared account), possibly `payload.serialNumber` (APK) |
+| `dc/{DSN}/wifilist` | `username` | `cd/{username}/wifilist` (15 s), `replyTo` = `messageId`, `payload.wifilist` = `[{ssid, cryptType, hidden, signalLevel}]` (Real, shared and owner's accounts: 11 networks in about 4 s, the camera's own among them), possibly `payload.serialNumber` (APK) |
 
 The application offers every command, sleep and its wake button included,
 to the owner alone; it checks the owner itself before reboot, formatting and
@@ -291,7 +295,9 @@ firmware (APK). Reboot needs `CN2 & 524288`, the SD card screen `CN & 1048576`
 and the IoT path (`onIot` or `clientVersion` ≥ 100); the application never
 tests `CN2 & 262144` (remote formatting) (APK). The type 1
 STS policy lets a shared account publish `wifilist` and `control` `sleep`
-(Real); the other commands were not tried.
+(Real); the other commands were not tried with it. From the owner's account,
+`sleep`, wake, `wifilist` and `reboot` work (Real); firmware, formatting and
+`control` `wifi` were not tried.
 
 How the application handles them (APK):
 
@@ -333,10 +339,10 @@ cloud for offline tests. The manager uses them for its Netvue account
   holds (`100`, `false` in a zone with summer time); never written for real.
 - Floodlight, siren and chime: none of our cameras has them.
 - Whether a sleep survives a power cut.
-- Whether a sleep schedule (`sleepTimer`) shows as `reported.sleep`, which
-  the bridge reads to tell a camera asleep.
 - Does a login from the bridge disconnect the phone? (no e-mail verification
   was requested in test 1)
+- What a new account's e-mail activation is needed for (the login and a
+  share worked once it was activated; before it, only the login was tried).
 - Equality of `reported.localKey` and `P[4]`.
 - Whether the camera ever clears `desired`; origin of `desired.connected` and
   of the REST `desiredSettings` copy.
@@ -360,5 +366,10 @@ Each one requires explicit authorization; no secret is logged.
 3. **MQTT Wi-Fi list and sleep** (done on 2026-12-22, shared account): one
    `wifilist`, 15 s of listening; `sleep` then wake 10 s later; no
    reconnection.
-4. **Reset test camera**: QR produced locally, then discovery: key present?
+4. **Owner's commands, sign-up and sharing** (done on 2026-12-22, one
+   camera): from Home Assistant through the bridge, sleep and wake, a Wi-Fi
+   scan, a reboot, and a two-minute sleep schedule then removed; a test
+   account created and activated, and the camera shared with it by the
+   owner. Not tried: firmware install, formatting, Wi-Fi change.
+5. **Reset test camera**: QR produced locally, then discovery: key present?
    login and 20 s live view? It would leave the Netvue account.

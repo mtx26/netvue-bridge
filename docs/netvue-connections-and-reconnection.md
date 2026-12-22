@@ -117,9 +117,10 @@ the next retry: 17.9 s without video in all.
 With a Netvue account in the bridge, a camera that the last cloud read shows
 asleep has no session: its `state` and `health.state` are `asleep`, not a
 failure. A sleep set from the bridge shows at once; one set by the app, at
-the next read (5 min, `NETVUE_CLOUD_INTERVAL`). Whether a sleep schedule sets
-the same `sleep` value is not verified: if it does not, a camera asleep on
-schedule fails as before. The session
+the next read (5 min, `NETVUE_CLOUD_INTERVAL`). A sleep schedule sets the
+same value (Real, 2026-12-22), but until that read the camera fails as before:
+2 min 17 s shown unavailable for a two-minute schedule
+([#141](https://github.com/mtx26/netvue-bridge/issues/141)). The session
 starts again at once when a read shows the camera awake, when the cloud
 cannot tell (read failed, login refused, account removed) and when the camera
 answers a search ([transitions](./model/camera-states.md)).
