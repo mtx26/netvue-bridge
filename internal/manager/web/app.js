@@ -31,6 +31,11 @@ const texts = {
     advanced: "Options avancées", streamName: "Nom du flux",
     streamHelp: "Fin de l'adresse RTSP, rempli pour vous. Il ne change plus une fois la caméra ajoutée.",
     conflict: "Cette caméra ou ce nom de flux existe déjà.", failed: "La requête a échoué",
+    badHost: "Adresse refusée. Tapez l'adresse IPv4 de la caméra sur votre réseau, pas celle du pont.",
+    badStream: "Nom de flux refusé : il ne peut pas finir par « _sd », réservé au flux léger.",
+    trouble: { connection: "La caméra ne répond pas. Vérifiez qu'elle est allumée et que son adresse n'a pas changé.",
+      refused: "La caméra refuse la connexion du pont.", video: "La caméra n'envoie pas d'image.",
+      other: "La connexion à la caméra a échoué." },
     stateLine: (height, fps, kbps) => [height && height + "p", fps && fps.toFixed(1) + " i/s", kbps && Math.round(kbps) + " kbit/s"].filter(Boolean).join(" · "),
     status: { ok: "En ligne", warn: "Reconnexion…", slow: "Image figée", bad: "Hors ligne", stopped: "Arrêtée" },
     offlineFor: d => "Hors ligne depuis " + d, unreachable: "Caméra injoignable",
@@ -41,6 +46,7 @@ const texts = {
     urlsHelp: "Pour un lecteur RTSP (VLC, Frigate, enregistreur). Le flux _sd est la version légère.",
     rtspHelp: "Ces adresses contiennent l'identifiant des lecteurs : gardez-les privées.", copy: "Copier", copied: "Copié",
     fullscreen: "Plein écran", liveLost: "Flux interrompu, nouvelle tentative…",
+    liveOpening: "Connexion à la caméra…", liveFull: "Trop de vues en direct ouvertes sur ce pont : fermez-en une. Nouvelle tentative…",
     addToHA: "Ajouter à Home Assistant", docs: "Documentation", showPassword: "Afficher le mot de passe",
     duration: s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h",
   },
@@ -75,6 +81,11 @@ const texts = {
     advanced: "Advanced options", streamName: "Stream name",
     streamHelp: "End of the RTSP address, filled in for you. It no longer changes once the camera is added.",
     conflict: "This camera or stream name already exists.", failed: "The request failed",
+    badHost: "Address refused. Type the camera's IPv4 address on your network, not the bridge's.",
+    badStream: "Stream name refused: it cannot end with “_sd”, kept for the light stream.",
+    trouble: { connection: "The camera does not answer. Check that it is on and that its address has not changed.",
+      refused: "The camera refuses the bridge's connection.", video: "The camera sends no image.",
+      other: "The connection to the camera failed." },
     stateLine: (height, fps, kbps) => [height && height + "p", fps && fps.toFixed(1) + " fps", kbps && Math.round(kbps) + " kbit/s"].filter(Boolean).join(" · "),
     status: { ok: "Online", warn: "Reconnecting…", slow: "Frozen image", bad: "Offline", stopped: "Stopped" },
     offlineFor: d => "Offline for " + d, unreachable: "Camera unreachable",
@@ -85,6 +96,7 @@ const texts = {
     urlsHelp: "For an RTSP player (VLC, Frigate, recorder). The _sd stream is the light version.",
     rtspHelp: "These addresses hold the players' login: keep them private.", copy: "Copy", copied: "Copied",
     fullscreen: "Full screen", liveLost: "Stream lost, retrying…",
+    liveOpening: "Connecting to the camera…", liveFull: "Too many live views open on this bridge: close one. Retrying…",
     addToHA: "Add to Home Assistant", docs: "Documentation", showPassword: "Show the password",
     duration: s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h",
   },
@@ -135,14 +147,24 @@ async function call(method, path, body) {
   if (response.status === 401 && path.startsWith("/api/")) { show(); throw new Error(t.wrongPassword); }
   const data = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) {
-    // The API answers in English: its conflicts are shown in the page's language.
+    // The API answers in English: what the form can get wrong is said in the page's language.
     const message = (data && data.error) || "";
-    const error = new Error(response.status === 409 && path.startsWith("/api/v1/cameras")
-      ? t.conflict : message || t.failed + " (" + response.status + ")");
+    const known = path.startsWith("/api/v1/cameras") && {
+      400: message.includes("stream name") ? t.badStream : t.badHost, 409: t.conflict }[response.status];
+    const error = new Error(known || message || t.failed + " (" + response.status + ")");
     error.status = response.status;
     throw error;
   }
   return data;
+}
+
+// The bridge's last error of a camera, a technical text in English, said in
+// the page's language.
+function trouble(error) {
+  if (error.startsWith("Connection error")) return t.trouble.connection;
+  if (error.startsWith("Camera authentication rejected")) return t.trouble.refused;
+  if (error.startsWith("Video stream not ready")) return t.trouble.video;
+  return t.trouble.other;
 }
 
 async function show() {
@@ -319,7 +341,11 @@ function card(camera) {
   box.append(tile, info);
   // The last error stays in the status after a recovery: shown only while the camera is not well.
   const error = camera.error || health.last_error;
-  if (state !== "ok" && error) box.append(element("p", error, "note " + state));
+  if (state !== "ok" && error) {
+    const note = element("p", trouble(error), "note " + state);
+    note.title = error; // for a bug report
+    box.append(note);
+  }
   else if (state === "ok" && camera.sub_stream && !subStream(camera)) box.append(element("p", t.subLost, "note"));
   if (menuCamera === camera.host) { box.append($("menu")); more.setAttribute("aria-expanded", "true"); }
   return box;
@@ -402,7 +428,7 @@ function openLive(camera, quality) {
   $("live-title").textContent = name(camera);
   $("live-quality").hidden = !subStream(camera);
   for (const choice of $("live-quality").children) choice.setAttribute("aria-pressed", choice.dataset.quality === quality);
-  $("live-status").textContent = "";
+  $("live-status").textContent = t.liveOpening;
   $("live-video").src = "/api/v1/cameras/" + live.host + "/live.mp4?quality=" + quality + "&t=" + Date.now();
   if (!$("live-dialog").open) $("live-dialog").showModal();
 }
@@ -413,17 +439,25 @@ function closeLive() {
   $("live-video").load(); // ends the request, hence FFmpeg
   if ($("live-dialog").open) $("live-dialog").close();
 }
-function liveLost() {
+async function liveLost() {
   if (!live) return;
+  const lost = live;
   $("live-status").textContent = t.liveLost;
-  clearTimeout(live.retry);
-  live.retry = setTimeout(() => {
+  // The video element does not say why. Beyond its number of live views, the
+  // bridge answers 503 at once; any other answer is dropped after a second.
+  const answer = await fetch($("live-video").src, { signal: AbortSignal.timeout(1000) }).catch(() => null);
+  if (live !== lost) return;
+  if (answer && answer.status === 503) $("live-status").textContent = t.liveFull;
+  clearTimeout(lost.retry);
+  lost.retry = setTimeout(() => {
     const camera = live && cameras.find(camera => camera.host === live.host);
     if (camera) openLive(camera, live.quality); else closeLive();
   }, 3000);
 }
 $("live-video").addEventListener("error", liveLost);
 $("live-video").addEventListener("ended", liveLost);
+// A live stream never holds the "enough data" the autoplay waits for: it starts at the first images.
+$("live-video").addEventListener("canplay", () => { $("live-video").play().catch(() => {}); });
 $("live-video").addEventListener("playing", () => { $("live-status").textContent = ""; });
 $("live-dialog").addEventListener("close", () => { if (live) closeLive(); });
 for (const choice of $("live-quality").children) choice.onclick = () => {

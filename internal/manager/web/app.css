@@ -86,7 +86,7 @@ code { font-size: .85em; overflow-wrap: anywhere; }
 .tile.off { cursor: default; color: #c3c8cc; background: linear-gradient(160deg, #3b3f44, #26292c); font-size: .92rem; padding: 1rem; text-align: center; }
 .info { display: flex; gap: .5rem; align-items: center; padding: .7rem .5rem .7rem 1rem; }
 .name { font-weight: 650; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pill { font-size: .8rem; font-weight: 600; padding: .15rem .6rem; border-radius: 1rem; white-space: nowrap; }
+.pill { margin: 0; font-size: .8rem; font-weight: 600; padding: .15rem .6rem; border-radius: 1rem; white-space: nowrap; }
 .pill.ok { background: var(--ok-soft); color: var(--ok); }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
 .pill.bad { background: var(--bad-soft); color: var(--bad); }

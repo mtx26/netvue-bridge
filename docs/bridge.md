@@ -201,7 +201,8 @@ shows what is typed. Each camera is a tile: it shows the camera's latest
 image with the time it was taken, a touch opens its live view, a
 badge says its state in words (online, reconnecting, frozen image, offline,
 stopped; an offline tile says for how long), and its last error shows only
-while it is not doing well. The camera's address is in its edit dialog.
+while it is not doing well, in the page's language (the technical text of the
+API is in its tooltip). The camera's address is in its edit dialog.
 The **⋯** menu holds the less frequent actions. The interface lets you:
 
 - add a camera: the dialog searches the network by itself and lists the
