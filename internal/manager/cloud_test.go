@@ -202,9 +202,10 @@ func TestCloudOwnerAndSharedAccess(t *testing.T) {
 		if test.access == "shared" && len(got.Settings) != 1 {
 			t.Errorf("shared account offered %v", got.Settings)
 		}
+		// Whatever a shared account is offered, it may change: sleep only here.
 		for key, setting := range got.Settings {
-			if setting.Writable {
-				t.Errorf("%s writable before writes exist", key)
+			if !setting.Writable {
+				t.Errorf("%s: %s not writable", test.access, key)
 			}
 		}
 		if got.Settings["sleep"].Value != false || got.Firmware.Installed == "" || got.WiFiSignal == nil ||
