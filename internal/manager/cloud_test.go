@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -203,8 +204,9 @@ func TestCloudOwnerAndSharedAccess(t *testing.T) {
 			t.Errorf("shared account offered %v", got.Settings)
 		}
 		// Whatever a shared account is offered, it may change: sleep only here.
+		// The time zone is read-only (TestCloudTimeZoneReadOnly).
 		for key, setting := range got.Settings {
-			if !setting.Writable {
+			if !setting.Writable && key != "time_zone" {
 				t.Errorf("%s: %s not writable", test.access, key)
 			}
 		}
@@ -685,10 +687,9 @@ func TestCloudWriteEachChannel(t *testing.T) {
 	if writes, _ := json.Marshal(fake.AlertWrites("SN1")); string(writes) != `[{"push":{"motion":{"enable":false}}}]` {
 		t.Errorf("alert writes %s", writes)
 	}
-	putSetting(t, manager, "time_zone", "America/New_York", http.StatusOK)
 	camera := putSetting(t, manager, "name", "Front door", http.StatusOK)
-	if camera.Cloud.Settings["time_zone"].Value != "America/New_York" || camera.Cloud.Settings["name"].Value != "Front door" {
-		t.Errorf("time zone %v, name %v", camera.Cloud.Settings["time_zone"].Value, camera.Cloud.Settings["name"].Value)
+	if camera.Cloud.Settings["name"].Value != "Front door" {
+		t.Errorf("name %v", camera.Cloud.Settings["name"].Value)
 	}
 	camera = putSetting(t, manager, "sleep", true, http.StatusOK)
 	commands := fake.Commands("SN1")
@@ -705,4 +706,118 @@ func jsonEqual(a, b any) bool { return mustJSON(a) == mustJSON(b) }
 func mustJSON(value any) string {
 	data, _ := json.Marshal(value)
 	return string(data)
+}
+
+// gateTransport holds the first GET of a time zone until released.
+type gateTransport struct {
+	base    http.RoundTripper
+	mu      sync.Mutex
+	held    bool
+	hit     chan struct{}
+	release chan struct{}
+}
+
+func (gate *gateTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	gate.mu.Lock()
+	hold := !gate.held && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/timezone")
+	gate.held = gate.held || hold
+	gate.mu.Unlock()
+	if hold {
+		close(gate.hit)
+		<-gate.release
+	}
+	return gate.base.RoundTrip(r)
+}
+
+// A periodic read that began before a write never brings back the value
+// from before it.
+func TestCloudReadKeepsConcurrentWrite(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	gate := &gateTransport{base: manager.cloudHTTP.Transport, hit: make(chan struct{}), release: make(chan struct{})}
+	manager.cloudHTTP.Transport = gate
+	read := make(chan error)
+	go func() { read <- manager.readCloud(context.Background()) }()
+	<-gate.hit
+	written := make(chan struct{})
+	go func() {
+		defer close(written)
+		putSetting(t, manager, "flip", true, http.StatusOK)
+	}()
+	select {
+	case <-written:
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(gate.release)
+	if err := <-read; err != nil {
+		t.Fatal(err)
+	}
+	<-written
+	status, _ := cloudStatus(t, manager)
+	if got := status.Cameras[0].Cloud.Settings["flip"].Value; got != true {
+		t.Errorf("flip %v after the read, the camera has %v", got, fake.Reported("SN1")["flip"])
+	}
+}
+
+// A password changed in the Netvue app, met during a write, is not tried
+// again by the next writes.
+func TestCloudWriteLoginRefused(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	fake.RefuseLogins(true)
+	fake.ExpireTokens()
+	result := request(t, manager.Handler(), http.MethodPut, "/api/v1/cameras/192.168.10.20/cloud/settings/flip",
+		`{"value":true}`, http.StatusUnprocessableEntity)
+	if !strings.Contains(result.Body.String(), "netvue_login_refused") {
+		t.Errorf("reply %s", result.Body)
+	}
+	if status, _ := cloudStatus(t, manager); status.Cloud.State != cloudAuthenticationFailed {
+		t.Errorf("state %q", status.Cloud.State)
+	}
+	logins := fake.Logins()
+	putSetting(t, manager, "flip", true, http.StatusNotFound)
+	if fake.Logins() != logins {
+		t.Error("the refused password was tried again")
+	}
+}
+
+// The time zone is shown, not written, until a real camera shows which
+// encoding its firmware applies (netvue-cloud.md, Unknowns).
+func TestCloudTimeZoneReadOnly(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	status, _ := cloudStatus(t, manager)
+	zone := status.Cameras[0].Cloud.Settings["time_zone"]
+	if zone.Value == nil || zone.Writable {
+		t.Errorf("time zone %+v", zone)
+	}
+	logins := fake.Logins()
+	putSetting(t, manager, "time_zone", "America/New_York", http.StatusNotFound)
+	status, _ = cloudStatus(t, manager)
+	if got := status.Cameras[0].Cloud.Settings["time_zone"].Value; got != zone.Value || fake.Logins() != logins {
+		t.Errorf("time zone %v, was %v", got, zone.Value)
+	}
+}
+
+// A cloud that does not answer is reported before Home Assistant gives up,
+// and frees the writes of the other cameras.
+func TestCloudWriteBounded(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	manager.cloudHTTP.Transport = blockingTransport{}
+	manager.cloudLogin = 50 * time.Millisecond
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		putSetting(t, manager, "flip", true, http.StatusBadGateway)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the write still waits for the cloud")
+	}
 }

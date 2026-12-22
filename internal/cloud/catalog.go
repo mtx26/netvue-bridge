@@ -55,7 +55,9 @@ type Setting struct {
 	Options []string
 	// OwnerOnly: a shared account may not change it.
 	OwnerOnly bool
-	Channel   Channel
+	// ReadOnly: shown, never written, until a real camera proves its encoding.
+	ReadOnly bool
+	Channel  Channel
 	// Path is the dotted key in the shadow, the alert settings or the
 	// control payload.
 	Path    string
@@ -135,7 +137,9 @@ var Settings = func() []Setting {
 	settings = append(settings,
 		seconds("alert_pause", ChannelAlerts, "motion.cooldownInS", either(motionAlerts, cn2(4)),
 			0, 60, 120, 180, 300, 600, 1800, 3600),
-		Setting{Key: "time_zone", Kind: KindText, Channel: ChannelTimeZone, encode: encodeTimeZone},
+		// Read-only: a real camera holds 100/false where the APK formula gives
+		// 200/true (netvue-cloud.md, Unknowns).
+		Setting{Key: "time_zone", Kind: KindText, Channel: ChannelTimeZone, ReadOnly: true, encode: encodeTimeZone},
 		Setting{Key: "name", Kind: KindText, Channel: ChannelName, encode: encodeName},
 	)
 	// The app shows a shared account none of its settings screens (APK) and

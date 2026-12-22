@@ -62,8 +62,9 @@ const texts = {
     firmwareCurrent: "Firmware à jour", firmwareUpdate: "Mise à jour du firmware disponible",
     duration: s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h",
     settings: "Réglages Netvue",
-    settingsHelp: "Changés par le compte Netvue du pont, un à la fois ; la caméra les applique en quelques secondes, ou à son réveil.",
-    readOnly: "Seul le propriétaire de la caméra peut le changer.", saving: "Enregistrement…", saved: "Enregistré.",
+    settingsHelp: "Changés par le compte Netvue du pont, un à la fois. Le panneau montre ensuite ce que la caméra indique : une valeur inchangée n'est pas encore appliquée.",
+    readOnly: "Affiché seulement : le pont ne le change pas encore.", saving: "Envoi…", saved: "Envoyé.",
+    valueRefused: "La caméra n'accepte pas cette valeur.", accountRefused: "Netvue refuse le compte du pont : saisissez-le à nouveau dans « Compte Netvue ».",
     ownerOnly: "Seul le propriétaire de la caméra peut changer ce réglage.", netvueRefused: "Le cloud Netvue refuse ce changement.",
     settingGone: "Ce réglage n'est plus proposé pour cette caméra.",
     codecTitle: "Passer en H.265 ?", codecOk: "Passer en H.265",
@@ -153,8 +154,9 @@ const texts = {
     firmwareCurrent: "Firmware up to date", firmwareUpdate: "Firmware update available",
     duration: s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h",
     settings: "Netvue settings",
-    settingsHelp: "Changed by the bridge's Netvue account, one at a time; the camera applies them within seconds, or when it wakes up.",
-    readOnly: "Only the camera's owner can change it.", saving: "Saving…", saved: "Saved.",
+    settingsHelp: "Changed by the bridge's Netvue account, one at a time. The panel then shows what the camera reports: a value that did not change is not applied yet.",
+    readOnly: "Shown only: the bridge does not change it yet.", saving: "Sending…", saved: "Sent.",
+    valueRefused: "The camera does not accept this value.", accountRefused: "Netvue refuses the bridge's account: enter it again in “Netvue account”.",
     ownerOnly: "Only the camera's owner can change this setting.", netvueRefused: "The Netvue cloud refuses this change.",
     settingGone: "This setting is no longer offered for this camera.",
     codecTitle: "Switch to H.265?", codecOk: "Switch to H.265",
@@ -235,11 +237,13 @@ async function call(method, path, body) {
   if (!response.ok) {
     // The API answers in English: what the form can get wrong is said in the page's language.
     const message = (data && data.error) || "";
-    const known = path.startsWith("/api/v1/cameras") && {
+    // A setting's path also starts with /api/v1/cameras: it is matched first.
+    const known = path.includes("/cloud/settings/") && { 400: t.valueRefused,
+        403: message === "owner_only" ? t.ownerOnly : t.netvueRefused, 404: t.settingGone,
+        422: t.accountRefused, 502: t.cloudUnreachable }[response.status]
+      || path.startsWith("/api/v1/cameras") && {
       400: message.includes("stream name") ? t.badStream : t.badHost, 409: t.conflict }[response.status]
-      || path === "/api/v1/cloud/account" && { 422: t.loginRefused, 502: t.cloudUnreachable }[response.status]
-      || path.includes("/cloud/settings/") && { 403: message === "owner_only" ? t.ownerOnly : t.netvueRefused,
-        404: t.settingGone, 502: t.cloudUnreachable }[response.status];
+      || path === "/api/v1/cloud/account" && { 422: t.loginRefused, 502: t.cloudUnreachable }[response.status];
     const error = new Error(known || message || t.failed + " (" + response.status + ")");
     error.status = response.status;
     throw error;

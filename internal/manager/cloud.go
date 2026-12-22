@@ -191,6 +191,9 @@ func (manager *Manager) readCloud(ctx context.Context) error {
 	if client == nil || refused {
 		return nil
 	}
+	// Not during a write: this read would bring back the values from before it.
+	manager.cloud.writeMu.Lock()
+	defer manager.cloud.writeMu.Unlock()
 	cameras, err := readCloudCameras(ctx, client, manager.cameraSerials(), time.Now())
 	manager.cloud.mu.Lock()
 	defer manager.cloud.mu.Unlock()
@@ -201,12 +204,18 @@ func (manager *Manager) readCloud(ctx context.Context) error {
 	case err == nil:
 		manager.cloud.status, manager.cloud.cameras = CloudStatus{State: cloudConnected}, cameras
 	case errors.Is(err, cloud.ErrLoginRefused):
-		manager.cloud.status = CloudStatus{State: cloudAuthenticationFailed, Error: err.Error()}
-		manager.cloud.cameras = nil
+		manager.cloud.refuse(err)
 	default:
 		manager.cloud.status = CloudStatus{State: cloudUnreachable, Error: err.Error()}
 	}
 	return err
+}
+
+// refuse drops what a refused account read; only a new account or a restart
+// tries its password again. Called with mu held.
+func (state *cloudState) refuse(err error) {
+	state.status = CloudStatus{State: cloudAuthenticationFailed, Error: err.Error()}
+	state.cameras = nil
 }
 
 // cameraSerials are the upper-case serials of the bridge's cameras,
@@ -276,7 +285,7 @@ func cameraCloud(device cloud.Device, owner bool, state cloud.State, now time.Ti
 		if !setting.Available(device.Ability) || setting.OwnerOnly && !owner {
 			continue
 		}
-		entry := CloudSetting{Kind: string(setting.Kind), Options: setting.Options, Writable: owner || !setting.OwnerOnly}
+		entry := CloudSetting{Kind: string(setting.Kind), Options: setting.Options, Writable: !setting.ReadOnly}
 		if setting.Kind == cloud.KindNumber {
 			entry.Min, entry.Max = &setting.Min, &setting.Max
 		}
@@ -388,10 +397,10 @@ func (manager *Manager) handleDeleteCloudAccount(w http.ResponseWriter, _ *http.
 
 // writeCloudSetting changes one setting of the camera at host: it reads the
 // camera afresh, sends that key alone on its channel, then reads it back
-// until the camera shows the value or the read-backs end (a sleeping camera
-// applies it later).
-func (manager *Manager) writeCloudSetting(ctx context.Context, host, key string, value any) (Camera, error) {
-	host, err := normalizeCameraHost(host)
+// until the camera shows the value or the read-backs end: a camera that does
+// not show it yet, asleep for instance, answers with its value unchanged.
+func (manager *Manager) writeCloudSetting(ctx context.Context, host, key string, value any) (_ Camera, err error) {
+	host, err = normalizeCameraHost(host)
 	if err != nil {
 		return Camera{}, err
 	}
@@ -410,10 +419,19 @@ func (manager *Manager) writeCloudSetting(ctx context.Context, host, key string,
 	client := manager.cloud.client
 	refused := manager.cloud.status.State == cloudAuthenticationFailed
 	manager.cloud.mu.Unlock()
-	if serial == "" || index < 0 || client == nil || refused {
+	if serial == "" || index < 0 || cloud.Settings[index].ReadOnly || client == nil || refused {
 		return Camera{}, errCloudNotOffered
 	}
 	setting := cloud.Settings[index]
+	defer func() {
+		if errors.Is(err, cloud.ErrLoginRefused) {
+			manager.cloud.mu.Lock()
+			if manager.cloud.client == client {
+				manager.cloud.refuse(err)
+			}
+			manager.cloud.mu.Unlock()
+		}
+	}()
 
 	manager.cloud.writeMu.Lock()
 	defer manager.cloud.writeMu.Unlock()
@@ -526,7 +544,11 @@ func (manager *Manager) handlePutCloudSetting(w http.ResponseWriter, r *http.Req
 	if !decodeJSONRequest(w, r, &request, "invalid setting request") {
 		return
 	}
-	camera, err := manager.writeCloudSetting(r.Context(), r.PathValue("host"), r.PathValue("key"), request.Value)
+	// Bounded like an account check: Home Assistant waits 30 s, and the
+	// other cameras' writes and the reads wait for this one.
+	ctx, cancel := context.WithTimeout(r.Context(), manager.cloudLogin)
+	defer cancel()
+	camera, err := manager.writeCloudSetting(ctx, r.PathValue("host"), r.PathValue("key"), request.Value)
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, camera)
@@ -540,6 +562,8 @@ func (manager *Manager) handlePutCloudSetting(w http.ResponseWriter, r *http.Req
 		writeManagerError(w, err)
 	case errors.Is(err, cloud.ErrForbidden):
 		writeAPIError(w, http.StatusForbidden, "netvue_refused")
+	case errors.Is(err, cloud.ErrLoginRefused):
+		writeAPIError(w, http.StatusUnprocessableEntity, "netvue_login_refused")
 	default:
 		slog.Warn("Netvue setting write failed", "setting", r.PathValue("key"), "error", err)
 		writeAPIError(w, http.StatusBadGateway, "netvue_unreachable")

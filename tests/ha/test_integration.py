@@ -1897,13 +1897,14 @@ class CloudSettingTests(HassTestCase):
         await self.call("text", "set_value", {"entity_id": state.entity_id, "value": "Garden"})
         self.assertEqual(self.bridge.setting_writes, [(HOST, "name", {"value": "Garden"})])
 
-    async def test_shared_account_setting_unavailable(self):
+    async def test_setting_read_only_or_unavailable(self):
         sleep = {"kind": "switch", "value": False, "writable": True}
         cam = await self.owner_camera({
-            "sleep": dict(sleep), "status_light": {"kind": "switch", "value": True, "writable": False}})
+            "sleep": dict(sleep), "time_zone": {"kind": "text", "value": "Europe/Paris", "writable": False}})
+        # A setting the bridge only shows gets no entity, rather than one never available.
+        self.assertIsNone(er.async_get(self.hass).async_get_entity_id("text", DOMAIN, f"{cam.id}_time_zone"))
         self.bridge.cameras[HOST]["cloud"]["access"] = "shared"
         await self.refresh()
-        self.assertEqual(self.state(cam, "switch", "status_light").state, "unavailable")
         self.assertEqual(self.state(cam, "switch", "sleep").state, "off")
         # Owner access lost: a setting no longer offered is unavailable, not off.
         del self.bridge.cameras[HOST]["cloud"]["settings"]["sleep"]

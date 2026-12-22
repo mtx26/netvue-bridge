@@ -498,12 +498,13 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
 
 
     def cloud_keys(self, subentry_id: str, kind: str) -> list[str]:
-        """The camera's settings of a kind (switch, number, select, text), as the
-        first refresh read them: their entities are made once (see _cloud_grew)."""
+        """The camera's writable settings of a kind (switch, number, select, text),
+        as the first refresh read them: their entities are made once (see
+        _cloud_grew). A read-only one would be an entity never available."""
         data = (self.data or {}).get(subentry_id)
         cloud = data.session.cloud if data and data.session else None
         return [key for key, setting in cloud.settings.items()
-                if setting.get("kind") == kind] if cloud else []
+                if setting.get("kind") == kind and setting.get("writable") is True] if cloud else []
 
     def cloud_setting(self, subentry_id: str, key: str) -> Mapping | None:
         """The camera's setting as last read, if the bridge's account may change it now."""

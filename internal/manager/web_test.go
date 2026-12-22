@@ -556,7 +556,7 @@ func TestWebServesSettingsPanel(t *testing.T) {
 			t.Errorf("%s found %d times, want French and English", what, count)
 		}
 	}
-	for _, key := range []string{"settings", "settingsHelp", "readOnly", "saving", "saved", "ownerOnly", "netvueRefused",
+	for _, key := range []string{"settings", "settingsHelp", "readOnly", "saving", "saved", "ownerOnly", "netvueRefused", "valueRefused", "accountRefused",
 		"settingGone", "codecTitle", "codecWarn", "codecOk", "addPeriod", "allDay", "noSchedule", "apply", "groups",
 		"settingNames", "optionNames", "days", "seconds"} {
 		twice(`(?m)(^\s+|, )`+key+`: `, "text "+key)
