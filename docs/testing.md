@@ -130,13 +130,13 @@ what the real cloud accepts.
 
 `TestWebPreview` serves the web page with three streaming cameras that need
 no camera and the fake cloud, whose account `owner@example.com` /
-`owner-secret` owns two of them and has the third shared. Skipped unless
-`NETVUE_TEST_WEB_PREVIEW` gives the address; it serves until stopped, with
+`owner-secret` owns two of them and has the third shared. Built only with
+the `webpreview` tag, it serves at `NETVUE_TEST_WEB_PREVIEW` until stopped, with
 the API token `0123456789abcdef-token`. On a host that runs a bridge, keep it in a
 container on an internal network:
 
 ```sh
-CGO_ENABLED=0 go test -c -o manager.test ./internal/manager
+CGO_ENABLED=0 go test -tags webpreview -c -o manager.test ./internal/manager
 docker network create --internal preview
 docker run --rm --network preview -e NETVUE_TEST_WEB_PREVIEW=0.0.0.0:8765 \
   -v "$PWD/manager.test:/manager.test:ro" busybox \

@@ -1,3 +1,5 @@
+//go:build webpreview
+
 package manager
 
 import (
@@ -20,13 +22,13 @@ import (
 // until it is stopped, to look at the page or take screenshots without a
 // camera nor the real cloud: three cameras that stream and a fake Netvue
 // cloud whose account owner@example.com, password owner-secret, owns two of
-// them and has the third shared. The API token is webTestToken. Skipped
-// without the variable; run it in a container on an internal network
-// (docs/testing.md).
+// them and has the third shared. The API token is webTestToken. Built only
+// with the webpreview tag, as CI allows no skipped test; run it in a
+// container on an internal network (docs/testing.md).
 func TestWebPreview(t *testing.T) {
 	address := os.Getenv("NETVUE_TEST_WEB_PREVIEW")
 	if address == "" {
-		t.Skip("NETVUE_TEST_WEB_PREVIEW is not set")
+		t.Fatal("NETVUE_TEST_WEB_PREVIEW is not set")
 	}
 	fake := newFakeCloud(t)
 	fake.AddCamera("SN-GARDEN", ourCameras, "owner_a")
