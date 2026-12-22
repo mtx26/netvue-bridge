@@ -270,6 +270,15 @@ func TestWebStillIsOneJPEGFrameOfTheLightestRunningStream(t *testing.T) {
 	}
 	// The sub-stream, lighter to decode, once it sends frames.
 	manager.mu.Lock()
+	manager.cameras["192.168.10.3"].subStream = &subStreamHealth{}
+	manager.mu.Unlock()
+	if result = still("192.168.10.3"); result.Code != http.StatusOK {
+		t.Fatalf("still while the sub-stream connects: %d %s", result.Code, result.Body)
+	}
+	if used, _ = os.ReadFile(arguments); !strings.Contains(string(used), "-i rtsp://127.0.0.1:8554/garden ") {
+		t.Fatalf("FFmpeg arguments while the sub-stream connects: %s", used)
+	}
+	manager.mu.Lock()
 	manager.cameras["192.168.10.3"].subStream = &subStreamHealth{lastFrame: time.Now()}
 	manager.mu.Unlock()
 	if camera, _ := manager.Camera("192.168.10.3"); camera.SubStream == nil || camera.SubStream.State != "connected" {

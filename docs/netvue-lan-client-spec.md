@@ -440,7 +440,7 @@ its FFmpeg media test was skipped in the environment of that phase.
 | `gortsplib/v5`, `mediacommon/v2` | H.264, AAC and RTP/RTSP encapsulation of the bridge. | Do not replace the Netvue protocol. |
 | Bridge RTSP server (gortsplib) | Serves the streams like an IP camera, microphone backchannel included. | TCP only, port 8554 by default (`--rtsp-listen`); loopback by default, all interfaces only with `NETVUE_API_TOKEN_FILE`, and then with credentials; no publishing accepted. |
 | `pion/rtp`, `pion/opus` | RTP and Opus decoding of the microphone received through the backchannel. | Do not validate the AAC format accepted by the camera. |
-| FFmpeg | AAC-LC/ADTS encoding of the microphone; live view of the web interface. | Encoder different from Android's; bounded execution. |
+| FFmpeg | AAC-LC/ADTS encoding of the microphone; live view and camera images of the web interface. | Encoder different from Android's; bounded execution. |
 
 The Go versions actually used are in [go.mod](../go.mod); the image build and
 its FFmpeg in [Dockerfile](../Dockerfile).

@@ -104,7 +104,7 @@ request carries `Authorization: Bearer <token>`.
 | `POST /api/v1/cameras/{host}/stop` | Stops the session without removing the camera |
 | `DELETE /api/v1/cameras/{host}` | Stops and removes the camera: `{"status": "deleted"}`, 404 if absent |
 | `GET /api/v1/cameras/{host}/live.mp4` | Live view as fragmented MP4 (`?quality=sd`: substream), copied by FFmpeg without re-encoding; at most 4 live views by default (`NETVUE_WEB_MAX_VIEWERS`, 503 beyond), 502 if the RTSP stream is missing |
-| `GET /api/v1/cameras/{host}/still.jpg` | One JPEG image of the camera, decoded by FFmpeg from a keyframe of its substream while it runs, otherwise of its main stream (at most 960 pixels wide); one at a time, the others wait for their turn; 502 if no keyframe comes within 15 s or the RTSP stream is missing |
+| `GET /api/v1/cameras/{host}/still.jpg` | One JPEG image of the camera, decoded by FFmpeg from a keyframe of its substream while it runs, otherwise of its main stream (at most 960 pixels wide). One at a time: each request has 15 s for its turn and its keyframe; 503 if its turn does not come or FFmpeg is missing, 502 if no keyframe comes or the RTSP stream is missing |
 | `POST /api/v1/discovery` | UDP broadcast on the `--source` network, listening for 2 s; `{"cameras": [{"host": "…", "connection_port": 5555, "metadata": {…}}]}`; 409 if a search is already running |
 
 Body validation rules:
@@ -269,8 +269,8 @@ fragmented MP4 for the `<video>` element, without re-encoding.
   requests, may not work for them.
 
 **Camera images**: the page asks the bridge for an image of each online
-camera when it opens, then once a minute while it is visible (`still.jpg`,
-above). Each image is a short FFmpeg process that waits for the next
+camera, one camera after the other, when it opens, then once a minute while
+it is visible (`still.jpg`, above). Each image is a short FFmpeg process that waits for the next
 keyframe, usually a few seconds; an image that fails leaves the previous one
 in place, and an offline camera keeps its plain tile.
 

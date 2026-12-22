@@ -105,7 +105,8 @@ another computer). The first visit creates the administrator account.
 Each [release](https://github.com/mtx26/netvue-bridge/releases/latest) holds
 the bridge for Linux, `netvue-bridge_linux_amd64.tar.gz` and
 `netvue-bridge_linux_arm64.tar.gz`: the `netvue-bridge` executable, the
-FFmpeg it uses for the microphone and the live view, and their licences.
+FFmpeg it uses for the microphone, the live view and the camera images, and
+their licences.
 `checksums.txt` lists their SHA-256. Both executables are static: they need
 no library. On arm64, replace `amd64` with `arm64`:
 

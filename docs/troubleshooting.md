@@ -82,7 +82,9 @@ answer. An API outage does not hide an RTSP stream that is still active.
 - **401**: session expired (seven days by default, `NETVUE_WEB_SESSION_TTL`) or closed (bridge restart, password
   changed from another session); log in again.
 - **503 on a live view**: four live views are already open (close one),
-  FFmpeg is not found in the image, or the bridge is stopping.
+  FFmpeg is not found in the image, or the bridge is stopping. On a camera
+  image (`still.jpg`): the other images took the 15 s (several pages open),
+  or FFmpeg is not found.
 - **502 on a live view or a camera image** (`still.jpg`): the camera's RTSP
   stream is not published, or sent no keyframe within 15 s (see the
   Diagnosis or the bridge log). The tile keeps its previous image.

@@ -86,7 +86,7 @@ func newWebAuth(file, apiToken string) (*webAuth, error) {
 
 // Handler serves the interface's page and its /ui routes, and lets the API
 // through with the bearer token or a web session; without a token, the API
-// (on the loopback only) is open, but for the live view. Browsers' requests
+// (on the loopback only) is open, but for the live view and the stills. Browsers' requests
 // that change something must come from the interface's own page (CSRF).
 func (auth *webAuth) Handler(api http.Handler) http.Handler {
 	mux := http.NewServeMux()
@@ -497,11 +497,11 @@ func (manager *Manager) handleStill(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusServiceUnavailable, "FFmpeg unavailable")
 		return
 	}
-	// Keyframes only are decoded: the first one is the still. Arrival times:
-	// see handleLive.
+	// Keyframes only are decoded, by one thread: the first one is the still.
+	// Arrival times: see handleLive.
 	cmd := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-loglevel", "error",
 		"-use_wallclock_as_timestamps", "1", "-rtsp_transport", "tcp", "-timeout", "10000000",
-		"-skip_frame", "nokey", "-i", source, "-an", "-frames:v", "1",
+		"-skip_frame", "nokey", "-threads", "1", "-i", source, "-an", "-frames:v", "1",
 		"-vf", "scale='min(960,iw)':-2", "-q:v", "4", "-f", "mjpeg", "pipe:1")
 	var image bytes.Buffer
 	var stderr stderrTail
