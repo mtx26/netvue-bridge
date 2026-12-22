@@ -117,6 +117,15 @@ Go test, import it directly; outside Go (HA E2E), use the binary:
 go build -o netvue-sim ./tests/simulator/netvue-sim
 ```
 
+## Fake Netvue cloud
+
+Go package [`internal/cloud/cloudtest`](../internal/cloud/cloudtest): the
+REST API, the shadow and MQTT on one TLS server, with accounts, owned and
+shared cameras and fault switches (down, refused logins, next request
+failed). It checks the nvs1 signature, SigV4 and the MQTT presign, and
+applies the owner rules seen in real use: a synthetic stand-in, not proof of
+what the real cloud accepts.
+
 ## End to end
 
 ```sh

@@ -29,16 +29,17 @@ func (c *Client) Command(ctx context.Context, device Device, reported map[string
 	if localKey == "" {
 		return nil, errors.New("the camera's local key is unknown: read its shadow first")
 	}
+	// Before 102 the app's topics depend on the account and the command
+	// (APK); our cameras report 104 (Real).
+	if clientVersion(reported) < 102 {
+		return nil, errors.New("unsupported camera protocol: commands need version 102 or later")
+	}
 	// MQTT always uses the owner's STS type, whatever the account (APK, Real).
 	credentials, err := c.Credentials(ctx, device.GroupID, true)
 	if err != nil {
 		return nil, err
 	}
 	username := strings.ToLower(c.Username())
-	thing := device.Serial
-	if clientVersion(reported) < 102 {
-		thing = device.OwnerName + "_" + device.Serial
-	}
 
 	dialer := websocket.Dialer{Subprotocols: []string{"mqtt"}, HandshakeTimeout: 10 * time.Second}
 	if transport, ok := c.http.Transport.(*http.Transport); ok {
@@ -49,7 +50,7 @@ func (c *Client) Command(ctx context.Context, device Device, reported map[string
 		if response != nil && response.StatusCode == http.StatusForbidden {
 			return nil, fmt.Errorf("%w: MQTT connection", ErrForbidden)
 		}
-		return nil, fmt.Errorf("%w: MQTT connection: %v", ErrUnavailable, err)
+		return nil, unavailable("MQTT connection", err)
 	}
 	defer conn.Close()
 	// A canceled context ends a wait for the broker.
@@ -65,7 +66,7 @@ func (c *Client) Command(ctx context.Context, device Device, reported map[string
 		if errors.Is(err, ErrForbidden) {
 			return nil, err
 		}
-		return nil, fmt.Errorf("%w: MQTT %s: %v", ErrUnavailable, step, err)
+		return nil, unavailable("MQTT "+step, err)
 	}
 
 	clientID := username + ":" + randomDigits(8)
@@ -74,8 +75,10 @@ func (c *Client) Command(ctx context.Context, device Device, reported map[string
 	}
 	if body, err := session.expect(0x20); err != nil {
 		return fail("connect", err)
-	} else if len(body) < 2 || body[1] != 0 {
-		return fail("connect", fmt.Errorf("%w: connection refused (code %d)", ErrForbidden, body[len(body)-1]))
+	} else if len(body) < 2 {
+		return fail("connect", errors.New("short acknowledgement"))
+	} else if body[1] != 0 {
+		return fail("connect", fmt.Errorf("%w: connection refused (code %d)", ErrForbidden, body[1]))
 	}
 	if waitReply {
 		if err := session.write(subscribePacket(1, "cd/"+username+"/#")); err != nil {
@@ -102,7 +105,7 @@ func (c *Client) Command(ctx context.Context, device Device, reported map[string
 	if err != nil {
 		return nil, err
 	}
-	if err := session.write(publishPacket("dc/"+thing+"/"+topic, envelope)); err != nil {
+	if err := session.write(publishPacket("dc/"+device.Serial+"/"+topic, envelope)); err != nil {
 		return fail("publish", err)
 	}
 	var reply map[string]any

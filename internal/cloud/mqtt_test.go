@@ -43,6 +43,8 @@ type fakeBroker struct {
 	reply      func(published) (string, []byte)
 	subscribed chan string
 	query      chan string
+	// connack answers CONNECT; nil accepts.
+	connack []byte
 }
 
 type published struct {
@@ -71,6 +73,10 @@ func newFakeBroker(t *testing.T) *fakeBroker {
 				data = rest
 				switch kind >> 4 {
 				case 1: // CONNECT
+					if f.connack != nil {
+						conn.WriteMessage(websocket.BinaryMessage, f.connack)
+						continue
+					}
 					conn.WriteMessage(websocket.BinaryMessage, []byte{0x20, 0x02, 0x00, 0x00})
 				case 8: // SUBSCRIBE: packet id, then topic filters
 					id := body[:2]
@@ -215,16 +221,56 @@ func TestControlPayloadHasNoUsername(t *testing.T) {
 	}
 }
 
-func TestCommandOldClientTopic(t *testing.T) {
+// TestCommandNeedsProtocol102: the app's older topics depend on the account
+// and the command (APK); none of our cameras uses them, so the bridge
+// refuses instead of publishing where no camera listens.
+func TestCommandNeedsProtocol102(t *testing.T) {
 	broker := newFakeBroker(t)
 	client, device := broker.client(t)
 	device.OwnerName = "owner_x"
-	old := map[string]any{"localKey": "local-key", "protocolVersion": map[string]any{"client": "101"}}
-	if _, err := client.Command(context.Background(), device, old, "reboot", nil, false); err != nil {
-		t.Fatal(err)
+	for _, state := range []map[string]any{
+		{"localKey": "local-key", "protocolVersion": map[string]any{"client": "101"}},
+		{"localKey": "local-key"},
+	} {
+		if _, err := client.Command(context.Background(), device, state, "reboot", nil, false); err == nil {
+			t.Errorf("command sent to a camera reporting %v", state["protocolVersion"])
+		}
 	}
-	if message := <-broker.published; message.topic != "dc/owner_x_SERIAL1/reboot" {
-		t.Errorf("topic = %q", message.topic)
+	if len(broker.published) != 0 {
+		t.Error("published to an older topic")
+	}
+}
+
+func TestCommandRefusedConnect(t *testing.T) {
+	for _, test := range []struct {
+		connack []byte
+		want    error
+	}{
+		// A broker that sends an empty acknowledgement is broken, not refusing.
+		{[]byte{0x20, 0x00}, ErrUnavailable},
+		{[]byte{0x20, 0x02, 0x00, 0x05}, ErrForbidden},
+	} {
+		broker := newFakeBroker(t)
+		broker.connack = test.connack
+		client, device := broker.client(t)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_, err := client.Command(ctx, device, reported, "control", map[string]any{"sleep": true}, false)
+		cancel()
+		if !errors.Is(err, test.want) {
+			t.Errorf("CONNACK % x: error %v, want %v", test.connack, err, test.want)
+		}
+	}
+}
+
+// TestCommandErrorHidesPresignedURL: the presigned URL carries the STS
+// credentials, usable until they expire.
+func TestCommandErrorHidesPresignedURL(t *testing.T) {
+	broker := newFakeBroker(t)
+	client, device := broker.client(t)
+	device.IoTEndpoint = "bad host"
+	_, err := client.Command(context.Background(), device, reported, "control", map[string]any{"sleep": true}, false)
+	if err == nil || strings.Contains(err.Error(), "X-Amz") || strings.Contains(err.Error(), "Signature") {
+		t.Fatalf("error = %v", err)
 	}
 }
 

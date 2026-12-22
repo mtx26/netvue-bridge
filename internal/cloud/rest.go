@@ -92,9 +92,11 @@ func (c *Client) Devices(ctx context.Context) ([]Device, error) {
 	return devices, nil
 }
 
+// parseBits reads a word of 32 bits; the app reads Java ints, so bit 31 may
+// come negative.
 func parseBits(value text) uint64 {
-	bits, _ := strconv.ParseUint(string(value), 10, 64)
-	return bits
+	bits, _ := strconv.ParseInt(string(value), 10, 64)
+	return uint64(uint32(bits))
 }
 
 // Credentials sign the camera's shadow and MQTT requests (AWS STS).

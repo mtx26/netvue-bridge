@@ -169,10 +169,10 @@ checked for real.
 |---|---|---|
 | Camera list | `GET {local}/v1/devices/v3?type=all` | `{"devices":[…]}` (Real, `NVDevice` object): `serialNumber`, `deviceID`, `deviceName`, `groupId`, `iotRegion`, `iotEndpoint`, `onIot`, `ownerID`, `ownerName`, `ownerEmail`, `webEndpoint`, `region`, `timezone`, `currentFirmware`, `newestFirmware` (integers as text), `ability` (JSON `{"CN","CN2","VI"}`), `productCode`, `libVersion`, `enabled`, `rtsaAvailable`, `onAddx`, S3 buckets. Neither `clientVersion` nor local key |
 | AWS credentials | `GET {local}/v1/sts/client?groupId={groupId}&area={global\|cn}&type={1 owner, 2 share}` | `accessKeyId`, `secretAccessKey`, `sessionToken`, `expireTime` (duration in s, Real: 3600); renew when less than `min(20%, 10 min)` remains |
-| Time zone | `GET`/`POST {wep}/v1/device/{DSN}/timezone` | `{timezoneName, timezone, summerTime}`: `timezone` is the zone's summer offset all year as hhmm (Paris 200, Kolkata 530), `summerTime` whether the zone has summer time, not whether it is in force (APK; Real read); the application never uses the shadow for it |
+| Time zone | `GET`/`POST {wep}/v1/device/{DSN}/timezone` | `{timezoneName, timezone, summerTime}`: `timezone` is the zone's summer offset all year as hhmm (Paris 200, Kolkata 530), `summerTime` whether the zone has summer time, not whether it is in force (APK, settings screen). Real read: a camera of ours, set up by the application in a zone with summer time, holds `100` and `false`, which this formula does not give. The application never uses the shadow for it |
 | Rename | `PUT {wep}/v1/device/{deviceID}` | `{"name"}` |
 | Unbinding | `DELETE {wep}/v1/device/{deviceID}?type=owned`, `?type=shared` for a camera shared with the account | — |
-| Cloud alert settings | `GET`/`PUT {api2}/devices/{sn}/settings` | `motion.cooldownInS` (0, 60, 120, 180, 300, 600, 1800 or 3600 s; below 300 the application asks for a subscription; PUT `{"motion":{"cooldownInS":N}}`), `push.{motion,doorbell}.{enable,useFilter,filters}`, filters among `other_motion`, `person`, `pet`, `animal`, `vehicle`, `package`, `bird` (APK; Real: 300 s, notifications on, no filter). `filters` is a whitelist read only when `useFilter` is true, and only the `motion` group has one: a category change PUTs `{"push":{"motion":{"useFilter","filters":[the whole selection]}}}`, a group switch `{"push":{group:{"enable"}}}`. Without the AI subscription only `other_motion` works (APK). The reply also holds `desiredSettings.*`, a copy of the shadow that the application never reads (Real: it differs from the shadow on two cameras), and `motion.sensitivity`, `motion.userSettingOn`, `light.{enable,mode}`, `story.sensitivityMode`, unknown to APK 5.27.0 |
+| Cloud alert settings | `GET`/`PUT {api2}/devices/{sn}/settings` | `motion.cooldownInS` (0, 60, 120, 180, 300, 600, 1800 or 3600 s; below 300 the application asks for a subscription; PUT `{"motion":{"cooldownInS":N}}`), `push.{motion,doorbell}.{enable,useFilter,filters}`, filters among `other_motion`, `person`, `pet`, `animal`, `vehicle`, `package`, `bird` (APK; Real: 300 s, notifications on, no filter). `filters` is a whitelist read only when `useFilter` is true, and only the `motion` group has one: a category change PUTs `{"push":{"motion":{"useFilter","filters":[the whole selection]}}}`, a group switch `{"push":{group:{"enable"}}}`. Without the AI subscription only `other_motion` works (APK). Offered with `CN & 16384` (motion), `CN2 & 4` (doorbell), the cooldown with either (APK). The reply also holds `desiredSettings.*`, a copy of the shadow that the application never reads (Real: it differs from the shadow on two cameras), and `motion.sensitivity`, `motion.userSettingOn`, `light.{enable,mode}`, `story.sensitivityMode`, unknown to APK 5.27.0 |
 
 ## AWS IoT
 
@@ -231,7 +231,7 @@ and the cloud refuses a shared account's shadow writes (Real).
 | `buzzer`, `buzzer_ring` | object; bool | Siren settings; siren sounding, set by the MQTT `control` command | `CN2 & 1073741824` |
 | `switchTimer` | Schedule records in one string | ESP plugs and bulbs | `CN2 & 65536` |
 | `connected` | bool | Online; the application never writes it, origin of `desired.connected` unknown | — |
-| `sleep` | bool | Sleep state, set by the MQTT `control` command; the application ignores `desired.sleep` | — |
+| `sleep` | bool | Sleep state, set by the MQTT `control` command; the application ignores `desired.sleep` | `CN2 & 2048` |
 | `light` | bool | Floodlight on, set by the MQTT `control` command; the player offers it to shared accounts too | `CN & 1024` |
 | `extStorage{status,totalSize,freeSize,recordedSize}` | 0 absent, 1 normal, 2 mount failure, 3 to 5 formatting | SD card | — |
 | `netStatus{wifiSsid,wifiIp,wifiPort,wifiSignalStrength,wifiNoiseStrength}` | — | Network (Real) | — |
@@ -277,7 +277,7 @@ account. Commands at QoS 0, envelope:
  "payload":{"token":"<localKey>", …}}
 ```
 
-| Topic (`clientVersion` ≥ 102) | `payload` in addition to `token` | Reply |
+| Topic (`clientVersion` ≥ 102; before, the topics depend on the account and the command, APK) | `payload` in addition to `token` | Reply |
 |---|---|---|
 | `dc/{DSN}/control` | `sleep` (bool), `light` (bool), `buzzer_ring{on,duration}` (`duration` optional), `exposure{x,y}` or `wifi{ssid,pwd}` (clear-text password); no `username` | None; the state comes back through the shadow. Real (`sleep`, shared account): shadow push about 0.5 s after `sleep:true`, then `reported.sleep` true and `connected` still true; `sleep:false` wakes it the same way |
 | `dc/{DSN}/reboot` | `username` | None |
@@ -308,7 +308,9 @@ cloud for offline tests. The bridge does not use them yet
 - MQTT commands other than `wifilist` and `sleep` with a shared account
   (`control` `wifi`, owner commands); alert settings, time zone and rename
   from a shared account (the application never offers them).
-- The time zone encoding of the table, never written for real.
+- The time zone encoding the firmware applies: the settings screen's
+  formula (Paris `200`, `true`) or what a camera set up by the application
+  holds (`100`, `false` in a zone with summer time); never written for real.
 - Floodlight, siren and chime: none of our cameras has them.
 - Whether a sleep survives a power cut.
 - Does a login from the bridge disconnect the phone? (no e-mail verification

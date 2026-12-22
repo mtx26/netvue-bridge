@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -30,6 +31,8 @@ type fakeREST struct {
 	skew time.Duration
 	// signedTimes are the x-nvs-time headers of the signed requests.
 	signedTimes []int64
+	// loginClock queues server times to refuse logins with, as ret 84.
+	loginClock []int64
 }
 
 func newFakeREST(t *testing.T) *fakeREST {
@@ -54,6 +57,12 @@ func (f *fakeREST) login(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.logins++
+	if len(f.loginClock) > 0 {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprintf(w, `{"ret":84,"msg":"{\"time\":%d}"}`, f.loginClock[0])
+		f.loginClock = f.loginClock[1:]
+		return
+	}
 	if f.loginStatus != 0 {
 		w.WriteHeader(f.loginStatus)
 		fmt.Fprint(w, `{"ret":20,"msg":"wrong password"}`)
@@ -308,5 +317,44 @@ func TestCameraRefusalIsErrForbidden(t *testing.T) {
 	fake.queue(http.StatusBadRequest, `{"ret":14,"msg":"not on the account"}`)
 	if err := client.testGet(context.Background()); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("error = %v, want ErrForbidden", err)
+	}
+}
+
+// TestLoginFixesClock: a wrong clock at login is not a refused password.
+func TestLoginFixesClock(t *testing.T) {
+	fake := newFakeREST(t)
+	server := time.Now().Add(time.Hour).UnixMilli()
+	fake.loginClock = []int64{server}
+	client := NewClient(testAccount(), fake.endpoints(), fake.server.Client())
+	if err := client.Login(context.Background()); err != nil {
+		t.Fatalf("login after a clock error: %v", err)
+	}
+	if err := client.testGet(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if fake.logins != 2 || len(fake.signedTimes) != 1 || fake.signedTimes[0] < server-5000 {
+		t.Errorf("logins %d, signed times %v, want 2 and about %d", fake.logins, fake.signedTimes, server)
+	}
+	// Once only.
+	fake.loginClock = []int64{server, server}
+	if err := client.Login(context.Background()); err == nil || errors.Is(err, ErrLoginRefused) {
+		t.Errorf("repeated clock error = %v, want a failure that is not a refusal", err)
+	}
+}
+
+// TestErrorsHideURLs: request URLs hold serials and IDs; the error keeps
+// its cause, a canceled context included.
+func TestErrorsHideURLs(t *testing.T) {
+	fake := newFakeREST(t)
+	client := NewClient(testAccount(), fake.endpoints(), fake.server.Client())
+	device := Device{Serial: "SERIAL-HIDDEN", WebEndpoint: "http://127.0.0.1:1"}
+	_, err := client.TimeZone(context.Background(), device)
+	if !errors.Is(err, ErrUnavailable) || strings.Contains(err.Error(), "SERIAL-HIDDEN") {
+		t.Errorf("error = %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := client.TimeZone(ctx, Device{Serial: "SERIAL-HIDDEN", WebEndpoint: fake.server.URL}); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled request error = %v", err)
 	}
 }

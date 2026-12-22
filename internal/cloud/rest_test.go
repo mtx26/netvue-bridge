@@ -174,3 +174,12 @@ func TestRenameUsesDeviceID(t *testing.T) {
 		t.Errorf("PUT body = %s", body)
 	}
 }
+
+// TestAbilityBit31: the app reads Java ints, so bit 31 may come negative.
+func TestAbilityBit31(t *testing.T) {
+	for value, want := range map[text]uint64{"-2147483648": 1 << 31, "-1": 0xffffffff, "99548441": 99548441, "": 0, "x": 0} {
+		if got := parseBits(value); got != want {
+			t.Errorf("parseBits(%q) = %d, want %d", value, got, want)
+		}
+	}
+}

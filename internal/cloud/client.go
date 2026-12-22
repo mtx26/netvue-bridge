@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -127,7 +128,11 @@ func (c *Client) loginLocked(ctx context.Context) error {
 	body := map[string]string{"username": c.account.Email, "password": c.account.PasswordMD5}
 	err := c.send(ctx, http.MethodPost, c.endpoints.API2+"/users/login", body, &reply, false)
 	var api *apiError
-	if errors.As(err, &api) && api.status < 500 {
+	// The login is timed too: a wrong clock is fixed and the login replayed once.
+	if errors.As(err, &api) && api.ret == 84 && c.resync(api.msg) {
+		err = c.send(ctx, http.MethodPost, c.endpoints.API2+"/users/login", body, &reply, false)
+	}
+	if errors.As(err, &api) && api.status < 500 && api.ret != 84 {
 		return fmt.Errorf("%w (HTTP %d, ret %d)", ErrLoginRefused, api.status, api.ret)
 	}
 	if err != nil {
@@ -300,7 +305,7 @@ func (c *Client) send(ctx context.Context, method, url string, body, reply any, 
 func (c *Client) exchange(request *http.Request, reply any) error {
 	response, err := c.http.Do(request)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return unavailable("request", err)
 	}
 	defer response.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxReply))
@@ -325,6 +330,16 @@ func (c *Client) exchange(request *http.Request, reply any) error {
 		return fmt.Errorf("%w: unexpected reply: %v", ErrUnavailable, err)
 	}
 	return nil
+}
+
+// unavailable wraps a transport failure without the request URL, which
+// holds serials and IDs, or, presigned, AWS credentials.
+func unavailable(step string, err error) error {
+	var urlError *url.Error
+	if errors.As(err, &urlError) {
+		err = urlError.Err
+	}
+	return fmt.Errorf("%w: %s: %w", ErrUnavailable, step, err)
 }
 
 // signature is nvs1: a chain of HMAC-SHA256 whose secret is the user's token.
