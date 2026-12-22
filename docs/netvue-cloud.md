@@ -280,10 +280,10 @@ account. Commands at QoS 0, envelope:
 | Topic (`clientVersion` ≥ 102; before, the topics depend on the account and the command, APK) | `payload` in addition to `token` | Reply |
 |---|---|---|
 | `dc/{DSN}/control` | `sleep` (bool), `light` (bool), `buzzer_ring{on,duration}` (`duration` optional), `exposure{x,y}` or `wifi{ssid,pwd}` (clear-text password); no `username` | None; the state comes back through the shadow. Real (`sleep`, shared account): shadow push about 0.5 s after `sleep:true`, then `reported.sleep` true and `connected` still true; `sleep:false` wakes it the same way |
-| `dc/{DSN}/reboot` | `username` | None |
-| `dc/{DSN}/sysupgrade` | `username` | `cd/{username}/sysupgrade/…` (15 s), then `upgradeState` |
-| `dc/{DSN}/extformat` | `username` | `extStorage.status` |
-| `dc/{DSN}/wifilist` | `username` | `cd/{username}/wifilist` (15 s), `replyTo` = `messageId`, `payload.wifilist` = `[{ssid, cryptType, hidden, signalLevel}]` (Real, shared account; `signalLevel` negative, presumably dBm) |
+| `dc/{DSN}/reboot` | `username` = the REST `ownerName`, as is | None; the app says "sent" at once |
+| `dc/{DSN}/sysupgrade` | `username` | `cd/{username}/sysupgrade/…` (15 s), content unread; then `upgradeState` |
+| `dc/{DSN}/extformat` | `username` | None; then `extStorage.status` |
+| `dc/{DSN}/wifilist` | `username` | `cd/{username}/wifilist` (15 s), `replyTo` = `messageId`, `payload.wifilist` = `[{ssid, cryptType, hidden, signalLevel}]` (Real, shared account), possibly `payload.serialNumber` (APK) |
 
 The application offers every command, sleep and its wake button included,
 to the owner alone; it checks the owner itself before reboot, formatting and
@@ -292,6 +292,26 @@ and the IoT path (`onIot` or `clientVersion` ≥ 100); the application never
 tests `CN2 & 262144` (remote formatting) (APK). The type 1
 STS policy lets a shared account publish `wifilist` and `control` `sleep`
 (Real); the other commands were not tried.
+
+How the application handles them (APK):
+
+- A reply is a message on `cd/{username}/{action}…` whose `replyTo` is the
+  command's `messageId` or empty; a `cd/{username}/error` message (`ret`,
+  `message`) is a failure.
+- Firmware install is offered when the last four characters of the installed
+  version (`romVersion`) sort, as text, before those of `newestFirmware`. The
+  app then reads the shadow every 2 s, with no limit, until `upgradeState` is
+  no longer 1 to 6 or −1 and the version is up to date. The value after a real
+  update is unknown.
+- Formatting is offered when `extStorage.status` is 1, 2, 4 or 5; 3 is
+  "formatting", 0 or another value "no card".
+- `wifilist`: `cryptType` −1 unknown, 0 auto, 1 open, 2 WEP64, 3 WEP128, 4 WPA,
+  5 WPA2, 6 WPA/WPA2; only 1 has no padlock, the others ask a password of 6
+  characters at least. `signalLevel` is the RSSI. `hidden` is never used. One
+  entry per SSID, at its best level, the best first.
+- After `control` `wifi`, the app reads the shadow every 3 s until
+  `netStatus.wifiSsid` is the new SSID, and gives up after 180 s. What the
+  camera does on a wrong password is unknown.
 
 ## In the bridge
 

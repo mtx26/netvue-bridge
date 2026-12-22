@@ -114,6 +114,14 @@ then `discovery`). Real, 2026-12-22: for a 10 s sleep, `health` turned
 `unavailable` after about 10 s, and video resumed about 8 s after the wake, at
 the next retry: 17.9 s without video in all.
 
+With a Netvue account in the bridge, a camera that the last cloud read shows
+asleep has no session: its `state` and `health.state` are `asleep`, not a
+failure. A sleep set from the bridge shows at once; one set by the app or its
+schedule, at the next read (5 min, `NETVUE_CLOUD_INTERVAL`). The session
+starts again at once when a read shows the camera awake, when the cloud
+cannot tell (read failed, login refused, account removed) and when the camera
+answers a search ([transitions](./model/camera-states.md)).
+
 ### Per-camera health
 
 The API exposes `health` separately: `connected` after video publication,

@@ -95,8 +95,9 @@ func (c *Client) Command(ctx context.Context, device Device, reported map[string
 	for key, value := range payload {
 		message[key] = value
 	}
-	// control is the only command the app sends without the user name.
-	if topic != "control" {
+	// control is the only command the app sends without the user name;
+	// reboot sends the cloud's owner name, which the caller gives (APK).
+	if _, given := message["username"]; topic != "control" && !given {
 		message["username"] = username
 	}
 	messageID := randomUUID()
@@ -114,32 +115,46 @@ func (c *Client) Command(ctx context.Context, device Device, reported map[string
 		if err != nil {
 			return fail("reply to "+topic, err)
 		}
-		reply = matchingReply(body, messageID)
+		if reply, err = matchingReply(body, messageID, topic); err != nil {
+			return nil, err
+		}
 	}
 	_ = session.write([]byte{0xe0, 0x00}) // DISCONNECT
 	return reply, nil
 }
 
-// matchingReply is the payload of a PUBLISH body answering messageID.
-func matchingReply(body []byte, messageID string) map[string]any {
+// matchingReply is the payload of a PUBLISH body answering messageID on
+// action, nil if it answers something else. As the app, it takes a replyTo
+// that is empty or messageID, on cd/{user}/{action}..., and an error reply as
+// a failure (APK).
+func matchingReply(body []byte, messageID, action string) (map[string]any, error) {
 	if len(body) < 2 {
-		return nil
+		return nil, nil
 	}
 	length := int(binary.BigEndian.Uint16(body))
 	if 2+length > len(body) {
-		return nil
+		return nil, nil
 	}
+	parts := strings.Split(string(body[2:2+length]), "/")
 	var envelope struct {
 		ReplyTo string         `json:"replyTo"`
 		Payload map[string]any `json:"payload"`
 	}
-	if json.Unmarshal(body[2+length:], &envelope) != nil || envelope.ReplyTo != messageID {
-		return nil
+	if len(parts) < 3 || parts[0] != "cd" || json.Unmarshal(body[2+length:], &envelope) != nil ||
+		envelope.ReplyTo != "" && envelope.ReplyTo != messageID {
+		return nil, nil
 	}
-	if envelope.Payload == nil {
-		return map[string]any{}
+	switch parts[2] {
+	case "error":
+		return nil, fmt.Errorf("%w: the camera answered %s with an error (%v)", ErrForbidden, action,
+			envelope.Payload["message"])
+	case action:
+		if envelope.Payload == nil {
+			return map[string]any{}, nil
+		}
+		return envelope.Payload, nil
 	}
-	return envelope.Payload
+	return nil, nil
 }
 
 func clientVersion(reported map[string]any) int {

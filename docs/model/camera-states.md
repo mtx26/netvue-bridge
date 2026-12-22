@@ -12,7 +12,8 @@ code is in `internal/manager/manager.go`.
 Whether a supervisor runs the camera's sessions. Recoverable session errors
 stay inside `supervising`: the supervisor retries them itself
 ([camera session](./camera-session.md#connection-and-supervision)). The
-events are the API's camera operations; a new name alone changes no state.
+events are the API's camera operations and the Netvue cloud's reads
+(`internal/manager/cloud.go`); a new name alone changes no state.
 
 ```mermaid
 stateDiagram-v2
@@ -39,13 +40,24 @@ stateDiagram-v2
     stopped --> [*] : delete
     restart --> supervising : [settings valid]
     restart --> failed : [else]
+    supervising --> asleep : cloud shows it asleep<br/>/ cancel the supervisor
+    failed --> asleep : cloud shows it asleep
+    asleep --> supervising : cloud shows it awake or cannot tell,<br/>search answer
+    asleep --> asleep : start, address or quality change
+    asleep --> stopping : stop, delete
 ```
 
 - A fatal error is a refused login, an invalid protocol or frame, or a fatal
   video error; it is retried every minute without limit, as its cause may go
   away (session limit, Netvue app open).
-- A change of address or quality restarts the camera, except a stopped one:
-  it stays stopped, and its next start uses the new settings.
+- A change of address or quality restarts the camera, except a stopped or
+  asleep one: it stays so, and its next start uses the new settings.
+- `asleep`: the last read of the bridge's Netvue account shows the camera
+  asleep (its sleep setting, from the bridge, the app or a schedule). A
+  sleeping camera neither streams nor answers, so no supervisor runs. It
+  wakes when a read shows it awake, when the cloud cannot tell (read failed,
+  login refused, account removed) and when it answers a search. A stopped
+  camera stays stopped.
 - The `_sd` substream does not change this state: it retries alone every
   minute. Its own `sub_stream.state` is `connecting` until its first frame,
   `connected` while frames arrive, `unavailable` otherwise.
@@ -82,6 +94,8 @@ stateDiagram-v2
     }
     state "unavailable" as off
     supervised --> off : state leaves supervising
+    supervised --> asleep : state becomes asleep
+    asleep --> supervised : woken / new health
     off --> supervised : start, address or quality change<br/>/ new health, counters at zero
     off --> supervised : retry timer / counters kept
 ```

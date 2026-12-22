@@ -12,8 +12,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -182,7 +184,8 @@ func TestCloudOwnerAndSharedAccess(t *testing.T) {
 		settings                []string
 		commands                int
 	}{
-		{ownerEmail, ownerPassword, "owner", []string{"flip", "motion_zones", "alert_pause", "time_zone", "name", "sleep"}, 5},
+		// Not install (no newer version) nor format (no card): the app's rules.
+		{ownerEmail, ownerPassword, "owner", []string{"flip", "motion_zones", "alert_pause", "time_zone", "name", "sleep"}, 3},
 		{guestEmail, guestPassword, "shared", []string{"sleep"}, 0},
 	} {
 		manager := newCloudManager(t, fake)
@@ -876,5 +879,363 @@ func TestCloudRefusalStopsQueuedRequests(t *testing.T) {
 	<-read
 	if gate.logins() != 1 {
 		t.Errorf("%d logins with the refused password, want 1", gate.logins())
+	}
+}
+
+// sessionCounter counts the sessions of a test manager.
+type sessionCounter struct{ started, running atomic.Int32 }
+
+// sleepyManager is ownerManager whose sessions are counted.
+func sleepyManager(t *testing.T, fake *cloudtest.Cloud) (*Manager, *sessionCounter) {
+	t.Helper()
+	counter := &sessionCounter{}
+	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
+		counter.started.Add(1)
+		counter.running.Add(1)
+		defer counter.running.Add(-1)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	manager.camerasFile = filepath.Join(t.TempDir(), "cameras.json")
+	manager.cloudEndpoints, manager.cloudHTTP = fake.Endpoints(), fake.HTTPClient()
+	manager.cloudReadBack = []time.Duration{10 * time.Millisecond, 20 * time.Millisecond, 40 * time.Millisecond}
+	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitForRunning(t, counter, 1)
+	return manager, counter
+}
+
+func waitForRunning(t *testing.T, counter *sessionCounter, want int32) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for counter.running.Load() != want {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d sessions running, want %d", counter.running.Load(), want)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func cameraNow(t *testing.T, manager *Manager) Camera {
+	t.Helper()
+	camera, found := manager.Camera("192.168.10.20")
+	if !found {
+		t.Fatal("camera gone")
+	}
+	return camera
+}
+
+func assertAsleep(t *testing.T, camera Camera) {
+	t.Helper()
+	if camera.State != stateAsleep || camera.Health == nil || camera.Health.State != stateAsleep {
+		t.Fatalf("state %q, health %+v, want asleep", camera.State, camera.Health)
+	}
+}
+
+// Sleep from the bridge ends the session as asleep, not stopped: nothing to
+// read, nothing to report as a failure.
+func TestSleepStopsSessionAsAsleep(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager, counter := sleepyManager(t, fake)
+	assertAsleep(t, putSetting(t, manager, "sleep", true, http.StatusOK))
+	waitForRunning(t, counter, 0)
+	// Starting it does not wake it: only the sleep setting does.
+	if _, started, err := manager.StartCamera(context.Background(), "192.168.10.20"); err != nil || started {
+		t.Fatalf("StartCamera: started %v, error %v", started, err)
+	}
+	assertAsleep(t, cameraNow(t, manager))
+}
+
+func TestWakeRestartsAtOnce(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager, counter := sleepyManager(t, fake)
+	putSetting(t, manager, "sleep", true, http.StatusOK)
+	if camera := putSetting(t, manager, "sleep", false, http.StatusOK); camera.State != stateSupervising {
+		t.Fatalf("state %q after wake", camera.State)
+	}
+	waitForRunning(t, counter, 1)
+	if counter.started.Load() != 2 {
+		t.Errorf("%d session starts, want 2", counter.started.Load())
+	}
+}
+
+// Without a cloud that says it sleeps, the bridge streams as usual.
+func TestCloudFailureEndsAsleep(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager, counter := sleepyManager(t, fake)
+	putSetting(t, manager, "sleep", true, http.StatusOK)
+	fake.SetDown(true)
+	if err := manager.readCloud(context.Background()); err == nil {
+		t.Fatal("a read of a down cloud succeeded")
+	}
+	waitForRunning(t, counter, 1)
+
+	fake.SetDown(false)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	assertAsleep(t, cameraNow(t, manager))
+	request(t, manager.Handler(), http.MethodDelete, "/api/v1/cloud/account", "", http.StatusNoContent)
+	waitForRunning(t, counter, 1)
+}
+
+// A camera that answers a search is awake, whatever the last read said.
+func TestDiscoveryAnswerEndsAsleep(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager, counter := sleepyManager(t, fake)
+	putSetting(t, manager, "sleep", true, http.StatusOK)
+	waitForRunning(t, counter, 0)
+	if _, err := manager.cacheDiscoveryResults([]netvue.DiscoveryResult{{Host: "192.168.10.20",
+		ConnectionPort: 36868, Metadata: &netvue.DiscoveryMetadata{SerialNumber: "SN1"}}}); err != nil {
+		t.Fatal(err)
+	}
+	waitForRunning(t, counter, 1)
+}
+
+// Put to sleep by the app or its schedule: the next read sees it.
+func TestScheduledSleepSeenAtRead(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager, counter := sleepyManager(t, fake)
+	fake.SetReported("SN1", "sleep", true)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	assertAsleep(t, cameraNow(t, manager))
+	waitForRunning(t, counter, 0)
+	fake.SetReported("SN1", "sleep", false)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitForRunning(t, counter, 1)
+	// A camera the user stopped stays stopped, asleep or awake.
+	if _, err := manager.StopCamera(context.Background(), "192.168.10.20"); err != nil {
+		t.Fatal(err)
+	}
+	for _, asleep := range []bool{true, false} {
+		fake.SetReported("SN1", "sleep", asleep)
+		if err := manager.readCloud(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if state := cameraNow(t, manager).State; state != stateStopped {
+			t.Fatalf("stopped camera %q after a read with sleep %v", state, asleep)
+		}
+	}
+}
+
+func postCommand(t *testing.T, manager *Manager, command, body string, want int) map[string]any {
+	t.Helper()
+	result := request(t, manager.Handler(), http.MethodPost,
+		"/api/v1/cameras/192.168.10.20/cloud/commands/"+command, body, want)
+	var reply map[string]any
+	_ = json.Unmarshal(result.Body.Bytes(), &reply)
+	return reply
+}
+
+// waitCommands waits for the fake to receive want commands: published at
+// QoS 0, as by the app, they may arrive after the bridge answered.
+func waitCommands(t *testing.T, fake *cloudtest.Cloud, serial string, want int) []cloudtest.Published {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		commands := fake.Commands(serial)
+		if len(commands) >= want || time.Now().After(deadline) {
+			return commands
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestRebootOwnerOnly(t *testing.T) {
+	fake := newFakeCloud(t)
+	// The cloud's owner name, in its own case, is what reboot sends (APK).
+	fake.AddCamera("SN1", ourCameras, "Owner_A", "guest_b")
+	manager := newCloudManager(t, fake)
+	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
+	putAccount(t, manager, guestEmail, guestPassword, http.StatusOK)
+	if reply := postCommand(t, manager, "reboot", "", http.StatusForbidden); reply["error"] != "owner_only" {
+		t.Errorf("shared account: %v", reply)
+	}
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	postCommand(t, manager, "reboot", "", http.StatusOK)
+	if commands := waitCommands(t, fake, "SN1", 1); len(commands) != 1 || commands[0].Topic != "dc/SN1/reboot" ||
+		commands[0].Payload["username"] != "Owner_A" {
+		t.Errorf("published %+v", commands)
+	}
+	postCommand(t, manager, "self_destruct", "", http.StatusNotFound)
+	// The camera has no remote reboot.
+	fake.AddCamera("SN2", cloud.Ability{CN: ourCameras.CN, CN2: ourCameras.CN2 &^ 524288, VI: 32}, "owner_a")
+	addSerialCamera(t, manager, "192.168.10.21", "back", "SN2")
+	request(t, manager.Handler(), http.MethodPost, "/api/v1/cameras/192.168.10.21/cloud/commands/reboot", "",
+		http.StatusNotFound)
+}
+
+// As the app shows them: one entry per name, at its best signal, the best
+// first; only cryptType 1 is open (APK).
+func TestScanWiFiReturnsNetworks(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	fake.WiFiNetworks = []map[string]any{
+		{"ssid": "home", "cryptType": 4, "hidden": false, "signalLevel": -60},
+		{"ssid": "cafe", "cryptType": 1, "hidden": false, "signalLevel": -70},
+		{"ssid": "home", "cryptType": 5, "hidden": false, "signalLevel": -48},
+		{"ssid": "auto", "cryptType": 0, "hidden": true, "signalLevel": -50},
+	}
+	manager := ownerManager(t, fake)
+	reply := postCommand(t, manager, "scan_wifi", "", http.StatusOK)
+	want := map[string]any{"result": map[string]any{"networks": []any{
+		map[string]any{"ssid": "home", "signal_dbm": -48.0, "secured": true},
+		map[string]any{"ssid": "auto", "signal_dbm": -50.0, "secured": true},
+		map[string]any{"ssid": "cafe", "signal_dbm": -70.0, "secured": false}}}}
+	if !jsonEqual(reply, want) {
+		t.Errorf("reply %v, want %v", reply, want)
+	}
+}
+
+func TestChangeWiFiPasswordNotLogged(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	postCommand(t, manager, "change_wifi", `{"ssid":"garden"}`, http.StatusBadRequest)
+	// The app wants 6 characters at least (APK).
+	postCommand(t, manager, "change_wifi", `{"ssid":"garden","password":"12345"}`, http.StatusBadRequest)
+	postCommand(t, manager, "change_wifi", `{"ssid":"garden","password":"wifi-secret-123"}`, http.StatusOK)
+	commands := waitCommands(t, fake, "SN1", 1)
+	if len(commands) != 1 || commands[0].Topic != "dc/SN1/control" ||
+		!jsonEqual(commands[0].Payload["wifi"], map[string]any{"ssid": "garden", "pwd": "wifi-secret-123"}) {
+		t.Errorf("published %+v", commands)
+	}
+	fake.SetDown(true)
+	postCommand(t, manager, "change_wifi", `{"ssid":"garden","password":"wifi-secret-123"}`, http.StatusBadGateway)
+	_, status := cloudStatus(t, manager)
+	saved, _ := os.ReadFile(manager.cloudFile())
+	for name, text := range map[string]string{"logs": logs.String(), "status": status, "account file": string(saved)} {
+		if strings.Contains(text, "wifi-secret-123") {
+			t.Errorf("the Wi-Fi password is in the %s", name)
+		}
+	}
+}
+
+// Offered, as by the app, when the cloud has a newer version (APK). After
+// the install, the bridge reads every few seconds until the camera runs it,
+// then goes back to its usual pace.
+func TestInstallFirmwareFollowsUpgradeState(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	manager.settings.cloudInterval = time.Hour
+	manager.cloudFollow = 20 * time.Millisecond
+	if slices.Contains(cameraNow(t, manager).Cloud.Commands, "install_firmware") {
+		t.Fatal("install offered without a newer version")
+	}
+	postCommand(t, manager, "install_firmware", "", http.StatusNotFound)
+	fake.SetNewestFirmware("SN1", "4203419999")
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(cameraNow(t, manager).Cloud.Commands, "install_firmware") {
+		t.Fatal("install not offered with a newer version")
+	}
+	manager.startCloud()
+	upgradeState := func() *int {
+		cloud := cameraNow(t, manager).Cloud
+		if cloud == nil {
+			return nil
+		}
+		return cloud.Firmware.UpgradeState
+	}
+	waitUpgrade := func(want int) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for state := upgradeState(); state == nil || *state != want; state = upgradeState() {
+			if time.Now().After(deadline) {
+				t.Fatalf("upgrade state %v, want %d", state, want)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	postCommand(t, manager, "install_firmware", "", http.StatusOK)
+	if commands := fake.Commands("SN1"); len(commands) != 1 || commands[0].Topic != "dc/SN1/sysupgrade" {
+		t.Fatalf("published %+v", commands)
+	}
+	fake.SetReported("SN1", "upgradeState", 3)
+	waitUpgrade(3)
+	// Not started yet, or between two steps: the version is still old.
+	fake.SetReported("SN1", "upgradeState", 0)
+	waitUpgrade(0)
+	fake.SetReported("SN1", "upgradeState", 6)
+	waitUpgrade(6)
+	// Done: the new version runs.
+	fake.SetReported("SN1", "romVersion", "4203419999")
+	fake.SetReported("SN1", "upgradeState", 0)
+	waitUpgrade(0)
+	fake.SetReported("SN1", "upgradeState", 5)
+	time.Sleep(200 * time.Millisecond)
+	if state := upgradeState(); state == nil || *state != 0 {
+		t.Errorf("upgrade state %v read after the update ended", state)
+	}
+}
+
+// Formatting is offered, as by the app, only with a card in (APK).
+func TestFormatSDNeedsCard(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	if slices.Contains(cameraNow(t, manager).Cloud.Commands, "format_sd") {
+		t.Fatal("format offered without a card")
+	}
+	postCommand(t, manager, "format_sd", "", http.StatusNotFound)
+	for _, status := range []int{1, 2, 4, 5} {
+		fake.SetReported("SN1", "extStorage.status", status)
+		if err := manager.readCloud(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(cameraNow(t, manager).Cloud.Commands, "format_sd") {
+			t.Errorf("format not offered with card status %d", status)
+		}
+	}
+	postCommand(t, manager, "format_sd", "", http.StatusOK)
+	if commands := waitCommands(t, fake, "SN1", 1); len(commands) != 1 || commands[0].Topic != "dc/SN1/extformat" {
+		t.Errorf("published %+v", commands)
+	}
+	fake.SetReported("SN1", "extStorage.status", 3) // formatting
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(cameraNow(t, manager).Cloud.Commands, "format_sd") {
+		t.Error("format offered while formatting")
+	}
+}
+
+// Reads, the account and startup never send a command: the cameras change
+// only when someone asks.
+func TestNoCommandWithoutRequest(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	fake.SetReported("SN1", "sleep", true)
+	manager := ownerManager(t, fake)
+	for range 3 {
+		if err := manager.readCloud(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake.SetReported("SN1", "sleep", false)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if commands, writes := fake.Commands("SN1"), fake.Writes("SN1"); len(commands)+len(writes) != 0 {
+		t.Errorf("commands %+v, writes %+v without a request", commands, writes)
 	}
 }
