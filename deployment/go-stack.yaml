@@ -28,7 +28,8 @@ services:
       NETVUE_RTSP_LISTEN: ${NETVUE_RTSP_LISTEN:-127.0.0.1:8554}
       # Time zone of the log timestamps, for example Europe/Brussels; UTC if empty.
       TZ: ${TZ:-}
-      # Other options (docs/bridge.md#options-and-variables) go here.
+      # Other options (docs/bridge.md#options-and-variables) go here; keep
+      # them when an update replaces this file.
     volumes:
       - netvue-bridge-data:/data
     stop_signal: SIGTERM
