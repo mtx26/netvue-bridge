@@ -83,7 +83,7 @@ Flow described by the asset `assets/ui/models/Netvue_Vigil.json`:
      `{platform, serialNumber, key}` (reading of the decompiled code is
      uncertain);
    - success: `POST /v1/device/{sn}/timezone`
-     `{timezoneName, timezone = offset in hours × 100}`, failure ignored.
+     `{timezoneName, timezone, summerTime}` (encoding in the operations table), failure ignored.
 7. **Name**: `PUT {wep}/v1/device/{deviceID}` `{"name"}`.
 
 **SmartLink** (Elian MediaTek, `libelianjni.so` 5.1.1) runs as long as the QR
@@ -117,13 +117,16 @@ body, `null` fields omitted; 30 s timeout, 60 s for the list and the binding.
 
 | Header | Value |
 |---|---|
-| `x-nvs-ucid` | Application identifier (manifest metadata `UNIQUE_CLIENT_APP_ID`), the same for all installations |
+| `x-nvs-ucid` | Application identifier (manifest metadata `UNIQUE_CLIENT_APP_ID`), the same for all installations; a random one of 10 hexadecimal characters is accepted (Real) |
 | `x-nvs-udid` | Installation identifier: hexadecimal MD5 of `ucid\|android_id\|fingerprint`, stable; a random UDID of 32 hexadecimal characters is accepted (Real) |
 | `x-nvs-uuid` | Random UUID per request |
 | `x-nvs-time` | Time in ms, resynchronized with the server after `ret=84` |
 | `x-nvs-version` | `{"signature":2}` |
 | `x-nvs-userid`, `x-nvs-signature` | Authenticated requests |
 | `Content-Type`, `Accept` | `application/json` |
+
+The application also sends `Cache-Control`, `Accept-Language` and
+`User-Agent`; requests without them are accepted (Real).
 
 **Signature**: `H(msg, key)` = HMAC-SHA256 rendered as lowercase hexadecimal;
 the key of the next step is that hexadecimal string.
@@ -145,7 +148,11 @@ reply `userId`, `token`, `refreshToken`, `username` (not the e-mail, Real),
 `region`, `localEndpoint` (Real:
 `region` `eu-central-1`, `localEndpoint` `https://eu-central-1-localweb.nvts.co`;
 list and STS answer on the latter as on `local`). This hash is equivalent to
-the password: keep it in a Docker secret.
+the password: keep it in a Docker secret. The application itself logs in
+through `POST {local}/v1/users/login/v2`, body `{username, password, locale,
+platform}`, reply `userID`, `userName`, `token`, `refreshToken`, `region`,
+`localEndpoint`, `isTempPassword` (APK); the bridge keeps the `api2` route,
+checked for real.
 
 **Errors**: body `{"ret", "msg"}` other than HTTP 200/204:
 
@@ -162,10 +169,10 @@ the password: keep it in a Docker secret.
 |---|---|---|
 | Camera list | `GET {local}/v1/devices/v3?type=all` | `{"devices":[…]}` (Real, `NVDevice` object): `serialNumber`, `deviceID`, `deviceName`, `groupId`, `iotRegion`, `iotEndpoint`, `onIot`, `ownerID`, `ownerName`, `ownerEmail`, `webEndpoint`, `region`, `timezone`, `currentFirmware`, `newestFirmware` (integers as text), `ability` (JSON `{"CN","CN2","VI"}`), `productCode`, `libVersion`, `enabled`, `rtsaAvailable`, `onAddx`, S3 buckets. Neither `clientVersion` nor local key |
 | AWS credentials | `GET {local}/v1/sts/client?groupId={groupId}&area={global\|cn}&type={1 owner, 2 share}` | `accessKeyId`, `secretAccessKey`, `sessionToken`, `expireTime` (duration in s, Real: 3600); renew when less than `min(20%, 10 min)` remains |
-| Time zone | `GET`/`POST {wep}/v1/device/{DSN}/timezone` | `{timezoneName, timezone (hours × 100), summerTime}` (APK + Real read); the application never uses the shadow for it |
+| Time zone | `GET`/`POST {wep}/v1/device/{DSN}/timezone` | `{timezoneName, timezone, summerTime}`: `timezone` is the zone's summer offset all year as hhmm (Paris 200, Kolkata 530), `summerTime` whether the zone has summer time, not whether it is in force (APK; Real read); the application never uses the shadow for it |
 | Rename | `PUT {wep}/v1/device/{deviceID}` | `{"name"}` |
-| Unbinding | `DELETE {wep}/v1/device/{deviceID}?type=owned` | — |
-| Cloud alert settings | `GET`/`PUT {api2}/devices/{sn}/settings` | `motion.cooldownInS` (0, 60, 120, 180, 300, 600, 1800 or 3600 s; below 300 the application asks for a subscription; PUT `{"motion":{"cooldownInS":N}}`), `push.{motion,doorbell}.{enable,useFilter,filters}`, filters among `other_motion`, `person`, `pet`, `animal`, `vehicle`, `package`, `bird` (APK; Real: 300 s, notifications on, no filter). The reply also holds `desiredSettings.*`, a copy of the shadow that the application never reads (Real: it differs from the shadow on two cameras), and `motion.sensitivity`, `motion.userSettingOn`, `light.{enable,mode}`, `story.sensitivityMode`, unknown to APK 5.27.0 |
+| Unbinding | `DELETE {wep}/v1/device/{deviceID}?type=owned`, `?type=shared` for a camera shared with the account | — |
+| Cloud alert settings | `GET`/`PUT {api2}/devices/{sn}/settings` | `motion.cooldownInS` (0, 60, 120, 180, 300, 600, 1800 or 3600 s; below 300 the application asks for a subscription; PUT `{"motion":{"cooldownInS":N}}`), `push.{motion,doorbell}.{enable,useFilter,filters}`, filters among `other_motion`, `person`, `pet`, `animal`, `vehicle`, `package`, `bird` (APK; Real: 300 s, notifications on, no filter). `filters` is a whitelist read only when `useFilter` is true, and only the `motion` group has one: a category change PUTs `{"push":{"motion":{"useFilter","filters":[the whole selection]}}}`, a group switch `{"push":{group:{"enable"}}}`. Without the AI subscription only `other_motion` works (APK). The reply also holds `desiredSettings.*`, a copy of the shadow that the application never reads (Real: it differs from the shadow on two cameras), and `motion.sensitivity`, `motion.userSettingOn`, `light.{enable,mode}`, `story.sensitivityMode`, unknown to APK 5.27.0 |
 
 ## AWS IoT
 
@@ -197,7 +204,9 @@ official AWS libraries are enough.
   (`speakerVolume`, not `speaker.volume`); `null` keys are omitted.
 
 The last column is the condition under which the application offers the
-setting (APK: `ability` bits, owner). It never tests `productCode`.
+setting (APK: `ability` bits). It never tests `productCode`, and it shows a
+shared account none of these settings: every row also needs the owner (APK),
+and the cloud refuses a shared account's shadow writes (Real).
 
 | Key | Values | Meaning | Offered when |
 |---|---|---|---|
@@ -208,22 +217,22 @@ setting (APK: `ability` bits, owner). It never tests `productCode`.
 | `speakerVolume` | 0–100 | Speaker volume | `CN2 & 1024` |
 | `ldc` | bool | Distortion correction | `VI & 128` |
 | `vcodec` | 0 H.264, 1 H.265 | Codec (**H.265 breaks the bridge**) | `CN2 & 67108864` and `CN2 & 134217728` |
-| `motion.on`, `motion.sensitivity` | bool, 0–100 | Netvue cloud motion detection, which notifies the application | Owner; `CN & 16384`, `CN2 & 8` |
-| `motion.time2` | Up to 5 schedule records in one string | Detection schedule | Owner; `CN2 & 4096` |
-| `motion.zone2` | 12-bit mask, grid of 4 columns × 3 rows, bit i = cell i (4095: all) | Detection zones | Owner; `CN2 & 16` and `CN2 & 4096` |
+| `motion.on`, `motion.sensitivity` | bool, 0–100 | Netvue cloud motion detection, which notifies the application | `CN & 16384`; sensitivity `CN2 & 8`, shown while detection is on |
+| `motion.time2` | Up to 5 schedule records in one string | Detection schedule | `CN2 & 4096` |
+| `motion.zone2` | 12-bit mask, grid of 4 columns × 3 rows, bit i = cell i (4095: all) | Detection zones | `CN2 & 16` and `CN2 & 4096` |
 | `motion.pir` | Always true | PIR-assisted detection | Not offered |
 | `motion.time`, `motion.zone` | `"H:MM-H:MM"`, cells of the same grid | Old format, written back as read | Not offered with `CN2 & 4096` |
-| `motion.bd` | — | Human detection ("Lab" menu) | `CN2 & 4194304` and a remote flag |
+| `motion.bd` | — | Human detection ("Lab" menu) | `CN2 & 4194304` and the build flag `USE_LAB_FEATURES`, true in 5.27.0 |
 | `sleepTimer` | One schedule record, `""` none | Sleep schedule | `CN2 & 2048` |
 | `soundDetect{on,sensitivity}` | bool, 0–100 | Sound detection | `VI & 256` |
-| `lightBrightness`, `lightTimer{manual,pir,scheduler,pirTriggerType}` | 0–100; `manual` 30 to 7200 s, `pir` 10 to 1200 s | Floodlight | `CN2 & 536870912`, `& 33554432`, `& 64`, `& 32`, bit 31 |
-| `chime{type,shortcutTime}` | 0 digital, 1 mechanical, 2 none; duration in ms | Doorbell chime | `CN2 & 512` |
-| `smartGuard` | bool | Netvue X (AI guard) | Owner; `CN2 & 128` |
-| `buzzer` | object | Siren | `CN2 & 1073741824` |
+| `lightBrightness`, `lightTimer{manual,pir,scheduler,pirTriggerType}` | 0–100; `manual` 30, 60, 300, 600, 1200, 1800, 3600 or 7200 s; `pir` 10, 20, 30, 60, 120, 300, 600, 900 or 1200 s; `scheduler` one schedule record, `00100100` off; `pirTriggerType` 0 off, 1 day and night, 2 night only | Floodlight | Brightness `CN2 & 536870912`; `scheduler` `CN2 & 33554432`; `manual` `CN2 & 32` or `& 64`; `pir` the same or bit 31; `pirTriggerType` bit 31 |
+| `chime{type,shortcutTime}` | 0 digital, 1 mechanical, 2 none; written together with the ring in ms: 1000 to 10000 by 1000 (digital), 300 (mechanical), 0 (none) | Doorbell chime | `CN2 & 512` or `CN & 67108864` |
+| `smartGuard` | bool | Netvue X (AI guard) | `CN2 & 128` |
+| `buzzer`, `buzzer_ring` | object; bool | Siren settings; siren sounding, set by the MQTT `control` command | `CN2 & 1073741824` |
 | `switchTimer` | Schedule records in one string | ESP plugs and bulbs | `CN2 & 65536` |
 | `connected` | bool | Online; the application never writes it, origin of `desired.connected` unknown | — |
 | `sleep` | bool | Sleep state, set by the MQTT `control` command; the application ignores `desired.sleep` | — |
-| `light` | bool | Light command state | — |
+| `light` | bool | Floodlight on, set by the MQTT `control` command; the player offers it to shared accounts too | `CN & 1024` |
 | `extStorage{status,totalSize,freeSize,recordedSize}` | 0 absent, 1 normal, 2 mount failure, 3 to 5 formatting | SD card | — |
 | `netStatus{wifiSsid,wifiIp,wifiPort,wifiSignalStrength,wifiNoiseStrength}` | — | Network (Real) | — |
 | `romVersion`, `upgradeState` | text; 0 nothing, 1 download, 2 and 4 reboot, 3 update, 5 verification, 6 final reboot, −1 failure | Firmware | — |
@@ -243,8 +252,7 @@ Our three cameras report the same `ability` (Real: `CN` 546849463, `CN2`
 99548441, `VI` 32). Decoded with the application's bit tests (APK), they
 offer: video, listening, talk without full duplex, Wi-Fi and Ethernet
 details, SmartLink, SD card, HD/SD choice, motion detection with
-sensitivity, zones and schedule, human detection (also behind a remote
-flag), sleep and its schedule, night vision, startup beep, status light,
+sensitivity, zones and schedule, human detection, sleep and its schedule, night vision, startup beep, status light,
 volume, flip, remote reboot and SD formatting; H.264 only, with no codec
 choice. No light, doorbell, chime, Netvue X, sound detection, distortion
 correction, H.265, manual exposure or siren: the `chime`, `lightTimer` and `smartGuard` keys of the
@@ -271,21 +279,37 @@ account. Commands at QoS 0, envelope:
 
 | Topic (`clientVersion` ≥ 102) | `payload` in addition to `token` | Reply |
 |---|---|---|
-| `dc/{DSN}/control` | `sleep` (bool), `light`, `exposure{x,y}` or `wifi{ssid,pwd}` (clear-text password); no `username` | None; the state comes back through the shadow. Real (`sleep`, shared account): shadow push about 0.5 s after `sleep:true`, then `reported.sleep` true and `connected` still true; `sleep:false` wakes it the same way |
+| `dc/{DSN}/control` | `sleep` (bool), `light` (bool), `buzzer_ring{on,duration}` (`duration` optional), `exposure{x,y}` or `wifi{ssid,pwd}` (clear-text password); no `username` | None; the state comes back through the shadow. Real (`sleep`, shared account): shadow push about 0.5 s after `sleep:true`, then `reported.sleep` true and `connected` still true; `sleep:false` wakes it the same way |
 | `dc/{DSN}/reboot` | `username` | None |
 | `dc/{DSN}/sysupgrade` | `username` | `cd/{username}/sysupgrade/…` (15 s), then `upgradeState` |
 | `dc/{DSN}/extformat` | `username` | `extStorage.status` |
 | `dc/{DSN}/wifilist` | `username` | `cd/{username}/wifilist` (15 s), `replyTo` = `messageId`, `payload.wifilist` = `[{ssid, cryptType, hidden, signalLevel}]` (Real, shared account; `signalLevel` negative, presumably dBm) |
 
-The application reserves reboot, firmware, formatting, Wi-Fi change and
-rename to the owner, and offers the wake button only to the owner. The type 1
+The application offers every command, sleep and its wake button included,
+to the owner alone; it checks the owner itself before reboot, formatting and
+firmware (APK). Reboot needs `CN2 & 524288`, the SD card screen `CN & 1048576`
+and the IoT path (`onIot` or `clientVersion` ≥ 100); the application never
+tests `CN2 & 262144` (remote formatting) (APK). The type 1
 STS policy lets a shared account publish `wifilist` and `control` `sleep`
 (Real); the other commands were not tried.
+
+## In the bridge
+
+`internal/cloud` implements this document's client side: login on `api2`,
+signature, token refresh and clock resynchronization, camera list, STS,
+time zone, rename, alert settings, shadow read and write, one-shot MQTT
+commands, and the catalog of settings and commands with the application's
+conditions (`Settings`, `Commands`). `internal/cloud/cloudtest` is a fake
+cloud for offline tests. The bridge does not use them yet
+([#131](https://github.com/mtx26/netvue-bridge/issues/131)).
 
 ## Unknowns
 
 - MQTT commands other than `wifilist` and `sleep` with a shared account
-  (`control` `wifi`, owner commands).
+  (`control` `wifi`, owner commands); alert settings, time zone and rename
+  from a shared account (the application never offers them).
+- The time zone encoding of the table, never written for real.
+- Floodlight, siren and chime: none of our cameras has them.
 - Whether a sleep survives a power cut.
 - Does a login from the bridge disconnect the phone? (no e-mail verification
   was requested in test 1)
