@@ -152,8 +152,7 @@ func (manager *Manager) startCloud() {
 			select {
 			case <-manager.ctx.Done():
 				return
-			case <-manager.cloud.wake:
-				failures = 0
+			case <-manager.cloud.wake: // the backoff goes on: a success resets it
 			case <-next:
 			}
 		}
@@ -161,8 +160,8 @@ func (manager *Manager) startCloud() {
 }
 
 // cloudRetryDelay is 1 min after a failure, doubling up to 1 h. A refused
-// login gets 0: only a new account or a restart tries the password again, as
-// Netvue's lockout policy is unknown.
+// login gets 0: only a new account or a restart tries the password again
+// (readCloud), as Netvue's lockout policy is unknown.
 func cloudRetryDelay(err error, failures int) time.Duration {
 	if errors.Is(err, cloud.ErrLoginRefused) {
 		return 0
@@ -172,12 +171,14 @@ func cloudRetryDelay(err error, failures int) time.Duration {
 
 // readCloud reads the account's cameras that the bridge streams. An outage
 // keeps the last read, a refused login drops it (it would never be renewed);
-// a change of account meanwhile drops this read.
+// a change of account meanwhile drops this read. A refused account is not
+// read again: only a new account or a restart tries its password.
 func (manager *Manager) readCloud(ctx context.Context) error {
 	manager.cloud.mu.Lock()
 	client := manager.cloud.client
+	refused := manager.cloud.status.State == cloudAuthenticationFailed
 	manager.cloud.mu.Unlock()
-	if client == nil {
+	if client == nil || refused {
 		return nil
 	}
 	cameras, err := readCloudCameras(ctx, client, manager.cameraSerials(), time.Now())

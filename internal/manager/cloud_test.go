@@ -411,6 +411,15 @@ func TestCloudRefusedLoginDropsReads(t *testing.T) {
 	if delay := cloudRetryDelay(err, 1); delay != 0 {
 		t.Errorf("a refused login is tried again in %v", delay)
 	}
+	// Nor does a wake (a learned serial, an added camera) try it again.
+	logins := fake.Logins()
+	fake.RefuseLogins(false)
+	if err := manager.readCloud(context.Background()); err != nil || fake.Logins() != logins {
+		t.Errorf("read after a refusal: %v, logins %d → %d", err, logins, fake.Logins())
+	}
+	if manager.cloudStatus().State != cloudAuthenticationFailed {
+		t.Errorf("state %q", manager.cloudStatus().State)
+	}
 }
 
 // A bridge restarted with a saved account reads the cloud once, not twice.
