@@ -1,25 +1,22 @@
 # Camera states
 
-These UML state diagrams show the three states the bridge reports for each
-camera in its API (`GET /api/v1/status`, [fields](../bridge.md#http-api-serve)):
-the supervision `state`, the main stream's `health.state`, and the `_sd`
-substream's `sub_stream.state`. Home Assistant builds its **Camera
-diagnosis** sensor from them
+These UML state diagrams show two of the states the bridge reports for each
+camera ([API](../bridge.md#http-api-serve)), from which Home Assistant builds
+its **Camera diagnosis** sensor
 ([states](../home-assistant.md#camera-diagnosis-states)). Durations are the
-defaults; their variables are in
-[Connections and reconnections](../netvue-connections-and-reconnection.md).
+defaults ([variables](../netvue-connections-and-reconnection.md)). All the
+code is in `internal/manager/manager.go`.
 
 ## Supervision: `state`
 
-The manager's view of a camera: whether a supervisor runs its sessions.
-Recoverable session errors stay inside `supervising`; the supervisor retries
-them itself ([camera session](./camera-session.md#connection-and-supervision)).
-The events are the API's camera operations: add (`POST /cameras`), `start`,
-`stop`, delete (`DELETE`) and a change of address or quality (`PATCH`); a
-name alone changes no state.
+Whether a supervisor runs the camera's sessions. Recoverable session errors
+stay inside `supervising`: the supervisor retries them itself
+([camera session](./camera-session.md#connection-and-supervision)). The
+events are the API's camera operations; a new name alone changes no state.
 
 ```mermaid
 stateDiagram-v2
+    %% sync: states Camera.State
     state ended <<choice>>
     state restart <<choice>>
     [*] --> supervising : add
@@ -44,29 +41,24 @@ stateDiagram-v2
     restart --> failed : [else]
 ```
 
-- Only one operation runs at a time per camera; `start` during `stopping` is
-  refused (409), and `start` of a camera whose settings are still invalid
-  leaves it as it is.
 - A fatal error is a refused login, an invalid protocol or frame, or a fatal
-  video error. The bridge retries it every minute without limit, because the
-  cause may go away (session limit, Netvue app open). A camera refused at
-  startup has no retry: a `PATCH` that corrects it restarts it.
-- During an address or quality change, the API can read `stopped` for a
-  moment before the restart.
-- The **Restart bridge session** button of Home Assistant is `stop` (when
-  `supervising`), then `start`.
+  video error; it is retried every minute without limit, as its cause may go
+  away (session limit, Netvue app open).
+- A change of address or quality restarts the camera, even a stopped one.
 - The `_sd` substream does not change this state: it retries alone every
-  minute after a fatal error.
+  minute. Its own `sub_stream.state` is `connecting` until its first frame,
+  `connected` while frames arrive, `unavailable` otherwise.
 
 ## Main stream health: `health.state`
 
-Only while the camera is `supervising` do session events change its health:
-a frame (sampled at most once a second) or the error of a session that the
-supervisor will retry. `degraded` and the end of `recovered` are worked out
-when the state is read.
+Only while the camera is `supervising` do its session events change its
+health: a frame (sampled at most once a second) or the error of a session
+that the supervisor retries. `degraded` and the end of `recovered` are
+worked out when the state is read (`snapshot`).
 
 ```mermaid
 stateDiagram-v2
+    %% sync: states CameraHealth.State cameraHealth.state
     [*] --> supervised
     state "camera supervising" as supervised {
         state "unavailable" as retrying
@@ -89,38 +81,10 @@ stateDiagram-v2
     }
     state "unavailable" as off
     supervised --> off : state leaves supervising
-    off --> supervised : state back to supervising<br/>/ reset the counters
+    off --> supervised : state back to supervising<br/>/ new health, counters at zero
 ```
 
-- Each session error adds one to `reconnection_count`; a frame resets the
-  run of errors.
-- A camera `degraded` for 30 s more without video gets a session error: the
-  supervisor ends the session and retries it.
-- `downtime_seconds` runs from the last frame, or from the first error if
-  there was no frame.
-
-## Substream: `sub_stream.state`
-
-The `_sd` session Frigate detects on. It is absent from the API when the
-substream is off (`NETVUE_SUB_STREAM=0`) or the camera is in `sd` quality.
-
-```mermaid
-stateDiagram-v2
-    direction LR
-    [*] --> connecting : camera supervising
-    connecting --> connected : frame
-    connecting --> unavailable : session error, or the<br/>camera leaves supervising
-    connected --> unavailable : 10 s without a frame, or the<br/>camera leaves supervising
-    unavailable --> connected : frame [camera supervising]<br/>/ clear the error
-    unavailable --> connecting : camera back to supervising
-```
-
-## Where in the code
-
-All in `internal/manager/manager.go`.
-
-| Diagram | Code |
-|---|---|
-| Supervision | `addCamera`, `keepUnrestored`, `StartCamera`, `stopSession` (stop, delete), `UpdateCamera`, `Close`, `startable`, `startLocked`, `run`, `retryFailed` |
-| Main stream health | `observeSession` (events), `snapshot` (states worked out when read), `run` (fatal error) |
-| Substream | `observeSubStream` (events), `snapshot` (states) |
+Each session error adds one to `reconnection_count`; a frame ends the run of
+errors. Leaving `supervising` and coming back, the automatic retry of a
+`failed` camera included, starts a new health: the first frame then reads
+`connected`, with no downtime.

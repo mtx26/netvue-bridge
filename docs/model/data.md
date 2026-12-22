@@ -1,13 +1,13 @@
 # Data model
 
-This UML class diagram shows the data that outlives a restart: what the
-bridge writes in its data volume, the options of the Home Assistant OS app,
-and the config entry of the integration in Home Assistant. Each class is a
-stored record, with its fields as they are named in the files.
+This UML class diagram shows the data that outlives a restart, with the
+field names of the files: the bridge's data volume, the Home Assistant OS
+app's options and the integration's config entry.
 
 ```mermaid
 classDiagram
     direction LR
+    %% sync: data
     namespace bridge_data_volume {
         class SavedCamera {
             <<NETVUE_CAMERAS_FILE>>
@@ -78,17 +78,10 @@ classDiagram
 | `BridgeEntry`, `CameraSubentry` | Home Assistant's config entries (`.storage/core.config_entries`) | the integration's flows, coordinator and Frigate link, through Home Assistant | the integration at each load |
 
 - Without `NETVUE_CAMERAS_FILE`, the bridge writes nothing: it forgets its
-  cameras at each restart, takes a new identity and has no web interface.
-- An unreadable `cameras.json` or `bridge_id` stops the bridge from starting
-  ([why](../bridge.md#http-api-serve)).
+  cameras at each restart and has no web interface.
 - `CameraSubentry` follows `SavedCamera` by `stream_name`, which never
-  changes; `BridgeEntry.bridge_id` is the identity of the bridge whose list
-  it follows ([life cycle](./home-assistant-cycle.md#cameras)).
-- `followed_streams` are the streams as last followed; `deleted_streams`
-  those removed in Home Assistant that the bridge has not deleted yet.
-- No secret of a camera is stored: its key, read in each discovery, stays in
-  memory. The bridge also keeps in memory only its web sessions, its last
-  LAN search and the health of each camera. Its API token is read from
-  `NETVUE_API_TOKEN_FILE` and never written.
-- The cameras that the integration adds to Frigate are written in Frigate's
-  own configuration, which belongs to Frigate ([Frigate](../frigate.md)).
+  changes; `BridgeEntry.bridge_id` names the bridge whose list it follows
+  ([life cycle](./home-assistant-cycle.md#cameras)).
+- No camera key is stored: read in each discovery, it stays in memory, like
+  the web sessions and the health of each camera. The API token is only read
+  (`NETVUE_API_TOKEN_FILE`).

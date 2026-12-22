@@ -9,7 +9,7 @@ and the states of a camera.
 |---|---|
 | [Camera session](./camera-session.md) | Sequences: connection and supervision, LIVE reception (commands and audio, video), RTSP readers and microphone |
 | [Home Assistant integration life cycle](./home-assistant-cycle.md) | Sequences: bridge entry, cameras in both directions, Frigate link |
-| [Camera states](./camera-states.md) | States: supervision, main stream health, substream |
+| [Camera states](./camera-states.md) | States: supervision, main stream health |
 
 ## Use cases
 
