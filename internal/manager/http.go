@@ -27,7 +27,7 @@ var Version = "dev"
 
 // revision rises with every change to the bridge's code (checked by CI): Home
 // Assistant flags a bridge older than the revision it was written with.
-const revision = 21
+const revision = 22
 
 type statusResponse struct {
 	Version  string `json:"version"`
@@ -37,6 +37,8 @@ type statusResponse struct {
 	// RTSPPort is where the streams are read (--rtsp-listen).
 	RTSPPort int      `json:"rtsp_port"`
 	Cameras  []Camera `json:"cameras"`
+	// Cloud is the Netvue account's state.
+	Cloud CloudStatus `json:"cloud"`
 }
 
 type addCameraRequest struct {
@@ -67,6 +69,8 @@ func (manager *Manager) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/cameras/{host}", manager.handleDeleteCamera)
 	mux.HandleFunc("GET /api/v1/cameras/{host}/live.mp4", manager.handleLive)
 	mux.HandleFunc("GET /api/v1/cameras/{host}/still.jpg", manager.handleStill)
+	mux.HandleFunc("PUT /api/v1/cloud/account", manager.handlePutCloudAccount)
+	mux.HandleFunc("DELETE /api/v1/cloud/account", manager.handleDeleteCloudAccount)
 	return mux
 }
 
@@ -102,7 +106,7 @@ func (manager *Manager) handleDiscovery(w http.ResponseWriter, r *http.Request) 
 
 func (manager *Manager) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, statusResponse{Version: Version, Revision: revision, InstanceID: manager.instanceID,
-		RTSPPort: manager.rtspPort, Cameras: manager.Cameras()})
+		RTSPPort: manager.rtspPort, Cameras: manager.Cameras(), Cloud: manager.cloudStatus()})
 }
 
 // decodeJSONRequest decodes a body of exactly one JSON object into request;
@@ -334,6 +338,9 @@ func run(ctx context.Context, source, listenAddress, rtspAddress, apiToken strin
 	}
 	if err == nil {
 		err = manager.restoreCameras()
+	}
+	if err == nil {
+		manager.startCloud()
 	}
 	if err != nil {
 		closeCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

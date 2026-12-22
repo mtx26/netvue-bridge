@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +21,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/mtx26/netvue-bridge/internal/cloud"
 	"github.com/mtx26/netvue-bridge/internal/netvue"
 )
 
@@ -72,6 +74,9 @@ type Camera struct {
 	SubStream *SubStreamStatus `json:"sub_stream,omitempty"`
 	// Name, given by the user, is the camera's name; "" for its stream name.
 	Name string `json:"name,omitempty"`
+	// Cloud is what the Netvue account last read; absent without an account
+	// or when the account does not have the camera.
+	Cloud *CameraCloud `json:"cloud,omitempty"`
 }
 
 // SubStreamStatus: "connecting" until the first frame, "connected" while
@@ -330,6 +335,10 @@ type Manager struct {
 	closeOnce     sync.Once
 	closeComplete chan struct{}
 	wg            sync.WaitGroup
+	// cloudEndpoints and cloudHTTP reach the Netvue cloud; tests use a fake.
+	cloudEndpoints cloud.Endpoints
+	cloudHTTP      *http.Client
+	cloud          cloudState
 }
 
 // New serves the camera streams on rtsp, the bridge's RTSP server.
@@ -429,6 +438,10 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 		liveViewers:   make(chan struct{}, defaultSettings.webViewers),
 		stills:        make(chan struct{}, 1),
 		instanceID:    randomHex(16),
+		// The camera list takes up to 60 s (APK).
+		cloudEndpoints: cloud.ProductionEndpoints,
+		cloudHTTP:      &http.Client{Timeout: time.Minute},
+		cloud:          cloudState{status: CloudStatus{State: cloudNotConfigured}, wake: make(chan struct{}, 1)},
 	}
 	return manager, nil
 }
@@ -699,6 +712,9 @@ type savedCamera struct {
 	StreamName string `json:"stream_name"`
 	Quality    string `json:"quality,omitempty"`
 	Name       string `json:"name,omitempty"`
+	// SerialNumber, from discovery, matches the camera in the Netvue cloud
+	// while it sleeps and does not answer discovery.
+	SerialNumber string `json:"serial_number,omitempty"`
 }
 
 // saveCameras keeps the cameras across restarts: the bridge holds the list,
@@ -712,8 +728,12 @@ func (manager *Manager) saveCameras() error {
 	manager.mu.RLock()
 	saved := make([]savedCamera, 0, len(manager.cameras))
 	for _, session := range manager.cameras {
-		saved = append(saved, savedCamera{Host: session.Host, StreamName: session.StreamName,
-			Quality: session.Quality, Name: session.Name})
+		camera := savedCamera{Host: session.Host, StreamName: session.StreamName,
+			Quality: session.Quality, Name: session.Name}
+		if session.Metadata != nil {
+			camera.SerialNumber = session.Metadata.SerialNumber
+		}
+		saved = append(saved, camera)
 	}
 	manager.mu.RUnlock()
 	sort.Slice(saved, func(i, j int) bool { return saved[i].Host < saved[j].Host })
@@ -781,8 +801,24 @@ func (manager *Manager) restoreCameras() error {
 				"host", camera.Host, "error", err)
 			manager.keepUnrestored(camera, err)
 		}
+		manager.restoreSerial(camera)
 	}
 	return nil
+}
+
+// restoreSerial gives a restored camera its saved serial until discovery
+// answers.
+func (manager *Manager) restoreSerial(saved savedCamera) {
+	host, err := normalizeCameraHost(saved.Host)
+	if saved.SerialNumber == "" || err != nil {
+		return
+	}
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+	if session := manager.cameras[host]; session != nil && (session.Metadata == nil || session.Metadata.SerialNumber == "") {
+		session.Metadata = mergeDiscoveryMetadata(session.Metadata,
+			&netvue.DiscoveryMetadata{SerialNumber: saved.SerialNumber})
+	}
 }
 
 // keepUnrestored lists a saved camera that addCamera refused, failed with the
@@ -841,12 +877,14 @@ func (manager *Manager) Camera(host string) (Camera, bool) {
 		return Camera{}, false
 	}
 	manager.mu.RLock()
-	defer manager.mu.RUnlock()
 	session := manager.cameras[host]
 	if session == nil {
+		manager.mu.RUnlock()
 		return Camera{}, false
 	}
-	return session.snapshot(time.Now(), manager.settings.staleAfter), true
+	camera := session.snapshot(time.Now(), manager.settings.staleAfter)
+	manager.mu.RUnlock()
+	return manager.withCloud([]Camera{camera})[0], true
 }
 
 func (manager *Manager) Cameras() []Camera {
@@ -859,7 +897,7 @@ func (manager *Manager) Cameras() []Camera {
 	sort.Slice(cameras, func(i, j int) bool {
 		return cameras[i].Host < cameras[j].Host
 	})
-	return cameras
+	return manager.withCloud(cameras)
 }
 
 // Close begins shutdown once. If ctx expires, shutdown continues until workers exit.
@@ -978,16 +1016,27 @@ func (manager *Manager) updateDiscoveryMetadata(result netvue.DiscoveryResult) {
 	}
 
 	manager.mu.Lock()
-	defer manager.mu.Unlock()
 	if manager.closed {
+		manager.mu.Unlock()
 		return
 	}
 	session := manager.cameras[host]
 	if session == nil {
+		manager.mu.Unlock()
 		return
+	}
+	before := ""
+	if session.Metadata != nil {
+		before = session.Metadata.SerialNumber
 	}
 	manager.applyDiscoveryResultLocked(session, result)
 	manager.discovered[host] = result
+	learned := session.Metadata != nil && session.Metadata.SerialNumber != before
+	manager.mu.Unlock()
+	// The saved serial finds the camera in the cloud while it sleeps.
+	if learned {
+		_ = manager.saveCameras()
+	}
 }
 
 func (manager *Manager) cacheDiscoveryResults(
