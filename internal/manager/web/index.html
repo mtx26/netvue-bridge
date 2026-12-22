@@ -11,8 +11,13 @@
 <header class="bar">
   <span class="logo"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M16 10l6-3v10l-6-3z"/></svg>Netvue Bridge</span>
   <span class="langs"><button type="button" data-lang="fr" lang="fr">FR</button><button type="button" data-lang="en" lang="en">EN</button></span>
-  <button type="button" id="open-cloud" class="quiet" data-t="cloudAccount" hidden></button>
-  <button type="button" id="open-account" class="quiet" data-t="account" hidden></button>
+  <button type="button" id="open-user" class="user" popovertarget="user-menu" data-label="account" hidden><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></button>
+  <!-- A native popover: Escape and a click elsewhere close it. -->
+  <div class="menu user-menu" id="user-menu" popover>
+    <button type="button" id="open-cloud" data-t="cloudAccount"></button>
+    <button type="button" id="open-account" data-t="changePassword"></button>
+    <button type="button" id="logout" popovertarget="user-menu" popovertargetaction="hide" data-t="logout"></button>
+  </div>
 </header>
 
 <main>
@@ -80,7 +85,7 @@
 
 <dialog id="camera-dialog" aria-labelledby="camera-title">
   <form id="camera">
-    <h2 id="camera-title"></h2>
+    <div class="dialog-head"><div><h2 id="camera-title"></h2><p class="subtitle" id="camera-sub"></p></div><button type="button" class="close" data-close data-label="close"></button></div>
     <div id="found-box">
       <p class="lead" id="found-status"></p>
       <div class="found" id="found"></div>
@@ -104,44 +109,40 @@
       <p class="hint" data-t="streamHelp"></p>
     </details>
     <p class="error" id="camera-error" role="alert"></p>
-    <div class="actions"><button class="primary" id="camera-submit"></button><button type="button" class="quiet" data-close data-t="cancel"></button></div>
+    <div class="actions"><button class="primary" id="camera-submit"></button></div>
   </form>
 </dialog>
 
-<dialog id="live-dialog" aria-labelledby="live-title" class="player">
-  <video id="live-video" autoplay muted playsinline></video>
+<dialog id="live-dialog" aria-labelledby="live-title" class="player" closedby="any">
   <div class="controls">
     <b id="live-title"></b>
     <span class="hint" id="live-status"></span>
     <span class="seg" id="live-quality"><button type="button" data-quality="hd">HD</button><button type="button" data-quality="sd">SD</button></span>
-    <button type="button" id="live-full" data-t="fullscreen"></button>
-    <button type="button" data-close data-t="close"></button>
+    <button type="button" class="icon" id="live-full" data-label="fullscreen"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+    <button type="button" class="close" data-close data-label="close"></button>
   </div>
+  <video id="live-video" autoplay muted playsinline></video>
 </dialog>
 
-<dialog id="urls-dialog" aria-labelledby="urls-title">
-  <h2 id="urls-title"></h2>
+<dialog id="urls-dialog" aria-labelledby="urls-title" closedby="any">
+  <div class="dialog-head"><div><h2 id="urls-title" data-t="urls"></h2><p class="subtitle" id="urls-sub"></p></div><button type="button" class="close" data-close data-label="close"></button></div>
   <p class="hint" data-t="urlsHelp"></p>
   <div id="urls"></div>
   <p class="hint" id="urls-private" data-t="rtspHelp"></p>
-  <div class="actions"><button type="button" class="quiet" data-close data-t="close"></button></div>
 </dialog>
 
 <!-- Drawn from the camera's cloud settings, by kind; each change is sent alone. -->
-<dialog id="settings-dialog" aria-labelledby="settings-title" class="wide-dialog">
-  <h2 id="settings-title"></h2>
+<dialog id="settings-dialog" aria-labelledby="settings-title" class="wide-dialog" closedby="any">
+  <div class="dialog-head"><div><h2 id="settings-title" data-t="settings"></h2><p class="subtitle" id="settings-sub"></p></div><button type="button" class="close" data-close data-label="close"></button></div>
   <p class="hint" data-t="settingsHelp"></p>
   <div id="settings" class="settings"></div>
-  <div class="dialog-foot">
-    <p class="error" id="settings-error" role="alert"></p>
-    <p class="visually-hidden" id="settings-status" role="status"></p>
-    <div class="actions"><button type="button" class="quiet" data-close data-t="close"></button></div>
-  </div>
+  <p class="visually-hidden" id="settings-status" role="status"></p>
+  <div class="dialog-foot"><p class="error" id="settings-error" role="alert"></p></div>
 </dialog>
 
 <dialog id="wifi-dialog" aria-labelledby="wifi-title">
   <form id="wifi">
-    <h2 id="wifi-title"></h2>
+    <div class="dialog-head"><div><h2 id="wifi-title"></h2><p class="subtitle" id="wifi-sub"></p></div><button type="button" class="close" data-close data-label="close"></button></div>
     <p class="hint" data-t="wifiHelp"></p>
     <div id="wifi-networks" class="networks"></div>
     <p class="visually-hidden" id="wifi-status" role="status"></p>
@@ -149,19 +150,19 @@
     <input id="wifi-password" type="password" autocomplete="off" maxlength="64">
     <p class="error" id="wifi-error" role="alert"></p>
     <p class="ok" id="wifi-done" role="status"></p>
-    <div class="actions"><button type="submit" class="primary" id="wifi-join" data-t="wifiJoin"></button><button type="button" class="quiet" id="wifi-scan"></button><button type="button" class="quiet" data-close data-t="close"></button></div>
+    <div class="actions"><button type="button" class="quiet" id="wifi-scan"></button><button type="submit" class="primary" id="wifi-join" data-t="wifiJoin"></button></div>
   </form>
 </dialog>
 
 <dialog id="confirm-dialog" aria-labelledby="confirm-title">
   <h2 id="confirm-title"></h2>
   <p id="confirm-text"></p>
-  <div class="actions"><button type="button" class="danger-fill" id="confirm-ok"></button><button type="button" class="quiet" data-close data-t="cancel"></button></div>
+  <div class="actions"><button type="button" class="quiet" data-close data-t="cancel"></button><button type="button" class="danger-fill" id="confirm-ok"></button></div>
 </dialog>
 
 <dialog id="account-dialog" aria-labelledby="account-title">
   <form id="password">
-    <h2 id="account-title" data-t="account"></h2>
+    <div class="dialog-head"><div><h2 id="account-title" data-t="pagePassword"></h2></div><button type="button" class="close" data-close data-label="close"></button></div>
     <p class="hint" data-t="changePasswordHelp"></p>
     <label for="current-password" data-t="currentPassword"></label>
     <input id="current-password" type="password" autocomplete="current-password" required>
@@ -169,15 +170,13 @@
     <input id="changed-password" type="password" autocomplete="new-password" minlength="8" required>
     <p class="error" id="password-error" role="alert"></p>
     <p class="ok" id="password-done" role="status"></p>
-    <div class="actions"><button class="primary" data-t="changePassword"></button><button type="button" class="quiet" data-close data-t="close"></button></div>
+    <div class="actions"><button class="primary" data-t="changePassword"></button></div>
   </form>
-  <hr>
-  <button type="button" id="logout" class="wide" data-t="logout"></button>
 </dialog>
 
 <dialog id="cloud-dialog" aria-labelledby="cloud-title">
   <form id="cloud">
-    <h2 id="cloud-title" data-t="cloudAccount"></h2>
+    <div class="dialog-head"><div><h2 id="cloud-title" data-t="cloudAccount"></h2></div><button type="button" class="close" data-close data-label="close"></button></div>
     <p class="lead" id="cloud-state" role="status"></p>
     <p class="hint" data-t="cloudHelp"></p>
     <label for="cloud-email" data-t="cloudEmail"></label>
@@ -185,7 +184,7 @@
     <label for="cloud-password" data-t="cloudPassword"></label>
     <input id="cloud-password" type="password" autocomplete="off" required>
     <p class="error" id="cloud-error" role="alert"></p>
-    <div class="actions"><button class="primary" data-t="save"></button><button type="button" class="danger" id="cloud-remove" data-t="removeCloud"></button><button type="button" class="quiet" data-close data-t="close"></button></div>
+    <div class="actions"><button type="button" class="danger quiet" id="cloud-remove" data-t="removeCloud"></button><button class="primary" data-t="save"></button></div>
   </form>
 </dialog>
 </body>

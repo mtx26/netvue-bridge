@@ -36,7 +36,7 @@ if [ "$mode" = full ] || [ -z "$changed" ]; then
   everything=1 areas=" go ha workflows deploy"
 else
   everything=0 areas=
-  touched '\.go$|^go\.(mod|sum)$|/testdata/|^scripts/ci/' && areas+=" go"
+  touched '\.go$|^go\.(mod|sum)$|/testdata/|^scripts/ci/|^internal/manager/web/' && areas+=" go"
   { touched '^custom_components/' || touched '^tests/.*\.py$|^tests/requirements|^scripts/.*\.py$|^ruff\.toml$'; } && areas+=" ha"
   touched '^\.github/workflows/' && areas+=" workflows"
   touched '^deployment/|^Dockerfile$|^\.dockerignore$|^tests/test_portainer_config\.py$' && areas+=" deploy"

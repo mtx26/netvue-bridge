@@ -25,6 +25,7 @@ const texts = {
     addTitle: "Ajouter une caméra", editTitle: "Modifier la caméra", add: "Ajouter", save: "Enregistrer", cancel: "Annuler", close: "Fermer",
     searching: "Recherche des caméras sur votre réseau…", foundSome: "Caméras trouvées sur votre réseau : choisissez-en une.",
     foundNone: "Aucune caméra trouvée. Saisissez son adresse ci-dessous.", searchAgain: "Chercher à nouveau",
+    searchFailed: "Le pont n'a pas pu chercher sur votre réseau. Saisissez l'adresse de la caméra ci-dessous.",
     isNew: "nouvelle", alreadyAdded: name => "déjà ajoutée : " + name,
     host: "Adresse IPv4 de la caméra", displayName: "Nom affiché", displayNameHelp: "Facultatif, repris dans Home Assistant.",
     quality: "Qualité", hdHelp: "1080p, plus un flux léger pour la détection", sdOnly: "SD seulement", sdHelp: "360p, pour un Wi-Fi faible",
@@ -135,6 +136,7 @@ const texts = {
     addTitle: "Add a camera", editTitle: "Edit the camera", add: "Add", save: "Save", cancel: "Cancel", close: "Close",
     searching: "Looking for cameras on your network…", foundSome: "Cameras found on your network: pick one.",
     foundNone: "No camera found. Type its address below.", searchAgain: "Search again",
+    searchFailed: "The bridge could not search your network. Type the camera's address below.",
     isNew: "new", alreadyAdded: name => "already added: " + name,
     host: "Camera IPv4 address", displayName: "Display name", displayNameHelp: "Optional, used in Home Assistant.",
     quality: "Quality", hdHelp: "1080p, plus a light stream for detection", sdOnly: "SD only", sdHelp: "360p, for weak Wi-Fi",
@@ -243,6 +245,7 @@ function setLanguage(choice) {
   for (const node of document.querySelectorAll("[data-t]")) node.textContent = t[node.dataset.t];
   for (const button of document.querySelectorAll("[data-lang]")) button.setAttribute("aria-pressed", button.dataset.lang === lang);
   for (const eye of document.querySelectorAll(".eye")) eye.setAttribute("aria-label", t.showPassword);
+  for (const node of document.querySelectorAll("[data-label]")) node.setAttribute("aria-label", t[node.dataset.label]);
   $("camera-title").textContent = editing ? t.editTitle : t.addTitle;
   $("camera-submit").textContent = editing ? t.save : t.add;
   showCloudState();
@@ -320,8 +323,9 @@ async function show() {
   closeLive();
   stills.clear();
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  $("user-menu").hidePopover();
   const session = await call("GET", "/ui/session");
-  for (const id of ["setup", "login", "app", "open-account", "open-cloud"]) $(id).hidden = true;
+  for (const id of ["setup", "login", "app", "open-user"]) $(id).hidden = true;
   if (session.setup) {
     $("setup").hidden = false;
     $("setup-token-field").hidden = !session.token_required;
@@ -331,7 +335,7 @@ async function show() {
     $("login-password").focus();
   } else {
     rtspPassword = session.rtsp_password || "";
-    $("app").hidden = $("open-account").hidden = $("open-cloud").hidden = false;
+    $("app").hidden = $("open-user").hidden = false;
     refresh();
     timer = setInterval(refresh, 5000);
   }
@@ -369,7 +373,10 @@ form("password", async () => {
   $("password").reset();
   $("password-done").textContent = t.passwordChanged;
 });
+// Closed by hand, not by its button's popovertarget: the dialog then gives the
+// focus back to the account button, not to a hidden menu entry.
 $("open-account").onclick = () => {
+  $("user-menu").hidePopover();
   $("password").reset();
   $("password-error").textContent = $("password-done").textContent = "";
   $("account-dialog").showModal();
@@ -383,6 +390,7 @@ function showCloudState() {
   $("cloud-remove").hidden = !cloudState || cloudState === "not_configured";
 }
 $("open-cloud").onclick = () => {
+  $("user-menu").hidePopover();
   $("cloud").reset();
   $("cloud-error").textContent = "";
   showCloudState();
@@ -427,6 +435,7 @@ function openCamera(camera) {
   $("camera-name").readOnly = !!editing;
   $("camera-advanced").open = false;
   $("found-box").hidden = !!editing;
+  $("camera-sub").textContent = editing ? name(editing) : "";
   if (editing) {
     $("camera-host").value = editing.host;
     $("camera-label").value = editing.name || "";
@@ -484,7 +493,8 @@ async function discover() {
     $("found-status").textContent = result.cameras.length ? t.foundSome : t.foundNone;
   } catch (e) {
     // 409: a search already runs (another tab); its result is not ours to wait for.
-    $("found-status").textContent = e.status === 409 ? t.foundNone : e.message;
+    $("found-status").textContent = e.status === 409 ? t.foundNone : t.searchFailed;
+    $("found-status").title = e.status === 409 ? "" : e.message;
   }
   $("discover").disabled = false;
 }
@@ -540,12 +550,14 @@ function card(camera) {
   // What the Netvue account reads: access, Wi-Fi signal, firmware.
   if (camera.cloud) {
     const cloud = camera.cloud, firmware = cloud.firmware || {};
-    const parts = [cloud.access === "owner" ? t.owner : t.shared];
-    if (typeof cloud.wifi_signal_dbm === "number") parts.push(t.wifi(cloud.wifi_signal_dbm));
+    const facts = element("p", undefined, "facts");
+    facts.append(element("span", cloud.access === "owner" ? t.owner : t.shared));
+    if (typeof cloud.wifi_signal_dbm === "number") facts.append(element("span", t.wifi(cloud.wifi_signal_dbm)));
     // Versions are integers as text, compared as numbers as Home Assistant does.
-    if (installing(firmware)) parts.push(t.firmwareInstalling);
-    else if (firmware.installed && firmware.latest) parts.push(Number(firmware.latest) > Number(firmware.installed) ? t.firmwareUpdate : t.firmwareCurrent);
-    box.append(element("p", parts.join(" · "), "note"));
+    if (installing(firmware)) facts.append(element("span", t.firmwareInstalling, "accent"));
+    else if (firmware.installed && firmware.latest) facts.append(Number(firmware.latest) > Number(firmware.installed)
+      ? element("span", t.firmwareUpdate, "accent") : element("span", t.firmwareCurrent));
+    box.append(facts);
   }
   // The last error stays in the status after a recovery: shown only while the camera is not well.
   const error = camera.error || health.last_error;
@@ -643,7 +655,7 @@ $("settings-dialog").addEventListener("close", () => { settingsHost = null; });
 // schedule being edited stays as it is.
 function drawSettings() {
   const camera = cameras.find(camera => camera.host === settingsHost);
-  $("settings-title").textContent = t.settings + (camera ? " · " + name(camera) : "");
+  $("settings-sub").textContent = camera ? name(camera) : "";
   const settings = (camera && camera.cloud && camera.cloud.settings) || {};
   const known = settingGroups.flatMap(([, keys]) => keys);
   const groups = [...settingGroups, ["other", Object.keys(settings).filter(key => !known.includes(key)).sort()]];
@@ -701,7 +713,8 @@ function confirmCommand(command) {
 let wifiHost;
 function openWiFi() {
   wifiHost = settingsHost;
-  $("wifi-title").textContent = t.commandNames.change_wifi + " · " + name(cameras.find(camera => camera.host === wifiHost));
+  $("wifi-title").textContent = t.commandNames.change_wifi;
+  $("wifi-sub").textContent = name(cameras.find(camera => camera.host === wifiHost));
   $("wifi-scan").textContent = t.commandNames.scan_wifi;
   $("wifi").reset();
   $("wifi-dialog").showModal();
@@ -768,10 +781,14 @@ function settingRow(key, setting) {
   row.dataset.key = key;
   const id = "setting-" + key;
   const control = element("div", undefined, "control");
-  control.append((settingControls[setting.kind] || shownValue)(key, setting, id));
+  const plain = !setting.writable && ["text", "select", "number"].includes(setting.kind);
+  const shown = setting.value === null || setting.value === undefined ? "–"
+    : setting.kind === "select" ? optionLabel(key, String(setting.value)) : String(setting.value);
+  control.append(plain ? element("span", shown, "value")
+    : (settingControls[setting.kind] || shownValue)(key, setting, id));
   // A value made of several parts has no single field to label.
-  const label = element(setting.kind === "value" ? "span" : "label", t.settingNames[key] || key, "label");
-  if (setting.kind !== "value") label.htmlFor = id;
+  const label = element(setting.kind === "value" || plain ? "span" : "label", t.settingNames[key] || key, "label");
+  if (setting.kind !== "value" && !plain) label.htmlFor = id;
   row.append(label, control);
   if (!setting.writable) {
     for (const field of control.querySelectorAll("input, select, button")) field.disabled = true;
@@ -952,7 +969,7 @@ function openURLs(camera) {
   const credentials = rtspPassword && !local ? "netvue:" + rtspPassword + "@" : "";
   const base = "rtsp://" + credentials + location.hostname + ":" + rtspPort + "/" + camera.stream_name;
   const urls = camera.sub_stream ? [base, base + "_sd"] : [base];
-  $("urls-title").textContent = t.urls + " · " + name(camera);
+  $("urls-sub").textContent = name(camera);
   $("urls").replaceChildren(...urls.map(url => {
     const line = element("div", undefined, "url");
     const field = element("input");
