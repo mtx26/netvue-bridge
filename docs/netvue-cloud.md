@@ -12,9 +12,9 @@ decompiled by jadx on 2026-12-15: **APK** in the tables, unless marked **Real**
 (observed on our cameras or account), **Hint** (name with no caller)
 or **Hypothesis**. Test 1 of 2026-12-15 (read-only, see the end) confirmed the
 login, the signature, the list, the STS and the shadow read; tests 2 and 3 of
-2026-12-22 showed the shadow write refused to a shared account (STS type 2)
-and accepted from the owner's account, and the MQTT Wi-Fi list working with a
-shared account. The secret values
+2026-12-22 showed the shadow write refused to a shared account (both STS
+types) and accepted from the owner's account, and the MQTT Wi-Fi list and sleep
+working with a shared account. The secret values
 embedded in the APK (application identifier, SmartLink key) are not copied
 here.
 
@@ -162,10 +162,10 @@ the password: keep it in a Docker secret.
 |---|---|---|
 | Camera list | `GET {local}/v1/devices/v3?type=all` | `{"devices":[…]}` (Real, `NVDevice` object): `serialNumber`, `deviceID`, `deviceName`, `groupId`, `iotRegion`, `iotEndpoint`, `onIot`, `ownerID`, `ownerName`, `ownerEmail`, `webEndpoint`, `region`, `timezone`, `currentFirmware`, `newestFirmware` (integers as text), `ability` (JSON `{"CN","CN2","VI"}`), `productCode`, `libVersion`, `enabled`, `rtsaAvailable`, `onAddx`, S3 buckets. Neither `clientVersion` nor local key |
 | AWS credentials | `GET {local}/v1/sts/client?groupId={groupId}&area={global\|cn}&type={1 owner, 2 share}` | `accessKeyId`, `secretAccessKey`, `sessionToken`, `expireTime` (duration in s, Real: 3600); renew when less than `min(20%, 10 min)` remains |
-| Time zone | `GET`/`POST {wep}/v1/device/{DSN}/timezone` | `{timezoneName, timezone}` |
+| Time zone | `GET`/`POST {wep}/v1/device/{DSN}/timezone` | `{timezoneName, timezone (hours × 100), summerTime}` (APK + Real read); the application never uses the shadow for it |
 | Rename | `PUT {wep}/v1/device/{deviceID}` | `{"name"}` |
 | Unbinding | `DELETE {wep}/v1/device/{deviceID}?type=owned` | — |
-| Cloud alert settings | `GET`/`PUT {api2}/devices/{sn}/settings` | `motion.cooldownInS`, `push.*` (names: strong Hypothesis) |
+| Cloud alert settings | `GET`/`PUT {api2}/devices/{sn}/settings` | `motion.cooldownInS` (0, 60, 120, 180, 300, 600, 1800 or 3600 s; below 300 the application asks for a subscription; PUT `{"motion":{"cooldownInS":N}}`), `push.{motion,doorbell}.{enable,useFilter,filters}`, filters among `other_motion`, `person`, `pet`, `animal`, `vehicle`, `package`, `bird` (APK; Real: 300 s, notifications on, no filter). The reply also holds `desiredSettings.*`, a copy of the shadow that the application never reads (Real: it differs from the shadow on two cameras), and `motion.sensitivity`, `motion.userSettingOn`, `light.{enable,mode}`, `story.sensitivityMode`, unknown to APK 5.27.0 |
 
 ## AWS IoT
 
@@ -175,38 +175,81 @@ official AWS libraries are enough.
 
 **Shadow** (unnamed): `GET` and `POST https://{iotEndpoint}/things/{DSN}/shadow`, `{DSN}` being the `serialNumber` from the list.
 
-- Read (Real, shared account, STS type 2; type 1 answers 403
-  `ForbiddenException` to a non-owner account): `state.reported` is the state; the application displays `desired`
-  if it exists, otherwise `reported`. Real `desired` keys: `connected`,
-  `flip`, `motion`, `nightVisionMode`, `sleepTimer`, `speakerVolume`,
-  `startUpTone`, `statusLight`.
+- Read (Real: shared account with STS type 2, owner's account with type 1;
+  type 1 answers 403 `ForbiddenException` to a non-owner account):
+  `state.reported` is the camera's state. The application uses STS type 1
+  when the user owns the camera, type 2 otherwise (APK), and displays the
+  whole `desired` document when it exists, not key by key, with `extStorage`,
+  `netStatus` and `sleep` taken from `reported` (APK). Real `desired`:
+  `connected`, `flip`, `motion`, `nightVisionMode`, `sleepTimer`,
+  `speakerVolume`, `startUpTone`, `statusLight` (no `ldc` or `vcodec`).
 - Write: `{"state":{"desired":{…}}}`; success is HTTP 200, the camera then
-  applies it and updates `reported`. Real (owner's account, STS type 1,
-  `statusLight`): HTTP 200, `reported` follows in about 3 s, `desired` keeps
-  the written value. With STS type 2, a shared account cannot write (Real:
-  HTTP 403, nothing changes); a type 1 write by a shared account was not
-  tried (its read is already refused).
-- Enumerations are written by their rank, `speaker`, `video`, `time` objects
-  flattened at the root (`speakerVolume`, not `speaker.volume`).
+  applies it, updates `reported`, and `desired` keeps the written value.
+  Real (owner's account, 2026-12-22): `startUpTone`, `speakerVolume` and
+  `nightVisionMode` already in `reported` at the first read back, about 1 s
+  later; `statusLight` within 3.2 s (read back every 3 s). A shared account
+  is refused with either STS type (Real: HTTP 403; with type 2, a read back
+  shows nothing changed).
+- The application's General screen writes `flip`, `ldc`, `startUpTone`,
+  `statusLight`, `vcodec` and `speakerVolume` together on every change (APK):
+  another client should write only the key it changes.
+- The application's `speaker` and `video` groups are flattened at the root
+  (`speakerVolume`, not `speaker.volume`); `null` keys are omitted.
 
-| Key | Type | Meaning | Written by the application |
+The last column is the condition under which the application offers the
+setting (APK: `ability` bits, owner). It never tests `productCode`.
+
+| Key | Values | Meaning | Offered when |
 |---|---|---|---|
-| `flip` | bool | Flip (skews Frigate zones) | Yes |
-| `nightVisionMode` | int | 0 auto, 1 always, 2 never | Yes |
-| `statusLight` | bool | Status light | Yes |
-| `startUpTone` | bool | Startup beep | Yes |
-| `ldc` | bool | Distortion correction | Yes |
-| `speakerVolume` | int | Volume (bounds unknown) | Yes |
-| `vcodec` | int | 1 H.265, otherwise H.264 (**H.265 breaks the bridge**; Real: 0, `reported` only) | Yes |
-| `sleepTimer`, `switchTimer` | string | Ranges: records of 8 hexadecimal digits | Yes |
-| `motion{…}`, `soundDetect{…}`, `lightTimer{…}`, `chime{…}` | object | Cloud detection and accessories | Yes |
-| `sleep`, `light` | bool | Command state | No |
-| `extStorage{status,totalSize,freeSize,recordedSize}` | object | SD card: 0 absent, 1 normal, 2 mount failure, 3 to 5 formatting | No |
-| `netStatus{wifiSsid,wifiIp,wifiSignalStrength,…}` | object | Network | No |
-| `romVersion`, `upgradeState` | string, int | Firmware; 0 nothing, 1 download, 2 and 4 reboot, 3 update, 5 verification, 6 final reboot, −1 failure | No |
-| `localKey` | string | Local key (secret) | No |
-| `connected`, `lightBrightness`, `gitSha`, `libVersion`, `extStorageAvailable` | — | Seen on real cameras, meaning not analyzed | — |
-| `ability`, `protocolVersion` | object | Capabilities, version (Real: `protocolVersion.client` is text, `"104"`) | No |
+| `flip` | bool | Flip (skews Frigate zones) | `VI & 32` |
+| `nightVisionMode` | 0 auto, 1 always, 2 never | Night vision | `CN2 & 8192` |
+| `statusLight` | bool | Status light | `CN2 & 32768` |
+| `startUpTone` | bool | Startup beep | `CN2 & 16384` |
+| `speakerVolume` | 0–100 | Speaker volume | `CN2 & 1024` |
+| `ldc` | bool | Distortion correction | `VI & 128` |
+| `vcodec` | 0 H.264, 1 H.265 | Codec (**H.265 breaks the bridge**) | `CN2 & 67108864` and `CN2 & 134217728` |
+| `motion.on`, `motion.sensitivity` | bool, 0–100 | Netvue cloud motion detection, which notifies the application | Owner; `CN & 16384`, `CN2 & 8` |
+| `motion.time2` | Up to 5 schedule records in one string | Detection schedule | Owner; `CN2 & 4096` |
+| `motion.zone2` | 12-bit mask, grid of 4 columns × 3 rows, bit i = cell i (4095: all) | Detection zones | Owner; `CN2 & 16` and `CN2 & 4096` |
+| `motion.pir` | Always true | PIR-assisted detection | Not offered |
+| `motion.time`, `motion.zone` | `"H:MM-H:MM"`, cells of the same grid | Old format, written back as read | Not offered with `CN2 & 4096` |
+| `motion.bd` | — | Human detection ("Lab" menu) | `CN2 & 4194304` and a remote flag |
+| `sleepTimer` | One schedule record, `""` none | Sleep schedule | `CN2 & 2048` |
+| `soundDetect{on,sensitivity}` | bool, 0–100 | Sound detection | `VI & 256` |
+| `lightBrightness`, `lightTimer{manual,pir,scheduler,pirTriggerType}` | 0–100; `manual` 30 to 7200 s, `pir` 10 to 1200 s | Floodlight | `CN2 & 536870912`, `& 33554432`, `& 64`, `& 32`, bit 31 |
+| `chime{type,shortcutTime}` | 0 digital, 1 mechanical, 2 none; duration in ms | Doorbell chime | `CN2 & 512` |
+| `smartGuard` | bool | Netvue X (AI guard) | Owner; `CN2 & 128` |
+| `buzzer` | object | Siren | `CN2 & 1073741824` |
+| `switchTimer` | Schedule records in one string | ESP plugs and bulbs | `CN2 & 65536` |
+| `connected` | bool | Online; the application never writes it, origin of `desired.connected` unknown | — |
+| `sleep` | bool | Sleep state, set by the MQTT `control` command; the application ignores `desired.sleep` | — |
+| `light` | bool | Light command state | — |
+| `extStorage{status,totalSize,freeSize,recordedSize}` | 0 absent, 1 normal, 2 mount failure, 3 to 5 formatting | SD card | — |
+| `netStatus{wifiSsid,wifiIp,wifiPort,wifiSignalStrength,wifiNoiseStrength}` | — | Network (Real) | — |
+| `romVersion`, `upgradeState` | text; 0 nothing, 1 download, 2 and 4 reboot, 3 update, 5 verification, 6 final reboot, −1 failure | Firmware | — |
+| `localKey` | text | Local key (secret) | — |
+| `gitSha`, `libVersion`, `extStorageAvailable` | — | Seen on real cameras | — |
+| `ability`, `protocolVersion` | object | Capabilities, version (Real: `protocolVersion.client` is text, `"104"`) | — |
+
+The application's shadow model has other keys for other device types (plugs,
+locks, battery models); they are not listed here.
+
+Schedule record: 8 hexadecimal digits, a 32-bit value. Bit 0 active, 1 to 7
+Sunday to Saturday, 8 start set, 9–13 start hour, 14–19 start minute, 20 end
+set, 21–25 end hour, 26–31 end minute (APK). Real `motion.time2`
+`001001ff`: every day, 00:00 to 00:00, so all day.
+
+Our three cameras report the same `ability` (Real: `CN` 546849463, `CN2`
+99548441, `VI` 32). Decoded with the application's bit tests (APK), they
+offer: video, listening, talk without full duplex, Wi-Fi and Ethernet
+details, SmartLink, SD card, HD/SD choice, motion detection with
+sensitivity, zones and schedule, human detection (also behind a remote
+flag), sleep and its schedule, night vision, startup beep, status light,
+volume, flip, remote reboot and SD formatting; H.264 only, with no codec
+choice. No light, doorbell, chime, Netvue X, sound detection, distortion
+correction, H.265, manual exposure or siren: the `chime`, `lightTimer` and `smartGuard` keys of the
+`J29` hold values the application does not offer (`lightTimer.pir` 33 is its
+default when the key is absent).
 
 **MQTT**: `wss://{iotEndpoint}:443/mqtt` presigned with SigV4
 (`X-Amz-SignedHeaders=host`, `X-Amz-Security-Token` appended after the
@@ -216,9 +259,10 @@ session. The application always uses STS type 1, whatever the account
 (APK); a shared account obtains it and connects (Real). `{username}` is the
 login reply's `username`, lowercased (APK). The application signs the host
 with `:443`; signed without the port, the URL is accepted too (Real).
-Subscriptions `cs/{username}/#` and `cd/{username}/#` (shadow pushes,
-replies, errors `{"ret","message"}`; Real: both granted to a shared
-account). Commands at QoS 0, envelope:
+Subscriptions `cs/{username}/#` and `cd/{username}/#`: shadow pushes (Real:
+`cs/{username}/shadow_update_document/{DSN}`, about 0.5 s after a command), replies, errors (topic action
+`error`, `payload` `{"ret","message"}`, APK); Real: both granted to a shared
+account. Commands at QoS 0, envelope:
 
 ```json
 {"clientId":"…","messageId":"<uuid>","replyTo":"","version":"1",
@@ -227,26 +271,27 @@ account). Commands at QoS 0, envelope:
 
 | Topic (`clientVersion` ≥ 102) | `payload` in addition to `token` | Reply |
 |---|---|---|
-| `dc/{DSN}/control` | `sleep`, `light`, `exposure{x,y}` or `wifi{ssid,pwd}` (clear-text password) | None; the state comes back through the shadow |
+| `dc/{DSN}/control` | `sleep` (bool), `light`, `exposure{x,y}` or `wifi{ssid,pwd}` (clear-text password); no `username` | None; the state comes back through the shadow. Real (`sleep`, shared account): shadow push about 0.5 s after `sleep:true`, then `reported.sleep` true and `connected` still true; `sleep:false` wakes it the same way |
 | `dc/{DSN}/reboot` | `username` | None |
 | `dc/{DSN}/sysupgrade` | `username` | `cd/{username}/sysupgrade/…` (15 s), then `upgradeState` |
 | `dc/{DSN}/extformat` | `username` | `extStorage.status` |
 | `dc/{DSN}/wifilist` | `username` | `cd/{username}/wifilist` (15 s), `replyTo` = `messageId`, `payload.wifilist` = `[{ssid, cryptType, hidden, signalLevel}]` (Real, shared account; `signalLevel` negative, presumably dBm) |
 
-Reboot, firmware and formatting are reserved to the owner by the application;
-the type 1 STS policy lets a shared account publish `wifilist` (Real), the
-other commands were not tried.
+The application reserves reboot, firmware, formatting, Wi-Fi change and
+rename to the owner, and offers the wake button only to the owner. The type 1
+STS policy lets a shared account publish `wifilist` and `control` `sleep`
+(Real); the other commands were not tried.
 
 ## Unknowns
 
-- Shadow write by a shared account with STS type 1 (unlikely: its read is
-  refused).
-- MQTT commands other than `wifilist` with a shared account (`control`,
-  including `wifi`).
+- MQTT commands other than `wifilist` and `sleep` with a shared account
+  (`control` `wifi`, owner commands).
+- Whether a sleep survives a power cut.
 - Does a login from the bridge disconnect the phone? (no e-mail verification
   was requested in test 1)
 - Equality of `reported.localKey` and `P[4]`.
-- Delay before `desired` is applied for settings other than `statusLight`.
+- Whether the camera ever clears `desired`; origin of `desired.connected` and
+  of the REST `desiredSettings` copy.
 - Camera never bound: does it have a local key, does it work over the LAN?
 - SmartLink in broadcast, `Q9` on UDP 36869 (receiver never started by the
   application).
@@ -259,11 +304,13 @@ Each one requires explicit authorization; no secret is logged.
    fourth with type 2): account login, camera list (note `CTV`,
    `onIot`, the presence of `iotEndpoint`), STS of the account's type (1 owner, 2 share), read of a camera's shadow
    (key names and non-sensitive values). No write.
-2. **Reversible setting** (done on 2026-12-22: shared account HTTP 403;
-   owner's account HTTP 200, `reported` in about 3 s, restored): `statusLight`
-   inverted in `desired`, read back until `reported` (30 s at most), then
+2. **Reversible settings** (done on 2026-12-22: shared account HTTP 403 with
+   both STS types; owner's account `statusLight`, `startUpTone`,
+   `speakerVolume`, `nightVisionMode` applied then restored): one key
+   changed in `desired`, read back until `reported` (30 s at most), then
    return to the initial value. Never `vcodec` or `flip`.
-3. **MQTT Wi-Fi list** (done on 2026-12-22): one `wifilist`, 15 s of
-   listening, no reconnection.
+3. **MQTT Wi-Fi list and sleep** (done on 2026-12-22, shared account): one
+   `wifilist`, 15 s of listening; `sleep` then wake 10 s later; no
+   reconnection.
 4. **Reset test camera**: QR produced locally, then discovery: key present?
    login and 20 s live view? It would leave the Netvue account.
