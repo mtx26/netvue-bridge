@@ -48,12 +48,15 @@ type Options struct {
 	// Audio advertises an audio channel and streams AudioFrames (ADTS).
 	Audio bool
 	// Flip, Light and SDCard are advertised discovery capabilities.
-	Flip        bool
-	Light       bool
-	SDCard      bool
-	WiFiSSID    string
-	AudioFrames [][]byte
-	AudioRate   int // defaults to 8000
+	Flip     bool
+	Light    bool
+	SDCard   bool
+	WiFiSSID string
+	// OfflineToken, when set, is announced in P[8], after an ability of 0
+	// and the clientVersion 100 of an IoT camera.
+	OfflineToken string
+	AudioFrames  [][]byte
+	AudioRate    int // defaults to 8000
 	// AudioChannels defaults to 1.
 	AudioChannels int
 	// RejectLogins makes the first N logins answer with a rejection (C=5).
@@ -398,13 +401,14 @@ func (c *Camera) discoveryLoop() {
 		if c.opts.WiFiSSID != "" {
 			capabilities = append(capabilities, c.opts.WiFiSSID)
 		}
-		reply := Command(map[string]any{
-			"A": 8, "V": 2, "C": 0,
-			"P": []any{
-				c.opts.SerialNumber, c.opts.FirmwareVersion, c.opts.Host, c.Port(),
-				c.key, capabilities,
-			},
-		})
+		params := []any{
+			c.opts.SerialNumber, c.opts.FirmwareVersion, c.opts.Host, c.Port(),
+			c.key, capabilities,
+		}
+		if c.opts.OfflineToken != "" {
+			params = append(params, 0, 100, c.opts.OfflineToken)
+		}
+		reply := Command(map[string]any{"A": 8, "V": 2, "C": 0, "P": params})
 		if _, err := c.udp.WriteTo(reply, remote); err != nil {
 			return
 		}

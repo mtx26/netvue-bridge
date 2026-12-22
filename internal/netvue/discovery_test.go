@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -131,6 +132,9 @@ func TestParseDiscoveryValidatesSourceAndEndpoint(t *testing.T) {
 		result.metadata.WiFiSSID != "local-wifi" {
 		t.Fatalf("unexpected discovery metadata: %+v", result.metadata)
 	}
+	if result.offlineToken != "offline-token" {
+		t.Fatalf("offline token %q", result.offlineToken)
+	}
 	if capabilities := result.metadata.Capabilities; capabilities == nil ||
 		capabilities.Audio == nil || !*capabilities.Audio ||
 		capabilities.Flip == nil || *capabilities.Flip ||
@@ -240,6 +244,7 @@ func TestDiscoveryResultFromSimulator(t *testing.T) {
 		Light:           false,
 		SDCard:          true,
 		WiFiSSID:        "synthetic-wifi",
+		OfflineToken:    "ab12cd34",
 	})
 	device, err := discover(context.Background(), "127.0.0.1", camera.Host())
 	if err != nil {
@@ -259,6 +264,13 @@ func TestDiscoveryResultFromSimulator(t *testing.T) {
 		capabilities.Light == nil || *capabilities.Light ||
 		capabilities.SDCard == nil || !*capabilities.SDCard {
 		t.Fatalf("discovery capabilities = %+v", result.Metadata.Capabilities)
+	}
+	// The bridge keeps the offline token to bind the camera, never in the API.
+	if result.OfflineToken != "ab12cd34" {
+		t.Fatalf("offline token %q", result.OfflineToken)
+	}
+	if encoded, err := json.Marshal(result); err != nil || strings.Contains(string(encoded), "ab12cd34") {
+		t.Fatalf("offline token in JSON: %s, %v", encoded, err)
 	}
 }
 
