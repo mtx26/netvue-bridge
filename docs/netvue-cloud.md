@@ -77,14 +77,18 @@ Flow described by the asset `assets/ui/models/Netvue_Vigil.json`:
        of the two is a Hypothesis;
      - `key` = `MD5(SSID + "ip:port")`, registration token, not the local
        key;
-   - errors: network, 3 attempts at 2 s; `ret=28` (already on this account):
-     read the list again; `ret=12` (other account): give up;
+   - errors: `ret=90003` (the cloud does not know the camera yet), 3
+     attempts 2 s apart; `ret=28` (already on this account): read the list
+     again; `ret=12` (other account): give up;
    - fallback if the reply is empty: `GET {wep}/v1/device/open/v2?serialNumber=`
      every 3 s until `online`, then `POST {wep}/v1/device/0` with
      `{platform, serialNumber, key}` (reading of the decompiled code is
      uncertain);
-   - success: `POST /v1/device/{sn}/timezone`
-     `{timezoneName, timezone, summerTime}` (encoding in the operations table), failure ignored.
+   - success: `POST /v1/device/{sn}/timezone` with the phone's zone,
+     `{timezoneName, timezone: standard offset in whole hours × 100
+     (getRawOffset, truncated: Kolkata 500), summerTime: false}`, 3 more
+     attempts, failure ignored. This is what our cameras hold (**Real**
+     `100`, `false`), unlike the settings screen's formula.
 7. **Name**: `PUT {wep}/v1/device/{deviceID}` `{"name"}`.
 
 **SmartLink** (Elian MediaTek, `libelianjni.so` 5.1.1) runs as long as the QR
@@ -170,7 +174,7 @@ checked for real.
 |---|---|---|
 | Camera list | `GET {local}/v1/devices/v3?type=all` | `{"devices":[…]}` (Real, `NVDevice` object): `serialNumber`, `deviceID`, `deviceName`, `groupId`, `iotRegion`, `iotEndpoint`, `onIot`, `ownerID`, `ownerName`, `ownerEmail`, `webEndpoint`, `region`, `timezone`, `currentFirmware`, `newestFirmware` (integers as text), `ability` (JSON `{"CN","CN2","VI"}`), `productCode`, `libVersion`, `enabled`, `rtsaAvailable`, `onAddx`, S3 buckets. Neither `clientVersion` nor local key |
 | AWS credentials | `GET {local}/v1/sts/client?groupId={groupId}&area={global\|cn}&type={1 owner, 2 share}` | `accessKeyId`, `secretAccessKey`, `sessionToken`, `expireTime` (duration in s, Real: 3600); renew when less than `min(20%, 10 min)` remains |
-| Time zone | `GET`/`POST {wep}/v1/device/{DSN}/timezone` | `{timezoneName, timezone, summerTime}`: `timezone` is the zone's summer offset all year as hhmm (Paris 200, Kolkata 530), `summerTime` whether the zone has summer time, not whether it is in force (APK, settings screen). Real read: a camera of ours, set up by the application in a zone with summer time, holds `100` and `false`, which this formula does not give: the bridge shows the zone and does not write it. The application never uses the shadow for it |
+| Time zone | `GET`/`POST {wep}/v1/device/{DSN}/timezone` | `{timezoneName, timezone, summerTime}`: `timezone` is the zone's summer offset all year as hhmm (Paris 200, Kolkata 530), `summerTime` whether the zone has summer time, not whether it is in force (APK, settings screen). Real read: a camera of ours, set up by the application in a zone with summer time, holds `100` and `false`, which is commissioning's encoding (step 6): the bridge shows the zone, and writes it only after binding a camera, with commissioning's encoding. The application never uses the shadow for it |
 | Rename | `PUT {wep}/v1/device/{deviceID}` | `{"name"}` |
 | Unbinding | `DELETE {wep}/v1/device/{deviceID}?type=owned`, `?type=shared` for a camera shared with the account | — |
 | Sign-up | `POST https://localweb.nvts.co/v1/users/v4`, unsigned (the login's `x-nvs-*` headers with no user id or signature), `{"email","locale","password": lowercase hex MD5,"phone":""}`; no code, captcha or region | `{"userID"}`, no token (Real). The login works at once (Real, region `eu-central-1`); Netvue then e-mails a welcome and an activation link (`…/v1/user/emailverify?key=…`, Real), whose use is unknown. `ret` 3 user name taken, 4 e-mail taken, 5 wrong password; the application asks for 8 characters with an uppercase letter, a lowercase letter and a digit (APK) |
@@ -324,10 +328,16 @@ How the application handles them (APK):
 `internal/cloud` implements this document's client side: login on `api2`,
 signature, token refresh and clock resynchronization, camera list, STS,
 time zone, rename, alert settings, shadow read and write, one-shot MQTT
-commands, and the catalog of settings and commands with the application's
-conditions (`Settings`, `Commands`). `internal/cloud/cloudtest` is a fake
+commands, the catalog of settings and commands with the application's
+conditions (`Settings`, `Commands`), and the binding of a reset camera with
+the time zone written after it (`Bind`, `BindingTimeZone`: steps 6 above,
+except the fallback for an empty reply). `internal/cloud/cloudtest` is a fake
 cloud for offline tests. The manager uses them for its Netvue account
-([bridge API](./bridge.md#http-api-serve)).
+([bridge API](./bridge.md#http-api-serve)), and to set up a camera without
+the application: its QR code, the search for a camera the account lacks, the
+binding. For the registration key, the bridge takes the SSID the camera
+announces (`P[5][4]`), which should be the QR's; the application takes the
+one it put in the QR.
 
 ## Unknowns
 
@@ -335,8 +345,11 @@ cloud for offline tests. The manager uses them for its Netvue account
   (`control` `wifi`, owner commands); alert settings, time zone and rename
   from a shared account (the application never offers them).
 - The time zone encoding the firmware applies: the settings screen's
-  formula (Paris `200`, `true`) or what a camera set up by the application
-  holds (`100`, `false` in a zone with summer time); never written for real.
+  formula (Paris `200`, `true`) or commissioning's (`100`, `false`, what our
+  cameras hold); the bridge writes the latter, after binding only, and has
+  never written it for real.
+- Whether the Java `token1` the bridge computes equals the native one, and
+  whether the cloud checks the registration key against the camera's SSID.
 - Floodlight, siren and chime: none of our cameras has them.
 - Whether a sleep survives a power cut.
 - Does a login from the bridge disconnect the phone? (no e-mail verification
@@ -371,5 +384,7 @@ Each one requires explicit authorization; no secret is logged.
    scan, a reboot, and a two-minute sleep schedule then removed; a test
    account created and activated, and the camera shared with it by the
    owner. Not tried: firmware install, formatting, Wi-Fi change.
-5. **Reset test camera**: QR produced locally, then discovery: key present?
-   login and 20 s live view? It would leave the Netvue account.
+5. **Reset test camera**, through the bridge's setup
+   ([#132](https://github.com/mtx26/netvue-bridge/issues/132)): QR, search,
+   binding to the bridge's account, time zone write, then the usual add and
+   20 s of live view. The camera leaves the account it was on.
