@@ -232,7 +232,11 @@ badge says its state in words (online, reconnecting, frozen image, offline,
 stopped; an offline tile says for how long), and its last error shows only
 while it is not doing well, in the page's language (the technical text of the
 API is in its tooltip). The camera's address is in its edit dialog.
-The **⋯** menu holds the less frequent actions. The interface lets you:
+The **⋯** menu holds the less frequent actions; the account button in the
+header holds the Netvue account, the page's password and logging out. A
+dialog closes with its cross at the top right or Escape, and the live view,
+the RTSP URLs and the settings also with a click beside them. The interface
+lets you:
 
 - add a camera: the dialog searches the network by itself and lists the
   cameras found, those already added greyed out; an address can also be
@@ -243,7 +247,7 @@ The **⋯** menu holds the less frequent actions. The interface lets you:
 - copy its RTSP URLs. Outside loopback, these URLs carry the user `netvue`
   and its password derived from the token, which also lets you talk through
   the camera (backchannel);
-- set or remove the Netvue account (**Netvue account** in the header): the
+- set or remove the Netvue account (**account button → Netvue account**): the
   dialog says its state and the account's e-mail, never its password. With an account,
   each tile also says whether the account owns the camera or has it shared,
   its Wi-Fi signal and whether a newer firmware exists;
