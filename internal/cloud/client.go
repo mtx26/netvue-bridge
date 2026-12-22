@@ -103,6 +103,9 @@ func NewClient(account Account, endpoints Endpoints, httpClient *http.Client) *C
 		credentials: make(map[credentialsKey]Credentials), now: time.Now}
 }
 
+// Email is the account's e-mail, set once at creation.
+func (c *Client) Email() string { return c.account.Email }
+
 // Username is the login reply's user name (not the e-mail), empty before the login.
 func (c *Client) Username() string {
 	c.mu.Lock()

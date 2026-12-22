@@ -2,6 +2,7 @@ package cloud
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"reflect"
 	"testing"
@@ -177,12 +178,12 @@ func TestAlertFilters(t *testing.T) {
 		}
 	}
 	// With useFilter, at least one category stays chosen, as the app requires.
-	if _, err := setting(t, "alert_person").Patch(false, state); err == nil {
-		t.Error("the last category was removed while filtering")
+	if _, err := setting(t, "alert_person").Patch(false, state); !errors.Is(err, ErrNoCategory) {
+		t.Errorf("the last category removed while filtering: %v", err)
 	}
 	unfiltered := jsonState(t, "", "", `{"push":{"motion":{"useFilter":false,"filters":[]}}}`)
-	if _, err := setting(t, "alert_all_motion").Patch(false, unfiltered); err == nil {
-		t.Error("filtering turned on with no category")
+	if _, err := setting(t, "alert_all_motion").Patch(false, unfiltered); !errors.Is(err, ErrNoCategory) {
+		t.Errorf("filtering turned on with no category: %v", err)
 	}
 }
 

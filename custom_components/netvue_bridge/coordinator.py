@@ -532,6 +532,9 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         try:
             await async_set_cloud_setting(self.hass, camera.host, key, value)
         except BridgeError as exc:
+            if exc.status == 400 and str(exc).endswith(": category_needed"):
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN, translation_key="category_needed") from exc
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="setting_failed",
                 translation_placeholders={"error": str(exc)},

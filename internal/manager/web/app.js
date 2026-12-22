@@ -53,6 +53,7 @@ const texts = {
     cloudStates: { not_configured: "Aucun compte enregistré.", connected: "Connecté au cloud Netvue.",
       authentication_failed: "Netvue refuse le mot de passe enregistré : saisissez-le à nouveau.",
       unreachable: "Cloud Netvue injoignable : le pont réessaie seul." },
+    cloudInUse: email => "Compte : " + email + ".",
     cloudEmail: "E-mail du compte Netvue", cloudPassword: "Mot de passe Netvue",
     loginRefused: "Netvue refuse cet e-mail et ce mot de passe.",
     cloudUnreachable: "Le pont n'atteint pas le cloud Netvue : vérifiez son accès à Internet.",
@@ -64,7 +65,9 @@ const texts = {
     settings: "Réglages Netvue",
     settingsHelp: "Changés par le compte Netvue du pont, un à la fois. Le panneau montre ensuite ce que la caméra indique : une valeur inchangée n'est pas encore appliquée.",
     readOnly: "Affiché seulement : le pont ne le change pas encore.", saving: "Envoi…", saved: "Envoyé.",
-    valueRefused: "La caméra n'accepte pas cette valeur.", accountRefused: "Netvue refuse le compte du pont : saisissez-le à nouveau dans « Compte Netvue ».",
+    valueRefused: "La caméra n'accepte pas cette valeur.",
+    categoryNeeded: "Cochez d'abord au moins une catégorie : sans « Tout mouvement », l'app Netvue ne notifie que les catégories cochées. Pour ne plus rien recevoir, coupez plutôt « Mouvements ».",
+    accountRefused: "Netvue refuse le compte du pont : saisissez-le à nouveau dans « Compte Netvue ».",
     ownerOnly: "Seul le propriétaire de la caméra peut changer ce réglage.", netvueRefused: "Le cloud Netvue refuse ce changement.",
     settingGone: "Ce réglage n'est plus proposé pour cette caméra.",
     asleepText: "En veille : la caméra ne filme pas.", wake: "Réveiller",
@@ -160,6 +163,7 @@ const texts = {
     cloudStates: { not_configured: "No account saved.", connected: "Connected to the Netvue cloud.",
       authentication_failed: "Netvue refuses the saved password: type it again.",
       unreachable: "Netvue cloud unreachable: the bridge retries by itself." },
+    cloudInUse: email => "Account: " + email + ".",
     cloudEmail: "Netvue account e-mail", cloudPassword: "Netvue password",
     loginRefused: "Netvue refuses this e-mail and password.",
     cloudUnreachable: "The bridge cannot reach the Netvue cloud: check its Internet access.",
@@ -171,7 +175,9 @@ const texts = {
     settings: "Netvue settings",
     settingsHelp: "Changed by the bridge's Netvue account, one at a time. The panel then shows what the camera reports: a value that did not change is not applied yet.",
     readOnly: "Shown only: the bridge does not change it yet.", saving: "Sending…", saved: "Sent.",
-    valueRefused: "The camera does not accept this value.", accountRefused: "Netvue refuses the bridge's account: enter it again in “Netvue account”.",
+    valueRefused: "The camera does not accept this value.",
+    categoryNeeded: "Tick at least one category first: without “All motion”, the Netvue app notifies only the ticked categories. To receive nothing, turn off “Motion” instead.",
+    accountRefused: "Netvue refuses the bridge's account: enter it again in “Netvue account”.",
     ownerOnly: "Only the camera's owner can change this setting.", netvueRefused: "The Netvue cloud refuses this change.",
     settingGone: "This setting is no longer offered for this camera.",
     asleepText: "Asleep: the camera does not film.", wake: "Wake up",
@@ -221,7 +227,7 @@ let timer = null;
 let rtspPassword = "";
 let rtspPort; // from the status (--rtsp-listen), read before the cameras
 let cameras = [];
-let cloudState; // the Netvue account's, from the status
+let cloudState, cloudInUse; // the Netvue account's state and e-mail, from the status
 let editing = null; // the camera being edited
 let menuCamera = null; // the camera whose menu is open
 let settingsHost = null; // the camera whose Netvue settings are open
@@ -268,7 +274,8 @@ async function call(method, path, body) {
     // The API answers in English: what the form can get wrong is said in the page's language.
     const message = (data && data.error) || "";
     // A setting's or a command's path also starts with /api/v1/cameras: it is matched first.
-    const known = /\/cloud\/(settings|commands)\//.test(path) && { 400: t.valueRefused,
+    const known = /\/cloud\/(settings|commands)\//.test(path) && {
+        400: message === "category_needed" ? t.categoryNeeded : t.valueRefused,
         403: message === "owner_only" ? t.ownerOnly : t.netvueRefused,
         404: path.includes("/cloud/commands/") ? t.commandGone : t.settingGone,
         422: t.accountRefused, 502: t.cloudUnreachable }[response.status]
@@ -349,9 +356,10 @@ $("open-account").onclick = () => {
 };
 $("logout").onclick = async () => { await call("POST", "/ui/logout"); show(); };
 
-// The bridge keeps the Netvue account; the page never shows it again.
+// The bridge keeps the Netvue account; the page shows its e-mail, never its password.
 function showCloudState() {
-  $("cloud-state").textContent = (t.cloudStates[cloudState]) || "";
+  $("cloud-state").textContent = [t.cloudStates[cloudState], cloudInUse && t.cloudInUse(cloudInUse)]
+    .filter(Boolean).join(" ");
   $("cloud-remove").hidden = !cloudState || cloudState === "not_configured";
 }
 $("open-cloud").onclick = () => {
@@ -364,6 +372,7 @@ form("cloud", async () => {
   const status = await call("PUT", "/api/v1/cloud/account",
     { email: $("cloud-email").value.trim(), password: $("cloud-password").value });
   cloudState = status.state;
+  cloudInUse = status.email;
   $("cloud").reset();
   showCloudState();
   $("cloud-done").textContent = t.cloudSaved;
@@ -379,6 +388,7 @@ $("cloud-remove").onclick = () => {
     try {
       await call("DELETE", "/api/v1/cloud/account");
       cloudState = "not_configured";
+      cloudInUse = undefined;
       showCloudState();
     } catch (e) { $("cloud-error").textContent = e.message; }
     refresh();
@@ -991,6 +1001,7 @@ async function refresh() {
     rtspPort = status.rtsp_port;
     cameras = status.cameras;
     cloudState = status.cloud && status.cloud.state;
+    cloudInUse = status.cloud && status.cloud.email;
     if ($("cloud-dialog").open) showCloudState();
     render();
     takeStills();

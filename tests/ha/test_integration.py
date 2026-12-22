@@ -1994,6 +1994,20 @@ class CloudSettingTests(HassTestCase):
         self.assertTrue(all((await _translated(
             self.hass, "exceptions", "setting_failed.message")).values()))
 
+    async def test_filter_needs_a_category(self):
+        settings = _settings()
+        settings["alert_all_motion"] = {"kind": "switch", "value": True, "writable": True}
+        cam = await self.owner_camera(settings)
+        entity_id = self.entity_id(cam, "switch", "alert_all_motion")
+        # The bridge refuses filtering with no category, as the Netvue app does:
+        # the error says what to do, not that the value is wrong.
+        self.bridge.status_override, self.bridge.error = 400, "category_needed"
+        with self.assertRaises(ServiceValidationError) as raised:
+            await self.call("switch", "turn_off", {"entity_id": entity_id})
+        self.assertEqual(raised.exception.translation_key, "category_needed")
+        self.assertTrue(all((await _translated(
+            self.hass, "exceptions", "category_needed.message")).values()))
+
     async def test_number_bounds_from_bridge(self):
         settings = _settings()
         settings["speaker_volume"].update(min=10, max=90)

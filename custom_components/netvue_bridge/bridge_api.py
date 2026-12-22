@@ -23,7 +23,7 @@ from .rtsp import DEFAULT_RTSP_PORT, rtsp_password, stream_url_from_name, valida
 API_URL = "http://127.0.0.1:8765"
 # Revision of the bridge's code (status "revision") this integration was written
 # with: the bridge raises it with every change, and CI keeps both equal.
-BRIDGE_REVISION = 24
+BRIDGE_REVISION = 25
 REQUEST_TIMEOUT = 5
 DISCOVERY_TIMEOUT = 30
 # The bridge talks to the Netvue cloud before it answers: it logs in, or writes

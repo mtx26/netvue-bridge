@@ -99,7 +99,7 @@ request carries `Authorization: Bearer <token>`.
 
 | Method and path | Role |
 |---|---|
-| `GET /api/v1/status` | `{"version": "…", "revision": <integer>, "instance_id": "…", "rtsp_port": 8554, "cameras": [...], "cloud": {"state": "…"}}`: bridge version, revision of its code, identity, RTSP port, state of all cameras and of the Netvue account |
+| `GET /api/v1/status` | `{"version": "…", "revision": <integer>, "instance_id": "…", "rtsp_port": 8554, "cameras": [...], "cloud": {"state": "…", "email": "…"}}`: bridge version, revision of its code, identity, RTSP port, state of all cameras and of the Netvue account |
 | `GET /api/v1/cameras/{host}` | State of one camera (404 if absent) |
 | `POST /api/v1/cameras` | Adds `{host, stream_name, quality, name}` and starts it. Idempotent: 202 if added; 200 if already present with the same stream name and quality, its `name` then applied; 409 if present with another stream name or quality, or if the stream name is taken |
 | `PATCH /api/v1/cameras/{host}` | Edits `{host, quality, name}` in place, each optional: new address or quality, the session restarts, except for a stopped camera, which uses them at its next start; the stream name stays. 200; 404 if absent; 409 if the address is taken |
@@ -108,9 +108,9 @@ request carries `Authorization: Bearer <token>`.
 | `DELETE /api/v1/cameras/{host}` | Stops and removes the camera: `{"status": "deleted"}`, 404 if absent |
 | `GET /api/v1/cameras/{host}/live.mp4` | Live view as fragmented MP4 (`?quality=sd`: substream), copied by FFmpeg without re-encoding; at most 4 live views by default (`NETVUE_WEB_MAX_VIEWERS`, 503 beyond), 502 if the RTSP stream is missing |
 | `GET /api/v1/cameras/{host}/still.jpg` | One JPEG image of the camera, decoded by FFmpeg from a keyframe of its substream while it runs, otherwise of its main stream (at most 960 pixels wide). One at a time: each request has 15 s for its turn and its keyframe; 503 if its turn does not come or FFmpeg is missing, 502 if no keyframe comes or the RTSP stream is missing |
-| `PUT /api/v1/cloud/account` | Sets the Netvue account `{email, password}` once the cloud accepts the login, and reads it at once: 200 `{"state": "connected"}`; 422 `{"error": "netvue_login_refused"}`; 502 `{"error": "netvue_unreachable"}`, also after 25 s without an answer (Home Assistant waits 30 s); 400 without `NETVUE_CAMERAS_FILE` |
+| `PUT /api/v1/cloud/account` | Sets the Netvue account `{email, password}` once the cloud accepts the login, and reads it at once: 200 `{"state": "connected", "email": "…"}`; 422 `{"error": "netvue_login_refused"}`; 502 `{"error": "netvue_unreachable"}`, also after 25 s without an answer (Home Assistant waits 30 s); 400 without `NETVUE_CAMERAS_FILE` |
 | `DELETE /api/v1/cloud/account` | Forgets the account and what it read: 204 |
-| `PUT /api/v1/cameras/{host}/cloud/settings/{key}` | Changes one setting `{value}` (the form of `settings.{key}.value`; `null` clears the sleep or floodlight schedule): 200 `Camera`. The bridge reads the camera afresh, sends that key alone, then reads it back after 1, 3 and 6 s until the camera shows it; the camera returned holds what the camera then shows, unchanged if it has not applied it (asleep, for instance). 404 for an unknown camera, a setting it lacks or a read-only one (`writable: false`); 403 `owner_only` for a shared account, `netvue_refused` when the cloud refuses; 400 for a bad value; 422 `netvue_login_refused` when Netvue refuses the account (as during a read, its password is not tried again); 502 `netvue_unreachable`, also after 25 s without an answer. One write at a time, never during a cloud read |
+| `PUT /api/v1/cameras/{host}/cloud/settings/{key}` | Changes one setting `{value}` (the form of `settings.{key}.value`; `null` clears the sleep or floodlight schedule): 200 `Camera`. The bridge reads the camera afresh, sends that key alone, then reads it back after 1, 3 and 6 s until the camera shows it; the camera returned holds what the camera then shows, unchanged if it has not applied it (asleep, for instance). 404 for an unknown camera, a setting it lacks or a read-only one (`writable: false`); 403 `owner_only` for a shared account, `netvue_refused` when the cloud refuses; 400 for a bad value, `category_needed` for turning off `alert_all_motion` or the last category while no other category is chosen (the Netvue app asks for one too); 422 `netvue_login_refused` when Netvue refuses the account (as during a read, its password is not tried again); 502 `netvue_unreachable`, also after 25 s without an answer. One write at a time, never during a cloud read |
 | `POST /api/v1/cameras/{host}/cloud/commands/{command}` | Sends one of the camera's `commands` once: 200 `{"result": …}`, `null` except for `scan_wifi`, which gives `{"networks": [{"ssid", "signal_dbm", "secured"}]}`, one per name at its best signal, the best first. `change_wifi` takes `{ssid, password}` (SSID of 1 to 32 bytes; password empty for an open network, else 6 to 64 characters), sent to the camera alone, never logged or kept; nothing tells whether the camera joined the network. After `install_firmware`, the bridge reads the cloud every 10 s, for 15 min at most, until the camera runs the new version and its `upgrade_state` no longer shows a step. Same errors and limits as a setting write; 404 also for a command not offered now |
 | `POST /api/v1/discovery` | UDP broadcast on the `--source` network, listening for 2 s (`NETVUE_DISCOVERY_DURATION`); `{"cameras": [{"host": "…", "connection_port": 5555, "metadata": {…}}]}`; 409 if a search is already running |
 
@@ -173,7 +173,8 @@ cameras that the bridge streams, matched by serial number (saved in
 found). `cloud.state` is `not_configured`, `connected`,
 `authentication_failed` (password changed: set the account again; until then
 or a restart the bridge does not try it again, and the cameras lose `cloud`)
-or `unreachable`, with `cloud.error`; it never names the account. Each
+or `unreachable`, with `cloud.error`. `cloud.email` names the account in use
+(absent with none), never its password. Each
 matched camera gets `cloud`:
 
 | Field | Content |
@@ -243,7 +244,7 @@ The **⋯** menu holds the less frequent actions. The interface lets you:
   and its password derived from the token, which also lets you talk through
   the camera (backchannel);
 - set or remove the Netvue account (**Netvue account** in the header): the
-  dialog says its state and never shows the account again. With an account,
+  dialog says its state and the account's e-mail, never its password. With an account,
   each tile also says whether the account owns the camera or has it shared,
   its Wi-Fi signal and whether a newer firmware exists;
 - change the camera's Netvue settings (**⋯ → Netvue settings**, with a

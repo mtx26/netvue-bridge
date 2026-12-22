@@ -467,6 +467,9 @@
     "setting_not_offered": {
       "message": "The bridge's Netvue account cannot change this setting of {camera} now."
     },
+    "category_needed": {
+      "message": "Tick at least one motion category first: without “All motion”, the Netvue app notifies only the ticked categories. To receive nothing, turn off the Netvue app's motion notifications instead."
+    },
     "schedule_incomplete": {
       "message": "Give the days, the start and the end together, or none of them to remove the schedule."
     },

@@ -349,15 +349,15 @@ func TestCloudSecretsNeverInStatusOrLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := md5.Sum([]byte(ownerPassword))
-	secrets := []string{ownerPassword, hex.EncodeToString(sum[:]), ownerEmail, "token-", "local-key-"}
+	secrets := []string{ownerPassword, hex.EncodeToString(sum[:]), "token-", "local-key-"}
 	for _, secret := range secrets {
 		if strings.Contains(status, secret) {
 			t.Errorf("status holds %q", secret)
 		}
 	}
-	// The status names the camera's serial on purpose (discovery metadata);
-	// the logs do not.
-	for _, secret := range append(secrets, "SN-HIDDEN-1") {
+	// The status names the account's e-mail and the camera's serial on
+	// purpose (the page shows them); the logs do not.
+	for _, secret := range append(secrets, ownerEmail, "SN-HIDDEN-1") {
 		if strings.Contains(logs.String(), secret) {
 			t.Errorf("logs hold %q:\n%s", secret, logs.String())
 		}
@@ -383,6 +383,30 @@ func TestCloudAccountRemoved(t *testing.T) {
 	}
 	// Removing no account is no error.
 	request(t, manager.Handler(), http.MethodDelete, "/api/v1/cloud/account", "", http.StatusNoContent)
+}
+
+// The status names the account the bridge uses, also once Netvue refuses it,
+// so the user knows which one to type again; never its password.
+func TestCloudStatusNamesTheAccount(t *testing.T) {
+	fake := newFakeCloud(t)
+	manager := newCloudManager(t, fake)
+	if status, _ := cloudStatus(t, manager); status.Cloud.Email != "" {
+		t.Errorf("email %q with no account", status.Cloud.Email)
+	}
+	if reply := putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK); reply["email"] != ownerEmail {
+		t.Errorf("reply %v", reply)
+	}
+	fake.RefuseLogins(true)
+	fake.ExpireTokens()
+	_ = manager.readCloud(context.Background())
+	status, body := cloudStatus(t, manager)
+	if status.Cloud.State != cloudAuthenticationFailed || status.Cloud.Email != ownerEmail || strings.Contains(body, ownerPassword) {
+		t.Errorf("status %+v", status.Cloud)
+	}
+	request(t, manager.Handler(), http.MethodDelete, "/api/v1/cloud/account", "", http.StatusNoContent)
+	if status, _ := cloudStatus(t, manager); status.Cloud.Email != "" {
+		t.Errorf("email %q after removal", status.Cloud.Email)
+	}
 }
 
 func TestSerialSavedWithCamera(t *testing.T) {
@@ -641,6 +665,21 @@ func TestCloudWriteBadValue(t *testing.T) {
 	}
 	if len(fake.Writes("SN1")) != 0 {
 		t.Errorf("writes %v", fake.Writes("SN1"))
+	}
+}
+
+// Filtering needs a category, as in the app: the refusal says so, for the
+// web page and Home Assistant to tell what to do.
+func TestCloudWriteFilterWithoutCategory(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	var reply map[string]string
+	result := request(t, manager.Handler(), http.MethodPut, "/api/v1/cameras/192.168.10.20/cloud/settings/alert_all_motion",
+		`{"value":false}`, http.StatusBadRequest)
+	_ = json.Unmarshal(result.Body.Bytes(), &reply)
+	if reply["error"] != "category_needed" || len(fake.AlertWrites("SN1")) != 0 {
+		t.Errorf("reply %v, writes %v", reply, fake.AlertWrites("SN1"))
 	}
 }
 

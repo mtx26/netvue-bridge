@@ -353,11 +353,14 @@ func motionFilter(state State) (bool, []string) {
 	return useFilter, filters
 }
 
+// ErrNoCategory refuses filtering with no category chosen, as the app does.
+var ErrNoCategory = errors.New("choose a notification category first")
+
 // filterPatch is what the app sends from its filter screen: useFilter and the
 // whole selection (APK). Filtering needs a category, as in the app.
 func filterPatch(useFilter bool, filters []string) (map[string]any, error) {
 	if useFilter && len(filters) == 0 {
-		return nil, errors.New("choose a notification category first")
+		return nil, ErrNoCategory
 	}
 	return map[string]any{"push": map[string]any{"motion": map[string]any{
 		"useFilter": useFilter, "filters": filters}}}, nil
