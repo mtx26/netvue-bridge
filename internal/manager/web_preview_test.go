@@ -1,0 +1,78 @@
+package manager
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/mtx26/netvue-bridge/internal/netvue"
+)
+
+// TestWebPreview serves the web page at NETVUE_TEST_WEB_PREVIEW (host:port)
+// until it is stopped, to look at the page or take screenshots without a
+// camera nor the real cloud: three cameras that stream and a fake Netvue
+// cloud whose account owner@example.com, password owner-secret, owns two of
+// them and has the third shared. The API token is webTestToken. Skipped
+// without the variable; run it in a container on an internal network
+// (docs/testing.md).
+func TestWebPreview(t *testing.T) {
+	address := os.Getenv("NETVUE_TEST_WEB_PREVIEW")
+	if address == "" {
+		t.Skip("NETVUE_TEST_WEB_PREVIEW is not set")
+	}
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN-GARDEN", ourCameras, "owner_a")
+	fake.AddCamera("SN-ENTRY", ourCameras, "owner_a")
+	fake.AddCamera("SN-GARAGE", ourCameras, "neighbour", "owner_a")
+	fake.SetReported("SN-ENTRY", "netStatus.wifiSignalStrength", -66)
+	manager := newCloudManager(t, fake)
+	manager.runSession = func(ctx context.Context, _, _, _, _ string, _ *netvue.LiveTalkback, _ *slog.Logger,
+		event func(netvue.SessionEvent)) error {
+		for {
+			event(netvue.SessionEvent{FrameAt: time.Now(), FrameRate: 15, BitrateKbps: 1200, Width: 1920, Height: 1080})
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Second):
+			}
+		}
+	}
+	for _, camera := range []struct{ host, stream, serial, name string }{
+		{"192.168.1.20", "garden", "SN-GARDEN", "Garden"},
+		{"192.168.1.21", "entry", "SN-ENTRY", "Entry"},
+		{"192.168.1.22", "garage", "SN-GARAGE", "Garage"},
+	} {
+		addSerialCamera(t, manager, camera.host, camera.stream, camera.serial)
+		if _, err := manager.UpdateCamera(context.Background(), camera.host, updateCameraRequest{Name: &camera.name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	auth, err := newWebAuth(filepath.Join(filepath.Dir(manager.camerasFile), "admin.json"), webTestToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.startCloud()
+	server := &http.Server{Handler: auth.Handler(manager.Handler()), ReadHeaderTimeout: 3 * time.Second}
+	go func() {
+		if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+			t.Error(err)
+		}
+	}()
+	t.Logf("web page at http://%s/, API token %s", address, webTestToken)
+	stopped, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	<-stopped.Done()
+	_ = server.Close()
+}

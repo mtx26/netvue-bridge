@@ -126,6 +126,26 @@ failed). It checks the nvs1 signature, SigV4 and the MQTT presign, and
 applies the owner rules seen in real use: a synthetic stand-in, not proof of
 what the real cloud accepts.
 
+## Web page preview
+
+`TestWebPreview` serves the web page with three streaming cameras that need
+no camera and the fake cloud, whose account `owner@example.com` /
+`owner-secret` owns two of them and has the third shared. Skipped unless
+`NETVUE_TEST_WEB_PREVIEW` gives the address; it serves until stopped, with
+the API token `0123456789abcdef-token`. On a host that runs a bridge, keep it in a
+container on an internal network:
+
+```sh
+CGO_ENABLED=0 go test -c -o manager.test ./internal/manager
+docker network create --internal preview
+docker run --rm --network preview -e NETVUE_TEST_WEB_PREVIEW=0.0.0.0:8765 \
+  -v "$PWD/manager.test:/manager.test:ro" busybox \
+  /manager.test -test.run '^TestWebPreview$' -test.timeout 0
+```
+
+A browser on the same network (Playwright's image, for screenshots) opens
+`http://<container>:8765/`.
+
 ## End to end
 
 ```sh

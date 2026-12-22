@@ -236,7 +236,11 @@ The **⋯** menu holds the less frequent actions. The interface lets you:
 - open its live view, above the list, in HD or SD;
 - copy its RTSP URLs. Outside loopback, these URLs carry the user `netvue`
   and its password derived from the token, which also lets you talk through
-  the camera (backchannel).
+  the camera (backchannel);
+- set or remove the Netvue account (**Netvue account** in the header): the
+  dialog says its state and never shows the account again. With an account,
+  each tile also says whether the account owns the camera or has it shared,
+  its Wi-Fi signal and whether a newer firmware exists.
 
 When adding, the proposed stream name is `netvue_` followed by the address
 (`netvue_192_168_1_20`), editable under **Advanced**; it no longer changes
