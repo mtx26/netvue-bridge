@@ -1,4 +1,5 @@
-package manager
+// Package model checks that the software model (docs/model) names the code.
+package model
 
 import (
 	"errors"
@@ -21,7 +22,7 @@ import (
 // cannot drift from the code unnoticed.
 func TestModelMatchesCode(t *testing.T) {
 	files, _ := filepath.Glob("../../docs/model/*.md")
-	manager, netvue := checkPackage(t, "."), checkPackage(t, "../netvue")
+	manager, netvue := checkPackage(t, "../../internal/manager"), checkPackage(t, "../../internal/netvue")
 	block := regexp.MustCompile("(?s)```mermaid\n[^\n]*\n(?:\\s+direction \\w+\n)?\\s+%% sync: ([^\n]+)\n(.*?)```")
 	checked := 0
 	for _, file := range files {
@@ -56,8 +57,8 @@ func TestModelMatchesCode(t *testing.T) {
 				}
 			case "data":
 				classes := classMembers(match[2])
-				compare(t, where, "SavedCamera field", classes["SavedCamera"], jsonNames(savedCamera{}))
-				compare(t, where, "AdminPassword field", classes["AdminPassword"], jsonNames(adminPassword{}))
+				compare(t, where, "SavedCamera field", classes["SavedCamera"], jsonNames(manager, "savedCamera"))
+				compare(t, where, "AdminPassword field", classes["AdminPassword"], jsonNames(manager, "adminPassword"))
 			}
 		}
 	}
@@ -176,11 +177,12 @@ func classMembers(diagram string) map[string][]string {
 	return classes
 }
 
-func jsonNames(value any) []string {
+// jsonNames lists the JSON names of a struct type's fields, as stored.
+func jsonNames(checked checkedPackage, typeName string) []string {
+	fields := checked.pkg.Scope().Lookup(typeName).Type().Underlying().(*types.Struct)
 	var names []string
-	kind := reflect.TypeOf(value)
-	for i := range kind.NumField() {
-		name, _, _ := strings.Cut(kind.Field(i).Tag.Get("json"), ",")
+	for i := range fields.NumFields() {
+		name, _, _ := strings.Cut(reflect.StructTag(fields.Tag(i)).Get("json"), ",")
 		names = append(names, name)
 	}
 	return names

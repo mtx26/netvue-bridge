@@ -15,7 +15,7 @@ views, drawn in UML with Mermaid, so GitHub draws them.
 
 The names in the diagrams are those of the code. Two tests keep them in sync:
 a diagram marked `%% sync: …` must name the same states, types and stored
-fields as the code (`internal/manager/model_sync_test.go`,
+fields as the code (`tests/model/model_sync_test.go`,
 `tests/ha/test_model_sync.py`), and CI renders every diagram of `docs/`.
 The evidence level of each connection is in
 [Compatibility](../compatibility.md); what remains to be validated in real use,
