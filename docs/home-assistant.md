@@ -116,7 +116,7 @@ there (filtered broadcast, unsupported model): enter the address in that case.
 
 | Entity | Type | Content |
 |---|---|---|
-| Netvue | Camera | Live view, sound and microphone through HA's go2rtc; still image. Named `Living room Netvue` (`camera.living_room_netvue`), to leave `camera.living_room` to the Frigate integration's camera |
+| Netvue | Camera | Live view, sound and microphone through HA's go2rtc; still image. Named `Living room Netvue` (`camera.living_room_netvue`), to leave `camera.living_room` to the Frigate integration's camera. While the camera is asleep: no live view, and a still image that says so |
 | Camera unavailable | Binary sensor (problem) | `on` when the bridge's RTSP stream does not advertise H.264 video: handy for alerts. `off` while the camera is asleep |
 | Frigate detection unavailable | Binary sensor (problem) | `on` when the stream Frigate detects on is down: the `_sd` substream, as Netvue Bridge adds the camera to Frigate, or the main stream if the camera's detection input in Frigate is the main stream (read at each Frigate start, which needs MQTT; unknown until then without a substream); in SD only, follows the single stream, which also serves detection. `off` while the camera is asleep |
 | Session status | Sensor (diagnostic, disabled by default) | `supervising`, `stopping`, `stopped`, `failed`, `asleep`; `error` attribute on failure. The Camera diagnosis already shows these states |
@@ -145,8 +145,10 @@ of the camera (standby, reboot, privacy) is offered: none is confirmed per
 model on the LAN ([commands](./netvue-commands.md)).
 
 A camera the bridge's Netvue account shows asleep has no stream: its
-diagnosis is **Asleep** and its problem sensors stay `off`. **Sleep mode**
-wakes it.
+diagnosis is **Asleep**, its problem sensors stay `off`, and its camera
+shows a still image that says it is asleep. **Sleep mode** wakes it: the
+switch turns off once the video is back, or 10 s after the camera woke
+without it.
 
 ### Netvue actions
 
