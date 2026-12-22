@@ -26,6 +26,7 @@ from .rtsp import async_probe_stream
 _LOGGER = logging.getLogger(__name__)
 
 ISSUE_BRIDGE_OUTDATED = "bridge_outdated"
+ISSUE_NETVUE_ACCOUNT_REFUSED = "netvue_account_refused"
 # Seconds between two LAN searches for cameras no longer at their address.
 SEARCH_INTERVAL = 300
 
@@ -432,6 +433,14 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             self._bridge_error = None
             self.bridge_version = status.version
             self.cloud_state = status.cloud
+            # The bridge no longer tries a refused password: only the user can.
+            if status.cloud == "authentication_failed":
+                ir.async_create_issue(
+                    self.hass, DOMAIN, ISSUE_NETVUE_ACCOUNT_REFUSED,
+                    config_entry_id=self.config_entry.entry_id, is_fixable=False,
+                    severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_NETVUE_ACCOUNT_REFUSED)
+            else:
+                ir.async_delete_issue(self.hass, DOMAIN, ISSUE_NETVUE_ACCOUNT_REFUSED)
             # Its streams' port: a change reloads the entry, which reads them there.
             if status.rtsp_port != self.address.rtsp_port:
                 self.hass.config_entries.async_update_entry(self.config_entry, data={

@@ -191,6 +191,16 @@ func (f *Cloud) RefuseLogins(refuse bool) {
 	f.refuseLogins = refuse
 }
 
+// ExpireTokens invalidates every token: the next signed request is refused
+// with ret 73, and the client renews its token or logs in again.
+func (f *Cloud) ExpireTokens() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, account := range f.users {
+		account.token = ""
+	}
+}
+
 // FailNext answers the next request with status, whatever it is.
 func (f *Cloud) FailNext(status int) {
 	f.mu.Lock()

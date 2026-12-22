@@ -278,6 +278,11 @@ disappears on its own once the problem is fixed:
   **Netvue Bridge** card of the **Discovered** section, or under **Needs
   attention** on the Netvue Bridge page. Meanwhile the diagnosis shows the
   bridge unavailable, and a stream the bridge still serves stays visible.
+- **Netvue account refused**: Netvue refused the bridge's account (password
+  changed in the Netvue app); the firmware, Wi-Fi signal and setting
+  entities are unavailable, the streams are not affected. Enter the account
+  again through ⋮ → **Reconfigure** of Netvue Bridge, **Netvue account**
+  section.
 - **Netvue bridge outdated**: the bridge is older than the integration.
   Update the bridge: Portainer stack, Docker Compose or HA OS app
   (see [Installation](./installation.md#update)).

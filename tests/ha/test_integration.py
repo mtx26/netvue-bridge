@@ -1712,6 +1712,29 @@ class CloudTests(HassTestCase):
         # Removing wins over an account typed in at the same time.
         self.assertEqual(self.bridge.accounts, [])
 
+    async def test_refused_account_raises_a_repair_until_set_again(self):
+        cam = await self.create_entry()
+        issues = ir.async_get(self.hass)
+        self.bridge.cloud = {"state": "authentication_failed", "error": "Netvue login refused"}
+        await self.refresh()
+        issue = issues.async_get_issue(DOMAIN, "netvue_account_refused")
+        self.assertEqual((issue.translation_key, issue.config_entry_id, issue.severity),
+                         ("netvue_account_refused", cam.entry.entry_id, ir.IssueSeverity.WARNING))
+        self.assertTrue(all((await _translated(
+            self.hass, "issues", "netvue_account_refused.description")).values()))
+        # Unreachable: the account's state is unknown, the repair stays.
+        await self.bridge.stop()
+        await self.refresh()
+        self.assertIsNotNone(issues.async_get_issue(DOMAIN, "netvue_account_refused"))
+        await self.bridge.start()
+        for state in ("connected", "not_configured"):
+            with self.subTest(state=state):
+                self.bridge.cloud = {"state": "authentication_failed"}
+                await self.refresh()
+                self.bridge.cloud = {"state": state}
+                await self.refresh()
+                self.assertIsNone(issues.async_get_issue(DOMAIN, "netvue_account_refused"))
+
     async def test_firmware_update_entity_versions(self):
         self.bridge.add(HOST, STREAM_NAME, cloud=_cloud())
         cam = await self.create_entry()

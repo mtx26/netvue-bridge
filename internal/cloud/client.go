@@ -132,7 +132,8 @@ func (c *Client) loginLocked(ctx context.Context) error {
 	if errors.As(err, &api) && api.ret == 84 && c.resync(api.msg) {
 		err = c.send(ctx, http.MethodPost, c.endpoints.API2+"/users/login", body, &reply, false)
 	}
-	if errors.As(err, &api) && api.status < 500 && api.ret != 84 {
+	// Too many requests says nothing of the password.
+	if errors.As(err, &api) && api.status < 500 && api.status != http.StatusTooManyRequests && api.ret != 84 {
 		return fmt.Errorf("%w (HTTP %d, ret %d)", ErrLoginRefused, api.status, api.ret)
 	}
 	if err != nil {

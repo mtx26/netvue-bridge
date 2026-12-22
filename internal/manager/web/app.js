@@ -408,7 +408,8 @@ function card(camera) {
     const cloud = camera.cloud, firmware = cloud.firmware || {};
     const parts = [cloud.access === "owner" ? t.owner : t.shared];
     if (typeof cloud.wifi_signal_dbm === "number") parts.push(t.wifi(cloud.wifi_signal_dbm));
-    if (firmware.installed && firmware.latest) parts.push(firmware.latest === firmware.installed ? t.firmwareCurrent : t.firmwareUpdate);
+    // Versions are integers as text, compared as numbers as Home Assistant does.
+    if (firmware.installed && firmware.latest) parts.push(Number(firmware.latest) > Number(firmware.installed) ? t.firmwareUpdate : t.firmwareCurrent);
     box.append(element("p", parts.join(" · "), "note"));
   }
   // The last error stays in the status after a recovery: shown only while the camera is not well.

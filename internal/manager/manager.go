@@ -338,7 +338,10 @@ type Manager struct {
 	// cloudEndpoints and cloudHTTP reach the Netvue cloud; tests use a fake.
 	cloudEndpoints cloud.Endpoints
 	cloudHTTP      *http.Client
-	cloud          cloudState
+	// cloudLogin bounds the check of a new account below Home Assistant's 30 s,
+	// so that a slow cloud is not taken for an unreachable bridge.
+	cloudLogin time.Duration
+	cloud      cloudState
 }
 
 // New serves the camera streams on rtsp, the bridge's RTSP server.
@@ -441,6 +444,7 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 		// The camera list takes up to 60 s (APK).
 		cloudEndpoints: cloud.ProductionEndpoints,
 		cloudHTTP:      &http.Client{Timeout: time.Minute},
+		cloudLogin:     25 * time.Second,
 		cloud:          cloudState{status: CloudStatus{State: cloudNotConfigured}, wake: make(chan struct{}, 1)},
 	}
 	return manager, nil
@@ -451,6 +455,10 @@ func (manager *Manager) addAndSaveCamera(request addCameraRequest) (Camera, bool
 	if err == nil {
 		// Also when an existing camera got a new name.
 		err = manager.saveCameras()
+	}
+	// Added after a search, it has its serial: read the cloud for it at once.
+	if added && camera.Metadata != nil && camera.Metadata.SerialNumber != "" {
+		manager.wakeCloud()
 	}
 	return camera, added, err
 }
@@ -999,12 +1007,25 @@ func (manager *Manager) startLocked(session *cameraSession) {
 	go manager.run(ctx, session, done)
 }
 
+// applyDiscoveryResultLocked reports whether the camera's serial changed.
 func (manager *Manager) applyDiscoveryResultLocked(
 	session *cameraSession,
 	result netvue.DiscoveryResult,
-) {
+) bool {
+	before := ""
+	if session.Metadata != nil {
+		before = session.Metadata.SerialNumber
+	}
 	session.ConnectionPort = result.ConnectionPort
 	session.Metadata = mergeDiscoveryMetadata(session.Metadata, result.Metadata)
+	return session.Metadata != nil && session.Metadata.SerialNumber != before
+}
+
+// serialLearned saves a new serial, which finds the camera in the cloud while
+// it sleeps, and reads the cloud for it at once.
+func (manager *Manager) serialLearned() {
+	_ = manager.saveCameras()
+	manager.wakeCloud()
 }
 
 func (manager *Manager) updateDiscoveryMetadata(result netvue.DiscoveryResult) {
@@ -1025,17 +1046,11 @@ func (manager *Manager) updateDiscoveryMetadata(result netvue.DiscoveryResult) {
 		manager.mu.Unlock()
 		return
 	}
-	before := ""
-	if session.Metadata != nil {
-		before = session.Metadata.SerialNumber
-	}
-	manager.applyDiscoveryResultLocked(session, result)
+	learned := manager.applyDiscoveryResultLocked(session, result)
 	manager.discovered[host] = result
-	learned := session.Metadata != nil && session.Metadata.SerialNumber != before
 	manager.mu.Unlock()
-	// The saved serial finds the camera in the cloud while it sleeps.
 	if learned {
-		_ = manager.saveCameras()
+		manager.serialLearned()
 	}
 }
 
@@ -1064,15 +1079,20 @@ func (manager *Manager) cacheDiscoveryResults(
 	})
 
 	manager.mu.Lock()
-	defer manager.mu.Unlock()
 	if manager.closed || manager.ctx.Err() != nil {
+		manager.mu.Unlock()
 		return nil, ErrManagerClosed
 	}
 	manager.discovered = discovered
+	learned := false
 	for _, result := range cameras {
 		if session := manager.cameras[result.Host]; session != nil {
-			manager.applyDiscoveryResultLocked(session, result)
+			learned = manager.applyDiscoveryResultLocked(session, result) || learned
 		}
+	}
+	manager.mu.Unlock()
+	if learned {
+		manager.serialLearned()
 	}
 	return cameras, nil
 }

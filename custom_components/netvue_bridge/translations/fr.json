@@ -29,7 +29,7 @@
           },
           "netvue_account": {
             "name": "Compte Netvue",
-            "description": "Le compte Netvue des caméras, pour leurs réglages, leur firmware et leur signal Wi-Fi. Le pont le garde et détecte s'il possède chaque caméra ou si elle lui est partagée ; Home Assistant ne l'enregistre jamais. Le compte du propriétaire change tous les réglages, un compte partagé moins. Vide : le compte du pont reste tel quel.",
+            "description": "Le compte Netvue des caméras, pour leurs réglages, leur firmware et leur signal Wi-Fi. Le pont le garde dans ses données (et leurs sauvegardes) et détecte s'il possède chaque caméra ou si elle lui est partagée ; cette intégration ne l'enregistre jamais. Le compte du propriétaire change tous les réglages, un compte partagé moins. Vide : le compte du pont reste tel quel.",
             "data": {
               "email": "E-mail",
               "password": "Mot de passe",
@@ -37,7 +37,7 @@
             },
             "data_description": {
               "email": "L'e-mail du compte de l'application Netvue.",
-              "password": "Envoyé une fois au pont, jamais enregistré dans Home Assistant ni affiché.",
+              "password": "Envoyé une fois au pont, qui le garde ; jamais enregistré par cette intégration ni affiché.",
               "remove_account": "Le pont oublie son compte Netvue ; les flux continuent."
             }
           }
@@ -71,7 +71,7 @@
           },
           "netvue_account": {
             "name": "Compte Netvue",
-            "description": "Le compte Netvue des caméras, pour leurs réglages, leur firmware et leur signal Wi-Fi. Le pont le garde et détecte s'il possède chaque caméra ou si elle lui est partagée ; Home Assistant ne l'enregistre jamais. Le compte du propriétaire change tous les réglages, un compte partagé moins. Vide : le compte du pont reste tel quel.",
+            "description": "Le compte Netvue des caméras, pour leurs réglages, leur firmware et leur signal Wi-Fi. Le pont le garde dans ses données (et leurs sauvegardes) et détecte s'il possède chaque caméra ou si elle lui est partagée ; cette intégration ne l'enregistre jamais. Le compte du propriétaire change tous les réglages, un compte partagé moins. Vide : le compte du pont reste tel quel.",
             "data": {
               "email": "E-mail",
               "password": "Mot de passe",
@@ -79,7 +79,7 @@
             },
             "data_description": {
               "email": "L'e-mail du compte de l'application Netvue.",
-              "password": "Envoyé une fois au pont, jamais enregistré dans Home Assistant ni affiché.",
+              "password": "Envoyé une fois au pont, qui le garde ; jamais enregistré par cette intégration ni affiché.",
               "remove_account": "Le pont oublie son compte Netvue ; les flux continuent."
             }
           }
@@ -264,6 +264,10 @@
     "frigate_choice": {
       "title": "Choisir l'instance Frigate de Netvue Bridge",
       "description": "Plusieurs instances Frigate sont configurées dans Home Assistant : Netvue Bridge ne devine plus laquelle reçoit les caméras, et n'ajoute ni ne renomme rien dans Frigate tant qu'aucune n'est choisie. Ouvrez Netvue Bridge, puis ⋮ > Reconfigurer, et choisissez l'instance dans Frigate (ou laissez vide pour aucune)."
+    },
+    "netvue_account_refused": {
+      "title": "Compte Netvue refusé",
+      "description": "Netvue a refusé le compte du pont : son mot de passe a sans doute été changé dans l'application Netvue. Le pont ne lit plus le cloud : le firmware, le signal Wi-Fi et les réglages des caméras sont indisponibles ; les flux ne sont pas touchés. Ouvrez Netvue Bridge, puis ⋮ > Reconfigurer, et saisissez de nouveau le compte sous Compte Netvue. Cette réparation disparaît dès que Netvue l'accepte."
     }
   },
   "selector": {

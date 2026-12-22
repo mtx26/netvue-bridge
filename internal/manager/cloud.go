@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -87,6 +88,11 @@ func (manager *Manager) setCloudClient(client *cloud.Client, state string) {
 	manager.cloud.client, manager.cloud.status = client, CloudStatus{State: state}
 	manager.cloud.cameras = nil
 	manager.cloud.mu.Unlock()
+	manager.wakeCloud()
+}
+
+// wakeCloud asks the read loop for a read now.
+func (manager *Manager) wakeCloud() {
 	select {
 	case manager.cloud.wake <- struct{}{}:
 	default:
@@ -114,7 +120,11 @@ func (manager *Manager) loadCloud() {
 		slog.Error("Unable to read the Netvue account; set it again", "error", err)
 		return
 	}
-	manager.setCloudClient(cloud.NewClient(account, manager.cloudEndpoints, manager.cloudHTTP), cloudConnected)
+	// The loop's first read follows: no wake, which would read twice.
+	manager.cloud.mu.Lock()
+	manager.cloud.client = cloud.NewClient(account, manager.cloudEndpoints, manager.cloudHTTP)
+	manager.cloud.status = CloudStatus{State: cloudConnected}
+	manager.cloud.mu.Unlock()
 }
 
 // startCloud reads the cloud every cloudInterval, and at once when the
@@ -126,32 +136,43 @@ func (manager *Manager) startCloud() {
 		defer manager.wg.Done()
 		failures := 0
 		for {
-			delay := manager.settings.cloudInterval
+			var next <-chan time.Time
 			if err := manager.readCloud(manager.ctx); err != nil && manager.ctx.Err() == nil {
 				failures++
-				delay = cloudRetryDelay(failures)
-				slog.Warn("Netvue cloud read failed", "retry_in", delay, "error", err)
+				if delay := cloudRetryDelay(err, failures); delay > 0 {
+					next = time.After(delay)
+					slog.Warn("Netvue cloud read failed", "retry_in", delay, "error", err)
+				} else {
+					slog.Warn("Netvue login refused; set the Netvue account again", "error", err)
+				}
 			} else {
 				failures = 0
+				next = time.After(manager.settings.cloudInterval)
 			}
 			select {
 			case <-manager.ctx.Done():
 				return
 			case <-manager.cloud.wake:
 				failures = 0
-			case <-time.After(delay):
+			case <-next:
 			}
 		}
 	}()
 }
 
-// cloudRetryDelay is 1 min after a failure, doubling up to 1 h.
-func cloudRetryDelay(failures int) time.Duration {
+// cloudRetryDelay is 1 min after a failure, doubling up to 1 h. A refused
+// login gets 0: only a new account or a restart tries the password again, as
+// Netvue's lockout policy is unknown.
+func cloudRetryDelay(err error, failures int) time.Duration {
+	if errors.Is(err, cloud.ErrLoginRefused) {
+		return 0
+	}
 	return min(time.Minute<<min(failures-1, 6), time.Hour)
 }
 
-// readCloud reads the account's cameras that the bridge streams. A failure
-// keeps the last read; a change of account meanwhile drops this one.
+// readCloud reads the account's cameras that the bridge streams. An outage
+// keeps the last read, a refused login drops it (it would never be renewed);
+// a change of account meanwhile drops this read.
 func (manager *Manager) readCloud(ctx context.Context) error {
 	manager.cloud.mu.Lock()
 	client := manager.cloud.client
@@ -170,6 +191,7 @@ func (manager *Manager) readCloud(ctx context.Context) error {
 		manager.cloud.status, manager.cloud.cameras = CloudStatus{State: cloudConnected}, cameras
 	case errors.Is(err, cloud.ErrLoginRefused):
 		manager.cloud.status = CloudStatus{State: cloudAuthenticationFailed, Error: err.Error()}
+		manager.cloud.cameras = nil
 	default:
 		manager.cloud.status = CloudStatus{State: cloudUnreachable, Error: err.Error()}
 	}
@@ -258,10 +280,17 @@ func cameraCloud(device cloud.Device, owner bool, state cloud.State, now time.Ti
 	return camera
 }
 
+// reportedInt reads a number, or a number as text, as the application's
+// model has the firmware fields.
 func reportedInt(document map[string]any, key string) *int {
-	if number, ok := document[key].(float64); ok {
-		value := int(number)
-		return &value
+	switch value := document[key].(type) {
+	case float64:
+		number := int(value)
+		return &number
+	case string:
+		if number, err := strconv.Atoi(value); err == nil {
+			return &number
+		}
 	}
 	return nil
 }
@@ -302,7 +331,9 @@ func (manager *Manager) handlePutCloudAccount(w http.ResponseWriter, r *http.Req
 	}
 	account := cloud.NewAccount(email, request.Password)
 	client := cloud.NewClient(account, manager.cloudEndpoints, manager.cloudHTTP)
-	switch err := client.Login(r.Context()); {
+	ctx, cancel := context.WithTimeout(r.Context(), manager.cloudLogin)
+	defer cancel()
+	switch err := client.Login(ctx); {
 	case errors.Is(err, cloud.ErrLoginRefused):
 		writeAPIError(w, http.StatusUnprocessableEntity, "netvue_login_refused")
 		return
