@@ -560,6 +560,31 @@ func TestCamerasAreRestoredAfterARestart(t *testing.T) {
 	}
 }
 
+// A camera saved with NETVUE_ALLOW_NONPRIVATE=1, the option since removed,
+// stays listed as failed and can be deleted.
+func TestNonPrivateCameraStaysListedOnceNoLongerAllowed(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "cameras.json")
+	if err := os.WriteFile(file, []byte(`[{"host":"100.64.0.10","stream_name":"vpn"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
+		<-ctx.Done()
+		return nil
+	})
+	manager.camerasFile = file
+	if err := manager.restoreCameras(); err != nil {
+		t.Fatal(err)
+	}
+	if camera, ok := manager.Camera("100.64.0.10"); !ok || camera.State != stateFailed ||
+		!strings.Contains(camera.Error, "not a private or loopback IPv4 address") {
+		t.Fatalf("camera no longer allowed = %+v", camera)
+	}
+	request(t, manager.Handler(), http.MethodDelete, "/api/v1/cameras/100.64.0.10", "", http.StatusOK)
+	if _, ok := manager.Camera("100.64.0.10"); ok {
+		t.Fatal("camera still listed after its deletion")
+	}
+}
+
 // A saved camera the bridge cannot restore stays listed, failed with the
 // reason, and saved: Home Assistant keeps it, and no camera is lost silently
 // (#97).
@@ -1058,13 +1083,19 @@ func TestNewAllowsNonPrivateCamerasOnlyWhenAsked(t *testing.T) {
 	t.Cleanup(func() { netvue.AllowNonPrivateIPv4(false) })
 	for _, allow := range []string{"", "1"} {
 		t.Setenv("NETVUE_ALLOW_NONPRIVATE", allow)
-		manager, err := New(context.Background(), "127.0.0.1", server)
+		// The source too: it is checked when the manager is made.
+		manager, err := New(context.Background(), "100.64.0.2", server)
+		if allow == "" {
+			if !errors.Is(err, ErrInvalidCamera) {
+				t.Fatalf("source 100.64.0.2 without the option: %v", err)
+			}
+			continue
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = normalizeCameraHost("100.64.0.10")
-		if (err == nil) != (allow == "1") || err != nil && !errors.Is(err, ErrInvalidCamera) {
-			t.Errorf("NETVUE_ALLOW_NONPRIVATE=%q: camera 100.64.0.10: %v", allow, err)
+		if _, _, err := manager.validCameraSettings("100.64.0.10", "", nil); err != nil {
+			t.Errorf("camera 100.64.0.10 with the option: %v", err)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		if err := manager.Close(ctx); err != nil {

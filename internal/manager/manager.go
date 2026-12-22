@@ -449,6 +449,9 @@ func (manager *Manager) validCameraSettings(host, quality string, name *string) 
 	if err != nil {
 		return "", "", err
 	}
+	if err := netvue.ValidateLANIPv4(host); err != nil {
+		return "", "", fmt.Errorf("%w: invalid camera address: %v", ErrInvalidCamera, err)
+	}
 	if name != nil && !validCameraName(*name) {
 		return "", "", fmt.Errorf("%w: invalid camera name", ErrInvalidCamera)
 	}
@@ -1130,13 +1133,14 @@ func (manager *Manager) retryFailed(session *cameraSession, done chan struct{}) 
 	session.health = health
 }
 
+// normalizeCameraHost gives an IPv4 address its canonical form. Which
+// addresses a camera may have is checked when it is added or moved
+// (validCameraSettings): a saved camera the bridge no longer accepts is still
+// found, to be listed and deleted.
 func normalizeCameraHost(host string) (string, error) {
 	ip := net.ParseIP(host)
 	if ip == nil || ip.To4() == nil {
 		return "", fmt.Errorf("%w: camera address must be IPv4", ErrInvalidCamera)
-	}
-	if err := netvue.ValidateLANIPv4(ip.String()); err != nil {
-		return "", fmt.Errorf("%w: invalid camera address: %v", ErrInvalidCamera, err)
 	}
 	return ip.To4().String(), nil
 }

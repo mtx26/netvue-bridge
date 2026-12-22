@@ -148,8 +148,9 @@ several units.
 **APK:** `Q=8`, `V=2`, `P=[]` over UDP to destination port **36868**, notably
 as a broadcast on the LAN. **Go:** also uses a targeted unicast and waits up
 to 2 seconds, resending the request every 500 ms (Wi-Fi losses observed); the
-broadcast search collects the responses during this time.
-These 2 seconds are a client policy, not a protocol delay.
+broadcast search resends the same way and collects the responses for
+`NETVUE_DISCOVERY_DURATION` (2 s by default).
+These delays are a client policy, not a protocol delay.
 The APK may also put a list of identifiers in `P` to filter the search; the
 bridge sends an empty array.
 
