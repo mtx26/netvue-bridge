@@ -50,12 +50,15 @@ Four ways, depending on the machine:
    | `NETVUE_BRIDGE_IMAGE` | Optional: bridge tag or digest instead of `latest` |
    | `TZ` | Optional: time zone of the bridge's log timestamps, for example `Europe/Brussels`; UTC by default (also in `deployment/.env` with Compose) |
    | `NETVUE_RTSP_LISTEN`, `NETVUE_LISTEN` | Optional: RTSP and API addresses, `127.0.0.1:8554` and `127.0.0.1:8765` by default, for a port already taken ([Options](./bridge.md#options-and-variables)) |
+   | `NETVUE_CPUS`, `NETVUE_MEMORY` | Optional: the bridge's limits in Docker's format, `0.50` CPU and `512M` by default (for example `1.5`, `1G`) |
 
 3. **Deploy the stack**. No published port is needed.
 
 The stack starts the `netvue-bridge` service on this node, on the host
-network: API `127.0.0.1:8765`, RTSP streams `127.0.0.1:8554` by default (0.5
-CPU, 512 MB max).
+network: API `127.0.0.1:8765`, RTSP streams `127.0.0.1:8554` and at most 0.5
+CPU and 512 MB by default. The bridge's other options, such as session
+delays, go under the service's `environment:` in the stack
+([Options](./bridge.md#options-and-variables)).
 
 ### Variant: the bridge alone (Docker Compose)
 
@@ -71,6 +74,10 @@ cd netvue-bridge
 cp deployment/.env.example deployment/.env   # then edit NETVUE_SOURCE
 docker compose -f deployment/compose.yaml up -d
 ```
+
+The bridge's other options ([Options](./bridge.md#options-and-variables))
+also go in `deployment/.env`: Compose passes that file to the bridge, and
+Git leaves it alone on update.
 
 Run every later command (update, logs, backup) from this folder with
 `-f deployment/compose.yaml`: Compose then reads `deployment/.env`. The
@@ -231,7 +238,8 @@ Netvue Local included, must be updated first: it silently removes from a
      (see the version's
      [release notes](https://github.com/mtx26/netvue-bridge/releases)),
      open the stack's **Editor** instead, replace its content with the
-     current file, keep the variables, and update with **Re-pull image**.
+     current file, keep the variables and the options added under
+     `environment:`, and update with **Re-pull image**.
    - **Bridge alone (Docker Compose)**, from the cloned folder:
 
      ```sh

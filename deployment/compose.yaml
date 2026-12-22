@@ -23,6 +23,11 @@ services:
       NETVUE_RTSP_LISTEN: ${NETVUE_RTSP_LISTEN:-127.0.0.1:8554}
       # Time zone of the log timestamps, for example Europe/Brussels; UTC if empty.
       TZ: ${TZ:-}
+    # The bridge's other options (docs/bridge.md#options-and-variables) go in
+    # deployment/.env, which stays out of Git and survives an update.
+    env_file:
+      - path: .env
+        required: false
     volumes:
       - netvue-bridge-data:/data
     # Restarted when it exits; the image's healthcheck only marks a hung bridge
