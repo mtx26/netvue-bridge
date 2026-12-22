@@ -126,6 +126,8 @@ there (filtered broadcast, unsupported model): enter the address in that case.
 | Restart bridge session | Button (configuration) | Bridge action, not a camera action: stops then restarts the session, to reconnect the camera without waiting. Unavailable while a stop is in progress |
 | Firmware | Update (firmware) | With a Netvue account: the installed and the latest firmware the Netvue cloud reports, `on` when a newer one exists. Installing it from Home Assistant is not offered yet |
 | Wi-Fi signal | Sensor (diagnostic) | With a Netvue account: the camera's Wi-Fi signal in dBm, as the cloud last read it |
+| Netvue settings | Switch, number, select, text (configuration) | With a Netvue account: one entity per setting of the Netvue app that the camera offers to the account ([list](./netvue-cloud.md#aws-iot)): all of them for the owner, sleep mode and floodlight for a shared account; not the time zone, which the bridge only shows. A change waits up to 6 s for the camera to show it; a camera that has not applied it yet keeps its old value. Unavailable while the account is not connected. **Video codec** offers H.265, which stops the bridge's video. Sleep mode, floodlight and siren are controls rather than configuration |
+| Netvue account | Sensor (diagnostic) | With a Netvue account: `owner` or `shared`; as attributes, the settings changed by an action: Netvue detection zones and schedule, sleep and floodlight schedules |
 
 The entities of the Netvue account appear once the bridge has read the
 cloud for the camera: the integration reloads when a camera offers more than
@@ -135,9 +137,35 @@ unavailable.
 
 The sensors disabled by default (since 0.22.0) stay enabled on an
 installation that already had them; elsewhere, enable them on the device
-page, **Diagnostic** section. No hardware command of the camera (standby,
-reboot, privacy) is offered: none is confirmed per model on the LAN
-([commands](./netvue-commands.md)).
+page, **Diagnostic** section. Without a Netvue account, no hardware command
+of the camera (standby, reboot, privacy) is offered: none is confirmed per
+model on the LAN ([commands](./netvue-commands.md)).
+
+### Netvue actions
+
+The settings made of several values are changed by actions, which target a
+camera of the integration (its device or its area too), asleep or not:
+
+| Action | Fields | Effect |
+|---|---|---|
+| `netvue_bridge.set_detection_zones` | `zones`: cells 1 to 12 of the 4 × 3 grid over the image, numbered row by row from the top left | Where the Netvue motion detection looks |
+| `netvue_bridge.set_detection_schedule` | `slots`: up to five `{days, start, end}`; none for all day, every day | When the Netvue motion detection is on |
+| `netvue_bridge.set_sleep_schedule` | `days`, `start`, `end`; all three left out removes the schedule | When the camera sleeps |
+| `netvue_bridge.set_floodlight_schedule` | Same | The floodlight's schedule |
+
+Days are `sun` to `sat`; an end before the start is the next day, and
+`00:00` to `00:00` is all day. For example:
+
+```yaml
+action: netvue_bridge.set_detection_schedule
+target:
+  entity_id: camera.living_room_netvue
+data:
+  slots:
+    - days: [mon, tue, wed, thu, fri]
+      start: "08:00"
+      end: "18:00"
+```
 
 The binary sensor "RTSP H.264 stream available", the exact inverse of
 **Camera unavailable**, was removed in Netvue Local 0.10.0, which deleted it
@@ -317,7 +345,7 @@ file.
 |---|---:|
 | Regular request to the bridge API | 5 s |
 | LAN search request (the bridge listens for `NETVUE_DISCOVERY_DURATION`, 2 s by default, 20 s at most) | 30 s |
-| Netvue account request (the bridge logs in to the cloud first) | 30 s |
+| Netvue account or setting request (the bridge logs in, or writes and reads back) | 30 s |
 | RTSP probe of a stream (`DESCRIBE`) | 4 s |
 | Coordinator update (state, RTSP probe) | every 30 s |
 | Search for a moved camera | at most every 5 min |

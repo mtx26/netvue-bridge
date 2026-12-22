@@ -49,7 +49,8 @@ async def async_setup_entry(
             NetvueResolutionSensor(coordinator, subentry_id, "resolution"),
         ], config_subentry_id=subentry_id)
         if subentry_id in coordinator.cloud_offered:
-            async_add_entities([NetvueWifiSignalSensor(coordinator, subentry_id, "wifi_signal")],
+            async_add_entities([NetvueWifiSignalSensor(coordinator, subentry_id, "wifi_signal"),
+                                NetvueCloudSettingsSensor(coordinator, subentry_id, "cloud_settings")],
                                config_subentry_id=subentry_id)
 
 
@@ -198,6 +199,31 @@ class NetvueWifiSignalSensor(NetvueEntity, SensorEntity):
     @property
     def native_value(self) -> int | None:
         return self.cloud.wifi_signal_dbm if self.cloud else None
+
+
+class NetvueCloudSettingsSensor(NetvueEntity, SensorEntity):
+    """The bridge's Netvue account's access to the camera (an owner changes more
+    settings) and the settings changed by an action, as attributes: detection
+    zones and schedules."""
+
+    _attr_translation_key = "cloud_settings"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_options = ["owner", "shared"]
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.cloud is not None
+
+    @property
+    def native_value(self) -> str | None:
+        return self.cloud.access if self.cloud else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, object]:
+        cloud = self.cloud
+        return {key: setting.get("value") for key, setting in cloud.settings.items()
+                if setting.get("kind") == "value"} if cloud else {}
 
 
 def _diagnostic_state(data: CameraData) -> str:

@@ -73,6 +73,7 @@
 <div class="menu" id="menu" role="menu" hidden>
   <button type="button" role="menuitem" id="menu-restart" data-t="restart"></button>
   <button type="button" role="menuitem" id="menu-edit" data-t="edit"></button>
+  <button type="button" role="menuitem" id="menu-settings" data-t="settings"></button>
   <button type="button" role="menuitem" id="menu-urls" data-t="urls"></button>
   <button type="button" role="menuitem" id="menu-remove" class="danger" data-t="remove"></button>
 </div>
@@ -124,6 +125,18 @@
   <div id="urls"></div>
   <p class="hint" id="urls-private" data-t="rtspHelp"></p>
   <div class="actions"><button type="button" class="quiet" data-close data-t="close"></button></div>
+</dialog>
+
+<!-- Drawn from the camera's cloud settings, by kind; each change is sent alone. -->
+<dialog id="settings-dialog" aria-labelledby="settings-title" class="wide-dialog">
+  <h2 id="settings-title"></h2>
+  <p class="hint" data-t="settingsHelp"></p>
+  <div id="settings" class="settings"></div>
+  <div class="dialog-foot">
+    <p class="error" id="settings-error" role="alert"></p>
+    <p class="ok" id="settings-done" role="status"></p>
+    <div class="actions"><button type="button" class="quiet" data-close data-t="close"></button></div>
+  </div>
 </dialog>
 
 <dialog id="confirm-dialog" aria-labelledby="confirm-title">

@@ -12,6 +12,7 @@ from homeassistant.exceptions import (
     ConfigEntryAuthFailed, ConfigEntryNotReady, HomeAssistantError,
 )
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
 
 from .bridge_api import BridgeError, async_get_status
 from .const import CONF_STREAM_NAME, DOMAIN
@@ -22,12 +23,19 @@ from .frigate import (
 from .migration import (
     MigrationConflict, async_finish as async_finish_migration, without_alerts, without_turn,
 )
+from .services import async_setup_services
 
 _LOGGER = logging.getLogger(__name__)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.CAMERA, Platform.BINARY_SENSOR, Platform.SENSOR, Platform.BUTTON,
-             Platform.UPDATE]
+             Platform.UPDATE, Platform.SWITCH, Platform.NUMBER, Platform.SELECT, Platform.TEXT]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    # Registered once, without an entry: an action on a camera not loaded says so.
+    async_setup_services(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:

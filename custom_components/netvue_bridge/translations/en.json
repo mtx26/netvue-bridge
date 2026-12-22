@@ -223,11 +223,195 @@
       },
       "wifi_signal": {
         "name": "Wi-Fi signal"
+      },
+      "cloud_settings": {
+        "name": "Netvue account",
+        "state": {
+          "owner": "Owner",
+          "shared": "Shared"
+        },
+        "state_attributes": {
+          "motion_zones": {
+            "name": "Netvue detection zones"
+          },
+          "motion_schedule": {
+            "name": "Netvue detection schedule"
+          },
+          "sleep_schedule": {
+            "name": "Sleep schedule"
+          },
+          "floodlight_schedule": {
+            "name": "Floodlight schedule"
+          }
+        }
       }
     },
     "button": {
       "restart_session": {
         "name": "Restart bridge session"
+      }
+    },
+    "switch": {
+      "flip": {
+        "name": "Flip image"
+      },
+      "distortion_correction": {
+        "name": "Distortion correction"
+      },
+      "startup_tone": {
+        "name": "Startup tone"
+      },
+      "status_light": {
+        "name": "Status light"
+      },
+      "motion_detection": {
+        "name": "Netvue motion detection"
+      },
+      "human_detection": {
+        "name": "Netvue human detection"
+      },
+      "sound_detection": {
+        "name": "Netvue sound detection"
+      },
+      "floodlight": {
+        "name": "Floodlight"
+      },
+      "netvue_x": {
+        "name": "Netvue X"
+      },
+      "siren": {
+        "name": "Siren"
+      },
+      "sleep": {
+        "name": "Sleep mode"
+      },
+      "motion_notifications": {
+        "name": "Netvue app motion notifications"
+      },
+      "doorbell_notifications": {
+        "name": "Netvue app doorbell notifications"
+      },
+      "alert_all_motion": {
+        "name": "Netvue app: notify all motion"
+      },
+      "alert_other_motion": {
+        "name": "Netvue app: notify other motion"
+      },
+      "alert_person": {
+        "name": "Netvue app: notify people"
+      },
+      "alert_pet": {
+        "name": "Netvue app: notify pets"
+      },
+      "alert_animal": {
+        "name": "Netvue app: notify animals"
+      },
+      "alert_vehicle": {
+        "name": "Netvue app: notify vehicles"
+      },
+      "alert_package": {
+        "name": "Netvue app: notify packages"
+      },
+      "alert_bird": {
+        "name": "Netvue app: notify birds"
+      }
+    },
+    "number": {
+      "speaker_volume": {
+        "name": "Speaker volume"
+      },
+      "motion_sensitivity": {
+        "name": "Netvue motion sensitivity"
+      },
+      "sound_sensitivity": {
+        "name": "Netvue sound sensitivity"
+      },
+      "floodlight_brightness": {
+        "name": "Floodlight brightness"
+      },
+      "chime_duration": {
+        "name": "Chime duration"
+      }
+    },
+    "select": {
+      "night_vision": {
+        "name": "Night vision",
+        "state": {
+          "auto": "Automatic",
+          "always": "Always on",
+          "never": "Off"
+        }
+      },
+      "codec": {
+        "name": "Video codec",
+        "state": {
+          "h264": "H.264",
+          "h265": "H.265 (stops the bridge's video)"
+        }
+      },
+      "floodlight_manual_duration": {
+        "name": "Floodlight duration when turned on",
+        "state": {
+          "30": "30 s",
+          "60": "1 min",
+          "300": "5 min",
+          "600": "10 min",
+          "1200": "20 min",
+          "1800": "30 min",
+          "3600": "1 h",
+          "7200": "2 h"
+        }
+      },
+      "floodlight_motion_duration": {
+        "name": "Floodlight duration on motion",
+        "state": {
+          "10": "10 s",
+          "20": "20 s",
+          "30": "30 s",
+          "60": "1 min",
+          "120": "2 min",
+          "300": "5 min",
+          "600": "10 min",
+          "900": "15 min",
+          "1200": "20 min"
+        }
+      },
+      "floodlight_trigger": {
+        "name": "Floodlight on motion",
+        "state": {
+          "off": "Off",
+          "day_and_night": "Day and night",
+          "night": "At night"
+        }
+      },
+      "chime_type": {
+        "name": "Chime type",
+        "state": {
+          "digital": "Digital",
+          "mechanical": "Mechanical",
+          "none": "None"
+        }
+      },
+      "alert_pause": {
+        "name": "Netvue app notification pause",
+        "state": {
+          "0": "No pause",
+          "60": "1 min",
+          "120": "2 min",
+          "180": "3 min",
+          "300": "5 min",
+          "600": "10 min",
+          "1800": "30 min",
+          "3600": "1 h"
+        }
+      }
+    },
+    "text": {
+      "time_zone": {
+        "name": "Time zone"
+      },
+      "name": {
+        "name": "Netvue name"
       }
     }
   },
@@ -246,6 +430,18 @@
     },
     "migration_conflict": {
       "message": "Migration from Netvue Local stopped before any move: ids already used by another entry: {error}. Remove the entity given in brackets, which holds the id, then reload Netvue Bridge."
+    },
+    "setting_failed": {
+      "message": "Unable to change the camera setting: {error}"
+    },
+    "setting_not_offered": {
+      "message": "The bridge's Netvue account cannot change this setting of {camera} now."
+    },
+    "schedule_incomplete": {
+      "message": "Give the days, the start and the end together, or none of them to remove the schedule."
+    },
+    "no_camera": {
+      "message": "Choose a camera of Netvue Bridge."
     }
   },
   "issues": {
@@ -275,6 +471,98 @@
       "options": {
         "hd": "HD (1080p)",
         "sd": "SD only (360p, weak Wi-Fi)"
+      }
+    },
+    "weekday": {
+      "options": {
+        "sun": "Sunday",
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday"
+      }
+    },
+    "zone_cell": {
+      "options": {
+        "1": "Row 1, column 1",
+        "2": "Row 1, column 2",
+        "3": "Row 1, column 3",
+        "4": "Row 1, column 4",
+        "5": "Row 2, column 1",
+        "6": "Row 2, column 2",
+        "7": "Row 2, column 3",
+        "8": "Row 2, column 4",
+        "9": "Row 3, column 1",
+        "10": "Row 3, column 2",
+        "11": "Row 3, column 3",
+        "12": "Row 3, column 4"
+      }
+    },
+    "slot": {
+      "fields": {
+        "days": "Days",
+        "start": "Start",
+        "end": "End"
+      }
+    }
+  },
+  "services": {
+    "set_detection_zones": {
+      "name": "Set Netvue detection zones",
+      "description": "Chooses where in the image the camera's Netvue motion detection looks.",
+      "fields": {
+        "zones": {
+          "name": "Cells",
+          "description": "Cells of the 4 × 3 grid over the image, numbered row by row from the top left."
+        }
+      }
+    },
+    "set_detection_schedule": {
+      "name": "Set Netvue detection schedule",
+      "description": "When the camera's Netvue motion detection is on: up to five periods. Without any, all day, every day.",
+      "fields": {
+        "slots": {
+          "name": "Periods",
+          "description": "Days, start and end of each period; an end before the start is the next day."
+        }
+      }
+    },
+    "set_sleep_schedule": {
+      "name": "Set sleep schedule",
+      "description": "When the camera sleeps, as in the Netvue app. Without days, start and end, the schedule is removed.",
+      "fields": {
+        "days": {
+          "name": "Days",
+          "description": "Days of the period."
+        },
+        "start": {
+          "name": "Start",
+          "description": "Start of the period."
+        },
+        "end": {
+          "name": "End",
+          "description": "End of the period; before the start, it is the next day."
+        }
+      }
+    },
+    "set_floodlight_schedule": {
+      "name": "Set floodlight schedule",
+      "description": "The floodlight's schedule, as in the Netvue app. Without days, start and end, the schedule is removed.",
+      "fields": {
+        "days": {
+          "name": "Days",
+          "description": "Days of the period."
+        },
+        "start": {
+          "name": "Start",
+          "description": "Start of the period."
+        },
+        "end": {
+          "name": "End",
+          "description": "End of the period; before the start, it is the next day."
+        }
       }
     }
   }

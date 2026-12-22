@@ -6,6 +6,7 @@ Run from the repository root; see tests/ha/harness.py for the isolation model.
 import asyncio
 import json
 from io import BytesIO
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from PIL import Image
@@ -13,9 +14,10 @@ import probatio
 from homeassistant.components import camera, websocket_api
 from homeassistant.components.camera.webrtc import DATA_WEBRTC_PROVIDERS
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import callback
+from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_READ_ONLY
+from homeassistant.core import Context, callback
 from homeassistant.const import EntityCategory
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -1688,7 +1690,7 @@ class CloudTests(HassTestCase):
         self.bridge.cloud_refusal = None
         # A bridge that does not answer in time: the account was not set.
         self.bridge.latency = 0.3
-        with patch("custom_components.netvue_bridge.bridge_api.CLOUD_LOGIN_TIMEOUT", 0.1):
+        with patch("custom_components.netvue_bridge.bridge_api.CLOUD_TIMEOUT", 0.1):
             result = await self.reconfigure(account)
         self.assertEqual(result["errors"], {"base": "cannot_connect"})
         self.bridge.latency = 0
@@ -1802,3 +1804,225 @@ class CloudTests(HassTestCase):
         # Which settings, not their values: a time zone tells where the camera is.
         self.assertEqual(cloud["settings"], ["status_light", "time_zone"])
         self.assertNotIn("Europe/Brussels", json.dumps(diagnostics))
+
+
+DURATIONS = ["0", "60", "120", "180", "300", "600", "1800", "3600"]
+SCHEDULE = [{"days": ["mon", "tue"], "start": "08:00", "end": "18:00"}]
+SLEEP = {"days": ["sun"], "start": "22:00", "end": "07:00"}
+
+
+def _settings(writable: bool = True) -> dict:
+    """A camera's settings, one of each kind, as the bridge gives them."""
+    settings = {
+        "status_light": {"kind": "switch", "value": True},
+        "speaker_volume": {"kind": "number", "value": 40, "min": 0, "max": 100},
+        "codec": {"kind": "select", "value": "h264", "options": ["h264", "h265"]},
+        "alert_pause": {"kind": "select", "value": "300", "options": DURATIONS},
+        "name": {"kind": "text", "value": "Entrance"},
+        "motion_zones": {"kind": "value", "value": [1, 2, 3]},
+        "motion_schedule": {"kind": "value", "value": SCHEDULE},
+        "sleep_schedule": {"kind": "value", "value": SLEEP},
+        "floodlight_schedule": {"kind": "value", "value": None},
+    }
+    return {key: {**setting, "writable": writable} for key, setting in settings.items()}
+
+
+class CloudSettingTests(HassTestCase):
+    """Camera settings of the Netvue app, read and changed through the bridge."""
+
+    async def owner_camera(self, settings: dict | None = None) -> Camera:
+        self.bridge.cloud = {"state": "connected"}
+        self.bridge.add(HOST, STREAM_NAME, cloud=_cloud(
+            settings=_settings() if settings is None else settings))
+        return await self.create_entry()
+
+    async def call(self, domain: str, service: str, data: dict) -> None:
+        await self.hass.services.async_call(domain, service, data, blocking=True)
+        await self.hass.async_block_till_done()
+
+    async def test_switch_writes_one_setting(self):
+        cam = await self.owner_camera()
+        entity_id = self.entity_id(cam, "switch", "status_light")
+        self.assertEqual(er.async_get(self.hass).async_get(entity_id).entity_category,
+                         EntityCategory.CONFIG)
+        self.assertEqual(self.hass.states.get(entity_id).state, "on")
+        await self.call("switch", "turn_off", {"entity_id": entity_id})
+        self.assertEqual(self.bridge.setting_writes, [(HOST, "status_light", {"value": False})])
+        self.assertEqual(self.hass.states.get(entity_id).state, "off")
+        # The cloud refused or did not answer: the error says so, nothing changes.
+        self.bridge.status_override, self.bridge.error = 502, "netvue_unreachable"
+        with self.assertRaises(HomeAssistantError) as raised:
+            await self.call("switch", "turn_on", {"entity_id": entity_id})
+        self.assertEqual(raised.exception.translation_key, "setting_failed")
+        self.assertIn("netvue_unreachable", raised.exception.translation_placeholders["error"])
+        self.assertTrue(all((await _translated(
+            self.hass, "exceptions", "setting_failed.message")).values()))
+
+    async def test_number_bounds_from_bridge(self):
+        settings = _settings()
+        settings["speaker_volume"].update(min=10, max=90)
+        cam = await self.owner_camera(settings)
+        state = self.state(cam, "number", "speaker_volume")
+        self.assertEqual(state.state, "40")
+        self.assertEqual((state.attributes["min"], state.attributes["max"], state.attributes["step"]),
+                         (10, 90, 1))
+        await self.call("number", "set_value", {"entity_id": state.entity_id, "value": 55})
+        # A whole number, as the bridge wants it, not 55.0.
+        self.assertEqual(self.bridge.setting_writes, [(HOST, "speaker_volume", {"value": 55})])
+        self.assertIs(type(self.bridge.setting_writes[0][2]["value"]), int)
+        self.assertEqual(self.state(cam, "number", "speaker_volume").state, "55")
+        # A second change right after shows at once, not after a delayed read.
+        await self.call("number", "set_value", {"entity_id": state.entity_id, "value": 60})
+        self.assertEqual(self.state(cam, "number", "speaker_volume").state, "60")
+
+    async def test_select_codec_options(self):
+        cam = await self.owner_camera()
+        state = self.state(cam, "select", "codec")
+        self.assertEqual((state.state, state.attributes["options"]), ("h264", ["h264", "h265"]))
+        # H.265 is offered, and its label warns that the bridge's video stops.
+        labels = await _translated(self.hass, "entity", "select.codec.state.h265")
+        self.assertIn("H.265", labels["en"])
+        self.assertNotEqual(labels["en"], "H.265")
+        self.assertNotEqual(labels["fr"], labels["en"])
+        await self.call("select", "select_option", {"entity_id": state.entity_id, "option": "h265"})
+        self.assertEqual(self.bridge.setting_writes, [(HOST, "codec", {"value": "h265"})])
+        # Durations are shown as durations, in both languages.
+        state = self.state(cam, "select", "alert_pause")
+        self.assertEqual(state.attributes["options"], DURATIONS)
+        for option in DURATIONS:
+            self.assertTrue(all((await _translated(
+                self.hass, "entity", f"select.alert_pause.state.{option}")).values()), option)
+
+    async def test_text_writes_the_name(self):
+        cam = await self.owner_camera()
+        state = self.state(cam, "text", "name")
+        self.assertEqual(state.state, "Entrance")
+        await self.call("text", "set_value", {"entity_id": state.entity_id, "value": "Garden"})
+        self.assertEqual(self.bridge.setting_writes, [(HOST, "name", {"value": "Garden"})])
+
+    async def test_setting_read_only_or_unavailable(self):
+        sleep = {"kind": "switch", "value": False, "writable": True}
+        cam = await self.owner_camera({
+            "sleep": dict(sleep), "time_zone": {"kind": "text", "value": "Europe/Paris", "writable": False}})
+        # A setting the bridge only shows gets no entity, rather than one never available.
+        self.assertIsNone(er.async_get(self.hass).async_get_entity_id("text", DOMAIN, f"{cam.id}_time_zone"))
+        self.bridge.cameras[HOST]["cloud"]["access"] = "shared"
+        await self.refresh()
+        self.assertEqual(self.state(cam, "switch", "sleep").state, "off")
+        # Owner access lost: a setting no longer offered is unavailable, not off.
+        del self.bridge.cameras[HOST]["cloud"]["settings"]["sleep"]
+        await self.refresh()
+        self.assertEqual(self.state(cam, "switch", "sleep").state, "unavailable")
+        # The account no longer connects: nothing can be written.
+        self.bridge.cameras[HOST]["cloud"]["settings"]["sleep"] = sleep
+        self.bridge.cloud = {"state": "unreachable"}
+        await self.refresh()
+        self.assertEqual(self.state(cam, "switch", "sleep").state, "unavailable")
+        self.assertEqual(self.bridge.setting_writes, [])
+
+    async def test_set_detection_zones_service(self):
+        cam = await self.owner_camera()
+        target = {"entity_id": self.entity_id(cam, "camera")}
+        await self.call(DOMAIN, "set_detection_zones", {**target, "zones": [1, 12]})
+        self.assertEqual(self.bridge.setting_writes, [(HOST, "motion_zones", {"value": [1, 12]})])
+        for zones in ([], [0], [13], ["all"]):
+            with self.subTest(zones=zones), self.assertRaises(probatio.Invalid):
+                await self.call(DOMAIN, "set_detection_zones", {**target, "zones": zones})
+        # A camera whose account does not offer the setting: said before any write.
+        del self.bridge.cameras[HOST]["cloud"]["settings"]["motion_zones"]
+        await self.refresh()
+        with self.assertRaises(ServiceValidationError) as raised:
+            await self.call(DOMAIN, "set_detection_zones", {**target, "zones": [1]})
+        self.assertEqual(raised.exception.translation_key, "setting_not_offered")
+        self.assertEqual(len(self.bridge.setting_writes), 1)
+        for key in ("name", "description", "fields.zones.name", "fields.zones.description"):
+            self.assertTrue(all((await _translated(
+                self.hass, "services", f"set_detection_zones.{key}")).values()), key)
+
+    async def test_actions_check_the_users_rights(self):
+        cam = await self.owner_camera()
+        target = {"entity_id": self.entity_id(cam, "camera"), "zones": [1]}
+        # The first user is the owner, who may do anything.
+        admin = await self.hass.auth.async_create_user("Admin", group_ids=[GROUP_ID_ADMIN])
+        reader = await self.hass.auth.async_create_user("Reader", group_ids=[GROUP_ID_READ_ONLY])
+        with self.assertRaises(Unauthorized):
+            await self.hass.services.async_call(DOMAIN, "set_detection_zones", target, blocking=True,
+                                                context=Context(user_id=reader.id))
+        self.assertEqual(self.bridge.setting_writes, [])
+        await self.hass.services.async_call(DOMAIN, "set_detection_zones", target, blocking=True,
+                                            context=Context(user_id=admin.id))
+        self.assertEqual(self.bridge.setting_writes, [(HOST, "motion_zones", {"value": [1]})])
+
+    async def test_set_detection_schedule_service_max_five(self):
+        cam = await self.owner_camera()
+        target = {"entity_id": self.entity_id(cam, "camera")}
+        slot = {"days": ["mon", "fri"], "start": "08:00:00", "end": "18:30"}
+        await self.call(DOMAIN, "set_detection_schedule", {**target, "slots": [slot, slot]})
+        sent = {"days": ["mon", "fri"], "start": "08:00", "end": "18:30"}
+        self.assertEqual(self.bridge.setting_writes[-1],
+                         (HOST, "motion_schedule", {"value": [sent, sent]}))
+        with self.assertRaises(probatio.Invalid):
+            await self.call(DOMAIN, "set_detection_schedule", {**target, "slots": [slot] * 6})
+        for bad in ({**slot, "days": []}, {**slot, "days": ["monday"]}, {**slot, "start": "25:00"}):
+            with self.subTest(slot=bad), self.assertRaises(probatio.Invalid):
+                await self.call(DOMAIN, "set_detection_schedule", {**target, "slots": [bad]})
+        # No slot: all day, every day.
+        await self.call(DOMAIN, "set_detection_schedule", target)
+        self.assertEqual(self.bridge.setting_writes[-1], (HOST, "motion_schedule", {"value": []}))
+        self.assertEqual(len(self.bridge.setting_writes), 2)
+
+    async def test_set_sleep_schedule_clear(self):
+        cam = await self.owner_camera()
+        target = {"entity_id": self.entity_id(cam, "camera")}
+        await self.call(DOMAIN, "set_sleep_schedule",
+                        {**target, "days": ["sat", "sun"], "start": "23:00", "end": "06:30"})
+        self.assertEqual(self.bridge.setting_writes[-1], (HOST, "sleep_schedule", {
+            "value": {"days": ["sat", "sun"], "start": "23:00", "end": "06:30"}}))
+        await self.call(DOMAIN, "set_sleep_schedule", target)
+        self.assertEqual(self.bridge.setting_writes[-1], (HOST, "sleep_schedule", {"value": None}))
+        # Half a schedule is refused rather than guessed.
+        with self.assertRaises(ServiceValidationError) as raised:
+            await self.call(DOMAIN, "set_sleep_schedule", {**target, "days": ["sun"]})
+        self.assertEqual(raised.exception.translation_key, "schedule_incomplete")
+        # The floodlight's schedule is set the same way.
+        await self.call(DOMAIN, "set_floodlight_schedule",
+                        {**target, "days": ["mon"], "start": "20:00", "end": "23:00"})
+        self.assertEqual(self.bridge.setting_writes[-1], (HOST, "floodlight_schedule", {
+            "value": {"days": ["mon"], "start": "20:00", "end": "23:00"}}))
+        self.assertEqual(len(self.bridge.setting_writes), 3)
+
+    async def test_cloud_settings_sensor_attributes(self):
+        cam = await self.owner_camera()
+        entity_id = self.entity_id(cam, "sensor", "cloud_settings")
+        self.assertEqual(er.async_get(self.hass).async_get(entity_id).entity_category,
+                         EntityCategory.DIAGNOSTIC)
+        state = self.hass.states.get(entity_id)
+        self.assertEqual(state.state, "owner")
+        self.assertEqual({key: state.attributes.get(key) for key in (
+            "motion_zones", "motion_schedule", "sleep_schedule", "floodlight_schedule")}, {
+            "motion_zones": [1, 2, 3], "motion_schedule": SCHEDULE, "sleep_schedule": SLEEP,
+            "floodlight_schedule": None})
+        # Settings with an entity of their own are not repeated here.
+        self.assertNotIn("status_light", state.attributes)
+        self.bridge.cameras[HOST]["cloud"]["access"] = "shared"
+        await self.refresh()
+        self.assertEqual(self.hass.states.get(entity_id).state, "shared")
+
+    def test_translations_fr_en_complete(self):
+        folder = Path(integration.__file__).parent
+        strings = json.loads((folder / "strings.json").read_text())
+        english = json.loads((folder / "translations/en.json").read_text())
+        french = json.loads((folder / "translations/fr.json").read_text())
+
+        def texts(tree: dict, path: str = "") -> dict[str, str]:
+            found = {}
+            for key, value in tree.items():
+                if isinstance(value, dict):
+                    found.update(texts(value, f"{path}{key}."))
+                else:
+                    found[path + key] = value
+            return found
+
+        self.assertEqual(strings, english)
+        self.assertEqual(sorted(texts(french)), sorted(texts(english)))
+        self.assertEqual([key for key, text in texts(french).items() if not text.strip()], [])

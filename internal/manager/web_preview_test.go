@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mtx26/netvue-bridge/internal/cloud"
 	"github.com/mtx26/netvue-bridge/internal/netvue"
 )
 
@@ -35,6 +36,20 @@ func TestWebPreview(t *testing.T) {
 	fake.AddCamera("SN-ENTRY", ourCameras, "owner_a")
 	fake.AddCamera("SN-GARAGE", ourCameras, "neighbour", "owner_a")
 	fake.SetReported("SN-ENTRY", "netStatus.wifiSignalStrength", -66)
+	// Values for the settings panel: a volume, the middle row of the grid, a
+	// weekday detection schedule and a sleep schedule.
+	weekdays, err := cloud.EncodeSchedule([]cloud.Slot{{Days: []string{"mon", "tue", "wed", "thu", "fri"}, Start: "08:00", End: "18:00"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nights, err := cloud.EncodeSlot(cloud.Slot{Days: []string{"sat", "sun"}, Start: "23:00", End: "07:00"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range map[string]any{"speakerVolume": 60, "statusLight": true, "nightVisionMode": 0, "vcodec": 0,
+		"motion.on": true, "motion.sensitivity": 50, "motion.zone2": 0xf0, "motion.time2": weekdays, "sleepTimer": nights} {
+		fake.SetReported("SN-GARDEN", key, value)
+	}
 	manager := newCloudManager(t, fake)
 	manager.runSession = func(ctx context.Context, _, _, _, _ string, _ *netvue.LiveTalkback, _ *slog.Logger,
 		event func(netvue.SessionEvent)) error {

@@ -223,11 +223,195 @@
       },
       "wifi_signal": {
         "name": "Signal Wi-Fi"
+      },
+      "cloud_settings": {
+        "name": "Compte Netvue",
+        "state": {
+          "owner": "Propriétaire",
+          "shared": "Partagé"
+        },
+        "state_attributes": {
+          "motion_zones": {
+            "name": "Zones de détection Netvue"
+          },
+          "motion_schedule": {
+            "name": "Planning de détection Netvue"
+          },
+          "sleep_schedule": {
+            "name": "Planning de veille"
+          },
+          "floodlight_schedule": {
+            "name": "Planning du projecteur"
+          }
+        }
       }
     },
     "button": {
       "restart_session": {
         "name": "Relancer la session du pont"
+      }
+    },
+    "switch": {
+      "flip": {
+        "name": "Retourner l'image"
+      },
+      "distortion_correction": {
+        "name": "Correction de la distorsion"
+      },
+      "startup_tone": {
+        "name": "Son au démarrage"
+      },
+      "status_light": {
+        "name": "Voyant d'état"
+      },
+      "motion_detection": {
+        "name": "Détection de mouvement Netvue"
+      },
+      "human_detection": {
+        "name": "Détection humaine Netvue"
+      },
+      "sound_detection": {
+        "name": "Détection de son Netvue"
+      },
+      "floodlight": {
+        "name": "Projecteur"
+      },
+      "netvue_x": {
+        "name": "Netvue X"
+      },
+      "siren": {
+        "name": "Sirène"
+      },
+      "sleep": {
+        "name": "Mode veille"
+      },
+      "motion_notifications": {
+        "name": "Notifications de mouvement de l'app Netvue"
+      },
+      "doorbell_notifications": {
+        "name": "Notifications de sonnette de l'app Netvue"
+      },
+      "alert_all_motion": {
+        "name": "App Netvue : notifier tout mouvement"
+      },
+      "alert_other_motion": {
+        "name": "App Netvue : notifier les autres mouvements"
+      },
+      "alert_person": {
+        "name": "App Netvue : notifier les personnes"
+      },
+      "alert_pet": {
+        "name": "App Netvue : notifier les animaux domestiques"
+      },
+      "alert_animal": {
+        "name": "App Netvue : notifier les animaux"
+      },
+      "alert_vehicle": {
+        "name": "App Netvue : notifier les véhicules"
+      },
+      "alert_package": {
+        "name": "App Netvue : notifier les colis"
+      },
+      "alert_bird": {
+        "name": "App Netvue : notifier les oiseaux"
+      }
+    },
+    "number": {
+      "speaker_volume": {
+        "name": "Volume du haut-parleur"
+      },
+      "motion_sensitivity": {
+        "name": "Sensibilité de mouvement Netvue"
+      },
+      "sound_sensitivity": {
+        "name": "Sensibilité au son Netvue"
+      },
+      "floodlight_brightness": {
+        "name": "Luminosité du projecteur"
+      },
+      "chime_duration": {
+        "name": "Durée du carillon"
+      }
+    },
+    "select": {
+      "night_vision": {
+        "name": "Vision nocturne",
+        "state": {
+          "auto": "Automatique",
+          "always": "Toujours active",
+          "never": "Désactivée"
+        }
+      },
+      "codec": {
+        "name": "Codec vidéo",
+        "state": {
+          "h264": "H.264",
+          "h265": "H.265 (coupe la vidéo du pont)"
+        }
+      },
+      "floodlight_manual_duration": {
+        "name": "Durée du projecteur allumé à la main",
+        "state": {
+          "30": "30 s",
+          "60": "1 min",
+          "300": "5 min",
+          "600": "10 min",
+          "1200": "20 min",
+          "1800": "30 min",
+          "3600": "1 h",
+          "7200": "2 h"
+        }
+      },
+      "floodlight_motion_duration": {
+        "name": "Durée du projecteur sur mouvement",
+        "state": {
+          "10": "10 s",
+          "20": "20 s",
+          "30": "30 s",
+          "60": "1 min",
+          "120": "2 min",
+          "300": "5 min",
+          "600": "10 min",
+          "900": "15 min",
+          "1200": "20 min"
+        }
+      },
+      "floodlight_trigger": {
+        "name": "Projecteur sur mouvement",
+        "state": {
+          "off": "Désactivé",
+          "day_and_night": "Jour et nuit",
+          "night": "La nuit"
+        }
+      },
+      "chime_type": {
+        "name": "Type de carillon",
+        "state": {
+          "digital": "Numérique",
+          "mechanical": "Mécanique",
+          "none": "Aucun"
+        }
+      },
+      "alert_pause": {
+        "name": "Pause des notifications de l'app Netvue",
+        "state": {
+          "0": "Aucune pause",
+          "60": "1 min",
+          "120": "2 min",
+          "180": "3 min",
+          "300": "5 min",
+          "600": "10 min",
+          "1800": "30 min",
+          "3600": "1 h"
+        }
+      }
+    },
+    "text": {
+      "time_zone": {
+        "name": "Fuseau horaire"
+      },
+      "name": {
+        "name": "Nom Netvue"
       }
     }
   },
@@ -246,6 +430,18 @@
     },
     "migration_conflict": {
       "message": "Migration depuis Netvue Local arrêtée avant tout déplacement : identifiants déjà utilisés par une autre entrée : {error}. Supprimez l'entité indiquée entre parenthèses, qui occupe l'identifiant, puis rechargez Netvue Bridge."
+    },
+    "setting_failed": {
+      "message": "Impossible de modifier le réglage de la caméra : {error}"
+    },
+    "setting_not_offered": {
+      "message": "Le compte Netvue du pont ne peut pas modifier ce réglage de {camera} pour le moment."
+    },
+    "schedule_incomplete": {
+      "message": "Indiquez les jours, le début et la fin ensemble, ou aucun pour supprimer le planning."
+    },
+    "no_camera": {
+      "message": "Choisissez une caméra de Netvue Bridge."
     }
   },
   "issues": {
@@ -275,6 +471,98 @@
       "options": {
         "hd": "HD (1080p)",
         "sd": "SD seulement (360p, Wi-Fi faible)"
+      }
+    },
+    "weekday": {
+      "options": {
+        "sun": "Dimanche",
+        "mon": "Lundi",
+        "tue": "Mardi",
+        "wed": "Mercredi",
+        "thu": "Jeudi",
+        "fri": "Vendredi",
+        "sat": "Samedi"
+      }
+    },
+    "zone_cell": {
+      "options": {
+        "1": "Ligne 1, colonne 1",
+        "2": "Ligne 1, colonne 2",
+        "3": "Ligne 1, colonne 3",
+        "4": "Ligne 1, colonne 4",
+        "5": "Ligne 2, colonne 1",
+        "6": "Ligne 2, colonne 2",
+        "7": "Ligne 2, colonne 3",
+        "8": "Ligne 2, colonne 4",
+        "9": "Ligne 3, colonne 1",
+        "10": "Ligne 3, colonne 2",
+        "11": "Ligne 3, colonne 3",
+        "12": "Ligne 3, colonne 4"
+      }
+    },
+    "slot": {
+      "fields": {
+        "days": "Jours",
+        "start": "Début",
+        "end": "Fin"
+      }
+    }
+  },
+  "services": {
+    "set_detection_zones": {
+      "name": "Définir les zones de détection Netvue",
+      "description": "Choisit où la détection de mouvement Netvue de la caméra regarde dans l'image.",
+      "fields": {
+        "zones": {
+          "name": "Cases",
+          "description": "Cases de la grille 4 × 3 sur l'image, numérotées ligne par ligne depuis le coin supérieur gauche."
+        }
+      }
+    },
+    "set_detection_schedule": {
+      "name": "Définir le planning de détection Netvue",
+      "description": "Quand la détection de mouvement Netvue de la caméra est active : jusqu'à cinq périodes. Sans période, toute la journée, tous les jours.",
+      "fields": {
+        "slots": {
+          "name": "Périodes",
+          "description": "Jours, début et fin de chaque période ; une fin avant le début est le lendemain."
+        }
+      }
+    },
+    "set_sleep_schedule": {
+      "name": "Définir le planning de veille",
+      "description": "Quand la caméra est en veille, comme dans l'app Netvue. Sans jours, début ni fin, le planning est supprimé.",
+      "fields": {
+        "days": {
+          "name": "Jours",
+          "description": "Jours de la période."
+        },
+        "start": {
+          "name": "Début",
+          "description": "Début de la période."
+        },
+        "end": {
+          "name": "Fin",
+          "description": "Fin de la période ; avant le début, c'est le lendemain."
+        }
+      }
+    },
+    "set_floodlight_schedule": {
+      "name": "Définir le planning du projecteur",
+      "description": "Le planning du projecteur, comme dans l'app Netvue. Sans jours, début ni fin, le planning est supprimé.",
+      "fields": {
+        "days": {
+          "name": "Jours",
+          "description": "Jours de la période."
+        },
+        "start": {
+          "name": "Début",
+          "description": "Début de la période."
+        },
+        "end": {
+          "name": "Fin",
+          "description": "Fin de la période ; avant le début, c'est le lendemain."
+        }
       }
     }
   }

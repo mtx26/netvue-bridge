@@ -8,14 +8,17 @@ import time
 from typing import NamedTuple
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
 
 from .bridge_api import (
     BRIDGE_REVISION, BridgeError, BridgeStatus, CameraCloud, CameraMetadata, SessionStatus, async_add_camera,
-    async_delete_camera, async_discover_cameras, async_get_status, async_update_camera, bridge_address, parse_camera, stream_url,
+    async_delete_camera, async_discover_cameras, async_get_status, async_set_cloud_setting, async_update_camera,
+    bridge_address, parse_camera, stream_url,
 )
 from .const import (
     BRIDGE_TITLE, CONF_BRIDGE_ID, CONF_DELETED_STREAMS, CONF_FOLLOWED_STREAMS, CONF_FRIGATE,
@@ -494,6 +497,42 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         return data
 
 
+    def cloud_keys(self, subentry_id: str, kind: str) -> list[str]:
+        """The camera's writable settings of a kind (switch, number, select, text),
+        as the first refresh read them: their entities are made once (see
+        _cloud_grew). A read-only one would be an entity never available."""
+        data = (self.data or {}).get(subentry_id)
+        cloud = data.session.cloud if data and data.session else None
+        return [key for key, setting in cloud.settings.items()
+                if setting.get("kind") == kind and setting.get("writable") is True] if cloud else []
+
+    def cloud_setting(self, subentry_id: str, key: str) -> Mapping | None:
+        """The camera's setting as last read, if the bridge's account may change it now."""
+        data = (self.data or {}).get(subentry_id)
+        cloud = data.session.cloud if data and data.session else None
+        setting = cloud.settings.get(key) if cloud else None
+        if self.cloud_state == "connected" and setting is not None and setting.get("writable") is True:
+            return setting
+        return None
+
+    async def async_set_cloud_setting(self, subentry_id: str, key: str, value) -> None:
+        """Change a camera setting through the bridge's Netvue account, then read the
+        bridge again."""
+        camera = self.cameras.get(subentry_id)
+        if camera is None or self.cloud_setting(subentry_id, key) is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="setting_not_offered",
+                translation_placeholders={"camera": camera.title if camera else subentry_id})
+        try:
+            await async_set_cloud_setting(self.hass, camera.host, key, value)
+        except BridgeError as exc:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="setting_failed",
+                translation_placeholders={"error": str(exc)},
+            ) from exc
+        # Not async_request_refresh: its debounce would show a second change seconds late.
+        await self.async_refresh()
+
     def stream_url(self, name: str) -> str:
         """Where Home Assistant reads a stream of this bridge."""
         return stream_url(self.address, name)
@@ -524,3 +563,30 @@ class NetvueEntity(CoordinatorEntity[NetvueCoordinator]):
     def cloud(self) -> CameraCloud | None:
         data = self.data
         return data.session.cloud if data and data.session else None
+
+
+class NetvueCloudEntity(NetvueEntity):
+    """A camera setting of the Netvue app, known by the bridge's key, changed
+    through the bridge's Netvue account."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: NetvueCoordinator, subentry_id: str, key: str) -> None:
+        super().__init__(coordinator, subentry_id, key)
+        self.key = self._attr_translation_key = key
+        # Switched in daily use, not set up once.
+        if key in ("floodlight", "siren", "sleep"):
+            self._attr_entity_category = None
+
+    @property
+    def setting(self) -> Mapping:
+        """As last read, whether it can be changed or not: its value, bounds, options."""
+        cloud = self.cloud
+        return (cloud.settings.get(self.key) if cloud else None) or {}
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.cloud_setting(self.subentry_id, self.key) is not None
+
+    async def async_write(self, value) -> None:
+        await self.coordinator.async_set_cloud_setting(self.subentry_id, self.key, value)

@@ -169,7 +169,7 @@ checked for real.
 |---|---|---|
 | Camera list | `GET {local}/v1/devices/v3?type=all` | `{"devices":[…]}` (Real, `NVDevice` object): `serialNumber`, `deviceID`, `deviceName`, `groupId`, `iotRegion`, `iotEndpoint`, `onIot`, `ownerID`, `ownerName`, `ownerEmail`, `webEndpoint`, `region`, `timezone`, `currentFirmware`, `newestFirmware` (integers as text), `ability` (JSON `{"CN","CN2","VI"}`), `productCode`, `libVersion`, `enabled`, `rtsaAvailable`, `onAddx`, S3 buckets. Neither `clientVersion` nor local key |
 | AWS credentials | `GET {local}/v1/sts/client?groupId={groupId}&area={global\|cn}&type={1 owner, 2 share}` | `accessKeyId`, `secretAccessKey`, `sessionToken`, `expireTime` (duration in s, Real: 3600); renew when less than `min(20%, 10 min)` remains |
-| Time zone | `GET`/`POST {wep}/v1/device/{DSN}/timezone` | `{timezoneName, timezone, summerTime}`: `timezone` is the zone's summer offset all year as hhmm (Paris 200, Kolkata 530), `summerTime` whether the zone has summer time, not whether it is in force (APK, settings screen). Real read: a camera of ours, set up by the application in a zone with summer time, holds `100` and `false`, which this formula does not give. The application never uses the shadow for it |
+| Time zone | `GET`/`POST {wep}/v1/device/{DSN}/timezone` | `{timezoneName, timezone, summerTime}`: `timezone` is the zone's summer offset all year as hhmm (Paris 200, Kolkata 530), `summerTime` whether the zone has summer time, not whether it is in force (APK, settings screen). Real read: a camera of ours, set up by the application in a zone with summer time, holds `100` and `false`, which this formula does not give: the bridge shows the zone and does not write it. The application never uses the shadow for it |
 | Rename | `PUT {wep}/v1/device/{deviceID}` | `{"name"}` |
 | Unbinding | `DELETE {wep}/v1/device/{deviceID}?type=owned`, `?type=shared` for a camera shared with the account | — |
 | Cloud alert settings | `GET`/`PUT {api2}/devices/{sn}/settings` | `motion.cooldownInS` (0, 60, 120, 180, 300, 600, 1800 or 3600 s; below 300 the application asks for a subscription; PUT `{"motion":{"cooldownInS":N}}`), `push.{motion,doorbell}.{enable,useFilter,filters}`, filters among `other_motion`, `person`, `pet`, `animal`, `vehicle`, `package`, `bird` (APK; Real: 300 s, notifications on, no filter). `filters` is a whitelist read only when `useFilter` is true, and only the `motion` group has one: a category change PUTs `{"push":{"motion":{"useFilter","filters":[the whole selection]}}}`, a group switch `{"push":{group:{"enable"}}}`. Without the AI subscription only `other_motion` works (APK). Offered with `CN & 16384` (motion), `CN2 & 4` (doorbell), the cooldown with either (APK). The reply also holds `desiredSettings.*`, a copy of the shadow that the application never reads (Real: it differs from the shadow on two cameras), and `motion.sensitivity`, `motion.userSettingOn`, `light.{enable,mode}`, `story.sensitivityMode`, unknown to APK 5.27.0 |
@@ -219,7 +219,7 @@ and the cloud refuses a shared account's shadow writes (Real).
 | `vcodec` | 0 H.264, 1 H.265 | Codec (**H.265 breaks the bridge**) | `CN2 & 67108864` and `CN2 & 134217728` |
 | `motion.on`, `motion.sensitivity` | bool, 0–100 | Netvue cloud motion detection, which notifies the application | `CN & 16384`; sensitivity `CN2 & 8`, shown while detection is on |
 | `motion.time2` | Up to 5 schedule records in one string | Detection schedule | `CN2 & 4096` |
-| `motion.zone2` | 12-bit mask, grid of 4 columns × 3 rows, bit i = cell i (4095: all) | Detection zones | `CN2 & 16` and `CN2 & 4096` |
+| `motion.zone2` | 12-bit mask, grid of 4 columns × 3 rows, cells 1–12 are bits 0–11 (4095: all); cell 1 top left, row by row (APK) | Detection zones | `CN2 & 16` and `CN2 & 4096` |
 | `motion.pir` | Always true | PIR-assisted detection | Not offered |
 | `motion.time`, `motion.zone` | `"H:MM-H:MM"`, cells of the same grid | Old format, written back as read | Not offered with `CN2 & 4096` |
 | `motion.bd` | — | Human detection ("Lab" menu) | `CN2 & 4194304` and the build flag `USE_LAB_FEATURES`, true in 5.27.0 |
@@ -300,8 +300,8 @@ signature, token refresh and clock resynchronization, camera list, STS,
 time zone, rename, alert settings, shadow read and write, one-shot MQTT
 commands, and the catalog of settings and commands with the application's
 conditions (`Settings`, `Commands`). `internal/cloud/cloudtest` is a fake
-cloud for offline tests. The bridge does not use them yet
-([#131](https://github.com/mtx26/netvue-bridge/issues/131)).
+cloud for offline tests. The manager uses them for its Netvue account
+([bridge API](./bridge.md#http-api-serve)).
 
 ## Unknowns
 

@@ -61,6 +61,36 @@ const texts = {
     owner: "Propriétaire", shared: "Partagée", wifi: dbm => "Wi-Fi " + String(dbm).replace("-", "−") + " dBm",
     firmwareCurrent: "Firmware à jour", firmwareUpdate: "Mise à jour du firmware disponible",
     duration: s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h",
+    settings: "Réglages Netvue",
+    settingsHelp: "Changés par le compte Netvue du pont, un à la fois. Le panneau montre ensuite ce que la caméra indique : une valeur inchangée n'est pas encore appliquée.",
+    readOnly: "Affiché seulement : le pont ne le change pas encore.", saving: "Envoi…", saved: "Envoyé.",
+    valueRefused: "La caméra n'accepte pas cette valeur.", accountRefused: "Netvue refuse le compte du pont : saisissez-le à nouveau dans « Compte Netvue ».",
+    ownerOnly: "Seul le propriétaire de la caméra peut changer ce réglage.", netvueRefused: "Le cloud Netvue refuse ce changement.",
+    settingGone: "Ce réglage n'est plus proposé pour cette caméra.",
+    codecTitle: "Passer en H.265 ?", codecOk: "Passer en H.265",
+    codecWarn: "Le pont ne lit que le H.264 : en H.265, la vidéo du pont, de Home Assistant et de Frigate s'arrête jusqu'au retour en H.264.",
+    addPeriod: "+ Ajouter une période", allDay: "Sans période : toute la journée, tous les jours.",
+    noSchedule: "Aucun planning.", apply: "Appliquer", slotIncomplete: "Chaque période a au moins un jour, un début et une fin.",
+    groups: { camera: "Caméra", image: "Image", detection: "Détection Netvue", light: "Projecteur", chime: "Carillon",
+      notifications: "Notifications de l'app Netvue", other: "Autres" },
+    settingNames: { name: "Nom Netvue", time_zone: "Fuseau horaire", sleep: "Mode veille", sleep_schedule: "Planning de veille",
+      speaker_volume: "Volume du haut-parleur", startup_tone: "Son au démarrage", status_light: "Voyant d'état", siren: "Sirène",
+      netvue_x: "Netvue X", flip: "Retourner l'image", distortion_correction: "Correction de la distorsion",
+      night_vision: "Vision nocturne", codec: "Codec vidéo", motion_detection: "Détection de mouvement",
+      motion_sensitivity: "Sensibilité", human_detection: "Détection humaine", motion_zones: "Zones de détection",
+      motion_schedule: "Planning de détection", sound_detection: "Détection de son", sound_sensitivity: "Sensibilité au son",
+      floodlight: "Projecteur", floodlight_brightness: "Luminosité", floodlight_trigger: "Allumage sur mouvement",
+      floodlight_manual_duration: "Durée allumé à la main", floodlight_motion_duration: "Durée sur mouvement",
+      floodlight_schedule: "Planning du projecteur", chime_type: "Type de carillon", chime_duration: "Durée du carillon",
+      motion_notifications: "Mouvements", doorbell_notifications: "Sonnette", alert_all_motion: "Tout mouvement",
+      alert_other_motion: "Autres mouvements", alert_person: "Personnes", alert_pet: "Animaux domestiques", alert_animal: "Animaux",
+      alert_vehicle: "Véhicules", alert_package: "Colis", alert_bird: "Oiseaux", alert_pause: "Pause entre notifications" },
+    optionNames: { night_vision: { auto: "Automatique", always: "Toujours active", never: "Désactivée" },
+      codec: { h264: "H.264", h265: "H.265 (coupe la vidéo du pont)" },
+      floodlight_trigger: { off: "Désactivé", day_and_night: "Jour et nuit", night: "La nuit" },
+      chime_type: { digital: "Numérique", mechanical: "Mécanique", none: "Aucun" } },
+    days: { mon: "Lun", tue: "Mar", wed: "Mer", thu: "Jeu", fri: "Ven", sat: "Sam", sun: "Dim" },
+    seconds: s => s === 0 ? "Aucune pause" : s < 60 ? s + " s" : s < 3600 ? s / 60 + " min" : s / 3600 + " h",
   },
   en: {
     setupTitle: "Welcome", setupHelp: "Protect your bridge's page in two steps.",
@@ -123,6 +153,36 @@ const texts = {
     owner: "Owner", shared: "Shared", wifi: dbm => "Wi-Fi " + String(dbm).replace("-", "−") + " dBm",
     firmwareCurrent: "Firmware up to date", firmwareUpdate: "Firmware update available",
     duration: s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h",
+    settings: "Netvue settings",
+    settingsHelp: "Changed by the bridge's Netvue account, one at a time. The panel then shows what the camera reports: a value that did not change is not applied yet.",
+    readOnly: "Shown only: the bridge does not change it yet.", saving: "Sending…", saved: "Sent.",
+    valueRefused: "The camera does not accept this value.", accountRefused: "Netvue refuses the bridge's account: enter it again in “Netvue account”.",
+    ownerOnly: "Only the camera's owner can change this setting.", netvueRefused: "The Netvue cloud refuses this change.",
+    settingGone: "This setting is no longer offered for this camera.",
+    codecTitle: "Switch to H.265?", codecOk: "Switch to H.265",
+    codecWarn: "The bridge reads H.264 only: in H.265, the video of the bridge, Home Assistant and Frigate stops until H.264 is back.",
+    addPeriod: "+ Add a period", allDay: "No period: all day, every day.",
+    noSchedule: "No schedule.", apply: "Apply", slotIncomplete: "Each period needs at least one day, a start and an end.",
+    groups: { camera: "Camera", image: "Image", detection: "Netvue detection", light: "Floodlight", chime: "Chime",
+      notifications: "Netvue app notifications", other: "Other" },
+    settingNames: { name: "Netvue name", time_zone: "Time zone", sleep: "Sleep mode", sleep_schedule: "Sleep schedule",
+      speaker_volume: "Speaker volume", startup_tone: "Startup tone", status_light: "Status light", siren: "Siren",
+      netvue_x: "Netvue X", flip: "Flip image", distortion_correction: "Distortion correction",
+      night_vision: "Night vision", codec: "Video codec", motion_detection: "Motion detection",
+      motion_sensitivity: "Sensitivity", human_detection: "Human detection", motion_zones: "Detection zones",
+      motion_schedule: "Detection schedule", sound_detection: "Sound detection", sound_sensitivity: "Sound sensitivity",
+      floodlight: "Floodlight", floodlight_brightness: "Brightness", floodlight_trigger: "Turn on with motion",
+      floodlight_manual_duration: "Duration when turned on", floodlight_motion_duration: "Duration on motion",
+      floodlight_schedule: "Floodlight schedule", chime_type: "Chime type", chime_duration: "Chime duration",
+      motion_notifications: "Motion", doorbell_notifications: "Doorbell", alert_all_motion: "All motion",
+      alert_other_motion: "Other motion", alert_person: "People", alert_pet: "Pets", alert_animal: "Animals",
+      alert_vehicle: "Vehicles", alert_package: "Packages", alert_bird: "Birds", alert_pause: "Pause between notifications" },
+    optionNames: { night_vision: { auto: "Automatic", always: "Always on", never: "Off" },
+      codec: { h264: "H.264", h265: "H.265 (stops the bridge's video)" },
+      floodlight_trigger: { off: "Off", day_and_night: "Day and night", night: "At night" },
+      chime_type: { digital: "Digital", mechanical: "Mechanical", none: "None" } },
+    days: { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" },
+    seconds: s => s === 0 ? "No pause" : s < 60 ? s + " s" : s < 3600 ? s / 60 + " min" : s / 3600 + " h",
   },
 };
 const $ = id => document.getElementById(id);
@@ -134,6 +194,7 @@ let cameras = [];
 let cloudState; // the Netvue account's, from the status
 let editing = null; // the camera being edited
 let menuCamera = null; // the camera whose menu is open
+let settingsHost = null; // the camera whose Netvue settings are open
 let live = null; // one live view at a time: each one is an FFmpeg process in the bridge
 // Each camera's last still, kept across the renders: { asked, img, at }.
 const stills = new Map();
@@ -149,6 +210,7 @@ function setLanguage(choice) {
   $("camera-title").textContent = editing ? t.editTitle : t.addTitle;
   $("camera-submit").textContent = editing ? t.save : t.add;
   showCloudState();
+  if (settingsHost) drawSettings();
 }
 
 function element(tag, text, className) {
@@ -175,7 +237,11 @@ async function call(method, path, body) {
   if (!response.ok) {
     // The API answers in English: what the form can get wrong is said in the page's language.
     const message = (data && data.error) || "";
-    const known = path.startsWith("/api/v1/cameras") && {
+    // A setting's path also starts with /api/v1/cameras: it is matched first.
+    const known = path.includes("/cloud/settings/") && { 400: t.valueRefused,
+        403: message === "owner_only" ? t.ownerOnly : t.netvueRefused, 404: t.settingGone,
+        422: t.accountRefused, 502: t.cloudUnreachable }[response.status]
+      || path.startsWith("/api/v1/cameras") && {
       400: message.includes("stream name") ? t.badStream : t.badHost, 409: t.conflict }[response.status]
       || path === "/api/v1/cloud/account" && { 422: t.loginRefused, 502: t.cloudUnreachable }[response.status];
     const error = new Error(known || message || t.failed + " (" + response.status + ")");
@@ -427,6 +493,7 @@ function card(camera) {
 function toggleMenu(camera, box, more) {
   if (menuCamera === camera.host) { closeMenu(); return; }
   menuCamera = camera.host;
+  $("menu-settings").hidden = !camera.cloud;
   for (const open of document.querySelectorAll('[aria-expanded="true"]')) open.removeAttribute("aria-expanded");
   more.setAttribute("aria-expanded", "true");
   box.append($("menu"));
@@ -469,6 +536,208 @@ $("menu-remove").onclick = menuAction(camera => {
   };
   $("confirm-dialog").showModal();
 });
+
+// The Netvue settings of a camera, in the order of the app's screens; a
+// setting this page does not know yet comes last, under its key.
+const settingGroups = [
+  ["camera", ["name", "time_zone", "sleep", "sleep_schedule", "speaker_volume", "startup_tone", "status_light", "siren", "netvue_x"]],
+  ["image", ["flip", "distortion_correction", "night_vision", "codec"]],
+  ["detection", ["motion_detection", "motion_sensitivity", "human_detection", "motion_zones", "motion_schedule",
+    "sound_detection", "sound_sensitivity"]],
+  ["light", ["floodlight", "floodlight_brightness", "floodlight_trigger", "floodlight_manual_duration",
+    "floodlight_motion_duration", "floodlight_schedule"]],
+  ["chime", ["chime_type", "chime_duration"]],
+  ["notifications", ["motion_notifications", "doorbell_notifications", "alert_all_motion", "alert_other_motion",
+    "alert_person", "alert_pet", "alert_animal", "alert_vehicle", "alert_package", "alert_bird", "alert_pause"]],
+];
+const weekdays = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+$("menu-settings").onclick = menuAction(camera => {
+  settingsHost = camera.host;
+  $("settings-error").textContent = $("settings-done").textContent = "";
+  drawSettings();
+  $("settings-dialog").showModal();
+});
+$("settings-dialog").addEventListener("close", () => { settingsHost = null; });
+
+// Drawn when opened and after each change, not at each refresh: a grid or a
+// schedule being edited stays as it is.
+function drawSettings() {
+  const camera = cameras.find(camera => camera.host === settingsHost);
+  $("settings-title").textContent = t.settings + (camera ? " · " + name(camera) : "");
+  const settings = (camera && camera.cloud && camera.cloud.settings) || {};
+  const known = settingGroups.flatMap(([, keys]) => keys);
+  const groups = [...settingGroups, ["other", Object.keys(settings).filter(key => !known.includes(key)).sort()]];
+  $("settings").replaceChildren(...groups.flatMap(([group, keys]) => {
+    const rows = keys.filter(key => settings[key]).map(key => settingRow(key, settings[key]));
+    return rows.length ? [element("h3", t.groups[group]), ...rows] : [];
+  }));
+}
+
+function settingRow(key, setting) {
+  const row = element("div", undefined, "setting");
+  const id = "setting-" + key;
+  const control = element("div", undefined, "control");
+  control.append((settingControls[setting.kind] || shownValue)(key, setting, id));
+  // A value made of several parts has no single field to label.
+  const label = element(setting.kind === "value" ? "span" : "label", t.settingNames[key] || key, "label");
+  if (setting.kind !== "value") label.htmlFor = id;
+  row.append(label, control);
+  if (!setting.writable) {
+    for (const field of control.querySelectorAll("input, select, button")) field.disabled = true;
+    row.append(element("p", t.readOnly, "hint"));
+  }
+  return row;
+}
+
+function optionLabel(key, option) {
+  const names = t.optionNames[key] || {};
+  return names[option] || (/^\d+$/.test(option) ? t.seconds(Number(option)) : option);
+}
+function shownValue(key, setting) { return element("code", JSON.stringify(setting.value)); }
+
+const settingControls = {
+  switch(key, setting, id) {
+    const box = element("input", undefined, "switch");
+    box.type = "checkbox";
+    box.id = id;
+    box.setAttribute("role", "switch");
+    box.checked = setting.value === true;
+    box.onchange = () => saveSetting(key, box.checked);
+    return box;
+  },
+  number(key, setting, id) {
+    const box = element("div", undefined, "range");
+    const range = element("input");
+    Object.assign(range, { type: "range", id, min: setting.min ?? 0, max: setting.max ?? 100, step: 1 });
+    const known = typeof setting.value === "number";
+    range.value = known ? setting.value : range.min;
+    const shown = element("output", known ? String(setting.value) : "–");
+    range.oninput = () => { shown.textContent = range.value; };
+    // Sent once the slider is let go.
+    range.onchange = () => saveSetting(key, Number(range.value));
+    box.append(range, shown);
+    return box;
+  },
+  select(key, setting, id) {
+    const select = element("select");
+    select.id = id;
+    for (const option of setting.options || []) {
+      const choice = element("option", optionLabel(key, option));
+      choice.value = option;
+      select.append(choice);
+    }
+    select.value = setting.value ?? "";
+    select.onchange = () => {
+      if (key === "codec" && select.value === "h265") confirmCodec();
+      else saveSetting(key, select.value);
+    };
+    return select;
+  },
+  text(key, setting, id) {
+    const box = element("form", undefined, "inline");
+    const input = element("input");
+    Object.assign(input, { id, value: setting.value || "", maxLength: 64, required: true, autocomplete: "off" });
+    const apply = element("button", t.apply);
+    box.append(input, apply);
+    box.onsubmit = event => { event.preventDefault(); saveSetting(key, input.value.trim()); };
+    return box;
+  },
+  value(key, setting, id) {
+    if (key === "motion_zones") return zones(key, setting, id);
+    // The detection schedule has up to five periods, the others one or none.
+    if (key.endsWith("_schedule")) return schedule(key, setting, id, key === "motion_schedule" ? 5 : 1);
+    return shownValue(key, setting);
+  },
+};
+
+// The app's 4 × 3 grid, cell 1 at the top left, over the camera's last still.
+function zones(key, setting, id) {
+  const box = element("div", undefined, "zones-box");
+  const grid = element("div", undefined, "zones");
+  grid.id = id;
+  const still = stills.get(settingsHost);
+  if (still && still.img) grid.append(still.img.cloneNode());
+  const chosen = Array.isArray(setting.value) ? setting.value : [];
+  for (let cell = 1; cell <= 12; cell++) {
+    const square = button(String(cell), undefined, () => square.setAttribute("aria-pressed", square.getAttribute("aria-pressed") !== "true"));
+    square.setAttribute("aria-pressed", chosen.includes(cell));
+    grid.append(square);
+  }
+  box.append(grid, button(t.apply, "primary", () =>
+    saveSetting(key, [...grid.querySelectorAll('[aria-pressed="true"]')].map(square => Number(square.textContent)))));
+  return box;
+}
+
+function schedule(key, setting, id, most) {
+  const box = element("div", undefined, "schedule");
+  box.id = id;
+  const list = element("div");
+  const value = setting.value;
+  const slots = most > 1 ? (Array.isArray(value) ? value : []) : (value ? [value] : []);
+  const empty = element("p", most > 1 ? t.allDay : t.noSchedule, "hint");
+  const add = button(t.addPeriod, "link", () => { list.append(period({ days: [], start: "", end: "" })); update(); });
+  const update = () => { add.hidden = list.children.length >= most; empty.hidden = list.children.length > 0; };
+  function period(slot) {
+    const row = element("div", undefined, "slot");
+    const days = element("div", undefined, "days");
+    for (const day of weekdays) {
+      const chip = button(t.days[day], undefined, () => chip.setAttribute("aria-pressed", chip.getAttribute("aria-pressed") !== "true"));
+      chip.dataset.day = day;
+      chip.setAttribute("aria-pressed", (slot.days || []).includes(day));
+      days.append(chip);
+    }
+    const [start, end] = [slot.start, slot.end].map(time => Object.assign(element("input"), { type: "time", value: time || "" }));
+    const remove = button("×", "quiet", () => { row.remove(); update(); });
+    remove.setAttribute("aria-label", t.remove);
+    row.append(days, start, element("span", "–"), end, remove);
+    return row;
+  }
+  list.append(...slots.map(period));
+  update();
+  box.append(list, empty, add, button(t.apply, "primary", () => {
+    const periods = [...list.children].map(row => {
+      const [start, end] = row.querySelectorAll('input[type="time"]');
+      return { days: [...row.querySelectorAll('[aria-pressed="true"]')].map(chip => chip.dataset.day), start: start.value, end: end.value };
+    });
+    if (periods.some(slot => !slot.days.length || !slot.start || !slot.end)) {
+      $("settings-done").textContent = "";
+      $("settings-error").textContent = t.slotIncomplete;
+      return;
+    }
+    saveSetting(key, most > 1 ? periods : periods[0] || null);
+  }));
+  return box;
+}
+
+function confirmCodec() {
+  drawSettings(); // H.264 stays shown until confirmed
+  $("confirm-title").textContent = t.codecTitle;
+  $("confirm-text").textContent = t.codecWarn;
+  $("confirm-ok").textContent = t.codecOk;
+  $("confirm-ok").onclick = () => { $("confirm-dialog").close(); saveSetting("codec", "h265"); };
+  $("confirm-dialog").showModal();
+}
+
+// One change at a time, as the bridge writes them; the panel then shows the
+// camera as the bridge read it back, a refused change included.
+async function saveSetting(key, value) {
+  const host = settingsHost;
+  $("settings-error").textContent = "";
+  $("settings-done").textContent = t.saving;
+  $("settings").inert = true;
+  try {
+    const camera = await call("PUT", "/api/v1/cameras/" + host + "/cloud/settings/" + key, { value });
+    cameras = cameras.map(other => other.host === host ? camera : other);
+    $("settings-done").textContent = t.saved;
+  } catch (e) {
+    $("settings-done").textContent = "";
+    $("settings-error").textContent = e.message;
+  }
+  $("settings").inert = false;
+  if (settingsHost === host) drawSettings();
+  render();
+}
 
 function openURLs(camera) {
   const local = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);

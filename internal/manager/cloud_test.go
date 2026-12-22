@@ -9,9 +9,11 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -202,9 +204,11 @@ func TestCloudOwnerAndSharedAccess(t *testing.T) {
 		if test.access == "shared" && len(got.Settings) != 1 {
 			t.Errorf("shared account offered %v", got.Settings)
 		}
+		// Whatever a shared account is offered, it may change: sleep only here.
+		// The time zone is read-only (TestCloudTimeZoneReadOnly).
 		for key, setting := range got.Settings {
-			if setting.Writable {
-				t.Errorf("%s writable before writes exist", key)
+			if !setting.Writable && key != "time_zone" {
+				t.Errorf("%s: %s not writable", test.access, key)
 			}
 		}
 		if got.Settings["sleep"].Value != false || got.Firmware.Installed == "" || got.WiFiSignal == nil ||
@@ -509,5 +513,368 @@ func TestCloudReadAtOnceForCameraAddedAfterSearch(t *testing.T) {
 	}
 	if len(manager.cloud.wake) == 0 {
 		t.Error("the added camera waits for the next periodic read")
+	}
+}
+
+// ownerManager has the owner's account and one read of SN1 at 192.168.10.20.
+func ownerManager(t *testing.T, fake *cloudtest.Cloud) *Manager {
+	t.Helper()
+	manager := newCloudManager(t, fake)
+	manager.cloudReadBack = []time.Duration{10 * time.Millisecond, 20 * time.Millisecond, 40 * time.Millisecond}
+	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return manager
+}
+
+func putSetting(t *testing.T, manager *Manager, key string, value any, want int) Camera {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{"value": value})
+	result := request(t, manager.Handler(), http.MethodPut,
+		"/api/v1/cameras/192.168.10.20/cloud/settings/"+key, string(body), want)
+	var camera Camera
+	_ = json.Unmarshal(result.Body.Bytes(), &camera)
+	return camera
+}
+
+// The app changed other settings meanwhile: the write sends its key alone,
+// so it never reverts them.
+func TestCloudWriteSendsOnlyItsKey(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	fake.SetReported("SN1", "statusLight", true)
+	fake.SetReported("SN1", "speakerVolume", 40.0)
+	camera := putSetting(t, manager, "flip", true, http.StatusOK)
+	writes, _ := json.Marshal(fake.Writes("SN1"))
+	if string(writes) != `[{"flip":true}]` {
+		t.Errorf("shadow writes %s", writes)
+	}
+	if setting := camera.Cloud.Settings["flip"]; setting.Value != true || !setting.Writable {
+		t.Errorf("flip after the write: %+v", setting)
+	}
+}
+
+// The write waits for the camera to apply the value, within its read-backs.
+func TestCloudWriteReadsBack(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	fake.ApplyDelay = 15 * time.Millisecond
+	putSetting(t, manager, "status_light", true, http.StatusOK)
+	if fake.Reported("SN1")["statusLight"] != true {
+		t.Error("the write returned before the camera applied it")
+	}
+	// A camera that does not apply it (asleep): the write ends after the last read-back.
+	fake.ApplyDelay = time.Hour
+	started := time.Now()
+	camera := putSetting(t, manager, "status_light", false, http.StatusOK)
+	if elapsed := time.Since(started); elapsed < 40*time.Millisecond || elapsed > 5*time.Second {
+		t.Errorf("returned after %v", elapsed)
+	}
+	if camera.Cloud.Settings["status_light"].Value != false {
+		t.Errorf("status_light %v: the desired value is shown", camera.Cloud.Settings["status_light"].Value)
+	}
+}
+
+func TestCloudWriteSharedForbidden(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a", "guest_b")
+	manager := newCloudManager(t, fake)
+	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
+	putAccount(t, manager, guestEmail, guestPassword, http.StatusOK)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var reply map[string]string
+	result := request(t, manager.Handler(), http.MethodPut, "/api/v1/cameras/192.168.10.20/cloud/settings/flip",
+		`{"value":true}`, http.StatusForbidden)
+	_ = json.Unmarshal(result.Body.Bytes(), &reply)
+	if reply["error"] != "owner_only" {
+		t.Errorf("reply %v", reply)
+	}
+	// The cloud takes sleep from a shared account (Real); the alert keys stay
+	// owner-only until a real test shows they work.
+	status, _ := cloudStatus(t, manager)
+	if setting, ok := status.Cameras[0].Cloud.Settings["sleep"]; !ok || !setting.Writable {
+		t.Errorf("sleep for a shared account: %+v", setting)
+	}
+	if len(fake.Writes("SN1")) != 0 {
+		t.Errorf("writes %v", fake.Writes("SN1"))
+	}
+	request(t, manager.Handler(), http.MethodPut, "/api/v1/cameras/192.168.10.99/cloud/settings/flip",
+		`{"value":true}`, http.StatusNotFound)
+}
+
+func TestCloudWriteOwnerOnlyRefused(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	// The owner gave the camera away meanwhile and shares it back: the
+	// bridge's last read still offers flip, the write is refused.
+	fake.AddCamera("SN1", ourCameras, "other_c", "owner_a")
+	var reply map[string]string
+	result := request(t, manager.Handler(), http.MethodPut, "/api/v1/cameras/192.168.10.20/cloud/settings/flip",
+		`{"value":true}`, http.StatusForbidden)
+	_ = json.Unmarshal(result.Body.Bytes(), &reply)
+	if reply["error"] != "owner_only" || len(fake.Writes("SN1")) != 0 {
+		t.Errorf("reply %v, writes %v", reply, fake.Writes("SN1"))
+	}
+}
+
+func TestCloudWriteBadValue(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	for key, value := range map[string]any{"speaker_volume": 150, "flip": "yes", "night_vision": "dark",
+		"motion_zones": []int{0, 13}, "nope": true} {
+		want := http.StatusBadRequest
+		if key == "nope" {
+			want = http.StatusNotFound
+		}
+		putSetting(t, manager, key, value, want)
+	}
+	if len(fake.Writes("SN1")) != 0 {
+		t.Errorf("writes %v", fake.Writes("SN1"))
+	}
+}
+
+func TestCloudWriteZonesAndSchedules(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	camera := putSetting(t, manager, "motion_zones", []int{1, 2, 12}, http.StatusOK)
+	if got, _ := json.Marshal(camera.Cloud.Settings["motion_zones"].Value); string(got) != "[1,2,12]" {
+		t.Errorf("zones %s", got)
+	}
+	mask, _ := cloud.EncodeZones([]int{1, 2, 12})
+	if writes := fake.Writes("SN1"); len(writes) != 1 || !jsonEqual(writes[0], map[string]any{"motion": map[string]any{"zone2": mask}}) {
+		t.Errorf("zone writes %v", writes)
+	}
+	slots := []cloud.Slot{{Days: []string{"mon", "tue"}, Start: "08:00", End: "18:30"}}
+	camera = putSetting(t, manager, "motion_schedule", slots, http.StatusOK)
+	var got []cloud.Slot
+	if err := json.Unmarshal([]byte(mustJSON(camera.Cloud.Settings["motion_schedule"].Value)), &got); err != nil ||
+		!jsonEqual(got, slots) {
+		t.Errorf("schedule %v, want %v", got, slots)
+	}
+}
+
+// H.265 is offered, and written only when asked: never by a read.
+func TestCloudCodecH265Allowed(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", cloud.Ability{CN: ourCameras.CN, CN2: ourCameras.CN2 | 67108864 | 134217728, VI: ourCameras.VI}, "owner_a")
+	manager := ownerManager(t, fake)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.Writes("SN1")) != 0 {
+		t.Fatalf("reads wrote %v", fake.Writes("SN1"))
+	}
+	camera := putSetting(t, manager, "codec", "h265", http.StatusOK)
+	if writes, _ := json.Marshal(fake.Writes("SN1")); string(writes) != `[{"vcodec":1}]` || camera.Cloud.Settings["codec"].Value != "h265" {
+		t.Errorf("writes %s, codec %v", writes, camera.Cloud.Settings["codec"].Value)
+	}
+}
+
+// Each channel: alert settings, time zone and name through REST, sleep through MQTT.
+func TestCloudWriteEachChannel(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	putSetting(t, manager, "motion_notifications", false, http.StatusOK)
+	if writes, _ := json.Marshal(fake.AlertWrites("SN1")); string(writes) != `[{"push":{"motion":{"enable":false}}}]` {
+		t.Errorf("alert writes %s", writes)
+	}
+	camera := putSetting(t, manager, "name", "Front door", http.StatusOK)
+	if camera.Cloud.Settings["name"].Value != "Front door" {
+		t.Errorf("name %v", camera.Cloud.Settings["name"].Value)
+	}
+	camera = putSetting(t, manager, "sleep", true, http.StatusOK)
+	commands := fake.Commands("SN1")
+	if len(commands) != 1 || !strings.HasSuffix(commands[0].Topic, "/control") || commands[0].Payload["sleep"] != true {
+		t.Errorf("commands %+v", commands)
+	}
+	if camera.Cloud.Settings["sleep"].Value != true {
+		t.Errorf("sleep %v", camera.Cloud.Settings["sleep"].Value)
+	}
+}
+
+func jsonEqual(a, b any) bool { return mustJSON(a) == mustJSON(b) }
+
+func mustJSON(value any) string {
+	data, _ := json.Marshal(value)
+	return string(data)
+}
+
+// gateTransport holds the first request that matches until released, and
+// counts them.
+type gateTransport struct {
+	base    http.RoundTripper
+	match   func(*http.Request) bool
+	mu      sync.Mutex
+	held    bool
+	matched int
+	hit     chan struct{}
+	release chan struct{}
+}
+
+func (gate *gateTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	gate.mu.Lock()
+	hold := !gate.held && gate.match(r)
+	gate.held = gate.held || hold
+	if gate.match(r) {
+		gate.matched++
+	}
+	gate.mu.Unlock()
+	if hold {
+		close(gate.hit)
+		<-gate.release
+	}
+	return gate.base.RoundTrip(r)
+}
+
+// A periodic read that began before a write never brings back the value
+// from before it.
+func TestCloudReadKeepsConcurrentWrite(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	gate := newGate(manager, func(r *http.Request) bool {
+		return r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/timezone")
+	})
+	read := make(chan error)
+	go func() { read <- manager.readCloud(context.Background()) }()
+	<-gate.hit
+	written := make(chan int, 1)
+	go func() { written <- putSettingCode(manager, "flip", true) }()
+	time.Sleep(200 * time.Millisecond) // the write is done, or waits for the read
+	close(gate.release)
+	if err := <-read; err != nil {
+		t.Fatal(err)
+	}
+	if code := <-written; code != http.StatusOK {
+		t.Fatalf("write %d", code)
+	}
+	status, _ := cloudStatus(t, manager)
+	if got := status.Cameras[0].Cloud.Settings["flip"].Value; got != true {
+		t.Errorf("flip %v after the read, the camera has %v", got, fake.Reported("SN1")["flip"])
+	}
+}
+
+// A password changed in the Netvue app, met during a write, is not tried
+// again by the next writes.
+func TestCloudWriteLoginRefused(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	gate := newGate(manager, isLogin)
+	close(gate.release)
+	fake.RefuseLogins(true)
+	fake.ExpireTokens()
+	result := request(t, manager.Handler(), http.MethodPut, "/api/v1/cameras/192.168.10.20/cloud/settings/flip",
+		`{"value":true}`, http.StatusUnprocessableEntity)
+	if !strings.Contains(result.Body.String(), "netvue_login_refused") {
+		t.Errorf("reply %s", result.Body)
+	}
+	if status, _ := cloudStatus(t, manager); status.Cloud.State != cloudAuthenticationFailed {
+		t.Errorf("state %q", status.Cloud.State)
+	}
+	putSetting(t, manager, "flip", true, http.StatusNotFound)
+	if gate.logins() != 1 {
+		t.Errorf("%d logins with the refused password, want 1", gate.logins())
+	}
+}
+
+// The time zone is shown, not written, until a real camera shows which
+// encoding its firmware applies (netvue-cloud.md, Unknowns).
+func TestCloudTimeZoneReadOnly(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	status, _ := cloudStatus(t, manager)
+	zone := status.Cameras[0].Cloud.Settings["time_zone"]
+	if zone.Value == nil || zone.Writable {
+		t.Errorf("time zone %+v", zone)
+	}
+	logins := fake.Logins()
+	putSetting(t, manager, "time_zone", "America/New_York", http.StatusNotFound)
+	status, _ = cloudStatus(t, manager)
+	if got := status.Cameras[0].Cloud.Settings["time_zone"].Value; got != zone.Value || fake.Logins() != logins {
+		t.Errorf("time zone %v, was %v", got, zone.Value)
+	}
+}
+
+// A cloud that does not answer is reported before Home Assistant gives up,
+// and frees the writes of the other cameras.
+func TestCloudWriteBounded(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	manager.cloudHTTP.Transport = blockingTransport{}
+	manager.cloudLogin = 50 * time.Millisecond
+	done := make(chan int, 1)
+	go func() { done <- putSettingCode(manager, "flip", true) }()
+	select {
+	case code := <-done:
+		if code != http.StatusBadGateway {
+			t.Errorf("write %d", code)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the write still waits for the cloud")
+	}
+}
+
+func (gate *gateTransport) logins() int {
+	gate.mu.Lock()
+	defer gate.mu.Unlock()
+	return gate.matched
+}
+
+func isLogin(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/users/login") }
+
+func newGate(manager *Manager, match func(*http.Request) bool) *gateTransport {
+	gate := &gateTransport{base: manager.cloudHTTP.Transport, match: match,
+		hit: make(chan struct{}), release: make(chan struct{})}
+	manager.cloudHTTP.Transport = gate
+	return gate
+}
+
+// putSettingCode is putSetting for another goroutine: the test checks the status.
+func putSettingCode(manager *Manager, key string, value any) int {
+	body, _ := json.Marshal(map[string]any{"value": value})
+	result := httptest.NewRecorder()
+	manager.Handler().ServeHTTP(result, httptest.NewRequest(http.MethodPut,
+		"/api/v1/cameras/192.168.10.20/cloud/settings/"+key, bytes.NewReader(body)))
+	return result.Code
+}
+
+// The write, then the read, queued behind a write that met a refused login
+// do not try that password again.
+func TestCloudRefusalStopsQueuedRequests(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	gate := newGate(manager, isLogin)
+	fake.RefuseLogins(true)
+	fake.ExpireTokens()
+	first, queued, read := make(chan int, 1), make(chan int, 1), make(chan error, 1)
+	go func() { first <- putSettingCode(manager, "flip", true) }()
+	<-gate.hit
+	go func() { queued <- putSettingCode(manager, "status_light", false) }()
+	go func() { read <- manager.readCloud(context.Background()) }()
+	time.Sleep(100 * time.Millisecond) // both wait for the write
+	close(gate.release)
+	if code := <-first; code != http.StatusUnprocessableEntity {
+		t.Errorf("first write %d", code)
+	}
+	if code := <-queued; code != http.StatusNotFound {
+		t.Errorf("queued write %d", code)
+	}
+	<-read
+	if gate.logins() != 1 {
+		t.Errorf("%d logins with the refused password, want 1", gate.logins())
 	}
 }

@@ -23,11 +23,12 @@ from .rtsp import DEFAULT_RTSP_PORT, rtsp_password, stream_url_from_name, valida
 API_URL = "http://127.0.0.1:8765"
 # Revision of the bridge's code (status "revision") this integration was written
 # with: the bridge raises it with every change, and CI keeps both equal.
-BRIDGE_REVISION = 22
+BRIDGE_REVISION = 23
 REQUEST_TIMEOUT = 5
 DISCOVERY_TIMEOUT = 30
-# The bridge logs in to the Netvue cloud before it answers.
-CLOUD_LOGIN_TIMEOUT = 30
+# The bridge talks to the Netvue cloud before it answers: it logs in, or writes
+# a setting and reads it back.
+CLOUD_TIMEOUT = 30
 
 
 class BridgeError(Exception):
@@ -314,13 +315,20 @@ async def async_set_cloud_account(
     """Give the bridge a Netvue account, which it keeps once the cloud accepts the
     login: status 422 when the cloud refuses it, 502 when the cloud is unreachable."""
     await async_request(hass, "PUT", "cloud/account", address=address,
-                        timeout=CLOUD_LOGIN_TIMEOUT, json={"email": email, "password": password})
+                        timeout=CLOUD_TIMEOUT, json={"email": email, "password": password})
 
 
 async def async_remove_cloud_account(
     hass: HomeAssistant, address: BridgeAddress | None = None
 ) -> None:
     await async_request(hass, "DELETE", "cloud/account", address=address, ok=(204,))
+
+
+async def async_set_cloud_setting(hass: HomeAssistant, host: str, key: str, value: Any) -> None:
+    """Change a camera setting through the bridge's Netvue account (docs/bridge.md);
+    the bridge answers once it read the change back."""
+    await async_request(hass, "PUT", f"cameras/{quote(host, safe='.')}/cloud/settings/{quote(key, safe='')}",
+                        timeout=CLOUD_TIMEOUT, json={"value": value})
 
 
 async def async_add_camera(

@@ -341,7 +341,10 @@ type Manager struct {
 	// cloudLogin bounds the check of a new account below Home Assistant's 30 s,
 	// so that a slow cloud is not taken for an unreachable bridge.
 	cloudLogin time.Duration
-	cloud      cloudState
+	// cloudReadBack are the waits between the reads that follow a setting
+	// write, until the camera shows the value.
+	cloudReadBack []time.Duration
+	cloud         cloudState
 }
 
 // New serves the camera streams on rtsp, the bridge's RTSP server.
@@ -445,6 +448,7 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 		cloudEndpoints: cloud.ProductionEndpoints,
 		cloudHTTP:      &http.Client{Timeout: time.Minute},
 		cloudLogin:     25 * time.Second,
+		cloudReadBack:  []time.Duration{time.Second, 2 * time.Second, 3 * time.Second},
 		cloud:          cloudState{status: CloudStatus{State: cloudNotConfigured}, wake: make(chan struct{}, 1)},
 	}
 	return manager, nil

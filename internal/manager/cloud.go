@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -70,7 +71,16 @@ type cloudState struct {
 	cameras map[string]*CameraCloud
 	// wake asks the read loop for a read now.
 	wake chan struct{}
+	// writeMu runs one setting write at a time, each on a fresh read.
+	writeMu sync.Mutex
 }
+
+// Setting write errors; the cloud's own failures stay as they are.
+var (
+	errCloudNotOffered = errors.New("setting not offered")
+	errOwnerOnly       = errors.New("owner_only")
+	errCloudValue      = errors.New("invalid setting value")
+)
 
 type cloudAccountRequest struct {
 	Email    string `json:"email"`
@@ -174,6 +184,10 @@ func cloudRetryDelay(err error, failures int) time.Duration {
 // a change of account meanwhile drops this read. A refused account is not
 // read again: only a new account or a restart tries its password.
 func (manager *Manager) readCloud(ctx context.Context) error {
+	// Not during a write: this read would bring back the values from before
+	// it, and the account is checked after the write that may refuse it.
+	manager.cloud.writeMu.Lock()
+	defer manager.cloud.writeMu.Unlock()
 	manager.cloud.mu.Lock()
 	client := manager.cloud.client
 	refused := manager.cloud.status.State == cloudAuthenticationFailed
@@ -191,12 +205,18 @@ func (manager *Manager) readCloud(ctx context.Context) error {
 	case err == nil:
 		manager.cloud.status, manager.cloud.cameras = CloudStatus{State: cloudConnected}, cameras
 	case errors.Is(err, cloud.ErrLoginRefused):
-		manager.cloud.status = CloudStatus{State: cloudAuthenticationFailed, Error: err.Error()}
-		manager.cloud.cameras = nil
+		manager.cloud.refuse(err)
 	default:
 		manager.cloud.status = CloudStatus{State: cloudUnreachable, Error: err.Error()}
 	}
 	return err
+}
+
+// refuse drops what a refused account read; only a new account or a restart
+// tries its password again. Called with mu held.
+func (state *cloudState) refuse(err error) {
+	state.status = CloudStatus{State: cloudAuthenticationFailed, Error: err.Error()}
+	state.cameras = nil
 }
 
 // cameraSerials are the upper-case serials of the bridge's cameras,
@@ -226,25 +246,33 @@ func readCloudCameras(ctx context.Context, client *cloud.Client, serials map[str
 			continue
 		}
 		owner := device.OwnedBy(client.Username())
-		shadow, err := client.Shadow(ctx, device, owner)
+		state, err := readCameraState(ctx, client, device, owner)
 		if err != nil {
 			return nil, err
-		}
-		state := cloud.State{Reported: shadow.Reported, Desired: shadow.Desired, Name: device.Name}
-		// The rest only serves owner settings.
-		if owner {
-			if state.Alerts, err = client.AlertSettings(ctx, device.Serial); err != nil {
-				return nil, err
-			}
-			zone, err := client.TimeZone(ctx, device)
-			if err != nil {
-				return nil, err
-			}
-			state.TimeZone = &zone
 		}
 		cameras[serial] = cameraCloud(device, owner, state, now)
 	}
 	return cameras, nil
+}
+
+func readCameraState(ctx context.Context, client *cloud.Client, device cloud.Device, owner bool) (cloud.State, error) {
+	shadow, err := client.Shadow(ctx, device, owner)
+	if err != nil {
+		return cloud.State{}, err
+	}
+	state := cloud.State{Reported: shadow.Reported, Desired: shadow.Desired, Name: device.Name}
+	// The rest only serves owner settings.
+	if owner {
+		if state.Alerts, err = client.AlertSettings(ctx, device.Serial); err != nil {
+			return cloud.State{}, err
+		}
+		zone, err := client.TimeZone(ctx, device)
+		if err != nil {
+			return cloud.State{}, err
+		}
+		state.TimeZone = &zone
+	}
+	return state, nil
 }
 
 // cameraCloud keeps the settings and commands this account may use.
@@ -258,7 +286,7 @@ func cameraCloud(device cloud.Device, owner bool, state cloud.State, now time.Ti
 		if !setting.Available(device.Ability) || setting.OwnerOnly && !owner {
 			continue
 		}
-		entry := CloudSetting{Kind: string(setting.Kind), Options: setting.Options}
+		entry := CloudSetting{Kind: string(setting.Kind), Options: setting.Options, Writable: !setting.ReadOnly}
 		if setting.Kind == cloud.KindNumber {
 			entry.Min, entry.Max = &setting.Min, &setting.Max
 		}
@@ -366,4 +394,180 @@ func (manager *Manager) handleDeleteCloudAccount(w http.ResponseWriter, _ *http.
 	}
 	manager.setCloudClient(nil, cloudNotConfigured)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// writeCloudSetting changes one setting of the camera at host: it reads the
+// camera afresh, sends that key alone on its channel, then reads it back
+// until the camera shows the value or the read-backs end: a camera that does
+// not show it yet, asleep for instance, answers with its value unchanged.
+func (manager *Manager) writeCloudSetting(ctx context.Context, host, key string, value any) (_ Camera, err error) {
+	host, err = normalizeCameraHost(host)
+	if err != nil {
+		return Camera{}, err
+	}
+	manager.mu.RLock()
+	session := manager.cameras[host]
+	serial := ""
+	if session != nil && session.Metadata != nil {
+		serial = session.Metadata.SerialNumber
+	}
+	manager.mu.RUnlock()
+	if session == nil {
+		return Camera{}, ErrCameraNotFound
+	}
+	index := slices.IndexFunc(cloud.Settings, func(setting cloud.Setting) bool { return setting.Key == key })
+	// The account is checked once the writes before this one are done: one
+	// of them may have found it refused.
+	manager.cloud.writeMu.Lock()
+	defer manager.cloud.writeMu.Unlock()
+	manager.cloud.mu.Lock()
+	client := manager.cloud.client
+	refused := manager.cloud.status.State == cloudAuthenticationFailed
+	manager.cloud.mu.Unlock()
+	if serial == "" || index < 0 || cloud.Settings[index].ReadOnly || client == nil || refused {
+		return Camera{}, errCloudNotOffered
+	}
+	setting := cloud.Settings[index]
+	defer func() {
+		if errors.Is(err, cloud.ErrLoginRefused) {
+			manager.cloud.mu.Lock()
+			if manager.cloud.client == client {
+				manager.cloud.refuse(err)
+			}
+			manager.cloud.mu.Unlock()
+		}
+	}()
+	device, err := readDevice(ctx, client, serial)
+	if err != nil {
+		return Camera{}, err
+	}
+	if !setting.Available(device.Ability) {
+		return Camera{}, errCloudNotOffered
+	}
+	owner := device.OwnedBy(client.Username())
+	if setting.OwnerOnly && !owner {
+		return Camera{}, errOwnerOnly
+	}
+	state, err := readCameraState(ctx, client, device, owner)
+	if err != nil {
+		return Camera{}, err
+	}
+	patch, err := setting.Patch(value, state)
+	if err != nil {
+		return Camera{}, fmt.Errorf("%w: %v", errCloudValue, err)
+	}
+	if err := sendCloudSetting(ctx, client, device, setting, patch, state); err != nil {
+		return Camera{}, err
+	}
+	for _, wait := range manager.cloudReadBack {
+		select {
+		case <-ctx.Done():
+			return Camera{}, ctx.Err()
+		case <-time.After(wait):
+		}
+		// The device too: it holds the name.
+		if device, err = readDevice(ctx, client, serial); err != nil {
+			return Camera{}, err
+		}
+		if state, err = readCameraState(ctx, client, device, owner); err != nil {
+			return Camera{}, err
+		}
+		if applied(setting, state, value) {
+			break
+		}
+	}
+	manager.cloud.mu.Lock()
+	if manager.cloud.client == client && manager.cloud.cameras != nil {
+		manager.cloud.cameras[strings.ToUpper(serial)] = cameraCloud(device, owner, state, time.Now())
+	}
+	manager.cloud.mu.Unlock()
+	camera, found := manager.Camera(host)
+	if !found {
+		return Camera{}, ErrCameraNotFound
+	}
+	return camera, nil
+}
+
+// readDevice is the account's camera of that serial, errCloudNotOffered if
+// the account no longer has it.
+func readDevice(ctx context.Context, client *cloud.Client, serial string) (cloud.Device, error) {
+	devices, err := client.Devices(ctx)
+	if err != nil {
+		return cloud.Device{}, err
+	}
+	at := slices.IndexFunc(devices, func(device cloud.Device) bool { return strings.EqualFold(device.Serial, serial) })
+	if at < 0 {
+		return cloud.Device{}, errCloudNotOffered
+	}
+	return devices[at], nil
+}
+
+func sendCloudSetting(ctx context.Context, client *cloud.Client, device cloud.Device, setting cloud.Setting,
+	patch any, state cloud.State) error {
+	switch setting.Channel {
+	case cloud.ChannelShadow:
+		return client.UpdateShadow(ctx, device, patch.(map[string]any))
+	case cloud.ChannelAlerts:
+		return client.PutAlertSettings(ctx, device.Serial, patch.(map[string]any))
+	case cloud.ChannelTimeZone:
+		return client.SetTimeZone(ctx, device, patch.(cloud.TimeZone))
+	case cloud.ChannelName:
+		return client.Rename(ctx, device, patch.(string))
+	case cloud.ChannelControl:
+		_, err := client.Command(ctx, device, state.Reported, "control", patch.(map[string]any), false)
+		return err
+	}
+	return fmt.Errorf("unknown channel of %s", setting.Key)
+}
+
+// applied: the camera shows the value. A shadow setting counts once reported,
+// not only desired; the other channels are read where they are written.
+func applied(setting cloud.Setting, state cloud.State, value any) bool {
+	shown, ok := setting.Value(state)
+	if setting.Channel == cloud.ChannelShadow {
+		reported := state
+		reported.Desired = nil
+		applied, appliedOK := setting.Value(reported)
+		return ok && appliedOK && sameJSON(shown, applied)
+	}
+	return ok && sameJSON(shown, value)
+}
+
+func sameJSON(a, b any) bool {
+	first, errA := json.Marshal(a)
+	second, errB := json.Marshal(b)
+	return errA == nil && errB == nil && string(first) == string(second)
+}
+
+func (manager *Manager) handlePutCloudSetting(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Value any `json:"value"`
+	}
+	if !decodeJSONRequest(w, r, &request, "invalid setting request") {
+		return
+	}
+	// Bounded like an account check: Home Assistant waits 30 s, and the
+	// other cameras' writes and the reads wait for this one.
+	ctx, cancel := context.WithTimeout(r.Context(), manager.cloudLogin)
+	defer cancel()
+	camera, err := manager.writeCloudSetting(ctx, r.PathValue("host"), r.PathValue("key"), request.Value)
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, camera)
+	case errors.Is(err, errCloudNotOffered):
+		writeAPIError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, errOwnerOnly):
+		writeAPIError(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, errCloudValue):
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, ErrInvalidCamera), errors.Is(err, ErrCameraNotFound):
+		writeManagerError(w, err)
+	case errors.Is(err, cloud.ErrForbidden):
+		writeAPIError(w, http.StatusForbidden, "netvue_refused")
+	case errors.Is(err, cloud.ErrLoginRefused):
+		writeAPIError(w, http.StatusUnprocessableEntity, "netvue_login_refused")
+	default:
+		slog.Warn("Netvue setting write failed", "setting", r.PathValue("key"), "error", err)
+		writeAPIError(w, http.StatusBadGateway, "netvue_unreachable")
+	}
 }
