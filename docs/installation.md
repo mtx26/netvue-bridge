@@ -50,12 +50,15 @@ Four ways, depending on the machine:
    | `NETVUE_BRIDGE_IMAGE` | Optional: bridge tag or digest instead of `latest` |
    | `TZ` | Optional: time zone of the bridge's log timestamps, for example `Europe/Brussels`; UTC by default (also in `deployment/.env` with Compose) |
    | `NETVUE_RTSP_LISTEN`, `NETVUE_LISTEN` | Optional: RTSP and API addresses, `127.0.0.1:8554` and `127.0.0.1:8765` by default, for a port already taken ([Options](./bridge.md#options-and-variables)) |
+   | `NETVUE_CPUS`, `NETVUE_MEMORY` | Optional: the bridge's limits, `0.50` CPU and `512M` by default |
 
 3. **Deploy the stack**. No published port is needed.
 
 The stack starts the `netvue-bridge` service on this node, on the host
-network: API `127.0.0.1:8765`, RTSP streams `127.0.0.1:8554` by default (0.5
-CPU, 512 MB max).
+network: API `127.0.0.1:8765`, RTSP streams `127.0.0.1:8554` by default, with
+at most 0.5 CPU and 512 MB. The bridge's other options, such as session
+delays, go under the service's `environment:`
+([Options](./bridge.md#options-and-variables)).
 
 ### Variant: the bridge alone (Docker Compose)
 

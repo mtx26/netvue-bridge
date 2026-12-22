@@ -28,6 +28,7 @@ services:
       NETVUE_RTSP_LISTEN: ${NETVUE_RTSP_LISTEN:-127.0.0.1:8554}
       # Time zone of the log timestamps, for example Europe/Brussels; UTC if empty.
       TZ: ${TZ:-}
+      # Other options (docs/bridge.md#options-and-variables) go here.
     volumes:
       - netvue-bridge-data:/data
     stop_signal: SIGTERM
@@ -39,8 +40,8 @@ services:
           - node.hostname == ${NETVUE_NODE:?set the node shared with Home Assistant}
       resources:
         limits:
-          cpus: "0.50"
-          memory: 512M
+          cpus: "${NETVUE_CPUS:-0.50}"
+          memory: ${NETVUE_MEMORY:-512M}
       # Never given up: without the bridge no player sees any camera.
       # The image's healthcheck also replaces a bridge whose API hangs.
       restart_policy:
