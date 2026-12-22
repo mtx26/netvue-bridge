@@ -252,6 +252,19 @@ func (manager *Manager) readCloud(ctx context.Context) error {
 	return err
 }
 
+// noteLoginRefused refuses the account when err is its refused login, unless
+// another account replaced it meanwhile.
+func (manager *Manager) noteLoginRefused(client *cloud.Client, err error) {
+	if !errors.Is(err, cloud.ErrLoginRefused) {
+		return
+	}
+	manager.cloud.mu.Lock()
+	defer manager.cloud.mu.Unlock()
+	if manager.cloud.client == client {
+		manager.cloud.refuse(err)
+	}
+}
+
 // refuse drops what a refused account read; only a new account or a restart
 // tries its password again. Called with mu held.
 func (state *cloudState) refuse(err error) {
@@ -634,15 +647,7 @@ func (manager *Manager) cloudOperation(ctx context.Context, host string,
 	if serial == "" || client == nil || refused {
 		return errCloudNotOffered
 	}
-	defer func() {
-		if errors.Is(err, cloud.ErrLoginRefused) {
-			manager.cloud.mu.Lock()
-			if manager.cloud.client == client {
-				manager.cloud.refuse(err)
-			}
-			manager.cloud.mu.Unlock()
-		}
-	}()
+	defer func() { manager.noteLoginRefused(client, err) }()
 	device, err := readDevice(ctx, client, serial)
 	if err != nil {
 		return err

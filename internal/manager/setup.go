@@ -62,6 +62,7 @@ func (manager *Manager) handleSetupSearch(w http.ResponseWriter, r *http.Request
 	defer cancel()
 	devices, err := client.Devices(ctx)
 	if err != nil {
+		manager.noteLoginRefused(client, err)
 		writeCloudError(w, err, "search", "setup")
 		return
 	}
@@ -145,11 +146,16 @@ func (manager *Manager) handleSetupBind(w http.ResponseWriter, r *http.Request) 
 		Serial: result.Metadata.SerialNumber, Name: name, OfflineToken: result.OfflineToken,
 		SSID: result.Metadata.WiFiSSID, Address: net.JoinHostPort(result.Host, strconv.Itoa(result.ConnectionPort)),
 	})
-	if errors.Is(err, cloud.ErrOwnedElsewhere) {
+	switch {
+	case errors.Is(err, cloud.ErrOwnedElsewhere):
 		writeAPIError(w, http.StatusConflict, "owned_elsewhere")
 		return
-	}
-	if err != nil {
+	case errors.Is(err, cloud.ErrBindingRefused):
+		slog.Warn("Netvue binding refused", "error", err)
+		writeAPIError(w, http.StatusConflict, "binding_refused")
+		return
+	case err != nil:
+		manager.noteLoginRefused(client, err)
 		writeCloudError(w, err, "binding", "setup")
 		return
 	}

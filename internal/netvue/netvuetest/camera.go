@@ -406,7 +406,7 @@ func (c *Camera) discoveryLoop() {
 			c.key, capabilities,
 		}
 		if c.opts.OfflineToken != "" {
-			params = append(params, 0, 100, c.opts.OfflineToken)
+			params = append(params, map[string]any{}, 100, c.opts.OfflineToken)
 		}
 		reply := Command(map[string]any{"A": 8, "V": 2, "C": 0, "P": params})
 		if _, err := c.udp.WriteTo(reply, remote); err != nil {

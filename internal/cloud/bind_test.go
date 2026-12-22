@@ -141,7 +141,7 @@ func TestBindRetriesUntilTheCloudKnowsTheCamera(t *testing.T) {
 	fake.replies = []string{`{"ret":90003}`, `{"ret":90003}`, `{"ret":90003}`}
 	client = NewClient(testAccount(), fake.endpoints(), fake.server.Client())
 	client.bindRetryDelay = time.Millisecond
-	if _, err := client.Bind(context.Background(), testBinding); err == nil || len(fake.bodies) != 3 {
+	if _, err := client.Bind(context.Background(), testBinding); !errors.Is(err, ErrBindingRefused) || len(fake.bodies) != 3 {
 		t.Fatalf("err %v after %d attempts", err, len(fake.bodies))
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mtx26/netvue-bridge/internal/cloud"
+	"github.com/mtx26/netvue-bridge/internal/cloud/cloudtest"
 	"github.com/mtx26/netvue-bridge/internal/netvue"
 )
 
@@ -27,7 +29,7 @@ var setupLAN = []netvue.DiscoveryResult{
 
 // newSetupManager has the owner's account; newOwner is who has SNNEW in the
 // cloud, "" for nobody.
-func newSetupManager(t *testing.T, newOwner string) (*Manager, func(serial string) (string, string, cloud.TimeZone)) {
+func newSetupManager(t *testing.T, newOwner string) (*Manager, *cloudtest.Cloud) {
 	t.Helper()
 	fake := newFakeCloud(t)
 	fake.AddCamera("SNKNOWN", ourCameras, "owner_a")
@@ -41,7 +43,7 @@ func newSetupManager(t *testing.T, newOwner string) (*Manager, func(serial strin
 	manager.discoverLAN = func(ctx context.Context, _ string, _ time.Duration) ([]netvue.DiscoveryResult, error) {
 		return setupLAN, ctx.Err()
 	}
-	return manager, fake.Binding
+	return manager, fake
 }
 
 func setupSearch(t *testing.T, manager *Manager) []setupCamera {
@@ -105,7 +107,7 @@ func TestSetupSearchStopsWithTheRequest(t *testing.T) {
 }
 
 func TestSetupBindWritesTheTimeZone(t *testing.T) {
-	manager, binding := newSetupManager(t, "")
+	manager, fake := newSetupManager(t, "")
 	setupSearch(t, manager)
 	result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind",
 		`{"host":"192.168.10.31","name":"Jardin","time_zone":"Europe/Paris"}`, http.StatusOK)
@@ -113,7 +115,7 @@ func TestSetupBindWritesTheTimeZone(t *testing.T) {
 		t.Fatalf("reply %s", result.Body.String())
 	}
 	sum := md5.Sum([]byte("home192.168.10.31:5555"))
-	owner, key, zone := binding("SNNEW")
+	owner, key, zone := fake.Binding("SNNEW")
 	if owner != "owner_a" || key != hex.EncodeToString(sum[:]) ||
 		zone != (cloud.TimeZone{Name: "Europe/Paris", Offset: 100}) {
 		t.Fatalf("owner %q, key %q, zone %+v", owner, key, zone)
@@ -124,7 +126,7 @@ func TestSetupBindWritesTheTimeZone(t *testing.T) {
 }
 
 func TestSetupBindRefusesBeforeBinding(t *testing.T) {
-	manager, binding := newSetupManager(t, "")
+	manager, fake := newSetupManager(t, "")
 	setupSearch(t, manager)
 	for _, body := range []string{
 		`{"host":"192.168.10.31","name":"Jardin","time_zone":"Mars/Olympus"}`,
@@ -134,7 +136,7 @@ func TestSetupBindRefusesBeforeBinding(t *testing.T) {
 	} {
 		request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind", body, http.StatusBadRequest)
 	}
-	if owner, _, _ := binding("SNNEW"); owner != "" {
+	if owner, _, _ := fake.Binding("SNNEW"); owner != "" {
 		t.Fatalf("bound to %q", owner)
 	}
 }
@@ -170,4 +172,73 @@ func TestSetupBindWithoutSearch(t *testing.T) {
 	manager, _ := newSetupManager(t, "")
 	request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind",
 		`{"host":"192.168.10.31","name":"Jardin","time_zone":"Europe/Paris"}`, http.StatusNotFound)
+}
+
+// refuseLater makes the account's next login fail, as a changed password does.
+func refuseLater(fake *cloudtest.Cloud) {
+	fake.RefuseLogins(true)
+	fake.ExpireTokens()
+}
+
+const setupBind = `{"host":"192.168.10.31","name":"Jardin","time_zone":"Europe/Paris"}`
+
+func TestSetupRefusedAccount(t *testing.T) {
+	manager, fake := newSetupManager(t, "")
+	refuseLater(fake)
+	_ = manager.readCloud(context.Background())
+	for path, body := range map[string]string{"/api/v1/setup/search": "", "/api/v1/setup/bind": setupBind} {
+		result := request(t, manager.Handler(), http.MethodPost, path, body, http.StatusConflict)
+		if !strings.Contains(result.Body.String(), "cloud_account_needed") {
+			t.Fatalf("%s: %s", path, result.Body.String())
+		}
+	}
+}
+
+// A login refused while binding is the account's state, as for a setting.
+func TestSetupBindLoginRefused(t *testing.T) {
+	manager, fake := newSetupManager(t, "")
+	setupSearch(t, manager)
+	refuseLater(fake)
+	result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind", setupBind,
+		http.StatusUnprocessableEntity)
+	if !strings.Contains(result.Body.String(), "netvue_login_refused") {
+		t.Fatalf("reply %s", result.Body.String())
+	}
+	if status, _ := cloudStatus(t, manager); status.Cloud.State != cloudAuthenticationFailed {
+		t.Fatalf("state %q", status.Cloud.State)
+	}
+}
+
+func TestSetupBindRefusedByTheCloud(t *testing.T) {
+	manager, fake := newSetupManager(t, "")
+	setupSearch(t, manager)
+	fake.FailNext(http.StatusBadRequest)
+	result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind", setupBind, http.StatusConflict)
+	if !strings.Contains(result.Body.String(), "binding_refused") {
+		t.Fatalf("reply %s", result.Body.String())
+	}
+}
+
+// failPath fails the requests whose path ends with suffix.
+type failPath struct {
+	base   http.RoundTripper
+	suffix string
+}
+
+func (f failPath) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.HasSuffix(r.URL.Path, f.suffix) {
+		return nil, errors.New("connection reset")
+	}
+	return f.base.RoundTrip(r)
+}
+
+// As in the app, the camera stays bound when its time zone is not written.
+func TestSetupBindWithoutTheTimeZone(t *testing.T) {
+	manager, fake := newSetupManager(t, "")
+	setupSearch(t, manager)
+	manager.cloudHTTP.Transport = failPath{base: manager.cloudHTTP.Transport, suffix: "/timezone"}
+	request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind", setupBind, http.StatusOK)
+	if owner, _, zone := fake.Binding("SNNEW"); owner != "owner_a" || zone != (cloud.TimeZone{}) {
+		t.Fatalf("owner %q, zone %+v", owner, zone)
+	}
 }

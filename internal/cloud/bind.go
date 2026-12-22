@@ -8,13 +8,16 @@ import (
 	"fmt"
 	"net/http"
 	"time"
-	// The image may lack a zone database; binding needs the user's zone.
-	_ "time/tzdata"
 )
 
-// ErrOwnedElsewhere: another Netvue account has the camera (ret 12); only
-// its owner can remove it.
-var ErrOwnedElsewhere = errors.New("the camera is on another Netvue account")
+var (
+	// ErrOwnedElsewhere: another Netvue account has the camera (ret 12); only
+	// its owner can remove it.
+	ErrOwnedElsewhere = errors.New("the camera is on another Netvue account")
+	// ErrBindingRefused: the cloud answered the binding with an error of
+	// its own, such as a camera it still does not know (ret 90003).
+	ErrBindingRefused = errors.New("the Netvue cloud refused the binding")
+)
 
 // Binding is what the app sends to give a camera it found on the LAN to the
 // account (DeviceBindingTask): the discovery's serial and offline token, the
@@ -56,6 +59,9 @@ func (c *Client) Bind(ctx context.Context, binding Binding) (Device, error) {
 				}
 				continue
 			}
+		}
+		if errors.As(err, &api) && api.status < http.StatusInternalServerError && !errors.Is(err, ErrForbidden) {
+			return Device{}, fmt.Errorf("%w: %w", ErrBindingRefused, err)
 		}
 		if err != nil {
 			return Device{}, err
