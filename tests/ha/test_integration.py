@@ -1863,6 +1863,35 @@ class CloudCommandTests(HassTestCase):
         await self.refresh()
         self.assertEqual(self.state(cam, "binary_sensor", "unavailable").state, "on")
 
+    async def test_asleep_camera_shows_a_sleeping_image(self):
+        self.bridge.cloud = {"state": "connected"}
+        asleep = {"state": "asleep", "reconnection_count": 0, "downtime_seconds": 0}
+        self.bridge.add(HOST, STREAM_NAME, state="asleep", health=asleep,
+                        cloud=_cloud(settings={"sleep": {"kind": "switch", "value": True, "writable": True}},
+                                     asleep=True))
+        self.rtsp_available = False
+        cam = await self.create_entry()
+        entity_id = self.entity_id(cam, "camera")
+        state = self.state(cam, "camera")
+        # Shown asleep, not unavailable, and with no live view to try.
+        self.assertEqual(state.state, "idle")
+        self.assertFalse(state.attributes["supported_features"] & camera.CameraEntityFeature.STREAM)
+        with patch("custom_components.netvue_bridge.camera.async_get_stream_image",
+                   new=AsyncMock()) as stream_image:
+            full = await camera.async_get_image(self.hass, entity_id)
+            badge = await camera.async_get_image(self.hass, entity_id, width=80, height=80)
+        stream_image.assert_not_awaited()
+        with Image.open(BytesIO(full.content)) as image:
+            self.assertEqual((image.format, image.size), ("JPEG", (640, 360)))
+        with Image.open(BytesIO(badge.content)) as image:
+            self.assertEqual(image.size, (80, 80))
+        # Awake, the live view comes back.
+        self.bridge.cameras[HOST].update(state="supervising", health={**asleep, "state": "connected"})
+        self.rtsp_available = True
+        await self.refresh()
+        self.assertTrue(self.state(cam, "camera").attributes["supported_features"]
+                        & camera.CameraEntityFeature.STREAM)
+
     async def test_sleep_switch(self):
         cam = await self.owner_camera(settings={"sleep": {"kind": "switch", "value": False, "writable": True}})
         entity_id = self.entity_id(cam, "switch", "sleep")

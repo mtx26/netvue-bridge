@@ -347,6 +347,9 @@ type Manager struct {
 	// cloudReadBack are the waits between the reads that follow a setting
 	// write, until the camera shows the value.
 	cloudReadBack []time.Duration
+	// wakeWait bounds the wait for the first frame after a wake, within the
+	// write's own bound.
+	wakeWait time.Duration
 	// cloudFollow is the wait between reads while a firmware update runs.
 	cloudFollow time.Duration
 	cloud       cloudState
@@ -454,6 +457,7 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 		cloudHTTP:      &http.Client{Timeout: time.Minute},
 		cloudLogin:     25 * time.Second,
 		cloudReadBack:  []time.Duration{time.Second, 2 * time.Second, 3 * time.Second},
+		wakeWait:       10 * time.Second,
 		cloudFollow:    10 * time.Second,
 		cloud:          cloudState{status: CloudStatus{State: cloudNotConfigured}, wake: make(chan struct{}, 1)},
 	}

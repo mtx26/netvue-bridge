@@ -941,6 +941,8 @@ func sleepyManager(t *testing.T, fake *cloudtest.Cloud) (*Manager, *sessionCount
 	manager.camerasFile = filepath.Join(t.TempDir(), "cameras.json")
 	manager.cloudEndpoints, manager.cloudHTTP = fake.Endpoints(), fake.HTTPClient()
 	manager.cloudReadBack = []time.Duration{10 * time.Millisecond, 20 * time.Millisecond, 40 * time.Millisecond}
+	// No frame comes in these sessions: a wake answers after this wait.
+	manager.wakeWait = 50 * time.Millisecond
 	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
 	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
 	if err := manager.readCloud(context.Background()); err != nil {
@@ -1003,6 +1005,45 @@ func TestWakeRestartsAtOnce(t *testing.T) {
 	waitForRunning(t, counter, 1)
 	if counter.started.Load() != 2 {
 		t.Errorf("%d session starts, want 2", counter.started.Load())
+	}
+}
+
+// A wake answers once the camera streams again: Home Assistant reads the
+// stream right after it, and would otherwise show the camera unavailable
+// until its next poll.
+func TestWakeAnswersOnceTheVideoIsBack(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager, counter := sleepyManager(t, fake)
+	manager.wakeWait = 5 * time.Second
+	putSetting(t, manager, "sleep", true, http.StatusOK)
+	answered := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		result := httptest.NewRecorder()
+		manager.Handler().ServeHTTP(result, httptest.NewRequest(http.MethodPut,
+			"/api/v1/cameras/192.168.10.20/cloud/settings/sleep", strings.NewReader(`{"value":false}`)))
+		answered <- result
+	}()
+	waitForRunning(t, counter, 1)
+	select {
+	case result := <-answered:
+		t.Fatalf("wake answered before the first frame: %d %s", result.Code, result.Body)
+	case <-time.After(100 * time.Millisecond):
+	}
+	manager.mu.RLock()
+	session := manager.cameras["192.168.10.20"]
+	done := session.done
+	manager.mu.RUnlock()
+	manager.observeSession(session, done, netvue.SessionEvent{FrameAt: time.Now(), FrameRate: 10})
+	select {
+	case result := <-answered:
+		var camera Camera
+		_ = json.Unmarshal(result.Body.Bytes(), &camera)
+		if result.Code != http.StatusOK || camera.Health == nil || camera.Health.State != "connected" {
+			t.Fatalf("wake answered %d with health %+v, want connected", result.Code, camera.Health)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("wake still waiting after the first frame")
 	}
 }
 
