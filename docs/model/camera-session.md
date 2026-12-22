@@ -52,7 +52,7 @@ sequenceDiagram
             Sup->>Sup: waitForRetry: 2, 4, 8, 16, 30 s
             Note over Sup: minus up to 25 %. Back to 2 s<br/>after a session with 30 s of video.
         else fatal error
-            Note over Sup: login refused, ErrProtocol (LIVE<br/>refused, media before the LIVE<br/>answer), ErrMediaFrame, ErrVideoFatal
+            Note over Sup: login refused, ErrProtocol (LIVE<br/>refused, media before the LIVE<br/>answer), ErrMediaFrame, ErrVideoFatal,<br/>*url.Error (invalid RTSP URL)
             Sup-->>Caller: error
         end
     end

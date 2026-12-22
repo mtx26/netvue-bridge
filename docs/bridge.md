@@ -99,7 +99,7 @@ request carries `Authorization: Bearer <token>`.
 | `GET /api/v1/status` | `{"version": "…", "revision": <integer>, "instance_id": "…", "rtsp_port": 8554, "cameras": [...]}`: bridge version, revision of its code, identity, RTSP port and state of all cameras |
 | `GET /api/v1/cameras/{host}` | State of one camera (404 if absent) |
 | `POST /api/v1/cameras` | Adds `{host, stream_name, quality, name}` and starts it. Idempotent: 202 if added; 200 if already present with the same stream name and quality, its `name` then applied; 409 if present with another stream name or quality, or if the stream name is taken |
-| `PATCH /api/v1/cameras/{host}` | Edits `{host, quality, name}` in place, each optional: new address or quality, the session restarts; the stream name stays. 200; 404 if absent; 409 if the address is taken |
+| `PATCH /api/v1/cameras/{host}` | Edits `{host, quality, name}` in place, each optional: new address or quality, the session restarts, except for a stopped camera, which uses them at its next start; the stream name stays. 200; 404 if absent; 409 if the address is taken |
 | `POST /api/v1/cameras/{host}/start` | Restarts a stopped or failed session: 202 if it restarts, 200 otherwise |
 | `POST /api/v1/cameras/{host}/stop` | Stops the session without removing the camera |
 | `DELETE /api/v1/cameras/{host}` | Stops and removes the camera: `{"status": "deleted"}`, 404 if absent |

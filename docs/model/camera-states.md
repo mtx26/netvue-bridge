@@ -35,7 +35,7 @@ stateDiagram-v2
     ended --> stopped : [stop or shutdown]
     ended --> [*] : [delete]
     ended --> restart : [address or quality change]
-    stopped --> restart : address or quality change
+    stopped --> stopped : address or quality change<br/>/ saved for the next start
     stopped --> [*] : delete
     restart --> supervising : [settings valid]
     restart --> failed : [else]
@@ -44,7 +44,8 @@ stateDiagram-v2
 - A fatal error is a refused login, an invalid protocol or frame, or a fatal
   video error; it is retried every minute without limit, as its cause may go
   away (session limit, Netvue app open).
-- A change of address or quality restarts the camera, even a stopped one.
+- A change of address or quality restarts the camera, except a stopped one:
+  it stays stopped, and its next start uses the new settings.
 - The `_sd` substream does not change this state: it retries alone every
   minute. Its own `sub_stream.state` is `connecting` until its first frame,
   `connected` while frames arrive, `unavailable` otherwise.
@@ -81,10 +82,12 @@ stateDiagram-v2
     }
     state "unavailable" as off
     supervised --> off : state leaves supervising
-    off --> supervised : state back to supervising<br/>/ new health, counters at zero
+    off --> supervised : start, address or quality change<br/>/ new health, counters at zero
+    off --> supervised : retry timer / counters kept
 ```
 
 Each session error adds one to `reconnection_count`; a frame ends the run of
-errors. Leaving `supervising` and coming back, the automatic retry of a
-`failed` camera included, starts a new health: the first frame then reads
-`connected`, with no downtime.
+errors. Coming back to `supervising` through an operation starts a new
+health: the first frame then reads `connected`, with no downtime. The
+automatic retry of a `failed` camera keeps its counters and its outage: the
+first frame then reads `recovered`.

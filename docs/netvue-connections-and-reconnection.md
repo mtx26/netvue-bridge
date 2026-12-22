@@ -121,7 +121,7 @@ The last published frame is sampled at most once per second. The counter
 counts failed recoverable sessions, not successful connections. The
 unavailability duration is that of the current drop or of the last drop,
 estimated from the last observed frame. The counters are reset on a manual
-restart of the supervision. The last error is a sanitized diagnostic.
+restart of the supervision, not by the automatic retry of a failed camera. The last error is a sanitized diagnostic.
 
 ## Audio
 

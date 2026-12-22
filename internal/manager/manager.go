@@ -521,7 +521,7 @@ func (manager *Manager) addCamera(request addCameraRequest) (Camera, bool, error
 }
 
 // UpdateCamera changes a camera in place: its stream stays. A new address or
-// quality restarts its session; a name alone does not.
+// quality restarts its session, unless it is stopped; a name alone does not.
 func (manager *Manager) UpdateCamera(ctx context.Context, host string, request updateCameraRequest) (Camera, error) {
 	host, err := normalizeCameraHost(host)
 	if err != nil {
@@ -576,7 +576,8 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 		return camera, manager.saveCameras()
 	}
 	// The session reads its address and quality: they change once it ends.
-	if session.State != stateStopped {
+	stopped := session.State == stateStopped
+	if !stopped {
 		session.State = stateStopping
 		session.cancel()
 	}
@@ -605,9 +606,12 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 			}
 		}
 	}
-	if manager.startable(session) != nil {
+	switch {
+	case stopped:
+		// Stays stopped: its next start uses the new settings.
+	case manager.startable(session) != nil:
 		session.State = stateFailed // kept unrestored and taken meanwhile: its old address
-	} else {
+	default:
 		session.State, session.Error = stateSupervising, ""
 		manager.startLocked(session)
 	}
@@ -649,11 +653,11 @@ func (manager *Manager) StartCamera(ctx context.Context, host string) (Camera, b
 	if manager.cameras[host] != session {
 		return Camera{}, false, ErrCameraNotFound
 	}
+	// Never stopping here: the other operations hold the camera until it is
+	// stopped, and Close marks the manager closed first.
 	switch session.State {
 	case stateSupervising:
 		return session.snapshot(time.Now(), manager.settings.staleAfter), false, nil
-	case stateStopping:
-		return Camera{}, false, ErrCameraConflict
 	default:
 		if err := manager.startable(session); err != nil {
 			return Camera{}, false, err
@@ -1118,7 +1122,11 @@ func (manager *Manager) retryFailed(session *cameraSession, done chan struct{}) 
 	session.log().Info("Retrying the failed camera session")
 	session.State = stateSupervising
 	session.Error = ""
+	health := session.health
 	manager.startLocked(session)
+	// Not a manual restart: the outage stays counted, and its first frame reads recovered.
+	health.state = "reconnecting"
+	session.health = health
 }
 
 func normalizeCameraHost(host string) (string, error) {
