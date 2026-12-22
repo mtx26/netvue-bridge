@@ -26,16 +26,23 @@ type settings struct {
 	webSession time.Duration
 	// webViewers bounds the web live views, each an FFmpeg process.
 	webViewers int
+	// discoveryDuration is how long a search of the cameras on the network
+	// listens for their answers.
+	discoveryDuration time.Duration
+	// allowNonPrivate accepts cameras and a source outside the private
+	// ranges (netvue.AllowNonPrivateIPv4).
+	allowNonPrivate bool
 }
 
 var defaultSettings = settings{
-	videoSilence:  30 * time.Second,
-	retryMaxDelay: 30 * time.Second,
-	failedRetry:   time.Minute,
-	staleAfter:    10 * time.Second,
-	talkMax:       time.Minute,
-	webSession:    7 * 24 * time.Hour,
-	webViewers:    4,
+	videoSilence:      30 * time.Second,
+	retryMaxDelay:     30 * time.Second,
+	failedRetry:       time.Minute,
+	staleAfter:        10 * time.Second,
+	talkMax:           time.Minute,
+	webSession:        7 * 24 * time.Hour,
+	webViewers:        4,
+	discoveryDuration: 2 * time.Second,
 }
 
 func readSettings() (settings, error) {
@@ -54,6 +61,8 @@ func readSettings() (settings, error) {
 		{"NETVUE_STALE_AFTER", &result.staleAfter, 2 * time.Second, 2 * time.Minute},
 		{"NETVUE_TALK_MAX_DURATION", &result.talkMax, 10 * time.Second, 10 * time.Minute},
 		{"NETVUE_WEB_SESSION_TTL", &result.webSession, time.Hour, 90 * 24 * time.Hour},
+		// Home Assistant waits 30 s for a search.
+		{"NETVUE_DISCOVERY_DURATION", &result.discoveryDuration, time.Second, 20 * time.Second},
 	} {
 		text := os.Getenv(setting.env)
 		if text == "" {
@@ -65,6 +74,13 @@ func readSettings() (settings, error) {
 				setting.env, text, setting.minimum, setting.maximum)
 		}
 		*setting.value = value
+	}
+	switch text := os.Getenv("NETVUE_ALLOW_NONPRIVATE"); text {
+	case "", "0":
+	case "1":
+		result.allowNonPrivate = true
+	default:
+		return settings{}, fmt.Errorf("NETVUE_ALLOW_NONPRIVATE=%q: want 0 or 1", text)
 	}
 	if text := os.Getenv("NETVUE_WEB_MAX_VIEWERS"); text != "" {
 		value, err := strconv.Atoi(text)

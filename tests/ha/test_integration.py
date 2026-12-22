@@ -420,8 +420,16 @@ class CameraFlowTests(HassTestCase):
         self.assertEqual(result["errors"], {"base": "no_cameras"})
         host = next(field for field in _fields(result) if field["name"] == "host")
         self.assertEqual(host["selector"]["select"]["options"], [])
+        # The bridge decides which addresses it takes (private ones unless
+        # NETVUE_ALLOW_NONPRIVATE=1): its refusal is shown with its reason.
+        reason = 'invalid camera configuration: invalid camera address: "8.8.8.8" is not a private or loopback IPv4 address'
+        self.bridge.status_override, self.bridge.error = 400, reason
+        result = await self.hass.config_entries.subentries.async_configure(
+            result["flow_id"], {"name": "Cam", "host": "8.8.8.8"})
+        self.assertEqual((result["errors"], result["description_placeholders"]), (
+            {"base": "cannot_connect"}, {"error": f"Bridge returned HTTP 400: {reason}"}))
+        self.bridge.status_override = None
         for user_input, error in (
-            ({"name": "Cam", "host": "8.8.8.8"}, "invalid_host"),
             ({"name": "Cam", "host": "not-an-ip"}, "invalid_host"),
             ({"name": "Cam", "host": "192.168.10.999"}, "invalid_host"),
             ({"name": "   ", "host": OTHER_HOST}, "invalid_name"),

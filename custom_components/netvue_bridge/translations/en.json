@@ -126,7 +126,7 @@
         }
       },
       "error": {
-        "invalid_host": "Enter a private IPv4 address.",
+        "invalid_host": "Enter an IPv4 address.",
         "invalid_name": "Enter a name.",
         "already_configured": "This camera is already configured.",
         "discovery_failed": "The bridge could not search the network: type the camera address.",

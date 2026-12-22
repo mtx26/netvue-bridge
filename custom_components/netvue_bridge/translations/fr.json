@@ -126,7 +126,7 @@
         }
       },
       "error": {
-        "invalid_host": "Saisissez une adresse IPv4 privée.",
+        "invalid_host": "Saisissez une adresse IPv4.",
         "invalid_name": "Saisissez un nom.",
         "already_configured": "Cette caméra est déjà configurée.",
         "discovery_failed": "Le pont n'a pas pu chercher sur le réseau : tapez l'adresse de la caméra.",

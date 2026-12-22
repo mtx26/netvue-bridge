@@ -315,7 +315,7 @@ type Manager struct {
 	ffmpegPath   func() (string, error)
 	liveViewers  chan struct{} // web live views, each an FFmpeg process
 	stills       chan struct{} // the web page's still images, taken one at a time
-	discoverLAN  func(context.Context, string) ([]netvue.DiscoveryResult, error)
+	discoverLAN  func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error)
 	discovered   map[string]netvue.DiscoveryResult
 	cameras      map[string]*cameraSession
 	camerasFile  string
@@ -338,6 +338,7 @@ func New(ctx context.Context, source string, rtsp *netvue.RTSPServer) (*Manager,
 	if err != nil {
 		return nil, err
 	}
+	netvue.AllowNonPrivateIPv4(settings.allowNonPrivate)
 	manager, err := newManager(ctx, source)
 	if err == nil {
 		manager.rtspPort, manager.settings = rtsp.Port(), settings

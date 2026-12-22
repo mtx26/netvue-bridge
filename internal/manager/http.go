@@ -87,7 +87,7 @@ func (manager *Manager) handleDiscovery(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 	stop := context.AfterFunc(manager.ctx, cancel)
 	defer stop()
-	discovered, err := manager.discoverLAN(ctx, manager.source)
+	discovered, err := manager.discoverLAN(ctx, manager.source, manager.settings.discoveryDuration)
 	if err != nil {
 		writeManagerError(w, err)
 		return
