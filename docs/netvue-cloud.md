@@ -201,7 +201,7 @@ setting (APK: `ability` bits, owner). It never tests `productCode`.
 
 | Key | Values | Meaning | Offered when |
 |---|---|---|---|
-| `flip` | bool | Flip (skews Frigate zones) | `VI & 32` |
+| `flip` | bool | Turns the image 180° (skews Frigate zones); Real: applied in about 2 s, the bridge's stream goes on | `VI & 32` |
 | `nightVisionMode` | 0 auto, 1 always, 2 never | Night vision | `CN2 & 8192` |
 | `statusLight` | bool | Status light | `CN2 & 32768` |
 | `startUpTone` | bool | Startup beep | `CN2 & 16384` |
@@ -306,9 +306,9 @@ Each one requires explicit authorization; no secret is logged.
    (key names and non-sensitive values). No write.
 2. **Reversible settings** (done on 2026-12-22: shared account HTTP 403 with
    both STS types; owner's account `statusLight`, `startUpTone`,
-   `speakerVolume`, `nightVisionMode` applied then restored): one key
-   changed in `desired`, read back until `reported` (30 s at most), then
-   return to the initial value. Never `vcodec` or `flip`.
+   `speakerVolume`, `nightVisionMode` and `flip` applied then restored): one
+   key changed in `desired`, read back until `reported` (30 s at most), then
+   return to the initial value. Never `vcodec`.
 3. **MQTT Wi-Fi list and sleep** (done on 2026-12-22, shared account): one
    `wifilist`, 15 s of listening; `sleep` then wake 10 s later; no
    reconnection.
