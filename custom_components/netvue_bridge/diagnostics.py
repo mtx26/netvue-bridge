@@ -32,11 +32,15 @@ async def async_get_config_entry_diagnostics(
                     "connection_port": session.connection_port,
                     "health": session.health and session.health._asdict(),
                     "metadata": session.metadata and asdict(session.metadata),
+                    # Which settings, not their values: a time zone tells where the camera is.
+                    "cloud": (cloud := session.cloud) and {
+                        **asdict(cloud), "settings": sorted(cloud.settings)},
                 },
             }
         cameras[subentry_id] = camera
     return async_redact_data({
         "loaded": coordinator is not None,
         "bridge_version": coordinator.bridge_version if coordinator else None,
+        "netvue_account": coordinator.cloud_state if coordinator else None,
         "cameras": cameras,
     }, TO_REDACT)

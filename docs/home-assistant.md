@@ -54,6 +54,7 @@ read: **Netvue bridge outdated** repair.
 | Delete | ⋮ of the camera → **Delete**, or the bridge web interface | Camera removed from the bridge, entities and device removed from HA |
 | Choose the Frigate instance | ⋮ of the Netvue Bridge entry → **Reconfigure → Frigate** | Entry of the Frigate integration that receives the cameras; empty, nothing is added or renamed in Frigate (see [Frigate](./frigate.md#automatic-camera-addition)) |
 | Change the bridge | ⋮ of the Netvue Bridge entry → **Reconfigure → Connection to the bridge** | The new bridge receives HA's cameras (entities and stream names kept), then HA follows its list; the old bridge keeps its own; the API token must be entered again ([network and security](./network-and-security.md#bridge-on-another-machine-than-home-assistant)) |
+| Set the Netvue account | ⋮ of the Netvue Bridge entry → **Reconfigure → Netvue account**, or the bridge web interface | E-mail and password of the Netvue app account, sent to the bridge, which keeps them once the Netvue cloud accepts the login; Home Assistant never stores them. The bridge finds out for each camera whether the account owns it or has it shared, and reads the cloud every `NETVUE_CLOUD_INTERVAL` ([bridge API](./bridge.md#http-api-serve)). **Remove the bridge's Netvue account** makes it forget the account; the streams keep working |
 | Delete the integration | ⋮ of the Netvue Bridge entry → **Delete** | The bridge keeps its cameras and their sessions |
 
 Disabling or reloading the integration **does not stop** the bridge's
@@ -123,6 +124,14 @@ there (filtered broadcast, unsupported model): enter the address in that case.
 | Video bitrate | Sensor (diagnostic, disabled by default) | kbit/s received from the camera |
 | Resolution | Sensor (diagnostic, disabled by default) | For example `1920×1080`; unavailable before the first frame |
 | Restart bridge session | Button (configuration) | Bridge action, not a camera action: stops then restarts the session, to reconnect the camera without waiting. Unavailable while a stop is in progress |
+| Firmware | Update (firmware) | With a Netvue account: the installed and the latest firmware the Netvue cloud reports, `on` when a newer one exists. Installing it from Home Assistant is not offered yet |
+| Wi-Fi signal | Sensor (diagnostic) | With a Netvue account: the camera's Wi-Fi signal in dBm, as the cloud last read it |
+
+The entities of the Netvue account appear once the bridge has read the
+cloud for the camera: the integration reloads when a camera offers more than
+its entities show (an account added, on the web page too). With the account
+removed, or before the bridge's first read after a restart, they are
+unavailable.
 
 The sensors disabled by default (since 0.22.0) stay enabled on an
 installation that already had them; elsewhere, enable them on the device
@@ -289,8 +298,10 @@ unavailable**) and the **Camera unavailable** sensor already report it.
 ## Diagnostics
 
 On the Netvue Bridge entry: ⋮ → **Download diagnostics**. The file contains
-the bridge version and, per camera, the session state, the stream health and
-the metadata. If the bridge is unreachable, it only contains the list of
+the bridge version, the state of its Netvue account and, per camera, the
+session state, the stream health, the metadata and what the Netvue cloud
+gave: access, firmware, Wi-Fi signal and the names of the settings, not their
+values. If the bridge is unreachable, it only contains the list of
 configured cameras. IPv4 addresses, serial numbers and SSIDs are masked. The
 bridge's error messages are kept as they are: reread them before sharing the
 file.
@@ -301,6 +312,7 @@ file.
 |---|---:|
 | Regular request to the bridge API | 5 s |
 | LAN search request (the bridge listens for `NETVUE_DISCOVERY_DURATION`, 2 s by default, 20 s at most) | 30 s |
+| Netvue account request (the bridge logs in to the cloud first) | 30 s |
 | RTSP probe of a stream (`DESCRIBE`) | 4 s |
 | Coordinator update (state, RTSP probe) | every 30 s |
 | Search for a moved camera | at most every 5 min |

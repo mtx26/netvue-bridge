@@ -26,6 +26,8 @@ API_URL = "http://127.0.0.1:8765"
 BRIDGE_REVISION = 22
 REQUEST_TIMEOUT = 5
 DISCOVERY_TIMEOUT = 30
+# The bridge logs in to the Netvue cloud before it answers.
+CLOUD_LOGIN_TIMEOUT = 30
 
 
 class BridgeError(Exception):
@@ -61,6 +63,18 @@ class CameraHealth(NamedTuple):
     height: int = 0
 
 
+@dataclass(frozen=True)
+class CameraCloud:
+    """What the Netvue cloud last gave about the camera through the bridge's account
+    (docs/bridge.md); invalid fields are left out, as from a newer bridge."""
+
+    access: str  # "owner" or "shared": a shared account changes fewer settings
+    settings: Mapping[str, dict]  # by key, as the bridge gives them
+    firmware_installed: str | None
+    firmware_latest: str | None
+    wifi_signal_dbm: int | None
+
+
 class SessionStatus(NamedTuple):
     state: str
     error: str | None
@@ -72,6 +86,8 @@ class SessionStatus(NamedTuple):
     # SD main stream.
     sub_stream: str | None = None
     quality: str = QUALITY_HD
+    # None without a Netvue account on the bridge, or before its first read.
+    cloud: CameraCloud | None = None
 
 
 class BridgeAddress(NamedTuple):
@@ -155,6 +171,10 @@ async def _refusal(response: ClientResponse) -> str:
     return f"{message}: {reason}" if isinstance(reason, str) and reason else message
 
 
+def _text(value) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
 def _camera_metadata(data) -> CameraMetadata | None:
     """Ignore unknown/invalid optional fields without rejecting an older bridge."""
     if not isinstance(data, dict):
@@ -164,13 +184,28 @@ def _camera_metadata(data) -> CameraMetadata | None:
     ssid = data.get("wifi_ssid")
     capabilities = data.get("capabilities")
     return CameraMetadata(
-        serial_number=serial if isinstance(serial, str) and serial else None,
-        firmware_version=firmware if isinstance(firmware, str) and firmware else None,
+        serial_number=_text(serial),
+        firmware_version=_text(firmware),
         capabilities={
             key: capabilities[key] for key in ("audio", "flip", "light", "sd_card")
             if isinstance(capabilities, dict) and type(capabilities.get(key)) is bool
         },
         wifi_ssid=ssid if isinstance(ssid, str) else None,
+    )
+
+
+def _camera_cloud(data) -> CameraCloud | None:
+    if not isinstance(data, dict) or data.get("access") not in ("owner", "shared"):
+        return None
+    settings, firmware = data.get("settings"), data.get("firmware")
+    firmware = firmware if isinstance(firmware, dict) else {}
+    signal = data.get("wifi_signal_dbm")
+    return CameraCloud(
+        data["access"],
+        {key: value for key, value in settings.items() if isinstance(value, dict)}
+        if isinstance(settings, dict) else {},
+        _text(firmware.get("installed")), _text(firmware.get("latest")),
+        signal if type(signal) is int else None,
     )
 
 
@@ -228,6 +263,7 @@ def parse_camera(data, host: str, stream_name: str) -> SessionStatus:
         _camera_health(data.get("health")),
         _sub_stream_state(data.get("sub_stream")),
         QUALITY_SD if data.get("quality") == QUALITY_SD else QUALITY_HD,
+        _camera_cloud(data.get("cloud")),
     )
 
 
@@ -244,6 +280,9 @@ class BridgeStatus(NamedTuple):
     # Changes when the bridge loses its data, or is another one; None before 0.24.
     instance_id: str | None = None
     rtsp_port: int = DEFAULT_RTSP_PORT
+    # State of the bridge's Netvue account (not_configured, connected,
+    # authentication_failed, unreachable); None from a bridge older than it.
+    cloud: str | None = None
 
 
 async def async_get_status(
@@ -265,7 +304,23 @@ async def async_get_status(
         revision if type(revision) is int else None,
         instance if isinstance(instance, str) and instance else None,
         port,
+        _text(data["cloud"].get("state")) if isinstance(data.get("cloud"), dict) else None,
     )
+
+
+async def async_set_cloud_account(
+    hass: HomeAssistant, email: str, password: str, address: BridgeAddress | None = None,
+) -> None:
+    """Give the bridge a Netvue account, which it keeps once the cloud accepts the
+    login: status 422 when the cloud refuses it, 502 when the cloud is unreachable."""
+    await async_request(hass, "PUT", "cloud/account", address=address,
+                        timeout=CLOUD_LOGIN_TIMEOUT, json={"email": email, "password": password})
+
+
+async def async_remove_cloud_account(
+    hass: HomeAssistant, address: BridgeAddress | None = None
+) -> None:
+    await async_request(hass, "DELETE", "cloud/account", address=address, ok=(204,))
 
 
 async def async_add_camera(

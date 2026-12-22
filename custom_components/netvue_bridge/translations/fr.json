@@ -26,6 +26,20 @@
             "data_description": {
               "frigate_entry": "Une entrée de l'intégration Frigate ; son URL doit être le port interne de Frigate (par exemple http://127.0.0.1:5005 pour un Frigate sur cette machine). Frigate lit chaque caméra là où Home Assistant la lit : 127.0.0.1 pour le pont de cette machine, lisible seulement par un Frigate sur le réseau de la machine du pont ; pour un autre Frigate, renseignez l'URL du pont sur le LAN et son jeton dans Connexion."
             }
+          },
+          "netvue_account": {
+            "name": "Compte Netvue",
+            "description": "Le compte Netvue des caméras, pour leurs réglages, leur firmware et leur signal Wi-Fi. Le pont le garde et détecte s'il possède chaque caméra ou si elle lui est partagée ; Home Assistant ne l'enregistre jamais. Le compte du propriétaire change tous les réglages, un compte partagé moins. Vide : le compte du pont reste tel quel.",
+            "data": {
+              "email": "E-mail",
+              "password": "Mot de passe",
+              "remove_account": "Retirer le compte Netvue du pont"
+            },
+            "data_description": {
+              "email": "L'e-mail du compte de l'application Netvue.",
+              "password": "Envoyé une fois au pont, jamais enregistré dans Home Assistant ni affiché.",
+              "remove_account": "Le pont oublie son compte Netvue ; les flux continuent."
+            }
           }
         }
       },
@@ -54,6 +68,20 @@
             "data_description": {
               "frigate_entry": "Une entrée de l'intégration Frigate ; son URL doit être le port interne de Frigate (par exemple http://127.0.0.1:5005 pour un Frigate sur cette machine). Frigate lit chaque caméra là où Home Assistant la lit : 127.0.0.1 pour le pont de cette machine, lisible seulement par un Frigate sur le réseau de la machine du pont ; pour un autre Frigate, renseignez l'URL du pont sur le LAN et son jeton dans Connexion."
             }
+          },
+          "netvue_account": {
+            "name": "Compte Netvue",
+            "description": "Le compte Netvue des caméras, pour leurs réglages, leur firmware et leur signal Wi-Fi. Le pont le garde et détecte s'il possède chaque caméra ou si elle lui est partagée ; Home Assistant ne l'enregistre jamais. Le compte du propriétaire change tous les réglages, un compte partagé moins. Vide : le compte du pont reste tel quel.",
+            "data": {
+              "email": "E-mail",
+              "password": "Mot de passe",
+              "remove_account": "Retirer le compte Netvue du pont"
+            },
+            "data_description": {
+              "email": "L'e-mail du compte de l'application Netvue.",
+              "password": "Envoyé une fois au pont, jamais enregistré dans Home Assistant ni affiché.",
+              "remove_account": "Le pont oublie son compte Netvue ; les flux continuent."
+            }
           }
         }
       },
@@ -75,7 +103,11 @@
     "error": {
       "cannot_connect": "Pont Netvue injoignable (par défaut 127.0.0.1:8765 sur cette machine). Vérifiez que son service tourne et, pour un pont sur une autre machine, son URL dans Connexion.",
       "invalid_auth": "Le pont refuse le jeton d'API : saisissez le contenu de son fichier de jeton (NETVUE_API_TOKEN_FILE), dans Connexion lors d'un ajout ou d'une reconfiguration.",
-      "invalid_connection": "Saisissez l'URL du pont sous la forme http://hôte:port ou https://hôte:port, sans chemin ; le jeton d'API ne prend que des caractères imprimables."
+      "invalid_connection": "Saisissez l'URL du pont sous la forme http://hôte:port ou https://hôte:port, sans chemin ; le jeton d'API ne prend que des caractères imprimables.",
+      "netvue_login_refused": "Netvue refuse cet e-mail et ce mot de passe.",
+      "netvue_unreachable": "Le pont n'atteint pas le cloud Netvue : vérifiez son accès à Internet, puis réessayez.",
+      "netvue_account_incomplete": "Saisissez l'e-mail et le mot de passe du compte Netvue.",
+      "netvue_account_failed": "Le pont n'a pas pu garder le compte Netvue : il lui faut NETVUE_CAMERAS_FILE sur un volume accessible en écriture ; voir son journal."
     },
     "abort": {
       "single_instance_allowed": "Netvue Bridge est déjà configuré. Ajoutez les caméras depuis sa page.",
@@ -188,6 +220,9 @@
       },
       "resolution": {
         "name": "Résolution"
+      },
+      "wifi_signal": {
+        "name": "Signal Wi-Fi"
       }
     },
     "button": {
