@@ -1,0 +1,513 @@
+package manager
+
+import (
+	"bytes"
+	"context"
+	"crypto/md5"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mtx26/netvue-bridge/internal/cloud"
+	"github.com/mtx26/netvue-bridge/internal/cloud/cloudtest"
+	"github.com/mtx26/netvue-bridge/internal/netvue"
+)
+
+// ourCameras is the ability of our three cameras (Real).
+var ourCameras = cloud.Ability{CN: 546849463, CN2: 99548441, VI: 32}
+
+const (
+	ownerEmail    = "owner@example.com"
+	ownerPassword = "owner-secret"
+	guestEmail    = "guest@example.com"
+	guestPassword = "guest-secret"
+)
+
+// newCloudManager is a test manager with a data directory, on fake.
+func newCloudManager(t *testing.T, fake *cloudtest.Cloud) *Manager {
+	t.Helper()
+	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	manager.camerasFile = filepath.Join(t.TempDir(), "cameras.json")
+	manager.cloudEndpoints, manager.cloudHTTP = fake.Endpoints(), fake.HTTPClient()
+	return manager
+}
+
+func newFakeCloud(t *testing.T) *cloudtest.Cloud {
+	fake := cloudtest.New(t)
+	fake.AddUser(ownerEmail, ownerPassword, "owner_a")
+	fake.AddUser(guestEmail, guestPassword, "guest_b")
+	return fake
+}
+
+// addSerialCamera adds a camera whose discovery gave serial.
+func addSerialCamera(t *testing.T, manager *Manager, host, stream, serial string) {
+	t.Helper()
+	if _, _, err := manager.AddCamera(host, stream, qualityHD); err != nil {
+		t.Fatal(err)
+	}
+	manager.updateDiscoveryMetadata(netvue.DiscoveryResult{Host: host, ConnectionPort: 36868,
+		Metadata: &netvue.DiscoveryMetadata{SerialNumber: serial}})
+}
+
+func putAccount(t *testing.T, manager *Manager, email, password string, want int) map[string]any {
+	t.Helper()
+	body, _ := json.Marshal(map[string]string{"email": email, "password": password})
+	result := request(t, manager.Handler(), http.MethodPut, "/api/v1/cloud/account", string(body), want)
+	var reply map[string]any
+	_ = json.Unmarshal(result.Body.Bytes(), &reply)
+	return reply
+}
+
+type statusWithCloud struct {
+	Cloud   CloudStatus `json:"cloud"`
+	Cameras []Camera    `json:"cameras"`
+}
+
+func cloudStatus(t *testing.T, manager *Manager) (statusWithCloud, string) {
+	t.Helper()
+	result := request(t, manager.Handler(), http.MethodGet, "/api/v1/status", "", http.StatusOK)
+	var status statusWithCloud
+	if err := json.Unmarshal(result.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	return status, result.Body.String()
+}
+
+func TestCloudNotConfiguredByDefault(t *testing.T) {
+	manager := newCloudManager(t, newFakeCloud(t))
+	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	status, _ := cloudStatus(t, manager)
+	if status.Cloud.State != cloudNotConfigured || status.Cameras[0].Cloud != nil {
+		t.Errorf("status %+v, camera cloud %+v", status.Cloud, status.Cameras[0].Cloud)
+	}
+}
+
+func TestCloudAccountSavedOnlyAfterLogin(t *testing.T) {
+	fake := newFakeCloud(t)
+	manager := newCloudManager(t, fake)
+	file := filepath.Join(filepath.Dir(manager.camerasFile), "cloud.json")
+	if reply := putAccount(t, manager, ownerEmail, "wrong", http.StatusUnprocessableEntity); reply["error"] != "netvue_login_refused" {
+		t.Errorf("refused login reply %v", reply)
+	}
+	fake.SetDown(true)
+	if reply := putAccount(t, manager, ownerEmail, ownerPassword, http.StatusBadGateway); reply["error"] != "netvue_unreachable" {
+		t.Errorf("unreachable reply %v", reply)
+	}
+	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("account saved without a login: %v", err)
+	}
+	if status, _ := cloudStatus(t, manager); status.Cloud.State != cloudNotConfigured {
+		t.Errorf("state %q", status.Cloud.State)
+	}
+
+	withoutData := newTestManager(t, func(context.Context, string, string, string) error { return nil })
+	request(t, withoutData.Handler(), http.MethodPut, "/api/v1/cloud/account",
+		`{"email":"owner@example.com","password":"owner-secret"}`, http.StatusBadRequest)
+}
+
+func TestCloudAccountFileMode0600(t *testing.T) {
+	manager := newCloudManager(t, newFakeCloud(t))
+	if reply := putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK); reply["state"] != cloudConnected {
+		t.Errorf("reply %v", reply)
+	}
+	file := filepath.Join(filepath.Dir(manager.camerasFile), "cloud.json")
+	info, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v, want 0600", info.Mode().Perm())
+	}
+	data, _ := os.ReadFile(file)
+	var saved map[string]string
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"email", "password_md5", "ucid", "udid"} {
+		if saved[key] == "" {
+			t.Errorf("%s missing from %v", key, saved)
+		}
+	}
+	if strings.Contains(string(data), ownerPassword) {
+		t.Error("the password itself is saved")
+	}
+}
+
+func TestCloudMatchesSavedSerialWithoutDiscovery(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	first := newCloudManager(t, fake)
+	addSerialCamera(t, first, "192.168.10.20", "front", "SN1")
+	putAccount(t, first, ownerEmail, ownerPassword, http.StatusOK)
+
+	// A restart while the camera sleeps: no discovery answers.
+	restarted := newCloudManager(t, fake)
+	restarted.camerasFile = first.camerasFile
+	if err := restarted.restoreCameras(); err != nil {
+		t.Fatal(err)
+	}
+	restarted.loadCloud()
+	if err := restarted.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	status, _ := cloudStatus(t, restarted)
+	if status.Cloud.State != cloudConnected || status.Cameras[0].Cloud == nil {
+		t.Fatalf("status %+v, cameras %+v", status.Cloud, status.Cameras)
+	}
+	if status.Cameras[0].Cloud.Access != "owner" {
+		t.Errorf("access %q", status.Cameras[0].Cloud.Access)
+	}
+}
+
+func TestCloudOwnerAndSharedAccess(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a", "guest_b")
+	for _, test := range []struct {
+		email, password, access string
+		settings                []string
+		commands                int
+	}{
+		{ownerEmail, ownerPassword, "owner", []string{"flip", "motion_zones", "alert_pause", "time_zone", "name", "sleep"}, 5},
+		{guestEmail, guestPassword, "shared", []string{"sleep"}, 0},
+	} {
+		manager := newCloudManager(t, fake)
+		addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
+		putAccount(t, manager, test.email, test.password, http.StatusOK)
+		if err := manager.readCloud(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		status, _ := cloudStatus(t, manager)
+		got := status.Cameras[0].Cloud
+		if got == nil || got.Access != test.access || len(got.Commands) != test.commands {
+			t.Fatalf("%s: cloud %+v", test.access, got)
+		}
+		for _, key := range test.settings {
+			if _, ok := got.Settings[key]; !ok {
+				t.Errorf("%s: %s not offered", test.access, key)
+			}
+		}
+		if test.access == "shared" && len(got.Settings) != 1 {
+			t.Errorf("shared account offered %v", got.Settings)
+		}
+		for key, setting := range got.Settings {
+			if setting.Writable {
+				t.Errorf("%s writable before writes exist", key)
+			}
+		}
+		if got.Settings["sleep"].Value != false || got.Firmware.Installed == "" || got.WiFiSignal == nil ||
+			*got.WiFiSignal != -55 || got.Asleep {
+			t.Errorf("%s: values %+v", test.access, got)
+		}
+		if test.access == "owner" {
+			volume := got.Settings["speaker_volume"]
+			if volume.Kind != "number" || volume.Min == nil || *volume.Max != 100 {
+				t.Errorf("speaker volume %+v", volume)
+			}
+			if got.Settings["time_zone"].Value != "Europe/Paris" || got.Settings["alert_pause"].Value != "300" {
+				t.Errorf("REST values %+v", got.Settings)
+			}
+		}
+	}
+}
+
+func TestCloudUnmatchedCamerasIgnored(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	fake.AddCamera("SN9", ourCameras, "owner_a")
+	manager := newCloudManager(t, fake)
+	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
+	if _, _, err := manager.AddCamera("192.168.10.21", "back", qualityHD); err != nil {
+		t.Fatal(err)
+	}
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	status, _ := cloudStatus(t, manager)
+	if status.Cameras[0].Cloud == nil || status.Cameras[1].Cloud != nil {
+		t.Errorf("cameras %+v", status.Cameras)
+	}
+	if len(manager.cloud.cameras) != 1 {
+		t.Errorf("%d cloud cameras kept, want 1", len(manager.cloud.cameras))
+	}
+}
+
+func TestCloudFailureKeepsStreams(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := newCloudManager(t, fake)
+	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := cloudStatus(t, manager)
+
+	fake.SetDown(true)
+	if err := manager.readCloud(context.Background()); err == nil {
+		t.Fatal("a read of a down cloud succeeded")
+	}
+	after, _ := cloudStatus(t, manager)
+	if after.Cloud.State != cloudUnreachable || after.Cameras[0].State != before.Cameras[0].State {
+		t.Errorf("cloud %+v, camera %s → %s", after.Cloud, before.Cameras[0].State, after.Cameras[0].State)
+	}
+	// The last read stays, with its time.
+	if after.Cameras[0].Cloud == nil || !after.Cameras[0].Cloud.ReadAt.Equal(before.Cameras[0].Cloud.ReadAt) {
+		t.Errorf("cloud data %+v", after.Cameras[0].Cloud)
+	}
+
+	fake.SetDown(false)
+	fake.RefuseLogins(true)
+	manager.loadCloud() // a fresh client, which logs in
+	if err := manager.readCloud(context.Background()); !errors.Is(err, cloud.ErrLoginRefused) {
+		t.Fatalf("error %v", err)
+	}
+	if status, _ := cloudStatus(t, manager); status.Cloud.State != cloudAuthenticationFailed {
+		t.Errorf("state %q", status.Cloud.State)
+	}
+}
+
+func TestCloudBackoffDoubles(t *testing.T) {
+	failure := errors.New("cloud down")
+	for failures, want := range map[int]time.Duration{1: time.Minute, 2: 2 * time.Minute, 3: 4 * time.Minute,
+		6: 32 * time.Minute, 7: time.Hour, 100: time.Hour} {
+		if got := cloudRetryDelay(failure, failures); got != want {
+			t.Errorf("cloudRetryDelay(%d) = %v, want %v", failures, got, want)
+		}
+	}
+}
+
+func TestCloudAccountReadsAtOnce(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := newCloudManager(t, fake)
+	manager.settings.cloudInterval = time.Hour
+	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
+	manager.startCloud()
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if status, _ := cloudStatus(t, manager); status.Cameras[0].Cloud != nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no read after the account was set")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestCloudSecretsNeverInStatusOrLogs(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN-HIDDEN-1", ourCameras, "owner_a")
+	manager := newCloudManager(t, fake)
+	manager.settings.cloudInterval = time.Hour
+	addSerialCamera(t, manager, "192.168.10.20", "front", "SN-HIDDEN-1")
+	manager.startCloud()
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	fake.SetDown(true)
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusBadGateway)
+	_ = manager.readCloud(context.Background())
+	fake.SetDown(false)
+	fake.RefuseLogins(true)
+	manager.loadCloud()
+	_ = manager.readCloud(context.Background())
+
+	_, status := cloudStatus(t, manager)
+	// The read loop logs too: stop it before reading the logs.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := manager.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sum := md5.Sum([]byte(ownerPassword))
+	secrets := []string{ownerPassword, hex.EncodeToString(sum[:]), ownerEmail, "token-", "local-key-"}
+	for _, secret := range secrets {
+		if strings.Contains(status, secret) {
+			t.Errorf("status holds %q", secret)
+		}
+	}
+	// The status names the camera's serial on purpose (discovery metadata);
+	// the logs do not.
+	for _, secret := range append(secrets, "SN-HIDDEN-1") {
+		if strings.Contains(logs.String(), secret) {
+			t.Errorf("logs hold %q:\n%s", secret, logs.String())
+		}
+	}
+}
+
+func TestCloudAccountRemoved(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := newCloudManager(t, fake)
+	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	request(t, manager.Handler(), http.MethodDelete, "/api/v1/cloud/account", "", http.StatusNoContent)
+	if _, err := os.Stat(filepath.Join(filepath.Dir(manager.camerasFile), "cloud.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("account file left: %v", err)
+	}
+	status, _ := cloudStatus(t, manager)
+	if status.Cloud.State != cloudNotConfigured || status.Cameras[0].Cloud != nil {
+		t.Errorf("status %+v, camera cloud %+v", status.Cloud, status.Cameras[0].Cloud)
+	}
+	// Removing no account is no error.
+	request(t, manager.Handler(), http.MethodDelete, "/api/v1/cloud/account", "", http.StatusNoContent)
+}
+
+func TestSerialSavedWithCamera(t *testing.T) {
+	manager := newCloudManager(t, newFakeCloud(t))
+	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
+	data, err := os.ReadFile(manager.camerasFile)
+	if err != nil || !strings.Contains(string(data), `"serial_number":"SN1"`) {
+		t.Errorf("cameras file %s (%v)", data, err)
+	}
+}
+
+// A password changed in the Netvue app: the last read is not shown as current,
+// and the refused password is not tried again until the account is set anew.
+func TestCloudRefusedLoginDropsReads(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := newCloudManager(t, fake)
+	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	fake.RefuseLogins(true)
+	fake.ExpireTokens()
+	err := manager.readCloud(context.Background())
+	if !errors.Is(err, cloud.ErrLoginRefused) {
+		t.Fatalf("error %v", err)
+	}
+	status, _ := cloudStatus(t, manager)
+	if status.Cloud.State != cloudAuthenticationFailed || status.Cameras[0].Cloud != nil {
+		t.Errorf("cloud %+v, camera data %+v", status.Cloud, status.Cameras[0].Cloud)
+	}
+	if delay := cloudRetryDelay(err, 1); delay != 0 {
+		t.Errorf("a refused login is tried again in %v", delay)
+	}
+	// Nor does a wake (a learned serial, an added camera) try it again.
+	logins := fake.Logins()
+	fake.RefuseLogins(false)
+	if err := manager.readCloud(context.Background()); err != nil || fake.Logins() != logins {
+		t.Errorf("read after a refusal: %v, logins %d → %d", err, logins, fake.Logins())
+	}
+	if manager.cloudStatus().State != cloudAuthenticationFailed {
+		t.Errorf("state %q", manager.cloudStatus().State)
+	}
+}
+
+// A bridge restarted with a saved account reads the cloud once, not twice.
+func TestCloudSavedAccountAsksNoSecondRead(t *testing.T) {
+	fake := newFakeCloud(t)
+	first := newCloudManager(t, fake)
+	putAccount(t, first, ownerEmail, ownerPassword, http.StatusOK)
+	restarted := newCloudManager(t, fake)
+	restarted.camerasFile = first.camerasFile
+	restarted.loadCloud()
+	if restarted.cloudStatus().State != cloudConnected {
+		t.Fatalf("state %q", restarted.cloudStatus().State)
+	}
+	if len(restarted.cloud.wake) != 0 {
+		t.Error("loading the saved account asks for a read besides the loop's first one")
+	}
+}
+
+// A serial that a search learns before the session's own discovery is saved
+// too, and asks for a cloud read.
+func TestSerialFromSearchSaved(t *testing.T) {
+	manager := newCloudManager(t, newFakeCloud(t))
+	if _, _, err := manager.AddCamera("192.168.10.20", "front", qualityHD); err != nil {
+		t.Fatal(err)
+	}
+	result := netvue.DiscoveryResult{Host: "192.168.10.20", ConnectionPort: 36868,
+		Metadata: &netvue.DiscoveryMetadata{SerialNumber: "SN1"}}
+	if _, err := manager.cacheDiscoveryResults([]netvue.DiscoveryResult{result}); err != nil {
+		t.Fatal(err)
+	}
+	manager.updateDiscoveryMetadata(result) // the session's own discovery, later
+	data, err := os.ReadFile(manager.camerasFile)
+	if err != nil || !strings.Contains(string(data), `"serial_number":"SN1"`) {
+		t.Errorf("saved %s, %v", data, err)
+	}
+	if len(manager.cloud.wake) == 0 {
+		t.Error("a learned serial does not ask for a cloud read")
+	}
+}
+
+// The firmware fields are text in the application's model; a number is taken too.
+func TestCloudUpgradeStateAsText(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	fake.SetReported("SN1", "upgradeState", "3")
+	manager := newCloudManager(t, fake)
+	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	status, _ := cloudStatus(t, manager)
+	if state := status.Cameras[0].Cloud.Firmware.UpgradeState; state == nil || *state != 3 {
+		t.Errorf("upgrade_state %v", state)
+	}
+}
+
+// blockingTransport answers nothing until the request is given up.
+type blockingTransport struct{}
+
+func (blockingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	<-r.Context().Done()
+	return nil, r.Context().Err()
+}
+
+// A slow cloud is reported as such before Home Assistant gives up (30 s).
+func TestCloudAccountLoginBounded(t *testing.T) {
+	manager := newCloudManager(t, newFakeCloud(t))
+	manager.cloudHTTP = &http.Client{Transport: blockingTransport{}}
+	manager.cloudLogin = 50 * time.Millisecond
+	reply := putAccount(t, manager, ownerEmail, ownerPassword, http.StatusBadGateway)
+	if reply["error"] != "netvue_unreachable" {
+		t.Errorf("reply %v", reply)
+	}
+}
+
+// A camera added after a search, its serial known, is read from the cloud at once.
+func TestCloudReadAtOnceForCameraAddedAfterSearch(t *testing.T) {
+	manager := newCloudManager(t, newFakeCloud(t))
+	result := netvue.DiscoveryResult{Host: "192.168.10.20", ConnectionPort: 36868,
+		Metadata: &netvue.DiscoveryMetadata{SerialNumber: "SN1"}}
+	if _, err := manager.cacheDiscoveryResults([]netvue.DiscoveryResult{result}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := manager.AddCamera("192.168.10.20", "front", qualityHD); err != nil {
+		t.Fatal(err)
+	}
+	if len(manager.cloud.wake) == 0 {
+		t.Error("the added camera waits for the next periodic read")
+	}
+}

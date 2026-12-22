@@ -9,7 +9,7 @@ from homeassistant.config_entries import (
     ConfigEntry, ConfigEntryState, ConfigFlow, ConfigFlowResult, ConfigSubentryFlow,
     SubentryFlowResult,
 )
-from homeassistant.const import CONF_NAME
+from homeassistant.const import CONF_EMAIL, CONF_NAME, CONF_PASSWORD
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import issue_registry as ir
@@ -37,6 +37,9 @@ _PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 CONNECTION = "connection"
 # The Frigate instance the cameras go to; empty, none.
 FRIGATE = "frigate"
+# The bridge's Netvue account: sent to the bridge, which keeps it; never stored here.
+NETVUE_ACCOUNT = "netvue_account"
+REMOVE_ACCOUNT = "remove_account"
 _SCHEMA = vol.Schema({
     vol.Optional(CONNECTION): section(vol.Schema({
         vol.Optional(CONF_URL): str,
@@ -45,6 +48,11 @@ _SCHEMA = vol.Schema({
     vol.Optional(FRIGATE): section(vol.Schema({
         vol.Optional(CONF_FRIGATE_ENTRY): ConfigEntrySelector(
             ConfigEntrySelectorConfig(integration=FRIGATE_DOMAIN)),
+    }), {"collapsed": True}),
+    vol.Optional(NETVUE_ACCOUNT): section(vol.Schema({
+        vol.Optional(CONF_EMAIL): str,
+        vol.Optional(CONF_PASSWORD): _PASSWORD,
+        vol.Optional(REMOVE_ACCOUNT, default=False): BooleanSelector(),
     }), {"collapsed": True}),
 })
 
@@ -77,12 +85,33 @@ async def _async_check_input(
         connection = _connection(user_input, stored)
     except ValueError:
         return {}, "invalid_connection"
+    address = bridge_api.bridge_address(hass, connection)
     try:
-        await async_get_status(hass, bridge_api.bridge_address(hass, connection))
+        await async_get_status(hass, address)
     except BridgeError as exc:
         return connection, "invalid_auth" if exc.status == 401 else "cannot_connect"
+    if error := await _async_send_account(hass, address, user_input.get(NETVUE_ACCOUNT) or {}):
+        return connection, error
     return {**connection, CONF_FRIGATE_ENTRY: str(
         (user_input.get(FRIGATE) or {}).get(CONF_FRIGATE_ENTRY) or "")}, None
+
+
+async def _async_send_account(
+    hass: HomeAssistant, address: bridge_api.BridgeAddress, account: Mapping[str, Any],
+) -> str | None:
+    """Give the bridge the Netvue account typed in, or remove its own; the error key."""
+    email, password = str(account.get(CONF_EMAIL, "")).strip(), str(account.get(CONF_PASSWORD, ""))
+    try:
+        if account.get(REMOVE_ACCOUNT):
+            await bridge_api.async_remove_cloud_account(hass, address)
+        elif email or password:
+            if not (email and password):
+                return "netvue_account_incomplete"
+            await bridge_api.async_set_cloud_account(hass, email, password, address)
+    except BridgeError as exc:
+        return {None: "cannot_connect", 422: "netvue_login_refused",
+                502: "netvue_unreachable"}.get(exc.status, "netvue_account_failed")
+    return None
 
 
 def _suggested(url: str | None, frigate: str | None) -> dict[str, dict]:

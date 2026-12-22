@@ -395,6 +395,9 @@ jobs:
             --entrypoint /usr/local/bin/ffmpeg "$LOCAL_IMAGE" -hide_banner -loglevel error \
             -f s16le -ar 8000 -ac 1 -i pipe:0 -c:a aac -f adts pipe:1 > "$RUNNER_TEMP/tone.aac"
           od -An -tx1 -N2 "$RUNNER_TEMP/tone.aac" | grep -q 'ff f1'
+          # The Netvue cloud is reached over HTTPS: the image carries the root certificates.
+          docker run --rm --network none --entrypoint /bin/sh "$LOCAL_IMAGE" \
+            -c 'test -s /etc/ssl/certs/ca-certificates.crt'
           docker run --detach --name "$container" --network host \
             "$LOCAL_IMAGE" serve --source 127.0.0.1 --listen 127.0.0.1:8765
 

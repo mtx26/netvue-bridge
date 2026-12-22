@@ -11,6 +11,7 @@
 <header class="bar">
   <span class="logo"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M16 10l6-3v10l-6-3z"/></svg>Netvue Bridge</span>
   <span class="langs"><button type="button" data-lang="fr" lang="fr">FR</button><button type="button" data-lang="en" lang="en">EN</button></span>
+  <button type="button" id="open-cloud" class="quiet" data-t="cloudAccount" hidden></button>
   <button type="button" id="open-account" class="quiet" data-t="account" hidden></button>
 </header>
 
@@ -145,6 +146,21 @@
   </form>
   <hr>
   <button type="button" id="logout" class="wide" data-t="logout"></button>
+</dialog>
+
+<dialog id="cloud-dialog" aria-labelledby="cloud-title">
+  <form id="cloud">
+    <h2 id="cloud-title" data-t="cloudAccount"></h2>
+    <p class="lead" id="cloud-state" role="status"></p>
+    <p class="hint" data-t="cloudHelp"></p>
+    <label for="cloud-email" data-t="cloudEmail"></label>
+    <input id="cloud-email" type="email" autocomplete="off" required>
+    <label for="cloud-password" data-t="cloudPassword"></label>
+    <input id="cloud-password" type="password" autocomplete="off" required>
+    <p class="error" id="cloud-error" role="alert"></p>
+    <p class="ok" id="cloud-done" role="status"></p>
+    <div class="actions"><button class="primary" data-t="save"></button><button type="button" class="danger" id="cloud-remove" data-t="removeCloud"></button><button type="button" class="quiet" data-close data-t="close"></button></div>
+  </form>
 </dialog>
 </body>
 </html>

@@ -48,6 +48,18 @@ const texts = {
     fullscreen: "Plein écran", liveLost: "Flux interrompu, nouvelle tentative…",
     liveOpening: "Connexion à la caméra…", liveFull: "Trop de vues en direct ouvertes sur ce pont : fermez-en une. Nouvelle tentative…",
     addToHA: "Ajouter à Home Assistant", docs: "Documentation", showPassword: "Afficher le mot de passe",
+    cloudAccount: "Compte Netvue",
+    cloudHelp: "Le compte de l'application Netvue, pour les réglages, le firmware et le signal Wi-Fi des caméras. Le pont le garde et détecte s'il possède chaque caméra ou si elle lui est partagée : le propriétaire change tous les réglages, un compte partagé moins. Les flux n'en dépendent pas.",
+    cloudStates: { not_configured: "Aucun compte enregistré.", connected: "Connecté au cloud Netvue.",
+      authentication_failed: "Netvue refuse le mot de passe enregistré : saisissez-le à nouveau.",
+      unreachable: "Cloud Netvue injoignable : le pont réessaie seul." },
+    cloudEmail: "E-mail du compte Netvue", cloudPassword: "Mot de passe Netvue",
+    loginRefused: "Netvue refuse cet e-mail et ce mot de passe.",
+    cloudUnreachable: "Le pont n'atteint pas le cloud Netvue : vérifiez son accès à Internet.",
+    cloudSaved: "Compte enregistré : le pont lit le cloud.", removeCloud: "Retirer le compte",
+    removeCloudTitle: "Retirer le compte Netvue ?", removeCloudText: "Le pont oublie le compte ; les flux continuent.",
+    owner: "Propriétaire", shared: "Partagée", wifi: dbm => "Wi-Fi " + String(dbm).replace("-", "−") + " dBm",
+    firmwareCurrent: "Firmware à jour", firmwareUpdate: "Mise à jour du firmware disponible",
     duration: s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h",
   },
   en: {
@@ -98,6 +110,18 @@ const texts = {
     fullscreen: "Full screen", liveLost: "Stream lost, retrying…",
     liveOpening: "Connecting to the camera…", liveFull: "Too many live views open on this bridge: close one. Retrying…",
     addToHA: "Add to Home Assistant", docs: "Documentation", showPassword: "Show the password",
+    cloudAccount: "Netvue account",
+    cloudHelp: "The Netvue app's account, for the cameras' settings, firmware and Wi-Fi signal. The bridge keeps it and finds out whether it owns each camera or has it shared: the owner changes every setting, a shared account fewer. The streams do not depend on it.",
+    cloudStates: { not_configured: "No account saved.", connected: "Connected to the Netvue cloud.",
+      authentication_failed: "Netvue refuses the saved password: type it again.",
+      unreachable: "Netvue cloud unreachable: the bridge retries by itself." },
+    cloudEmail: "Netvue account e-mail", cloudPassword: "Netvue password",
+    loginRefused: "Netvue refuses this e-mail and password.",
+    cloudUnreachable: "The bridge cannot reach the Netvue cloud: check its Internet access.",
+    cloudSaved: "Account saved: the bridge reads the cloud.", removeCloud: "Remove the account",
+    removeCloudTitle: "Remove the Netvue account?", removeCloudText: "The bridge forgets the account; the streams keep working.",
+    owner: "Owner", shared: "Shared", wifi: dbm => "Wi-Fi " + String(dbm).replace("-", "−") + " dBm",
+    firmwareCurrent: "Firmware up to date", firmwareUpdate: "Firmware update available",
     duration: s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h",
   },
 };
@@ -107,6 +131,7 @@ let timer = null;
 let rtspPassword = "";
 let rtspPort; // from the status (--rtsp-listen), read before the cameras
 let cameras = [];
+let cloudState; // the Netvue account's, from the status
 let editing = null; // the camera being edited
 let menuCamera = null; // the camera whose menu is open
 let live = null; // one live view at a time: each one is an FFmpeg process in the bridge
@@ -123,6 +148,7 @@ function setLanguage(choice) {
   for (const eye of document.querySelectorAll(".eye")) eye.setAttribute("aria-label", t.showPassword);
   $("camera-title").textContent = editing ? t.editTitle : t.addTitle;
   $("camera-submit").textContent = editing ? t.save : t.add;
+  showCloudState();
 }
 
 function element(tag, text, className) {
@@ -150,7 +176,8 @@ async function call(method, path, body) {
     // The API answers in English: what the form can get wrong is said in the page's language.
     const message = (data && data.error) || "";
     const known = path.startsWith("/api/v1/cameras") && {
-      400: message.includes("stream name") ? t.badStream : t.badHost, 409: t.conflict }[response.status];
+      400: message.includes("stream name") ? t.badStream : t.badHost, 409: t.conflict }[response.status]
+      || path === "/api/v1/cloud/account" && { 422: t.loginRefused, 502: t.cloudUnreachable }[response.status];
     const error = new Error(known || message || t.failed + " (" + response.status + ")");
     error.status = response.status;
     throw error;
@@ -173,7 +200,7 @@ async function show() {
   stills.clear();
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   const session = await call("GET", "/ui/session");
-  for (const id of ["setup", "login", "app", "open-account"]) $(id).hidden = true;
+  for (const id of ["setup", "login", "app", "open-account", "open-cloud"]) $(id).hidden = true;
   if (session.setup) {
     $("setup").hidden = false;
     $("setup-token-field").hidden = !session.token_required;
@@ -183,7 +210,7 @@ async function show() {
     $("login-password").focus();
   } else {
     rtspPassword = session.rtsp_password || "";
-    $("app").hidden = $("open-account").hidden = false;
+    $("app").hidden = $("open-account").hidden = $("open-cloud").hidden = false;
     refresh();
     timer = setInterval(refresh, 5000);
   }
@@ -224,6 +251,43 @@ $("open-account").onclick = () => {
   $("account-dialog").showModal();
 };
 $("logout").onclick = async () => { await call("POST", "/ui/logout"); show(); };
+
+// The bridge keeps the Netvue account; the page never shows it again.
+function showCloudState() {
+  $("cloud-state").textContent = (t.cloudStates[cloudState]) || "";
+  $("cloud-remove").hidden = !cloudState || cloudState === "not_configured";
+}
+$("open-cloud").onclick = () => {
+  $("cloud").reset();
+  $("cloud-error").textContent = $("cloud-done").textContent = "";
+  showCloudState();
+  $("cloud-dialog").showModal();
+};
+form("cloud", async () => {
+  const status = await call("PUT", "/api/v1/cloud/account",
+    { email: $("cloud-email").value.trim(), password: $("cloud-password").value });
+  cloudState = status.state;
+  $("cloud").reset();
+  showCloudState();
+  $("cloud-done").textContent = t.cloudSaved;
+  refresh();
+});
+$("cloud-remove").onclick = () => {
+  $("confirm-title").textContent = t.removeCloudTitle;
+  $("confirm-text").textContent = t.removeCloudText;
+  $("confirm-ok").textContent = t.removeCloud;
+  $("confirm-ok").onclick = async () => {
+    $("confirm-dialog").close();
+    $("cloud-error").textContent = $("cloud-done").textContent = "";
+    try {
+      await call("DELETE", "/api/v1/cloud/account");
+      cloudState = "not_configured";
+      showCloudState();
+    } catch (e) { $("cloud-error").textContent = e.message; }
+    refresh();
+  };
+  $("confirm-dialog").showModal();
+};
 
 // The camera dialog adds a camera, or edits one in place.
 function openCamera(camera) {
@@ -339,6 +403,15 @@ function card(camera) {
   more.setAttribute("aria-haspopup", "menu");
   info.append(element("span", name(camera), "name"), element("span", label, "pill " + state), more);
   box.append(tile, info);
+  // What the Netvue account reads: access, Wi-Fi signal, firmware.
+  if (camera.cloud) {
+    const cloud = camera.cloud, firmware = cloud.firmware || {};
+    const parts = [cloud.access === "owner" ? t.owner : t.shared];
+    if (typeof cloud.wifi_signal_dbm === "number") parts.push(t.wifi(cloud.wifi_signal_dbm));
+    // Versions are integers as text, compared as numbers as Home Assistant does.
+    if (firmware.installed && firmware.latest) parts.push(Number(firmware.latest) > Number(firmware.installed) ? t.firmwareUpdate : t.firmwareCurrent);
+    box.append(element("p", parts.join(" · "), "note"));
+  }
   // The last error stays in the status after a recovery: shown only while the camera is not well.
   const error = camera.error || health.last_error;
   if (state !== "ok" && error) {
@@ -491,6 +564,8 @@ async function refresh() {
     $("version").textContent = status.version;
     rtspPort = status.rtsp_port;
     cameras = status.cameras;
+    cloudState = status.cloud && status.cloud.state;
+    if ($("cloud-dialog").open) showCloudState();
     render();
     takeStills();
   } catch (e) { /* shown at the next answer */ }

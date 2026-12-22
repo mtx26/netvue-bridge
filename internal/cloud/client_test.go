@@ -294,6 +294,16 @@ func TestLoginRefusedIsErrLoginRefused(t *testing.T) {
 	}
 }
 
+// TestLoginThrottledIsNotRefused: too many requests is no verdict on the password.
+func TestLoginThrottledIsNotRefused(t *testing.T) {
+	fake := newFakeREST(t)
+	fake.loginStatus = http.StatusTooManyRequests
+	client := NewClient(testAccount(), fake.endpoints(), fake.server.Client())
+	if err := client.Login(context.Background()); err == nil || errors.Is(err, ErrLoginRefused) {
+		t.Fatalf("Login error = %v, want an error other than ErrLoginRefused", err)
+	}
+}
+
 func TestServerErrorIsErrUnavailable(t *testing.T) {
 	fake := newFakeREST(t)
 	client := NewClient(testAccount(), fake.endpoints(), fake.server.Client())

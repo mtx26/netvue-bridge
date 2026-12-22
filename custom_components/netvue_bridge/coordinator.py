@@ -14,7 +14,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
 
 from .bridge_api import (
-    BRIDGE_REVISION, BridgeError, BridgeStatus, CameraMetadata, SessionStatus, async_add_camera,
+    BRIDGE_REVISION, BridgeError, BridgeStatus, CameraCloud, CameraMetadata, SessionStatus, async_add_camera,
     async_delete_camera, async_discover_cameras, async_get_status, async_update_camera, bridge_address, parse_camera, stream_url,
 )
 from .const import (
@@ -26,6 +26,7 @@ from .rtsp import async_probe_stream
 _LOGGER = logging.getLogger(__name__)
 
 ISSUE_BRIDGE_OUTDATED = "bridge_outdated"
+ISSUE_NETVUE_ACCOUNT_REFUSED = "netvue_account_refused"
 # Seconds between two LAN searches for cameras no longer at their address.
 SEARCH_INTERVAL = 300
 
@@ -138,6 +139,11 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         # Cameras Frigate detects on their main stream, not on the sub-stream it is
         # given (see async_sync_frigate).
         self.frigate_detects_main: set[str] = set()
+        # What the Netvue cloud offers for each camera with cloud data: its setting
+        # keys, as at the first refresh, when the entities are made (see _cloud_grew).
+        self.cloud_offered: dict[str, frozenset[str]] = {}
+        # The bridge's Netvue account state, as last read.
+        self.cloud_state: str | None = None
 
     @property
     def bridge_connected(self) -> bool:
@@ -393,6 +399,19 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         self.bridge_cameras[stream_name] = camera
         _LOGGER.warning("Camera %s found at a new address, %s; following it", subentry.title, host)
 
+    def _cloud_grew(self, sessions: dict[str, SessionStatus]) -> bool:
+        """Whether a camera's cloud now offers what its entities lack: an account
+        added, owner access gained, a camera feature turned on. Less does not
+        reload: the entities lacking data are unavailable, as during a bridge
+        restart before its first cloud read."""
+        offered = {subentry_id: frozenset(session.cloud.settings)
+                   for subentry_id, session in sessions.items() if session.cloud is not None}
+        if self.data is None:
+            self.cloud_offered = offered
+            return False
+        return any(subentry_id not in self.cloud_offered or not keys <= self.cloud_offered[subentry_id]
+                   for subentry_id, keys in offered.items())
+
     async def _async_update_data(self) -> dict[str, CameraData]:
         sessions: dict[str, SessionStatus] = {}
         errors: dict[str, str] = {}
@@ -413,6 +432,15 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 _LOGGER.info("Netvue bridge available again")
             self._bridge_error = None
             self.bridge_version = status.version
+            self.cloud_state = status.cloud
+            # The bridge no longer tries a refused password: only the user can.
+            if status.cloud == "authentication_failed":
+                ir.async_create_issue(
+                    self.hass, DOMAIN, ISSUE_NETVUE_ACCOUNT_REFUSED,
+                    config_entry_id=self.config_entry.entry_id, is_fixable=False,
+                    severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_NETVUE_ACCOUNT_REFUSED)
+            else:
+                ir.async_delete_issue(self.hass, DOMAIN, ISSUE_NETVUE_ACCOUNT_REFUSED)
             # Its streams' port: a change reloads the entry, which reads them there.
             if status.rtsp_port != self.address.rtsp_port:
                 self.hass.config_entries.async_update_entry(self.config_entry, data={
@@ -447,6 +475,8 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 except BridgeError as exc:
                     errors[subentry_id] = str(exc)
             lost = self._lost_cameras(sessions)
+            if self._cloud_grew(sessions):
+                self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
             # A reload already due would cancel the moves half-way: the next load makes them.
             if not outdated and entry_settings(self.config_entry) == self.settings:
                 await self._async_follow(lost)
@@ -489,3 +519,8 @@ class NetvueEntity(CoordinatorEntity[NetvueCoordinator]):
     @property
     def data(self) -> CameraData | None:
         return (self.coordinator.data or {}).get(self.subentry_id)
+
+    @property
+    def cloud(self) -> CameraCloud | None:
+        data = self.data
+        return data.session.cloud if data and data.session else None

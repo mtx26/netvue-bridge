@@ -2,7 +2,7 @@
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EntityCategory, UnitOfDataRate
+from homeassistant.const import EntityCategory, SIGNAL_STRENGTH_DECIBELS_MILLIWATT, UnitOfDataRate
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -48,6 +48,9 @@ async def async_setup_entry(
             NetvueBitrateSensor(coordinator, subentry_id, "bitrate"),
             NetvueResolutionSensor(coordinator, subentry_id, "resolution"),
         ], config_subentry_id=subentry_id)
+        if subentry_id in coordinator.cloud_offered:
+            async_add_entities([NetvueWifiSignalSensor(coordinator, subentry_id, "wifi_signal")],
+                               config_subentry_id=subentry_id)
 
 
 class NetvueSessionSensor(NetvueEntity, SensorEntity):
@@ -177,6 +180,24 @@ class NetvueResolutionSensor(_VideoSensor):
     def native_value(self) -> str | None:
         health = self._health
         return f"{health.width}×{health.height}" if health else None
+
+
+class NetvueWifiSignalSensor(NetvueEntity, SensorEntity):
+    """The camera's Wi-Fi signal, as the Netvue cloud last read it."""
+
+    _attr_translation_key = "wifi_signal"
+    _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.cloud is not None and self.cloud.wifi_signal_dbm is not None
+
+    @property
+    def native_value(self) -> int | None:
+        return self.cloud.wifi_signal_dbm if self.cloud else None
 
 
 def _diagnostic_state(data: CameraData) -> str:

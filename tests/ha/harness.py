@@ -78,6 +78,12 @@ class FakeBridge:
         self.rtsp_port: int | None = 8554
         # The `_sd` substream of HD cameras; False as with NETVUE_SUB_STREAM=0.
         self.sub_stream = True
+        # Status "cloud": the Netvue account's state. A camera's cloud data goes in
+        # its "cloud" field.
+        self.cloud = {"state": "not_configured"}
+        # Bodies of the Netvue accounts sent; the status and error of a refused one.
+        self.accounts: list[dict] = []
+        self.cloud_refusal: tuple[int, str] | None = None
         self.restart()
         self.port = _free_port(host)
         self._runner: web.AppRunner | None = None
@@ -110,6 +116,8 @@ class FakeBridge:
         app.router.add_post(base + "/{host}/stop", self._stop)
         app.router.add_patch(base + "/{host}", self._update)
         app.router.add_delete(base + "/{host}", self._delete)
+        app.router.add_put("/api/v1/cloud/account", self._put_account)
+        app.router.add_delete("/api/v1/cloud/account", self._delete_account)
         self._runner = web.AppRunner(app)
         await self._runner.setup()
         await web.TCPSite(self._runner, self.host, self.port).start()
@@ -140,7 +148,7 @@ class FakeBridge:
     async def _status(self, request):
         return self._forced(request) or web.json_response(
             {"cameras": [self.cameras[host] for host in sorted(self.cameras)],
-             "instance_id": self.instance_id, **self.version,
+             "instance_id": self.instance_id, "cloud": self.cloud, **self.version,
              **({} if self.rtsp_port is None else {"rtsp_port": self.rtsp_port})})
 
     async def _discovery(self, request):
@@ -200,6 +208,24 @@ class FakeBridge:
             camera["name"] = data["name"]
         self.cameras[new_host] = camera
         return web.json_response(camera)
+
+    async def _put_account(self, request):
+        if (forced := self._forced(request)) is not None:
+            return forced
+        if self.cloud_refusal is not None:
+            status, error = self.cloud_refusal
+            return web.json_response({"error": error}, status=status)
+        self.accounts.append(await request.json())
+        self.cloud = {"state": "connected"}
+        return web.json_response(self.cloud)
+
+    async def _delete_account(self, request):
+        if (forced := self._forced(request)) is not None:
+            return forced
+        self.cloud = {"state": "not_configured"}
+        for camera in self.cameras.values():
+            camera.pop("cloud", None)
+        return web.Response(status=204)
 
     def add(self, host: str, stream_name: str, **fields) -> None:
         """A camera added in the bridge's web page."""

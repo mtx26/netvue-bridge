@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -503,5 +504,34 @@ func TestWebPageFilesAndContentSecurityPolicy(t *testing.T) {
 	if strings.Count(html, "<script") != 1 || strings.Contains(html, "<style") || strings.Contains(html, " style=") ||
 		strings.Contains(html, " onclick=") {
 		t.Fatal("inline script or style in the page, refused by its CSP")
+	}
+}
+
+func TestWebServesCloudPanel(t *testing.T) {
+	client := newWebTest(t, filepath.Join(t.TempDir(), "admin.json"), http.NotFoundHandler())
+	html := client.do("GET", "/", "", false).Body.String()
+	script := client.do("GET", "/ui/app.js", "", false).Body.String()
+	for _, id := range []string{"open-cloud", "cloud-dialog", "cloud-state", "cloud-email", "cloud-password",
+		"cloud-error", "cloud-done", "cloud-remove"} {
+		if !strings.Contains(html, `id="`+id+`"`) {
+			t.Errorf("the page has no #%s", id)
+		}
+	}
+	// Each element the script reaches exists in the page.
+	for _, match := range regexp.MustCompile(`\$\("([a-z-]+)"\)`).FindAllStringSubmatch(script, -1) {
+		if !strings.Contains(html, `id="`+match[1]+`"`) {
+			t.Errorf("app.js uses #%s, absent from the page", match[1])
+		}
+	}
+	if !strings.Contains(script, `"/api/v1/cloud/account"`) {
+		t.Error("app.js does not set the Netvue account")
+	}
+	// Each text of the panel and of the cards, in French and in English.
+	for _, key := range []string{"cloudAccount", "cloudHelp", "cloudStates", "loginRefused", "cloudUnreachable",
+		"removeCloud", "removeCloudTitle", "removeCloudText", "cloudEmail", "cloudPassword", "cloudSaved", "owner", "shared",
+		"wifi", "firmwareCurrent", "firmwareUpdate"} {
+		if count := len(regexp.MustCompile(`(?m)(^\s+|, )`+key+`: `).FindAllString(script, -1)); count != 2 {
+			t.Errorf("text %s found %d times, want French and English", key, count)
+		}
 	}
 }

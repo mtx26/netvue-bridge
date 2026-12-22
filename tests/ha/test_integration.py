@@ -64,7 +64,7 @@ class BridgeFlowTests(HassTestCase):
         flow = self.hass.config_entries.flow
         result = await flow.async_init(DOMAIN, context={"source": "user"})
         self.assertEqual((result["type"], result["step_id"]), ("form", "user"))
-        self.assertEqual([field["name"] for field in _fields(result)], ["connection", "frigate"])
+        self.assertEqual([field["name"] for field in _fields(result)], ["connection", "frigate", "netvue_account"])
         await self.bridge.stop()
         result = await flow.async_configure(result["flow_id"], {})
         self.assertEqual(result["errors"], {"base": "cannot_connect"})
@@ -1620,3 +1620,185 @@ class WebRTCTests(HassTestCase):
                           if command.startswith("netvue_bridge/")])
         remove()
         await self.hass.async_block_till_done()
+
+
+ACCOUNT_EMAIL = "owner@example.test"
+ACCOUNT_PASSWORD = "netvue-test-password"
+
+
+def _cloud(**fields) -> dict:
+    """A camera's "cloud" field, as the bridge gives it for the owner's account."""
+    return {"access": "owner", "read_at": "2026-12-22T10:00:00Z",
+            "settings": {"status_light": {"kind": "switch", "value": True, "writable": True},
+                         "time_zone": {"kind": "text", "value": "Europe/Brussels",
+                                       "writable": True}},
+            "commands": ["reboot"], "asleep": False, "wifi_signal_dbm": -55,
+            "firmware": {"installed": "4203411735", "latest": "4203411800", "upgrade_state": 0},
+            **fields}
+
+
+class CloudTests(HassTestCase):
+    """The bridge's Netvue account, set from Home Assistant, and what it reads."""
+
+    async def reconfigure(self, values: dict):
+        flow = self.hass.config_entries.flow
+        result = await flow.async_init(
+            DOMAIN, context={"source": "reconfigure", "entry_id": self.bridge_entry.entry_id})
+        result = await flow.async_configure(result["flow_id"], values)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        if result["type"] == "form":
+            flow.async_abort(result["flow_id"])
+        return result
+
+    async def test_account_form_sends_password_not_stored(self):
+        entry = await self.setup_bridge()
+        result = await self.reconfigure({"netvue_account": {
+            "email": f" {ACCOUNT_EMAIL} ", "password": ACCOUNT_PASSWORD}})
+        self.assertEqual(result["reason"], "reconfigure_successful")
+        self.assertEqual(self.bridge.accounts,
+                         [{"email": ACCOUNT_EMAIL, "password": ACCOUNT_PASSWORD}])
+        stored = json.dumps([dict(entry.data), dict(entry.options)])
+        for secret in (ACCOUNT_EMAIL, ACCOUNT_PASSWORD):
+            self.assertNotIn(secret, stored)
+        # The form never shows the account, and saving it empty sends nothing.
+        result = await self.hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
+        fields = json.dumps(_fields(result))
+        self.assertIn("netvue_account", fields)
+        self.assertNotIn(ACCOUNT_EMAIL, fields)
+        self.hass.config_entries.flow.async_abort(result["flow_id"])
+        result = await self.reconfigure({})
+        self.assertEqual(result["reason"], "reconfigure_successful")
+        self.assertEqual(len(self.bridge.accounts), 1)
+        for key in ("name", "description", "data.email", "data.password", "data.remove_account"):
+            self.assertTrue(all((await _translated(
+                self.hass, "config", f"step.reconfigure.sections.netvue_account.{key}")).values()), key)
+
+    async def test_account_refused_shows_error(self):
+        await self.setup_bridge()
+        account = {"netvue_account": {"email": ACCOUNT_EMAIL, "password": ACCOUNT_PASSWORD}}
+        for refusal, error in (((422, "netvue_login_refused"), "netvue_login_refused"),
+                               ((502, "netvue_unreachable"), "netvue_unreachable"),
+                               ((500, "unable to save the account"), "netvue_account_failed")):
+            self.bridge.cloud_refusal = refusal
+            result = await self.reconfigure(account)
+            self.assertEqual(result["errors"], {"base": error})
+            self.assertNotIn(ACCOUNT_PASSWORD, json.dumps(_fields(result)))
+            self.assertTrue(all((await _translated(self.hass, "config", f"error.{error}")).values()))
+        self.bridge.cloud_refusal = None
+        # A bridge that does not answer in time: the account was not set.
+        self.bridge.latency = 0.3
+        with patch("custom_components.netvue_bridge.bridge_api.CLOUD_LOGIN_TIMEOUT", 0.1):
+            result = await self.reconfigure(account)
+        self.assertEqual(result["errors"], {"base": "cannot_connect"})
+        self.bridge.latency = 0
+        self.bridge.accounts.clear()
+        # Half an account is not sent.
+        for half in ({"email": ACCOUNT_EMAIL}, {"password": ACCOUNT_PASSWORD}):
+            result = await self.reconfigure({"netvue_account": half})
+            self.assertEqual(result["errors"], {"base": "netvue_account_incomplete"})
+        self.assertTrue(all((await _translated(
+            self.hass, "config", "error.netvue_account_incomplete")).values()))
+        self.assertEqual(self.bridge.accounts, [])
+
+    async def test_remove_account(self):
+        await self.setup_bridge()
+        self.bridge.cloud = {"state": "connected"}
+        result = await self.reconfigure({"netvue_account": {
+            "email": ACCOUNT_EMAIL, "password": ACCOUNT_PASSWORD, "remove_account": True}})
+        self.assertEqual(result["reason"], "reconfigure_successful")
+        self.assertEqual(self.bridge.cloud, {"state": "not_configured"})
+        self.assertIn(("DELETE", "/api/v1/cloud/account"), self.bridge.requests)
+        # Removing wins over an account typed in at the same time.
+        self.assertEqual(self.bridge.accounts, [])
+
+    async def test_refused_account_raises_a_repair_until_set_again(self):
+        cam = await self.create_entry()
+        issues = ir.async_get(self.hass)
+        self.bridge.cloud = {"state": "authentication_failed", "error": "Netvue login refused"}
+        await self.refresh()
+        issue = issues.async_get_issue(DOMAIN, "netvue_account_refused")
+        self.assertEqual((issue.translation_key, issue.config_entry_id, issue.severity),
+                         ("netvue_account_refused", cam.entry.entry_id, ir.IssueSeverity.WARNING))
+        self.assertTrue(all((await _translated(
+            self.hass, "issues", "netvue_account_refused.description")).values()))
+        # Unreachable: the account's state is unknown, the repair stays.
+        await self.bridge.stop()
+        await self.refresh()
+        self.assertIsNotNone(issues.async_get_issue(DOMAIN, "netvue_account_refused"))
+        await self.bridge.start()
+        for state in ("connected", "not_configured"):
+            with self.subTest(state=state):
+                self.bridge.cloud = {"state": "authentication_failed"}
+                await self.refresh()
+                self.bridge.cloud = {"state": state}
+                await self.refresh()
+                self.assertIsNone(issues.async_get_issue(DOMAIN, "netvue_account_refused"))
+
+    async def test_firmware_update_entity_versions(self):
+        self.bridge.add(HOST, STREAM_NAME, cloud=_cloud())
+        cam = await self.create_entry()
+        state = self.state(cam, "update", "firmware")
+        self.assertEqual(state.state, "on")
+        self.assertEqual((state.attributes["installed_version"], state.attributes["latest_version"]),
+                         ("4203411735", "4203411800"))
+        # No install from Home Assistant yet.
+        self.assertEqual(state.attributes["supported_features"], 0)
+        self.bridge.cameras[HOST]["cloud"]["firmware"]["installed"] = "4203411800"
+        await self.refresh()
+        self.assertEqual(self.state(cam, "update", "firmware").state, "off")
+        # Without the cloud's data (account removed), the entity stays, unavailable.
+        del self.bridge.cameras[HOST]["cloud"]
+        await self.refresh()
+        self.assertEqual(self.state(cam, "update", "firmware").state, "unavailable")
+        self.assertEqual(self.bridge_entry.state, ConfigEntryState.LOADED)
+
+    async def test_wifi_signal_sensor(self):
+        self.bridge.add(HOST, STREAM_NAME, cloud=_cloud())
+        cam = await self.create_entry()
+        entity_id = self.entity_id(cam, "sensor", "wifi_signal")
+        entity = er.async_get(self.hass).async_get(entity_id)
+        self.assertEqual(entity.entity_category, EntityCategory.DIAGNOSTIC)
+        state = self.hass.states.get(entity_id)
+        self.assertEqual((state.state, state.attributes["unit_of_measurement"]), ("-55", "dBm"))
+        self.assertEqual(state.attributes["device_class"], "signal_strength")
+        # A cloud read without the signal makes it unavailable, not 0.
+        del self.bridge.cameras[HOST]["cloud"]["wifi_signal_dbm"]
+        await self.refresh()
+        self.assertEqual(self.hass.states.get(entity_id).state, "unavailable")
+
+    async def test_cloud_entities_appear_after_account_added_elsewhere(self):
+        cam = await self.create_entry()
+        registry = er.async_get(self.hass)
+        self.assertIsNone(registry.async_get_entity_id("update", DOMAIN, f"{cam.id}_firmware"))
+        # The account is added on the bridge's web page: the next read brings the
+        # camera's cloud data, and the entry reloads to make its entities.
+        self.bridge.cameras[HOST]["cloud"] = _cloud()
+        await self.refresh()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(self.state(cam, "update", "firmware").state, "on")
+        self.assertEqual(self.state(cam, "sensor", "wifi_signal").state, "-55")
+        # A read that offers nothing new reloads nothing.
+        with patch.object(self.hass.config_entries, "async_schedule_reload") as reload:
+            await self.refresh()
+            self.bridge.cameras[HOST]["cloud"]["settings"].pop("time_zone")
+            await self.refresh()
+            reload.assert_not_called()
+            # A setting offered later (owner access gained) reloads the entry.
+            self.bridge.cameras[HOST]["cloud"]["settings"]["speaker_volume"] = {
+                "kind": "number", "value": 50, "min": 0, "max": 100, "writable": True}
+            await self.refresh()
+            reload.assert_called_once_with(cam.entry.entry_id)
+
+    async def test_diagnostics_redact_cloud(self):
+        self.bridge.add(HOST, STREAM_NAME, cloud=_cloud())
+        self.bridge.cloud = {"state": "connected"}
+        cam = await self.create_entry()
+        diagnostics = await async_get_config_entry_diagnostics(self.hass, cam.entry)
+        self.assertEqual(diagnostics["netvue_account"], "connected")
+        cloud = diagnostics["cameras"][cam.id]["session"]["cloud"]
+        self.assertEqual(cloud["access"], "owner")
+        self.assertEqual(cloud["firmware_installed"], "4203411735")
+        # Which settings, not their values: a time zone tells where the camera is.
+        self.assertEqual(cloud["settings"], ["status_light", "time_zone"])
+        self.assertNotIn("Europe/Brussels", json.dumps(diagnostics))

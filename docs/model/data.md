@@ -15,6 +15,14 @@ classDiagram
             stream_name: string #123;unique#125;
             quality: hd | sd [0..1]
             name: string [0..1]
+            serial_number: string [0..1]
+        }
+        class NetvueAccount {
+            <<cloud.json>>
+            email: string
+            password_md5: 32 hex characters
+            ucid: 10 hex characters
+            udid: 32 hex characters
         }
         class BridgeIdentity {
             <<bridge_id>>
@@ -74,6 +82,7 @@ classDiagram
 | `SavedCamera` | JSON array in `NETVUE_CAMERAS_FILE` (`/data/cameras.json` in the provided deployments) | the bridge, whole and synced, at each add, change or deletion (`saveCameras`) | the bridge at startup (`restoreCameras`) |
 | `BridgeIdentity` | `bridge_id`, next to the cameras file | the bridge, once, at the first start (`loadInstanceID`) | the bridge, which reports it as `instance_id` in its status |
 | `AdminPassword` | `admin.json`, next to the cameras file | the bridge, when the web password is set or changed (PBKDF2-SHA256) | the bridge at each web login |
+| `NetvueAccount` | `cloud.json`, next to the cameras file, mode 0600 | the bridge, once the Netvue cloud accepts the login (`PUT /api/v1/cloud/account`, from the web page or the integration); removed by `DELETE` | the bridge at startup, to read the cloud |
 | `AppOptions` | `/data/options.json` of the Home Assistant OS app | the Home Assistant Supervisor, from the app's options | `run.sh`, which turns them into the bridge's variables |
 | `BridgeEntry`, `CameraSubentry` | Home Assistant's config entries (`.storage/core.config_entries`) | the integration's flows, coordinator and Frigate link, through Home Assistant | the integration at each load |
 
@@ -83,5 +92,8 @@ classDiagram
   changes; `BridgeEntry.bridge_id` names the bridge whose list it follows
   ([life cycle](./home-assistant-cycle.md#cameras)).
 - No camera key is stored: read in each discovery, it stays in memory, like
-  the web sessions and the health of each camera. The API token is only read
-  (`NETVUE_API_TOKEN_FILE`).
+  the web sessions, the health of each camera and what the Netvue cloud
+  last gave about it. The API token is only read (`NETVUE_API_TOKEN_FILE`).
+- Home Assistant never stores the Netvue account: its form sends it to the
+  bridge. A camera's `serial_number`, learnt at discovery, finds it in the
+  Netvue cloud.
