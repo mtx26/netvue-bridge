@@ -178,7 +178,8 @@ func (c *Client) PutAlertSettings(ctx context.Context, serial string, patch map[
 // TimeZone is the camera's, which the app never sets through the shadow.
 type TimeZone struct {
 	Name string `json:"timezoneName"`
-	// Offset is the summer offset all year, as hhmm (APK).
+	// Offset is hhmm: the summer offset all year from the app's settings
+	// screen, the standard one after binding (APK).
 	Offset     int  `json:"timezone"`
 	SummerTime bool `json:"summerTime"`
 }

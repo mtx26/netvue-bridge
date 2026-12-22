@@ -325,10 +325,13 @@ type Manager struct {
 	stills       chan struct{} // the web page's still images, taken one at a time
 	discoverLAN  func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error)
 	discovered   map[string]netvue.DiscoveryResult
-	// setupFound are the cameras of the last setup search, by host.
-	setupFound map[string]netvue.DiscoveryResult
+	// setupFound is the camera of the last setup search; one search runs at a
+	// time (discoveryMu).
+	setupFound netvue.DiscoveryResult
 	// setupWait bounds a setup search: 120 s, as the app on Wi-Fi.
-	setupWait   time.Duration
+	setupWait time.Duration
+	// labelMu reads one label photo at a time.
+	labelMu     sync.Mutex
 	cameras     map[string]*cameraSession
 	camerasFile string
 	// rtspPort is where readers find the streams on the loopback.

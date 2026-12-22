@@ -1,13 +1,16 @@
 package manager
 
 import (
+	"bytes"
 	"errors"
+	"image/png"
 	"net/http"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
-	qrcode "github.com/skip2/go-qrcode"
+	"github.com/makiuchi-d/gozxing"
+	"github.com/makiuchi-d/gozxing/qrcode"
 )
 
 // wifiQRLanguages are the voice prompt languages of the Netvue app's QR; any
@@ -50,16 +53,23 @@ func handleWiFiQR(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	// Level L and the most readable mask, as the app's ZXing; 8 pixels per
-	// module and the 4-module white border.
-	// shortcut: byte mode without the UTF-8 ECI header of the app's ZXing;
-	// enough for ASCII names, to revisit if a non-ASCII name is not read.
-	image, err := qrcode.Encode(text, qrcode.Low, -8)
+	// As the app's ZXing: level L, the most readable mask and UTF-8 behind its
+	// ECI header; 8 pixels per module and the 4-module white border.
+	hints := map[gozxing.EncodeHintType]any{gozxing.EncodeHintType_CHARACTER_SET: "UTF-8"}
+	writer := qrcode.NewQRCodeWriter()
+	code, err := writer.Encode(text, gozxing.BarcodeFormat_QR_CODE, 0, 0, hints)
+	if err == nil {
+		code, err = writer.Encode(text, gozxing.BarcodeFormat_QR_CODE, code.GetWidth()*8, code.GetHeight()*8, hints)
+	}
+	var image bytes.Buffer
+	if err == nil {
+		err = png.Encode(&image, code)
+	}
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "cannot draw the QR code")
 		return
 	}
 	w.Header().Set("Content-Type", "image/png")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(image)
+	_, _ = w.Write(image.Bytes())
 }

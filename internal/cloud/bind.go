@@ -30,7 +30,7 @@ type Binding struct {
 // A camera already on this account counts as bound.
 func (c *Client) Bind(ctx context.Context, binding Binding) (Device, error) {
 	if len(binding.OfflineToken) != 8 {
-		return Device{}, errors.New("the camera sent no offline token")
+		return Device{}, fmt.Errorf("%w: the camera sent no offline token", ErrBindingRefused)
 	}
 	if err := c.ensureLogin(ctx); err != nil {
 		return Device{}, err

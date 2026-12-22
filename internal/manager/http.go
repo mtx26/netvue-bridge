@@ -62,6 +62,7 @@ func (manager *Manager) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/status", manager.handleStatus)
 	mux.HandleFunc("POST /api/v1/discovery", manager.handleDiscovery)
 	mux.HandleFunc("POST /api/v1/wifi-qr", handleWiFiQR)
+	mux.HandleFunc("POST /api/v1/setup/label", manager.handleSetupLabel)
 	mux.HandleFunc("POST /api/v1/setup/search", manager.handleSetupSearch)
 	mux.HandleFunc("POST /api/v1/setup/bind", manager.handleSetupBind)
 	mux.HandleFunc("POST /api/v1/cameras", manager.handleAddCamera)

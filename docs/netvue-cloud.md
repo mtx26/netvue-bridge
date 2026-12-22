@@ -334,10 +334,12 @@ the time zone written after it (`Bind`, `BindingTimeZone`: steps 6 above,
 except the fallback for an empty reply). `internal/cloud/cloudtest` is a fake
 cloud for offline tests. The manager uses them for its Netvue account
 ([bridge API](./bridge.md#http-api-serve)), and to set up a camera without
-the application: its QR code, the search for a camera the account lacks, the
-binding. For the registration key, the bridge takes the SSID the camera
-announces (`P[5][4]`), which should be the QR's; the application takes the
-one it put in the QR.
+the application: its Wi-Fi QR code, the serial read from a photo of the
+label (no scanner: Home Assistant forms and the bridge's HTTP page have
+none), the search for that serial, the binding. The application takes the
+camera's announced SSID (`P[5][4]`) for the registration key when there is
+one, the typed SSID otherwise; the bridge takes the announced one, trimmed
+of surrounding spaces by its discovery (a Go choice).
 
 ## Unknowns
 
@@ -346,10 +348,15 @@ one it put in the QR.
   from a shared account (the application never offers them).
 - The time zone encoding the firmware applies: the settings screen's
   formula (Paris `200`, `true`) or commissioning's (`100`, `false`, what our
-  cameras hold); the bridge writes the latter, after binding only, and has
-  never written it for real.
-- Whether the Java `token1` the bridge computes equals the native one, and
-  whether the cloud checks the registration key against the camera's SSID.
+  cameras hold); the bridge writes the latter once, after binding only, and
+  has never written it for real.
+- Whether the Java `token1` the bridge computes, dated with the
+  server-corrected clock, equals the native one, and whether the cloud checks
+  the registration key against the camera's SSID.
+- Whether a factory reset removes the camera from its account (the bridge
+  binds it either way: ret 28 counts as bound), and whether the label's QR
+  holds exactly the 16 digits (the asset's pattern, never read on a real
+  label).
 - Floodlight, siren and chime: none of our cameras has them.
 - Whether a sleep survives a power cut.
 - Does a login from the bridge disconnect the phone? (no e-mail verification
@@ -387,4 +394,5 @@ Each one requires explicit authorization; no secret is logged.
 5. **Reset test camera**, through the bridge's setup
    ([#132](https://github.com/mtx26/netvue-bridge/issues/132)): QR, search,
    binding to the bridge's account, time zone write, then the usual add and
-   20 s of live view. The camera leaves the account it was on.
+   20 s of live view: the label's photo read, whether the camera stayed on
+   its account after the reset.

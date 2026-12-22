@@ -1,27 +1,38 @@
 package manager
 
 import (
+	"bytes"
 	"context"
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/jpeg"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/makiuchi-d/gozxing"
+	"github.com/makiuchi-d/gozxing/qrcode"
 	"github.com/mtx26/netvue-bridge/internal/cloud"
 	"github.com/mtx26/netvue-bridge/internal/cloud/cloudtest"
 	"github.com/mtx26/netvue-bridge/internal/netvue"
 )
 
-// The LAN as a search sees it: a camera of the account, a reset one and one
-// whose firmware sends no offline token.
+// The LAN as a search sees it: cameras of this account and of another, a
+// reset one and one whose firmware sends no offline token. Bound cameras
+// announce their offline token too (docs/netvue-commands.md).
 var setupLAN = []netvue.DiscoveryResult{
 	{Host: "192.168.10.30", ConnectionPort: 5555, OfflineToken: "zz11yy22",
 		Metadata: &netvue.DiscoveryMetadata{SerialNumber: "SNKNOWN"}},
+	{Host: "192.168.10.33", ConnectionPort: 5555, OfflineToken: "ff00ee11",
+		Metadata: &netvue.DiscoveryMetadata{SerialNumber: "SNFOREIGN"}},
 	{Host: "192.168.10.31", ConnectionPort: 5555, OfflineToken: "ab12cd34",
 		Metadata: &netvue.DiscoveryMetadata{SerialNumber: "SNNEW", WiFiSSID: "home"}},
 	{Host: "192.168.10.32", ConnectionPort: 5555, Metadata: &netvue.DiscoveryMetadata{SerialNumber: "SNOLD"}},
@@ -33,6 +44,7 @@ func newSetupManager(t *testing.T, newOwner string) (*Manager, *cloudtest.Cloud)
 	t.Helper()
 	fake := newFakeCloud(t)
 	fake.AddCamera("SNKNOWN", ourCameras, "owner_a")
+	fake.AddCamera("SNFOREIGN", ourCameras, "someone_c")
 	if newOwner == "" {
 		fake.AddUnbound("SNNEW", "ab12cd34", ourCameras)
 	} else {
@@ -46,35 +58,56 @@ func newSetupManager(t *testing.T, newOwner string) (*Manager, *cloudtest.Cloud)
 	return manager, fake
 }
 
-func setupSearch(t *testing.T, manager *Manager) []setupCamera {
+func setupSearch(t *testing.T, manager *Manager, serial string) setupCamera {
 	t.Helper()
-	result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/search", "", http.StatusOK)
-	var reply struct{ Cameras []setupCamera }
-	if err := json.Unmarshal(result.Body.Bytes(), &reply); err != nil || reply.Cameras == nil {
+	result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/search",
+		`{"serial":"`+serial+`"}`, http.StatusOK)
+	var camera setupCamera
+	if err := json.Unmarshal(result.Body.Bytes(), &camera); err != nil {
 		t.Fatalf("reply %s, %v", result.Body.String(), err)
 	}
-	return reply.Cameras
+	return camera
 }
 
-func TestSetupSearchOffersOnlyCamerasTheAccountLacks(t *testing.T) {
+func setupBindBody(serial string) string {
+	return `{"serial":"` + serial + `","name":"Jardin","time_zone":"Europe/Paris"}`
+}
+
+var setupBind = setupBindBody("SNNEW")
+
+// The search waits for the label's camera: the other cameras on the LAN, of
+// this account or of another, do not stop it.
+func TestSetupSearchFindsTheLabelCamera(t *testing.T) {
 	manager, _ := newSetupManager(t, "")
-	cameras := setupSearch(t, manager)
-	if len(cameras) != 1 || cameras[0] != (setupCamera{Host: "192.168.10.31", Serial: "SNNEW", WiFiSSID: "home"}) {
-		t.Fatalf("cameras %+v", cameras)
+	if camera := setupSearch(t, manager, "snnew"); camera != (setupCamera{Host: "192.168.10.31", Serial: "SNNEW"}) {
+		t.Fatalf("camera %+v", camera)
 	}
 }
 
-func TestSetupSearchGivesUpEmpty(t *testing.T) {
+func TestSetupSearchGivesUp(t *testing.T) {
 	manager, _ := newSetupManager(t, "")
 	manager.setupWait = 50 * time.Millisecond
 	rounds := 0
 	manager.discoverLAN = func(ctx context.Context, _ string, _ time.Duration) ([]netvue.DiscoveryResult, error) {
 		rounds++
 		time.Sleep(5 * time.Millisecond)
-		return setupLAN[:1], nil
+		return setupLAN[:2], nil
 	}
-	if cameras := setupSearch(t, manager); len(cameras) != 0 || rounds < 2 {
-		t.Fatalf("cameras %+v after %d rounds", cameras, rounds)
+	result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/search", `{"serial":"SNNEW"}`,
+		http.StatusNotFound)
+	if !strings.Contains(result.Body.String(), "not_found") || rounds < 2 {
+		t.Fatalf("reply %s after %d rounds", result.Body.String(), rounds)
+	}
+}
+
+func TestSetupSearchNeedsASerial(t *testing.T) {
+	manager, _ := newSetupManager(t, "")
+	manager.discoverLAN = func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error) {
+		t.Error("searched without a serial")
+		return nil, nil
+	}
+	for _, body := range []string{`{}`, `{"serial":""}`, `{"serial":"12 34"}`, `{"serial":"` + strings.Repeat("1", 33) + `"}`} {
+		request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/search", body, http.StatusBadRequest)
 	}
 }
 
@@ -90,8 +123,8 @@ func TestSetupSearchStopsWithTheRequest(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		manager.Handler().ServeHTTP(httptest.NewRecorder(),
-			httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/v1/setup/search", nil))
+		manager.Handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx,
+			http.MethodPost, "/api/v1/setup/search", strings.NewReader(`{"serial":"SNNEW"}`)))
 	}()
 	waitForSignal(t, started, "search")
 	cancel()
@@ -108,9 +141,8 @@ func TestSetupSearchStopsWithTheRequest(t *testing.T) {
 
 func TestSetupBindWritesTheTimeZone(t *testing.T) {
 	manager, fake := newSetupManager(t, "")
-	setupSearch(t, manager)
-	result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind",
-		`{"host":"192.168.10.31","name":"Jardin","time_zone":"Europe/Paris"}`, http.StatusOK)
+	setupSearch(t, manager, "SNNEW")
+	result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind", setupBind, http.StatusOK)
 	if strings.TrimSpace(result.Body.String()) != `{"serial":"SNNEW"}` {
 		t.Fatalf("reply %s", result.Body.String())
 	}
@@ -121,18 +153,39 @@ func TestSetupBindWritesTheTimeZone(t *testing.T) {
 		t.Fatalf("owner %q, key %q, zone %+v", owner, key, zone)
 	}
 	// Bound, it is no longer offered.
-	request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind",
-		`{"host":"192.168.10.31","name":"Jardin","time_zone":"Europe/Paris"}`, http.StatusNotFound)
+	request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind", setupBind, http.StatusNotFound)
+}
+
+// A reset camera that the cloud still lists on this account (ret 28) is set
+// up all the same.
+func TestSetupBindAlreadyOnTheAccount(t *testing.T) {
+	manager, _ := newSetupManager(t, "")
+	setupSearch(t, manager, "SNKNOWN")
+	result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind", setupBindBody("SNKNOWN"),
+		http.StatusOK)
+	if strings.TrimSpace(result.Body.String()) != `{"serial":"SNKNOWN"}` {
+		t.Fatalf("reply %s", result.Body.String())
+	}
+}
+
+func TestSetupBindWithoutOfflineToken(t *testing.T) {
+	manager, _ := newSetupManager(t, "")
+	setupSearch(t, manager, "SNOLD")
+	result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind", setupBindBody("SNOLD"),
+		http.StatusConflict)
+	if !strings.Contains(result.Body.String(), "binding_refused") {
+		t.Fatalf("reply %s", result.Body.String())
+	}
 }
 
 func TestSetupBindRefusesBeforeBinding(t *testing.T) {
 	manager, fake := newSetupManager(t, "")
-	setupSearch(t, manager)
+	setupSearch(t, manager, "SNNEW")
 	for _, body := range []string{
-		`{"host":"192.168.10.31","name":"Jardin","time_zone":"Mars/Olympus"}`,
-		`{"host":"192.168.10.31","name":"Jardin","time_zone":""}`,
-		`{"host":"192.168.10.31","name":" ","time_zone":"Europe/Paris"}`,
-		`{"host":"192.168.10.31","name":"Jar\ndin","time_zone":"Europe/Paris"}`,
+		`{"serial":"SNNEW","name":"Jardin","time_zone":"Mars/Olympus"}`,
+		`{"serial":"SNNEW","name":"Jardin","time_zone":""}`,
+		`{"serial":"SNNEW","name":" ","time_zone":"Europe/Paris"}`,
+		`{"serial":"SNNEW","name":"Jar\ndin","time_zone":"Europe/Paris"}`,
 	} {
 		request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind", body, http.StatusBadRequest)
 	}
@@ -143,9 +196,8 @@ func TestSetupBindRefusesBeforeBinding(t *testing.T) {
 
 func TestSetupBindOwnedElsewhere(t *testing.T) {
 	manager, _ := newSetupManager(t, "someone_c")
-	setupSearch(t, manager)
-	result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind",
-		`{"host":"192.168.10.31","name":"Jardin","time_zone":"Europe/Paris"}`, http.StatusConflict)
+	setupSearch(t, manager, "SNNEW")
+	result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind", setupBind, http.StatusConflict)
 	if !strings.Contains(result.Body.String(), "owned_elsewhere") {
 		t.Fatalf("reply %s", result.Body.String())
 	}
@@ -157,10 +209,7 @@ func TestSetupNeedsAnAccount(t *testing.T) {
 		t.Error("searched without an account")
 		return nil, nil
 	}
-	for path, body := range map[string]string{
-		"/api/v1/setup/search": "",
-		"/api/v1/setup/bind":   `{"host":"192.168.10.31","name":"Jardin","time_zone":"Europe/Paris"}`,
-	} {
+	for path, body := range map[string]string{"/api/v1/setup/search": `{"serial":"SNNEW"}`, "/api/v1/setup/bind": setupBind} {
 		result := request(t, manager.Handler(), http.MethodPost, path, body, http.StatusConflict)
 		if !strings.Contains(result.Body.String(), "cloud_account_needed") {
 			t.Fatalf("%s: %s", path, result.Body.String())
@@ -168,10 +217,13 @@ func TestSetupNeedsAnAccount(t *testing.T) {
 	}
 }
 
-func TestSetupBindWithoutSearch(t *testing.T) {
+// Only the last search's camera can be bound.
+func TestSetupBindOnlyTheLastSearch(t *testing.T) {
 	manager, _ := newSetupManager(t, "")
-	request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind",
-		`{"host":"192.168.10.31","name":"Jardin","time_zone":"Europe/Paris"}`, http.StatusNotFound)
+	request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind", setupBind, http.StatusNotFound)
+	setupSearch(t, manager, "SNNEW")
+	setupSearch(t, manager, "SNKNOWN")
+	request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind", setupBind, http.StatusNotFound)
 }
 
 // refuseLater makes the account's next login fail, as a changed password does.
@@ -180,13 +232,11 @@ func refuseLater(fake *cloudtest.Cloud) {
 	fake.ExpireTokens()
 }
 
-const setupBind = `{"host":"192.168.10.31","name":"Jardin","time_zone":"Europe/Paris"}`
-
 func TestSetupRefusedAccount(t *testing.T) {
 	manager, fake := newSetupManager(t, "")
 	refuseLater(fake)
 	_ = manager.readCloud(context.Background())
-	for path, body := range map[string]string{"/api/v1/setup/search": "", "/api/v1/setup/bind": setupBind} {
+	for path, body := range map[string]string{"/api/v1/setup/search": `{"serial":"SNNEW"}`, "/api/v1/setup/bind": setupBind} {
 		result := request(t, manager.Handler(), http.MethodPost, path, body, http.StatusConflict)
 		if !strings.Contains(result.Body.String(), "cloud_account_needed") {
 			t.Fatalf("%s: %s", path, result.Body.String())
@@ -197,7 +247,7 @@ func TestSetupRefusedAccount(t *testing.T) {
 // A login refused while binding is the account's state, as for a setting.
 func TestSetupBindLoginRefused(t *testing.T) {
 	manager, fake := newSetupManager(t, "")
-	setupSearch(t, manager)
+	setupSearch(t, manager, "SNNEW")
 	refuseLater(fake)
 	result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind", setupBind,
 		http.StatusUnprocessableEntity)
@@ -211,7 +261,7 @@ func TestSetupBindLoginRefused(t *testing.T) {
 
 func TestSetupBindRefusedByTheCloud(t *testing.T) {
 	manager, fake := newSetupManager(t, "")
-	setupSearch(t, manager)
+	setupSearch(t, manager, "SNNEW")
 	fake.FailNext(http.StatusBadRequest)
 	result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind", setupBind, http.StatusConflict)
 	if !strings.Contains(result.Body.String(), "binding_refused") {
@@ -235,10 +285,64 @@ func (f failPath) RoundTrip(r *http.Request) (*http.Response, error) {
 // As in the app, the camera stays bound when its time zone is not written.
 func TestSetupBindWithoutTheTimeZone(t *testing.T) {
 	manager, fake := newSetupManager(t, "")
-	setupSearch(t, manager)
+	setupSearch(t, manager, "SNNEW")
 	manager.cloudHTTP.Transport = failPath{base: manager.cloudHTTP.Transport, suffix: "/timezone"}
 	request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind", setupBind, http.StatusOK)
 	if owner, _, zone := fake.Binding("SNNEW"); owner != "owner_a" || zone != (cloud.TimeZone{}) {
 		t.Fatalf("owner %q, zone %+v", owner, zone)
 	}
+}
+
+// labelImage is a photo-like image: the label's QR code of text, small, on a
+// large grey background.
+func labelImage(t *testing.T, text string, format string) string {
+	t.Helper()
+	code, err := qrcode.NewQRCodeWriter().Encode(text, gozxing.BarcodeFormat_QR_CODE, 300, 300, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	photo := image.NewGray(image.Rect(0, 0, 3000, 2000))
+	draw.Draw(photo, photo.Bounds(), image.NewUniform(color.Gray{Y: 170}), image.Point{}, draw.Src)
+	draw.Draw(photo, image.Rect(1200, 700, 1500, 1000), code, image.Point{}, draw.Src)
+	var data bytes.Buffer
+	if format == "png" {
+		err = png.Encode(&data, photo)
+	} else {
+		err = jpeg.Encode(&data, photo, &jpeg.Options{Quality: 80})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data.String()
+}
+
+func TestSetupLabelReadsTheSerial(t *testing.T) {
+	manager := newCloudManager(t, newFakeCloud(t))
+	for _, format := range []string{"jpeg", "png"} {
+		result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/label",
+			labelImage(t, "1234567890123456", format), http.StatusOK)
+		if strings.TrimSpace(result.Body.String()) != `{"serial":"1234567890123456"}` {
+			t.Fatalf("%s: reply %s", format, result.Body.String())
+		}
+	}
+}
+
+func TestSetupLabelRefusesWhatIsNotALabel(t *testing.T) {
+	manager := newCloudManager(t, newFakeCloud(t))
+	blank := labelImage(t, "x", "png")
+	blank = blank[:len(blank)/2] // a truncated photo
+	for body, reason := range map[string]string{
+		labelImage(t, "https://example.com/1234567890123456", "jpeg"): "not_a_label",
+		labelImage(t, "123456789012345", "jpeg"):                      "not_a_label",
+		blank:                                                         "label_unreadable",
+		"not an image":                                                "label_unreadable",
+	} {
+		result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/label", body,
+			http.StatusUnprocessableEntity)
+		if !strings.Contains(result.Body.String(), reason) {
+			t.Errorf("reply %s, want %s", result.Body.String(), reason)
+		}
+	}
+	request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/label",
+		strings.Repeat("x", maxLabelPhoto+1), http.StatusRequestEntityTooLarge)
 }

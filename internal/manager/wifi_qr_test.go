@@ -7,6 +7,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/makiuchi-d/gozxing"
+	"github.com/makiuchi-d/gozxing/qrcode"
 )
 
 func TestWiFiQRTextFollowsTheNetvueApp(t *testing.T) {
@@ -56,5 +59,30 @@ func TestWiFiQRIsAnUncachedPNG(t *testing.T) {
 		if response := post(body); response.Code != http.StatusBadRequest {
 			t.Errorf("%s: status %d", body, response.Code)
 		}
+	}
+}
+
+// The code holds the text in UTF-8 behind its ECI header, as the app's ZXing
+// draws it, so that a camera reads a non-ASCII name.
+func TestWiFiQRReadsBackInUTF8(t *testing.T) {
+	api := (&Manager{}).Handler()
+	response := httptest.NewRecorder()
+	api.ServeHTTP(response, httptest.NewRequest("POST", "/api/v1/wifi-qr",
+		strings.NewReader(`{"ssid":"Café","password":"clé é","language":"fr"}`)))
+	image, err := png.Decode(bytes.NewReader(response.Body.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bitmap, err := gozxing.NewBinaryBitmapFromImage(image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := qrcode.NewQRCodeReader().Decode(bitmap, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.GetText() != "Café\nclé é\nfr\n" ||
+		result.GetResultMetadata()[gozxing.ResultMetadataType_SYMBOLOGY_IDENTIFIER] != "]Q2" {
+		t.Fatalf("text %q, metadata %v", result.GetText(), result.GetResultMetadata())
 	}
 }
