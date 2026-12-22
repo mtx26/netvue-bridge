@@ -242,7 +242,12 @@ The **⋯** menu holds the less frequent actions. The interface lets you:
 - set or remove the Netvue account (**Netvue account** in the header): the
   dialog says its state and never shows the account again. With an account,
   each tile also says whether the account owns the camera or has it shared,
-  its Wi-Fi signal and whether a newer firmware exists.
+  its Wi-Fi signal and whether a newer firmware exists;
+- change the camera's Netvue settings (**⋯ → Netvue settings**, with a
+  Netvue account): the settings the account may write, one at a time,
+  through the [bridge API](#http-api-serve); detection zones as a 4×3 grid
+  over the latest image, schedules as periods of days, start and end.
+  H.265 asks for confirmation, as the bridge reads H.264 only.
 
 When adding, the proposed stream name is `netvue_` followed by the address
 (`netvue_192_168_1_20`), editable under **Advanced**; it no longer changes
