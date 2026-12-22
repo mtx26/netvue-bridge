@@ -530,7 +530,8 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 translation_domain=DOMAIN, translation_key="setting_failed",
                 translation_placeholders={"error": str(exc)},
             ) from exc
-        await self.async_request_refresh()
+        # Not async_request_refresh: its debounce would show a second change seconds late.
+        await self.async_refresh()
 
     def stream_url(self, name: str) -> str:
         """Where Home Assistant reads a stream of this bridge."""

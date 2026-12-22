@@ -1871,6 +1871,9 @@ class CloudSettingTests(HassTestCase):
         self.assertEqual(self.bridge.setting_writes, [(HOST, "speaker_volume", {"value": 55})])
         self.assertIs(type(self.bridge.setting_writes[0][2]["value"]), int)
         self.assertEqual(self.state(cam, "number", "speaker_volume").state, "55")
+        # A second change right after shows at once, not after a delayed read.
+        await self.call("number", "set_value", {"entity_id": state.entity_id, "value": 60})
+        self.assertEqual(self.state(cam, "number", "speaker_volume").state, "60")
 
     async def test_select_codec_options(self):
         cam = await self.owner_camera()
