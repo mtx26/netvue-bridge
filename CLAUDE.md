@@ -13,6 +13,7 @@ specific to Claude Code.
 | Verify a change | `/verify` (CI checks chosen according to the modified files), `/verify full` before a risky change |
 | Protocol/media question or change | `netvue-protocol` agent (read-only, graded evidence) |
 | Independent review | `netvue-reviewer` agent; `/code-review` for an additional bug hunt |
+| Home Assistant integration change or review | `ha-integration-knowledge` skill (Home Assistant's own guidance and quality scale rules, adapted) |
 | Documentation of a library (gortsplib, pion, HA…) | `find-docs` skill |
 
 ## Workflows
