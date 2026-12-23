@@ -94,6 +94,6 @@ classDiagram
 - No camera key is stored: read in each discovery, it stays in memory, like
   the web sessions, the health of each camera and what the Netvue cloud
   last gave about it. The API token is only read (`NETVUE_API_TOKEN_FILE`).
-- Home Assistant never stores the Netvue account: its form sends it to the
-  bridge. A camera's `serial_number`, learnt at discovery, finds it in the
-  Netvue cloud.
+- Home Assistant keeps only the e-mail of each Netvue account, in its device:
+  its form sends the password to the bridge. A camera's `serial_number`,
+  learnt at discovery, finds it in the Netvue cloud.

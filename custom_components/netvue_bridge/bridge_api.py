@@ -455,12 +455,14 @@ async def async_setup_search(hass: HomeAssistant, address: BridgeAddress, serial
 
 
 async def async_setup_bind(
-    hass: HomeAssistant, address: BridgeAddress, serial: str, name: str, time_zone: str
+    hass: HomeAssistant, address: BridgeAddress, serial: str, name: str, time_zone: str, account: str = ""
 ) -> str:
-    """Give the camera of the last search to the bridge's Netvue account, in the
-    time zone given; its serial number."""
+    """Give the camera of the last search to one of the bridge's Netvue accounts
+    (empty: the first added that Netvue accepts), in the time zone given; its
+    serial number."""
     _, data = await async_request(hass, address, "POST", "setup/bind", timeout=SETUP_BIND_TIMEOUT,
-                                  json={"serial": serial, "name": name, "time_zone": time_zone})
+                                  json={"serial": serial, "name": name, "time_zone": time_zone,
+                                        "account": account})
     serial = data.get("serial") if isinstance(data, dict) else None
     if not isinstance(serial, str) or not serial:
         raise BridgeError("Bridge returned an invalid binding")

@@ -118,14 +118,16 @@
         },
         "new": {
           "title": "Nouvelle caméra : son étiquette",
-          "description": "Elle sera rattachée au compte Netvue du pont ({email}). Photographiez l'étiquette de la caméra : le pont lit son QR code. Ou tapez le numéro de série imprimé dessus.",
+          "description": "Photographiez l'étiquette de la caméra : le pont lit son QR code. Ou tapez le numéro de série imprimé dessus.",
           "data": {
             "label_photo": "Photo de l'étiquette",
-            "serial": "Numéro de série"
+            "serial": "Numéro de série",
+            "account": "Compte Netvue"
           },
           "data_description": {
             "label_photo": "Une photo prise ou choisie sur le téléphone : de près, nette, tout le QR code dedans.",
-            "serial": "Inutile avec une photo que le pont lit. 16 chiffres sur une Vigil ; les espaces ne comptent pas."
+            "serial": "Inutile avec une photo que le pont lit. 16 chiffres sur une Vigil ; les espaces ne comptent pas.",
+            "account": "Le compte qui reçoit la caméra ; par défaut, le premier ajouté."
           }
         },
         "network": {
@@ -220,12 +222,41 @@
         "wifi_sent": "Envoyé : la caméra rejoint {ssid}. Si elle ne revient pas en ligne, configurez-la à nouveau dans l'application Netvue.",
         "wifi_none": "La caméra ne capte aucun réseau Wi-Fi.",
         "wifi_scan_failed": "Impossible de lire les réseaux Wi-Fi de la caméra : {error}",
-        "cloud_account_needed": "Donnez d'abord un compte Netvue au pont : ⋮ puis Reconfigurer sur le pont, section « Compte Netvue ».",
+        "cloud_account_needed": "Donnez d'abord un compte Netvue au pont : sur la page de l'intégration, Ajouter un compte Netvue.",
         "owned_elsewhere": "Cette caméra est sur un autre compte Netvue : son propriétaire doit d'abord la retirer dans l'app Netvue.",
         "setup_failed": "La caméra n'a pas pu être mise en service : {error}",
         "bound_already_configured": "La caméra est maintenant sur le compte Netvue du pont. Elle était déjà dans Home Assistant.",
         "binding_refused": "Netvue a refusé de rattacher la caméra au compte du pont. Réinitialisez-la (bouton Reset), puis recommencez.",
-        "cloud_login_failed": "Le compte Netvue du pont ne se connecte plus : vérifiez son mot de passe, ⋮ puis Reconfigurer sur le pont, section « Compte Netvue »."
+        "cloud_login_failed": "Netvue refuse le mot de passe de tous les comptes du pont : corrigez-le dans Paramètres → Réparations, ou ajoutez un autre compte."
+      }
+    },
+    "account": {
+      "entry_type": "Compte Netvue",
+      "initiate_flow": {
+        "user": "Ajouter un compte Netvue"
+      },
+      "step": {
+        "user": {
+          "title": "Ajouter un compte Netvue",
+          "description": "Un compte Netvue de {bridge}. Le pont le garde et s'en sert pour les caméras qu'il possède ou qu'on lui partage ; il apparaît sous le pont, avec son état et ses caméras. Home Assistant ne garde que son e-mail.",
+          "data": {
+            "email": "E-mail",
+            "password": "Mot de passe"
+          },
+          "data_description": {
+            "email": "L'e-mail du compte de l'app Netvue.",
+            "password": "Envoyé au pont, qui le garde ; jamais enregistré dans Home Assistant."
+          }
+        }
+      },
+      "error": {
+        "login_refused": "Netvue refuse cet e-mail ou ce mot de passe.",
+        "netvue_unreachable": "Le pont ne joint pas le cloud Netvue : vérifiez son accès à Internet, puis réessayez.",
+        "cannot_connect": "Le pont n'a pas gardé le compte : vérifiez qu'il répond et qu'il a son volume de données (NETVUE_CAMERAS_FILE), puis réessayez."
+      },
+      "abort": {
+        "account_added": "{email} est ajouté à {bridge} : il apparaît sous l'appareil du pont, avec son état et ses caméras.",
+        "account_password_updated": "{email} était déjà sur {bridge} : le pont garde son nouveau mot de passe."
       }
     }
   },
@@ -566,9 +597,24 @@
       "title": "Choisir l'instance Frigate de {bridge}",
       "description": "Plusieurs instances Frigate sont configurées dans Home Assistant : Netvue Bridge ne devine plus laquelle reçoit les caméras, et n'ajoute ni ne renomme rien dans Frigate tant qu'aucune n'est choisie. Ouvrez Netvue Bridge, puis ⋮ > Reconfigurer sur {bridge}, et choisissez l'instance dans Frigate (ou laissez vide pour aucune)."
     },
-    "netvue_account_refused": {
-      "title": "Compte Netvue refusé : {bridge}",
-      "description": "Netvue a refusé le compte du pont : son mot de passe a sans doute été changé dans l'application Netvue. Le pont ne lit plus le cloud : le firmware, le signal Wi-Fi et les réglages des caméras sont indisponibles ; les flux ne sont pas touchés. Ouvrez Netvue Bridge, puis ⋮ > Reconfigurer sur {bridge}, et saisissez de nouveau le compte sous Compte Netvue. Cette réparation disparaît dès que Netvue l'accepte."
+    "account_refused": {
+      "title": "Mot de passe Netvue refusé : {email} (pont {bridge})",
+      "fix_flow": {
+        "step": {
+          "password": {
+            "title": "Mot de passe refusé : {email}",
+            "description": "Netvue refuse le mot de passe de **{email}**, un compte du pont **{bridge}**. La vidéo continue, mais le pont ne peut plus régler les caméras de ce compte.\n\n1. Si le mot de passe a changé dans l'app Netvue, entrez le nouveau ci-dessous.\n2. Validez : le pont se reconnecte au compte et ce message disparaît.\n\nVous n'utilisez plus ce compte ? Supprimez-le depuis la page de son appareil, dans la carte du pont.",
+            "data": {
+              "password": "Mot de passe"
+            }
+          }
+        },
+        "error": {
+          "login_refused": "Netvue refuse ce mot de passe.",
+          "netvue_unreachable": "Le pont ne joint pas le cloud Netvue : vérifiez son accès à Internet, puis réessayez.",
+          "cannot_connect": "Le pont n'a pas pris le mot de passe : vérifiez qu'il répond, puis réessayez."
+        }
+      }
     }
   },
   "selector": {

@@ -2,6 +2,8 @@ DOMAIN = "netvue_bridge"
 BRIDGE_TITLE = "Netvue Bridge"
 # Config subentry type of a camera, and its data.
 SUBENTRY_CAMERA = "camera"
+# Flow of a Netvue account of the bridge; it makes no subentry: the bridge keeps it.
+SUBENTRY_ACCOUNT = "account"
 CONF_HOST = "host"
 # Bridge stream, named when the camera is added after its serial number (its
 # address if unknown), then kept whatever the address or name.

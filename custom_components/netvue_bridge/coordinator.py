@@ -33,7 +33,7 @@ from .rtsp import async_probe_stream
 _LOGGER = logging.getLogger(__name__)
 
 ISSUE_BRIDGE_OUTDATED = "bridge_outdated"
-ISSUE_NETVUE_ACCOUNT_REFUSED = "netvue_account_refused"
+ISSUE_ACCOUNT_REFUSED = "account_refused"
 # Seconds between two LAN searches for cameras no longer at their address.
 SEARCH_INTERVAL = 300
 
@@ -196,6 +196,24 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             if any(domain == DOMAIN and key.startswith(prefix) for domain, key in device.identifiers) \
                     and not device.identifiers & kept:
                 registry.async_update_device(device.id, remove_config_entry_id=entry_id)
+
+    def _sync_account_issues(self) -> None:
+        """A repair per refused account, which takes its new password: the bridge
+        no longer tries a refused one, only the user can."""
+        entry = self.config_entry
+        prefix = f"{ISSUE_ACCOUNT_REFUSED}_{entry.entry_id}_"
+        refused = set()
+        for account in self.accounts:
+            if account.state == "authentication_failed":
+                refused.add(issue_id := prefix + account.email.lower())
+                ir.async_create_issue(
+                    self.hass, DOMAIN, issue_id, config_entry_id=entry.entry_id, is_fixable=True,
+                    severity=ir.IssueSeverity.ERROR, translation_key=ISSUE_ACCOUNT_REFUSED,
+                    translation_placeholders={"email": account.email, "bridge": entry.title},
+                    data={"entry_id": entry.entry_id, "email": account.email})
+        for domain, issue_id in list(ir.async_get(self.hass).issues):
+            if domain == DOMAIN and issue_id.startswith(prefix) and issue_id not in refused:
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id)
 
     def device_info(self, subentry_id: str) -> DeviceInfo:
         return DeviceInfo(
@@ -494,16 +512,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             self.bridge_version = status.version
             self.accounts = status.accounts
             self._sync_account_devices()
-            # The bridge no longer tries a refused password: only the user can.
-            if any(account.state == "authentication_failed" for account in status.accounts):
-                ir.async_create_issue(
-                    self.hass, DOMAIN, f"{ISSUE_NETVUE_ACCOUNT_REFUSED}_{self.config_entry.entry_id}",
-                    config_entry_id=self.config_entry.entry_id, is_fixable=False,
-                    severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_NETVUE_ACCOUNT_REFUSED,
-                    translation_placeholders={"bridge": self.config_entry.title})
-            else:
-                ir.async_delete_issue(
-                    self.hass, DOMAIN, f"{ISSUE_NETVUE_ACCOUNT_REFUSED}_{self.config_entry.entry_id}")
+            self._sync_account_issues()
             # Its streams' port: a change reloads the entry, which reads them there.
             if status.rtsp_port != self.address.rtsp_port:
                 self.hass.config_entries.async_update_entry(self.config_entry, data={
