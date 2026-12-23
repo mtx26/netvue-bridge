@@ -17,7 +17,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import CONF_API_TOKEN, CONF_RTSP_PORT, CONF_URL, QUALITY_HD, QUALITY_SD
-from .rtsp import DEFAULT_RTSP_PORT, rtsp_password, stream_url_from_name, validate_host
+from .rtsp import (
+    DEFAULT_RTSP_PORT, is_relay_host, rtsp_password, stream_url_from_name, validate_host,
+)
 
 # The bridge's API on this host, when the entry names no other.
 API_URL = "http://127.0.0.1:8765"
@@ -531,6 +533,15 @@ async def async_setup_bind(
 async def async_discover_cameras(hass: HomeAssistant, address: BridgeAddress) -> dict[str, str | None]:
     """Serial number (None if not given) of each camera found by a LAN discovery scan
     of the bridge, by address; no session is started."""
+    return (await async_search_cameras(hass, address))[0]
+
+
+async def async_search_cameras(
+    hass: HomeAssistant, address: BridgeAddress
+) -> tuple[dict[str, str | None], dict[str, tuple[str, str]]]:
+    """The cameras of async_discover_cameras, then the cameras of the bridge's Netvue
+    accounts that did not answer on the LAN, which it can read through the Netvue
+    cloud's relay: (name, serial number) by relay host. A bridge before 1.12 gives none."""
     _, data = await async_request(hass, address, "POST", "discovery", timeout=DISCOVERY_TIMEOUT)
     if not isinstance(data, dict) or not isinstance(data.get("cameras"), list):
         raise BridgeError("Bridge returned invalid discovery results")
@@ -544,4 +555,11 @@ async def async_discover_cameras(hass: HomeAssistant, address: BridgeAddress) ->
             raise BridgeError("Bridge returned invalid discovery results") from exc
         metadata = _camera_metadata(camera.get("metadata"))
         found.setdefault(host, metadata.serial_number if metadata else None)
-    return found
+    relay: dict[str, tuple[str, str]] = {}
+    for camera in data.get("relay") or []:
+        if (not isinstance(camera, dict) or not is_relay_host(camera.get("host"))
+                or not isinstance(camera.get("serial_number"), str)
+                or not isinstance(camera.get("name"), str)):
+            raise BridgeError("Bridge returned invalid discovery results")
+        relay[camera["host"]] = (camera["name"], camera["serial_number"])
+    return found, relay

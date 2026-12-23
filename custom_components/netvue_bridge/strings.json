@@ -102,7 +102,7 @@
         },
         "installed": {
           "title": "Add a Netvue camera",
-          "description": "The bridge searched the local network: pick a camera or type its IPv4 address. Its session starts right away.",
+          "description": "The bridge searched the local network: pick a camera or type its IPv4 address. Its session starts right away. A camera of the bridge's Netvue accounts that did not answer on the network is listed by its name: the bridge reads it through the Netvue cloud, in one quality at a time (SD advised).",
           "data": {
             "name": "Name",
             "host": "Camera IPv4 address",

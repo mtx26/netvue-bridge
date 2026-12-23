@@ -60,8 +60,9 @@ sequenceDiagram
     end
 ```
 
-The Android service also selects other branches, notably CameraII, TCP relay
-and Agora; they are not interchangeable with this protocol (selection:
+The Android service also selects other branches, notably CameraII, the
+Netvue relay ([protocol](./netvue-protocol.md#netvue-relay)) and Agora; apart
+from the relay's session, they are not interchangeable with this protocol (selection:
 `NvCameraServiceCenter.java:340`).
 CameraII messages or headers must not be transposed here.
 

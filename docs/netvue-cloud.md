@@ -325,6 +325,27 @@ How the application handles them (APK):
   `netStatus.wifiSsid` is the new SSID, and gives up after 180 s. What the
   camera does on a wrong password is unknown.
 
+### Live ticket
+
+Away from the camera's network, the application asks the cloud for a ticket
+to the camera's live session (APK, `NvIoTClientImpl.getPlayTicket`; Real
+with a shared account, 2026-12-23). Same connection as the commands (STS
+type 1), subscribed to `cs/{username}/#`:
+
+- Publish on `sc/{username}_{DSN}/play`, envelope `version` `"2"` (cameras
+  of protocol 103 and later, APK), payload `{"callType": 0, "provider":
+  "NV_RELAY", "serialNumber", "uname": "{ucid}/{udid}", "username"}`.
+  `provider` `AGORA_RTSA` asks for an Agora channel instead (APK).
+- Answer on `cs/{username}/play`, `replyTo` the request's `messageId`, in
+  well under a second (Real). `payload.param` lists the tickets: `address`,
+  `port`, `sslPort`, `ticket`, `type` (Real: one, `type` 3, ports 6688 and
+  6699), and fields the application does not read (`sessionId`, `serverId`,
+  `sessionKey`, …).
+- The cloud gives a ticket to a shared account, for a camera that supports
+  Agora and for an asleep one (Real).
+
+The session it opens: [Netvue relay](./netvue-protocol.md#netvue-relay).
+
 ## In the bridge
 
 `internal/cloud` implements this document's client side: login on `api2`,
@@ -335,7 +356,7 @@ conditions (`Settings`, `Commands`), and the binding of a reset camera with
 the time zone written after it (`Bind`, `BindingTimeZone`: steps 6 above,
 except the fallback for an empty reply and the time zone's 3 more attempts:
 the bridge writes it once), sign-up, a camera's shares (list, add, pause or
-resume, stop) and leaving a share. `internal/cloud/cloudtest` is a fake
+resume, stop), leaving a share and the live ticket (`RelayTicket`). `internal/cloud/cloudtest` is a fake
 cloud for offline tests. The manager uses them for its Netvue accounts,
 each camera through the one with the most access to it (a Go choice; the
 application has one account at a time; [bridge API](./bridge.md#http-api-serve)), and to set up a camera without

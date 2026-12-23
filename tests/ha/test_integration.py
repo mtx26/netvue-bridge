@@ -402,6 +402,36 @@ class CameraFlowTests(HassTestCase):
         self.assertEqual([subentry.unique_id for subentry in self.bridge_entry.subentries.values()],
                          ["netvue_192_168_10_3"])
 
+    async def test_a_camera_of_the_netvue_account_is_offered_through_the_cloud(self):
+        await self.setup_bridge()
+        self.bridge.discovered = [HOST]
+        self.bridge.relay = [{"host": "relay-AB12CD34", "name": "Chalet", "serial_number": "AB12CD34"}]
+        result = await self.camera_flow()
+        host = next(field for field in _fields(result) if field["name"] == "host")
+        self.assertEqual(host["selector"]["select"]["options"],
+                         [{"value": HOST, "label": HOST},
+                          {"value": "relay-AB12CD34", "label": "Chalet · Netvue cloud"}])
+        result = await self.hass.config_entries.subentries.async_configure(
+            result["flow_id"], {"name": "Chalet", "host": "relay-AB12CD34", "quality": "sd"})
+        self.assertEqual(result["type"], "create_entry")
+        self.assertEqual(result["data"], {"host": "relay-AB12CD34", "stream_name": "netvue_ab12cd34",
+                                          "quality": "sd", "frigate": True, "serial_number": "AB12CD34"})
+        await self.hass.async_block_till_done()
+        self.assertEqual(self.bridge.cameras["relay-AB12CD34"]["stream_name"], "netvue_ab12cd34")
+        # Added, it is no longer offered.
+        result = await self.camera_flow()
+        host = next(field for field in _fields(result) if field["name"] == "host")
+        self.assertEqual(host["selector"]["select"]["options"], [HOST])
+
+    async def test_an_invalid_relay_camera_fails_the_search(self):
+        await self.setup_bridge()
+        for record in ({"host": "relay-a b", "name": "x", "serial_number": "a b"},
+                       {"host": "192.168.10.9", "name": "x", "serial_number": "S"},
+                       {"host": "relay-S", "name": "x"}):
+            self.bridge.relay = [record]
+            result = await self.camera_flow()
+            self.assertEqual(result["errors"], {"base": "discovery_failed"})
+
     async def test_a_discovered_camera_is_named_after_its_serial_number(self):
         await self.setup_bridge()
         self.bridge.discovered = [{"host": OTHER_HOST, "metadata": {"serial_number": "AB12CD34"}}]

@@ -102,7 +102,7 @@
         },
         "installed": {
           "title": "Ajouter une caméra Netvue",
-          "description": "Le pont a cherché sur le réseau local : choisissez une caméra ou tapez son adresse IPv4. Sa session démarre aussitôt.",
+          "description": "Le pont a cherché sur le réseau local : choisissez une caméra ou tapez son adresse IPv4. Sa session démarre aussitôt. Une caméra des comptes Netvue du pont qui n'a pas répondu sur le réseau est listée par son nom : le pont la lit par le nuage Netvue, dans une seule qualité à la fois (SD conseillée).",
           "data": {
             "name": "Nom",
             "host": "Adresse IPv4 de la caméra",

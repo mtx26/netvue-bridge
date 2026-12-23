@@ -28,7 +28,7 @@ from homeassistant.helpers.translation import async_get_translations
 
 from . import bridge_api, migration
 from .bridge_api import (
-    BridgeError, async_add_camera, async_discover_cameras, async_get_status,
+    BridgeError, async_add_camera, async_get_status, async_search_cameras,
     async_update_camera, validate_bridge_url,
 )
 from .const import (
@@ -363,7 +363,7 @@ class AccountSubentryFlow(ConfigSubentryFlow):
 class CameraSubentryFlow(ConfigSubentryFlow):
     """Add a camera found by the bridge's LAN discovery or typed in, or change one."""
 
-    _found: list[str] | None = None
+    _found: list[str | SelectOptionDict] | None = None
     # Serial number of each camera the LAN search found, by address.
     _serials: dict[str, str | None] = {}
     # The Wi-Fi networks the camera sees, as the bridge lists them.
@@ -474,12 +474,21 @@ class CameraSubentryFlow(ConfigSubentryFlow):
             configured = {subentry.data[CONF_HOST] for subentry in cameras}
             # A configured camera found at a new address is followed, not added again.
             known = {subentry.data.get(CONF_SERIAL) for subentry in cameras} - {None}
+            relay: dict[str, tuple[str, str]] = {}
             try:
-                found = self._serials = await async_discover_cameras(self.hass, self._address)
+                found, relay = await async_search_cameras(self.hass, self._address)
             except BridgeError:
                 found, errors["base"] = {}, "discovery_failed"
+            self._serials = {**found, **{host: serial for host, (_, serial) in relay.items()}}
             self._found = [host for host, serial in found.items()
                            if host not in configured and serial not in known]
+            # Then the accounts' cameras that did not answer on the network,
+            # by name: the bridge reads them through the Netvue cloud. A select
+            # takes labels for all its options or for none.
+            if offered := [SelectOptionDict(value=host, label=f"{name or serial} · Netvue cloud")
+                           for host, (name, serial) in relay.items()
+                           if host not in configured and serial not in known]:
+                self._found = [SelectOptionDict(value=host, label=host) for host in self._found] + offered
             if not self._found and not errors:
                 errors["base"] = "no_cameras"
         return self.async_show_form(
@@ -491,7 +500,8 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                     mode=SelectSelectorMode.DROPDOWN)),
                 vol.Required(CONF_QUALITY, default=QUALITY_HD): _QUALITY,
                 **self._frigate_schema(True),
-            }), user_input or {CONF_HOST: self._found[0] if len(self._found) == 1 else None}),
+            }), user_input or {CONF_HOST: self._found[0] if len(self._found) == 1
+                                         and isinstance(self._found[0], str) else None}),
             description_placeholders=placeholders,
         )
 

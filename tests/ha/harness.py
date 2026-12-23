@@ -61,6 +61,7 @@ class FakeBridge:
         # Status "instance_id": a new one stands for a bridge that lost its data.
         self.instance_id = "bridge-1"
         self.discovered: list[str | dict] = []
+        self.relay: list[dict] = []  # the accounts' cameras the search did not find
         self.requests: list[tuple[str, str]] = []
         self.status_override: int | None = None
         # Status of the deletions only, as a bridge that refuses them.
@@ -192,7 +193,7 @@ class FakeBridge:
     async def _discovery(self, request):
         return self._forced(request) or web.json_response(
             {"cameras": [{"host": host} if isinstance(host, str) else host
-                         for host in self.discovered]})
+                         for host in self.discovered], "relay": self.relay})
 
     async def _create(self, request):
         if (forced := self._forced(request)) is not None:

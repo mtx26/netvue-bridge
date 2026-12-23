@@ -118,7 +118,7 @@ request carries `Authorization: Bearer <token>`.
 | `POST /api/v1/cameras/{host}/cloud/leave` | Removes the camera from the shared account that serves it, then reads the cloud: another of the bridge's accounts may serve it. 204; 409 `not_shared` when the serving account owns it (the bridge does not unbind a camera from its owner); 404 `camera_not_served` as the shares; the other errors as a setting write |
 | `PUT /api/v1/cameras/{host}/cloud/settings/{key}` | Changes one setting `{value}` (the form of `settings.{key}.value`; `null` clears the sleep or floodlight schedule): 200 `Camera`. The bridge reads the camera afresh, sends that key alone, then reads it back after 1, 3 and 6 s until the camera shows it; the camera returned holds what was then read: a value the camera has not applied yet (asleep, for instance) is the former one, or the value asked with `pending: true` for a setting of the camera's shadow. A wake (`sleep` false) answers once the camera's first frame arrives, 10 s at most, so that a client reading the stream right after it finds it. 404 for an unknown camera, one that no account of the bridge has (`camera_not_served`), a setting it lacks or a read-only one (`writable: false`); 403 `owner_only` for a shared account, `netvue_refused` when the cloud refuses; 400 for a bad value, `category_needed` for turning off `alert_all_motion` while no category is chosen, or the last category while `alert_all_motion` is off (the Netvue app asks for one too); 422 `netvue_login_refused` when Netvue refuses the account (as during a read, its password is not tried again); 502 `netvue_unreachable`, also after 25 s without an answer. One write at a time, never during a cloud read |
 | `POST /api/v1/cameras/{host}/cloud/commands/{command}` | Sends one of the camera's `commands` once: 200 `{"result": …}`, `null` except for `scan_wifi`, which gives `{"networks": [{"ssid", "signal_dbm", "secured"}]}`, one per name at its best signal, the best first. `change_wifi` takes `{ssid, password}` (SSID of 1 to 32 bytes; password empty for an open network, else 6 to 64 characters), sent to the camera alone, never logged or kept; nothing tells whether the camera joined the network. After `install_firmware`, the bridge reads the cloud every 10 s, for 15 min at most, until the camera runs the new version and its `upgrade_state` no longer shows a step. Same errors and limits as a setting write; 404 also for a command not offered now |
-| `POST /api/v1/discovery` | UDP broadcast on the `--source` network, listening for 2 s (`NETVUE_DISCOVERY_DURATION`); `{"cameras": [{"host": "…", "connection_port": 5555, "metadata": {…}}]}`; 409 if a search is already running |
+| `POST /api/v1/discovery` | UDP broadcast on the `--source` network, listening for 2 s (`NETVUE_DISCOVERY_DURATION`); `{"cameras": [{"host": "…", "connection_port": 5555, "metadata": {…}}], "relay": [{"host": "relay-…", "name": "…", "serial_number": "…"}]}`; `relay` lists the cameras of the Netvue accounts that neither the bridge has nor the search found ([relay cameras](#relay-cameras)), none from an account that does not answer; 409 if a search is already running |
 | `POST /api/v1/wifi-qr` | The Wi-Fi QR code a new or reset camera reads, `{ssid, password, language}` (SSID of 1 to 32 bytes, password of at most 63 and without a space, as the Netvue app; no line break; `language` among `en zh de es fr it ja pt ru` or empty for another one, as the app sends it): a PNG in UTF-8, as the Netvue app draws it, 12 pixels per module, not cached. The password only passes through: never stored or logged |
 | `POST /api/v1/setup/label` | Reads the serial number from a photo of the camera's label (JPEG or PNG body of 24 MiB at most, sent within 60 s): 200 `{"serial"}`. One photo at a time. 422 `label_unreadable` when no QR code is read, `not_a_label` when it does not hold 16 digits; 415 `unsupported_image` for another format (HEIC, WebP); 413 `photo_too_large` for a larger body or image: 51 megapixels for a baseline YCbCr or grey JPEG, read on its luminance plane; 12.6 for any other image (a progressive, RGB or CMYK JPEG, a PNG), half at 16 bits |
 | `POST /api/v1/setup/search` | After the camera has read its Wi-Fi QR code, searches the `--source` network, for 120 s at most, until the camera with that serial answers, `{serial}` (1 to 32 letters or digits): 200 `{"host", "serial"}`, 404 `not_found` after 120 s. Ends with the request; 400 for a bad serial, 409 if a search is already running, 409 `cloud_account_needed` without a Netvue account that logs in |
@@ -233,6 +233,31 @@ adds, edits or deletes any camera; the last write wins. With
 [Home Assistant](./home-assistant.md#managing-cameras), a camera added,
 edited or deleted through the API is also added, edited or deleted in HA at
 its next update (30 s at most).
+
+### Relay cameras
+
+A camera of a Netvue account that the bridge cannot reach on its network
+(another site, an isolated network) is read through the Netvue cloud's relay
+([protocol](./netvue-protocol.md#netvue-relay)). It needs one of the bridge's
+Netvue accounts, owner or shared, for as long as it streams.
+
+- Its `host` is `relay-` followed by its serial number, wherever a camera's
+  host goes (`POST /api/v1/cameras`, the `{host}` routes); the search offers
+  it. Its status has `"connection": "relay"`.
+- Video, sound, microphone, name, Netvue settings and sleep work as for a
+  camera on the LAN.
+- One quality at a time: no SD sub-stream next to an HD stream. `quality`
+  defaults to `sd` (one session serves `{stream}` and `{stream}_sd`); `hd`
+  serves `{stream}` alone and sends about 1.6 Mbit/s through Netvue's
+  servers.
+- The video depends on the Netvue cloud. A session that cannot open (no
+  ticket, camera away) is tried again after `NETVUE_CLOUD_INTERVAL`, or
+  `NETVUE_FAILED_RETRY_DELAY` when longer.
+- A `PATCH` with an IPv4 `host` moves it to the LAN, its stream kept.
+
+Validated in real use: one camera, sessions of 30 s at most
+([#164](https://github.com/mtx26/netvue-bridge/issues/164)). How long Netvue
+lets a relay session last is not known.
 
 ## Web interface
 

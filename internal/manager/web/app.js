@@ -23,9 +23,10 @@ const texts = {
     emptyTitle: "Aucune caméra pour l'instant",
     emptyHelp: "Le pont trouve les caméras Netvue de votre réseau. Allumez-les, puis ajoutez-les ici.",
     addTitle: "Ajouter une caméra", editTitle: "Modifier la caméra", add: "Ajouter", save: "Enregistrer", cancel: "Annuler", close: "Fermer",
-    searching: "Recherche des caméras sur votre réseau…", foundSome: "Caméras trouvées sur votre réseau : choisissez-en une.",
+    searching: "Recherche des caméras sur votre réseau…", foundSome: "Caméras trouvées : choisissez-en une.",
     foundNone: "Aucune caméra trouvée. Saisissez son adresse ci-dessous.", searchAgain: "Chercher à nouveau",
     searchFailed: "Le pont n'a pas pu chercher sur votre réseau. Saisissez l'adresse de la caméra ci-dessous.",
+    viaCloud: "par le nuage Netvue", viaCloudNote: "Vidéo par le nuage Netvue : une seule qualité à la fois.",
     isNew: "nouvelle", alreadyAdded: name => "déjà ajoutée : " + name,
     host: "Adresse IPv4 de la caméra", displayName: "Nom affiché", displayNameHelp: "Facultatif, repris dans Home Assistant.",
     quality: "Qualité", hdHelp: "1080p, plus un flux léger pour la détection", sdOnly: "SD seulement", sdHelp: "360p, pour un Wi-Fi faible",
@@ -192,9 +193,10 @@ const texts = {
     emptyTitle: "No camera yet",
     emptyHelp: "The bridge finds the Netvue cameras of your network. Turn them on, then add them here.",
     addTitle: "Add a camera", editTitle: "Edit the camera", add: "Add", save: "Save", cancel: "Cancel", close: "Close",
-    searching: "Looking for cameras on your network…", foundSome: "Cameras found on your network: pick one.",
+    searching: "Looking for cameras on your network…", foundSome: "Cameras found: pick one.",
     foundNone: "No camera found. Type its address below.", searchAgain: "Search again",
     searchFailed: "The bridge could not search your network. Type the camera's address below.",
+    viaCloud: "through the Netvue cloud", viaCloudNote: "Video through the Netvue cloud: one quality at a time.",
     isNew: "new", alreadyAdded: name => "already added: " + name,
     host: "Camera IPv4 address", displayName: "Display name", displayNameHelp: "Optional, used in Home Assistant.",
     quality: "Quality", hdHelp: "1080p, plus a light stream for detection", sdOnly: "SD only", sdHelp: "360p, for weak Wi-Fi",
@@ -675,8 +677,21 @@ async function discover() {
       choice.disabled = added.has(found.host);
       choice.append(element("b", found.host), element("span", choice.disabled ? t.alreadyAdded(added.get(found.host)) : t.isNew));
       return choice;
+    }), ...(result.relay || []).map(found => {
+      // A camera of a Netvue account that did not answer on the network.
+      const choice = button(undefined, undefined, () => {
+        $("camera-host").value = found.host;
+        $("camera-host").dispatchEvent(new Event("input"));
+        $("camera-label").value = found.name;
+        $("camera").elements.quality.value = "sd";
+        $("camera-label").focus();
+      });
+      choice.dataset.host = found.host;
+      choice.setAttribute("aria-pressed", "false");
+      choice.append(element("b", found.name || found.serial_number), element("span", t.viaCloud));
+      return choice;
     }));
-    $("found-status").textContent = result.cameras.length ? t.foundSome : t.foundNone;
+    $("found-status").textContent = $("found").children.length ? t.foundSome : t.foundNone;
   } catch (e) {
     // 409: a search already runs (another tab); its result is not ours to wait for.
     $("found-status").textContent = e.status === 409 ? t.foundNone : t.searchFailed;
@@ -927,6 +942,7 @@ function card(camera) {
     box.append(note);
   }
   else if (state === "ok" && camera.sub_stream && !subStream(camera)) box.append(element("p", t.subLost, "note"));
+  else if (state === "ok" && camera.connection === "relay") box.append(element("p", t.viaCloudNote, "note"));
   if (menuCamera === camera.host) { box.append($("menu")); more.setAttribute("aria-expanded", "true"); }
   return box;
 }

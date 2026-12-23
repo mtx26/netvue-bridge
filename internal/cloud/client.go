@@ -1,7 +1,7 @@
 // Package cloud speaks to the Netvue cloud the way the Netvue app does: REST
 // requests signed with nvs1, the camera's AWS IoT shadow signed with SigV4, and
-// one-shot MQTT commands (docs/netvue-cloud.md). It is optional: the cameras'
-// video never goes through it.
+// one-shot MQTT commands (docs/netvue-cloud.md). It is optional: only a
+// relay camera's video depends on it.
 package cloud
 
 import (
