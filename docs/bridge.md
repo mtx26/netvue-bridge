@@ -274,7 +274,9 @@ you:
 - add, fix and remove the Netvue accounts (**account button → Netvue
   accounts**): one row per account with its e-mail, never its password, the
   cameras it serves and its state; **Fix** takes a refused account's new
-  password, **Remove** asks first. With an account, each tile also says
+  password, **Remove** asks first. **Add an account** has two tabs: an
+  account of the Netvue app, or a new one (**Create an account**: e-mail,
+  password and its confirmation, created in the page's language). With an account, each tile also says
   whether its account owns the camera or has it shared, its Wi-Fi signal and
   whether a newer firmware exists;
 - change the camera's Netvue settings (**⋯ → Netvue settings**, with a
@@ -286,7 +288,13 @@ you:
   show yet, is written out. Detection zones as a 4×3 grid
   over the latest image, schedules as periods of days, start and end.
   H.265 asks for confirmation, as the bridge reads H.264 only. The time zone
-  is shown, not changed.
+  is shown, not changed;
+- share a camera that goes through its owner's account (**⋯ → Sharing**):
+  one row per account it is shared with, active or paused, to pause, resume
+  or stop (after confirmation), and a field to share it with an existing
+  account by its e-mail or Netvue user name; or leave the share of a camera
+  that goes through an account it is shared with (**⋯ → Leave the share**,
+  after confirmation): its Netvue settings go, its streams stay.
 
 When adding an installed camera, the proposed stream name is `netvue_`
 followed by the address (`netvue_192_168_1_20`), editable under

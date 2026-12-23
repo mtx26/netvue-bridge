@@ -333,7 +333,8 @@ commands, the catalog of settings and commands with the application's
 conditions (`Settings`, `Commands`), and the binding of a reset camera with
 the time zone written after it (`Bind`, `BindingTimeZone`: steps 6 above,
 except the fallback for an empty reply and the time zone's 3 more attempts:
-the bridge writes it once). `internal/cloud/cloudtest` is a fake
+the bridge writes it once), sign-up, a camera's shares (list, add, pause or
+resume, stop) and leaving a share. `internal/cloud/cloudtest` is a fake
 cloud for offline tests. The manager uses them for its Netvue accounts,
 each camera through the one with the most access to it (a Go choice; the
 application has one account at a time; [bridge API](./bridge.md#http-api-serve)), and to set up a camera without
@@ -402,3 +403,9 @@ Each one requires explicit authorization; no secret is logged.
    binding to the bridge's account, time zone write, then the usual add and
    20 s of live view: the label's photo read, whether the camera stayed on
    its account after the reset.
+6. **Sign-up, sharing and leaving through the bridge**
+   ([#133](https://github.com/mtx26/netvue-bridge/issues/133)): a test account
+   created from Home Assistant, a camera shared with it by the owner's account,
+   paused, resumed and stopped, then shared again and left from the test
+   account: whether a paused share stays in the list and what the invitee
+   then sees.
