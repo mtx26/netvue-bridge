@@ -404,21 +404,33 @@ func TestSetupLabelRefusesWhatIsNotALabel(t *testing.T) {
 	}
 }
 
-// pngHeader is the start of a PNG of that size and colour type: enough to
-// read its size, not its pixels.
-func pngHeader(width, height uint32, colorType byte) string {
+// pngHeader is the start of a PNG of that size, bit depth and colour type:
+// enough to read its size, not its pixels.
+func pngHeader(width, height uint32, depth, colorType byte) string {
 	chunk := binary.BigEndian.AppendUint32([]byte("IHDR"), width)
 	chunk = binary.BigEndian.AppendUint32(chunk, height)
-	chunk = append(chunk, 8, colorType, 0, 0, 0)
+	chunk = append(chunk, depth, colorType, 0, 0, 0)
 	data := binary.BigEndian.AppendUint32([]byte("\x89PNG\r\n\x1a\n"), 13)
 	data = append(data, chunk...)
 	return string(binary.BigEndian.AppendUint32(data, crc32.ChecksumIEEE(chunk)))
 }
 
+// jpegHeader is the start of a colour JFIF of that size, baseline (SOF0) or
+// progressive (SOF2): enough to read its size.
+func jpegHeader(width, height uint16, frame byte) string {
+	segment := []byte{0xff, 0xd8, 0xff, 0xe0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0}
+	segment = append(segment, 0xff, frame, 0, 17, 8)
+	segment = binary.BigEndian.AppendUint16(segment, height)
+	segment = binary.BigEndian.AppendUint16(segment, width)
+	return string(append(segment, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1))
+}
+
 // What the bridge does not read says why: a format it does not decode (HEIC,
-// WebP), or a photo too large to decode within the stack's memory. A JPEG
-// (YCbCr) or grey image is read on its luminance plane, up to a phone's 50
-// megapixels; any other, pixel by pixel, up to 12.
+// WebP), or a photo too large to decode within the stack's memory. A baseline
+// JPEG is read on its luminance plane, up to a phone's 50 megapixels; any
+// other image costs far more than its header says (a progressive JPEG keeps
+// its coefficients, a grey PNG with a transparent colour becomes NRGBA): 12
+// megapixels, 6 at 16 bits.
 func TestSetupLabelSaysWhyItCannotRead(t *testing.T) {
 	manager := newCloudManager(t, newFakeCloud(t))
 	for body, want := range map[string]struct {
@@ -427,8 +439,13 @@ func TestSetupLabelSaysWhyItCannotRead(t *testing.T) {
 	}{
 		"not an image": {http.StatusUnsupportedMediaType, "unsupported_image"},
 		"\x00\x00\x00\x1cftypheic\x00\x00\x00\x00": {http.StatusUnsupportedMediaType, "unsupported_image"},
-		pngHeader(8000, 7000, 0):                   {http.StatusRequestEntityTooLarge, "photo_too_large"},
-		pngHeader(4000, 3500, 6):                   {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		jpegHeader(9000, 6000, 0xc0):               {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		jpegHeader(5000, 4000, 0xc0):               {http.StatusUnprocessableEntity, "label_unreadable"}, // allowed, cut short
+		jpegHeader(5000, 4000, 0xc2):               {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		pngHeader(4000, 3500, 8, 0):                {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		pngHeader(4000, 3500, 8, 6):                {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		pngHeader(3000, 2500, 16, 6):               {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		pngHeader(2000, 2000, 16, 6):               {http.StatusUnprocessableEntity, "label_unreadable"},
 		strings.Repeat("x", maxLabelPhoto+1):       {http.StatusRequestEntityTooLarge, "photo_too_large"},
 	} {
 		result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/label", body, want.status)

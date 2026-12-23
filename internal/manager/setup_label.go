@@ -2,6 +2,7 @@ package manager
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"image"
 	"image/color"
@@ -20,11 +21,13 @@ import (
 const (
 	// maxLabelPhoto is a phone's photo at full size.
 	maxLabelPhoto = 24 << 20
-	// maxLabelPixels is a phone's 50-megapixel mode (8160 × 6144), read on
-	// its JPEG's luminance plane: about 80 MB decoded.
+	// maxLabelPixels is a phone's 50-megapixel mode (8160 × 6144), in a
+	// baseline JPEG read on its luminance plane: about 80 MB decoded.
 	maxLabelPixels = 51_000_000
-	// maxLabelOtherPixels bounds any other image, read pixel by pixel at
-	// about 8 bytes a pixel: a screenshot or a scan.
+	// maxLabelOtherPixels bounds any other image, a screenshot or a scan,
+	// which costs more than its header tells: a progressive JPEG keeps all its
+	// coefficients, a PNG is read pixel by pixel, and a grey one with a
+	// transparent colour becomes NRGBA. Half as many at 16 bits.
 	maxLabelOtherPixels = 12_000_000
 	// labelUploadTime is a phone's upload over a slow Wi-Fi, instead of the
 	// server's 5 s read time of an API call.
@@ -44,16 +47,23 @@ var (
 
 // readLabel reads the serial from a photo of the camera's label.
 func readLabel(data []byte) (string, error) {
-	config, _, err := image.DecodeConfig(bytes.NewReader(data))
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	switch {
 	case errors.Is(err, image.ErrFormat):
 		return "", errLabelFormat
 	case err != nil:
 		return "", errLabelUnreadable
 	}
-	pixels := config.Width * config.Height
-	plane := config.ColorModel == color.YCbCrModel || config.ColorModel == color.GrayModel
-	if pixels > maxLabelPixels || !plane && pixels > maxLabelOtherPixels {
+	limit := maxLabelOtherPixels
+	switch config.ColorModel {
+	case color.YCbCrModel, color.GrayModel:
+		if format == "jpeg" && baselineJPEG(data) {
+			limit = maxLabelPixels
+		}
+	case color.RGBA64Model, color.NRGBA64Model, color.Gray16Model:
+		limit /= 2
+	}
+	if config.Width*config.Height > limit {
 		return "", errLabelLarge
 	}
 	photo, _, err := image.Decode(bytes.NewReader(data))
@@ -70,6 +80,26 @@ func readLabel(data []byte) (string, error) {
 		return "", errLabelUnreadable
 	}
 	return strings.TrimSpace(result.GetText()), nil
+}
+
+// baselineJPEG tells a baseline JPEG (SOF0, SOF1) from a progressive one
+// (SOF2), the frames Go decodes, by its first frame header.
+func baselineJPEG(data []byte) bool {
+	for i := 2; i+4 <= len(data); {
+		switch {
+		case data[i] != 0xff:
+			return false
+		case data[i+1] == 0xff: // fill byte
+			i++
+		case data[i+1] == 0xc0 || data[i+1] == 0xc1:
+			return true
+		case data[i+1] == 0xc2:
+			return false
+		default:
+			i += 2 + int(binary.BigEndian.Uint16(data[i+2:]))
+		}
+	}
+	return false
 }
 
 // luminance is the photo's grey level: a JPEG's or a grey image's own plane,
