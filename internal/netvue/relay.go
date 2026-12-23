@@ -24,6 +24,10 @@ const (
 
 	// relayTimeout bounds the connection to the relay and its login.
 	relayTimeout = 10 * time.Second
+
+	// relayCertificateName is the domain the relay's certificate names (Real,
+	// a relay in Frankfurt, 2026-12-23); the ticket gives an address only.
+	relayCertificateName = "nvts.co"
 )
 
 // ErrRelayUnavailable ends the supervisor: no ticket, a relay that refuses it
@@ -46,6 +50,9 @@ type Relay struct {
 	Ticket func(context.Context) (RelayTicket, error)
 	// Roots check the relay's certificate; nil for the system's.
 	Roots *x509.CertPool
+	// CertificateName is the domain its certificate must name; empty for
+	// Netvue's.
+	CertificateName string
 	// joinTimeout is how long the camera may take to join; zero for
 	// videoStartupTimeout.
 	joinTimeout time.Duration
@@ -83,11 +90,13 @@ func (relay Relay) connect(ctx context.Context) (net.Conn, error) {
 	}
 	dialer := tls.Dialer{NetDialer: &net.Dialer{Timeout: relayTimeout}, Config: &tls.Config{
 		MinVersion: tls.VersionTLS12,
-		// The ticket names the relay by address and its certificate names a
-		// domain: as the app, check the chain and not the name.
+		// The ticket names the relay by address and its certificate names
+		// Netvue's domain: the chain is checked for that domain, here, since
+		// the address dialed cannot be. The app checks the chain alone (APK).
 		InsecureSkipVerify: true,
 		VerifyConnection: func(state tls.ConnectionState) error {
-			options := x509.VerifyOptions{Roots: relay.Roots, Intermediates: x509.NewCertPool()}
+			options := x509.VerifyOptions{Roots: relay.Roots, Intermediates: x509.NewCertPool(),
+				DNSName: cmp.Or(relay.CertificateName, relayCertificateName)}
 			for _, certificate := range state.PeerCertificates[1:] {
 				options.Intermediates.AddCert(certificate)
 			}

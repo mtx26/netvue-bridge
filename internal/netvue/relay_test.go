@@ -16,7 +16,7 @@ func startRelay(t *testing.T) (*netvuetest.Camera, *netvuetest.Relay, Relay) {
 	t.Helper()
 	camera := netvuetest.Start(t, netvuetest.Options{Host: netvuetest.AllocHost(simulatorGroup), Audio: true})
 	server := netvuetest.StartRelay(t, camera)
-	return camera, server, Relay{Roots: server.Roots, Ticket: func(context.Context) (RelayTicket, error) {
+	return camera, server, Relay{Roots: server.Roots, CertificateName: "relay.test", Ticket: func(context.Context) (RelayTicket, error) {
 		return RelayTicket{Address: server.Address(), Ticket: server.Ticket(), User: "someone"}, nil
 	}}
 }
@@ -116,6 +116,8 @@ func TestRelayFailuresEndTheSupervisor(t *testing.T) {
 			relay.Ticket = func(context.Context) (RelayTicket, error) { return RelayTicket{}, errors.New("cloud down") }
 		},
 		"untrusted relay": func(_ *netvuetest.Relay, relay *Relay) { relay.Roots = nil },
+		// A certificate of a trusted authority for another domain.
+		"relay of another name": func(_ *netvuetest.Relay, relay *Relay) { relay.CertificateName = "" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			camera, server, relay := startRelay(t)

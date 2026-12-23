@@ -127,7 +127,15 @@ func (manager *Manager) handleDiscovery(w http.ResponseWriter, r *http.Request) 
 		writeManagerError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string][]netvue.DiscoveryResult{"cameras": cameras})
+	found := map[string]bool{}
+	for _, camera := range cameras {
+		if camera.Metadata != nil {
+			found[strings.ToUpper(camera.Metadata.SerialNumber)] = true
+		}
+	}
+	// Apart from the LAN's cameras: a client that does not know the relay
+	// keeps reading those alone.
+	writeJSON(w, http.StatusOK, map[string]any{"cameras": cameras, "relay": manager.relayCandidates(ctx, found)})
 }
 
 func (manager *Manager) handleStatus(w http.ResponseWriter, _ *http.Request) {

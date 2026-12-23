@@ -1,0 +1,237 @@
+package manager
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"path/filepath"
+	"reflect"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/mtx26/netvue-bridge/internal/cloud/cloudtest"
+	"github.com/mtx26/netvue-bridge/internal/netvue"
+	"github.com/mtx26/netvue-bridge/internal/netvue/netvuetest"
+)
+
+// relayManager is a cloud test manager whose relay sessions run as run.
+func relayManager(t *testing.T, fake *cloudtest.Cloud, run func(ctx context.Context, serial, quality string) error) *Manager {
+	t.Helper()
+	manager := newCloudManager(t, fake)
+	manager.runRelay = func(ctx context.Context, serial, _, quality string, _ *netvue.LiveTalkback, _ *slog.Logger,
+		_ func(netvue.SessionEvent)) error {
+		return run(ctx, serial, quality)
+	}
+	return manager
+}
+
+func untilCanceled(ctx context.Context, _, _ string) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// The whole chain: the account's ticket, the relay, the camera's LIVE
+// session and the bridge's stream.
+func TestRelayCameraStreamsThroughTheRelay(t *testing.T) {
+	server, err := netvue.ListenRTSP("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(server.Close)
+	camera := netvuetest.Start(t, netvuetest.Options{Host: netvuetest.AllocHost(managerCameraGroup), SerialNumber: "SN1",
+		Audio: true})
+	relay := netvuetest.StartRelay(t, camera)
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a", "guest_b")
+	fake.SetRelay("SN1", func() (string, string) { return relay.Address(), relay.Ticket() })
+	manager, err := New(context.Background(), "127.0.0.1", server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := manager.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	manager.camerasFile = filepath.Join(t.TempDir(), "cameras.json")
+	manager.cloudEndpoints, manager.cloudHTTP = fake.Endpoints(), fake.HTTPClient()
+	manager.relayRoots, manager.relayName = relay.Roots, "relay.test"
+	putAccount(t, manager, guestEmail, guestPassword, http.StatusOK)
+
+	added := request(t, manager.Handler(), http.MethodPost, "/api/v1/cameras",
+		`{"host":"relay-SN1","stream_name":"away"}`, http.StatusAccepted)
+	var status Camera
+	if err := json.Unmarshal(added.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.Connection != connectionRelay || status.Quality != qualitySD || status.SubStream != nil ||
+		status.Metadata == nil || status.Metadata.SerialNumber != "SN1" {
+		t.Fatalf("added camera = %+v", status)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		current, _ := manager.Camera("relay-SN1")
+		if current.Health != nil && current.Health.State == "connected" && current.Health.Width == 64 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no video through the relay: %+v, health %+v", current, current.Health)
+		}
+	}
+	logins := relay.Logins()
+	if len(logins) != 1 || logins[0].ClientID != "guest_b" || !logins[0].Accepted {
+		t.Fatalf("relay logins = %+v", logins)
+	}
+	if state := camera.State(); state.Logins != 0 || !reflect.DeepEqual(state.Qualities, []int{netvue.QualitySD}) {
+		t.Fatalf("camera state = %+v", state)
+	}
+}
+
+func TestRelayCameraAddedSavedAndRestored(t *testing.T) {
+	fake := newFakeCloud(t)
+	var serials atomic.Value
+	manager := relayManager(t, fake, func(ctx context.Context, serial, quality string) error {
+		serials.Store(serial + " " + quality)
+		return untilCanceled(ctx, serial, quality)
+	})
+	if _, added, err := manager.AddCamera("relay-SN9", "away", qualityHD); err != nil || !added {
+		t.Fatalf("AddCamera: added %v, error %v", added, err)
+	}
+	for deadline := time.Now().Add(time.Second); serials.Load() != "SN9 hd"; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("relay session = %v, want SN9 in HD", serials.Load())
+		}
+	}
+	camera, _ := manager.Camera("relay-SN9")
+	// One relay session for the camera: no sub-stream, even in HD.
+	if camera.Connection != connectionRelay || camera.SubStream != nil || camera.State != stateSupervising {
+		t.Fatalf("camera = %+v", camera)
+	}
+
+	restored := relayManager(t, fake, untilCanceled)
+	restored.camerasFile = manager.camerasFile
+	if err := restored.restoreCameras(); err != nil {
+		t.Fatal(err)
+	}
+	again, found := restored.Camera("relay-SN9")
+	if !found || again.Connection != connectionRelay || again.Quality != qualityHD || again.StreamName != "away" ||
+		again.Metadata == nil || again.Metadata.SerialNumber != "SN9" {
+		t.Fatalf("restored camera = %+v (found %v)", again, found)
+	}
+}
+
+func TestRelayHostsRefused(t *testing.T) {
+	manager := relayManager(t, newFakeCloud(t), untilCanceled)
+	for _, host := range []string{"relay-", "relay-a/b", "relay-a b", "RELAY-SN1", "relay-" + string(make([]byte, 65))} {
+		if _, _, err := manager.AddCamera(host, "away", ""); !errors.Is(err, ErrInvalidCamera) {
+			t.Errorf("AddCamera(%q) error = %v, want ErrInvalidCamera", host, err)
+		}
+	}
+}
+
+// The search offers the accounts' cameras that are neither the bridge's nor
+// on the LAN.
+func TestDiscoveryOffersRelayCandidates(t *testing.T) {
+	fake := newFakeCloud(t)
+	for _, serial := range []string{"SN-LAN", "SN-HERE", "SN-AWAY", "SN-RELAY"} {
+		fake.AddCamera(serial, ourCameras, "owner_a", "guest_b")
+	}
+	manager := relayManager(t, fake, untilCanceled)
+	manager.discoverLAN = func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error) {
+		return []netvue.DiscoveryResult{{Host: "192.168.10.30", ConnectionPort: 5555,
+			Metadata: &netvue.DiscoveryMetadata{SerialNumber: "sn-lan"}}}, nil
+	}
+	search := func() map[string]json.RawMessage {
+		var reply map[string]json.RawMessage
+		result := request(t, manager.Handler(), http.MethodPost, "/api/v1/discovery", "", http.StatusOK)
+		if err := json.Unmarshal(result.Body.Bytes(), &reply); err != nil {
+			t.Fatal(err)
+		}
+		return reply
+	}
+	// Without an account the search is the LAN's alone.
+	if got := string(search()["relay"]); got != "[]" {
+		t.Fatalf("relay candidates without an account = %s", got)
+	}
+	// Two accounts list the cameras: each is offered once.
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	putAccount(t, manager, guestEmail, guestPassword, http.StatusOK)
+	addSerialCamera(t, manager, "192.168.10.20", "here", "SN-HERE")
+	if _, _, err := manager.AddCamera("relay-SN-RELAY", "away", ""); err != nil {
+		t.Fatal(err)
+	}
+	var candidates []RelayCandidate
+	if err := json.Unmarshal(search()["relay"], &candidates); err != nil {
+		t.Fatal(err)
+	}
+	want := []RelayCandidate{{Host: "relay-SN-AWAY", Name: "Camera SN-AWAY", SerialNumber: "SN-AWAY"}}
+	if !reflect.DeepEqual(candidates, want) {
+		t.Fatalf("relay candidates = %+v, want %+v", candidates, want)
+	}
+	// A cloud outage leaves the LAN's search.
+	fake.SetDown(true)
+	if reply := search(); string(reply["relay"]) != "[]" || len(reply["cameras"]) < 10 {
+		t.Fatalf("search during an outage = %s", reply)
+	}
+}
+
+func TestRelayTicketComesFromTheServingAccount(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a", "guest_b")
+	fake.SetRelay("SN1", func() (string, string) { return "192.0.2.9:6699", "one-ticket" })
+	manager := relayManager(t, fake, untilCanceled)
+	if _, err := manager.relayTicket(context.Background(), "SN1"); !errors.Is(err, errCloudNotOffered) {
+		t.Fatalf("ticket without an account: error = %v", err)
+	}
+	putAccount(t, manager, guestEmail, guestPassword, http.StatusOK)
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	ticket, err := manager.relayTicket(context.Background(), "SN1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The owner's account ranks above the share.
+	if want := (netvue.RelayTicket{Address: "192.0.2.9:6699", Ticket: "one-ticket", User: "owner_a"}); ticket != want {
+		t.Fatalf("ticket = %+v, want %+v", ticket, want)
+	}
+}
+
+// A relay session that fails asks the cloud again no sooner than the cloud
+// is read; a LAN camera keeps its own pace.
+func TestFailedRelayCameraRetriesAtTheCloudPace(t *testing.T) {
+	manager := relayManager(t, newFakeCloud(t), untilCanceled)
+	manager.settings.failedRetry, manager.settings.cloudInterval = time.Minute, 5*time.Minute
+	if got := manager.retryDelay(&cameraSession{Camera: Camera{Host: "relay-SN1"}}); got != 5*time.Minute {
+		t.Errorf("relay retry delay = %v", got)
+	}
+	if got := manager.retryDelay(&cameraSession{Camera: Camera{Host: "192.168.10.20"}}); got != time.Minute {
+		t.Errorf("LAN retry delay = %v", got)
+	}
+	manager.settings.failedRetry = time.Hour
+	if got := manager.retryDelay(&cameraSession{Camera: Camera{Host: "relay-SN1"}}); got != time.Hour {
+		t.Errorf("relay retry delay under a longer failed retry = %v", got)
+	}
+}
+
+// An asleep relay camera stops as a LAN one does: the cloud read finds it by
+// the serial its host carries.
+func TestRelayCameraFollowsSleep(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	fake.SetReported("SN1", "sleep", true)
+	manager := relayManager(t, fake, untilCanceled)
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	if _, _, err := manager.AddCamera("relay-SN1", "away", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	camera, _ := manager.Camera("relay-SN1")
+	if camera.State != stateAsleep || camera.Cloud == nil || !camera.Cloud.Asleep {
+		t.Fatalf("camera = %+v, cloud %+v", camera, camera.Cloud)
+	}
+}
