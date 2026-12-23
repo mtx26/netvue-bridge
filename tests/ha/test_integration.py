@@ -1740,10 +1740,14 @@ class AccountDeviceTests(HassTestCase):
 class AccountFlowTests(HassTestCase):
     """A Netvue account added from Home Assistant, and its refused password fixed."""
 
-    async def add_account(self, values: dict):
+    async def add_account(self, values: dict, step: str = "login"):
+        """Through the account menu's step: login, or signup to create one."""
         flow = self.hass.config_entries.subentries
         result = await flow.async_init((self.bridge_entry.entry_id, "account"), context={"source": "user"})
-        self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, "user"))
+        self.assertEqual((result["type"], result["step_id"]), (FlowResultType.MENU, "user"))
+        self.assertEqual(result["menu_options"], ["login", "signup"])
+        result = await flow.async_configure(result["flow_id"], {"next_step_id": step})
+        self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, step))
         result = await flow.async_configure(result["flow_id"], values)
         await self.hass.async_block_till_done(wait_background_tasks=True)
         if result["type"] == FlowResultType.FORM:
@@ -1767,7 +1771,8 @@ class AccountFlowTests(HassTestCase):
         self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "account_password_updated"))
         self.assertEqual(len(self.bridge.accounts), 1)
         for key in ("entry_type", "initiate_flow.user", "step.user.title", "step.user.description",
-                    "step.user.data.email", "step.user.data.password", "abort.account_added",
+                    "step.user.menu_options.login", "step.user.menu_options.signup", "step.login.title",
+                    "step.login.data.email", "step.login.data.password", "abort.account_added",
                     "abort.account_password_updated"):
             self.assertTrue(all((await _translated(self.hass, "config_subentries", f"account.{key}")).values()), key)
 
@@ -1782,6 +1787,50 @@ class AccountFlowTests(HassTestCase):
                 result = await self.add_account(values)
                 self.assertEqual(result["errors"], {"base": error})
                 self.assertNotIn(ACCOUNT_PASSWORD, json.dumps(_fields(result)))
+                self.assertTrue(all((await _translated(
+                    self.hass, "config_subentries", f"account.error.{error}")).values()))
+        self.assertEqual(self.bridge.accounts, [])
+
+    async def test_create_account(self):
+        entry = await self.setup_bridge()
+        self.hass.config.language = "fr"
+        new = {"email": " new@example.com ", "password": "Exemple2026", "confirm": "Exemple2026"}
+        result = await self.add_account(new, "signup")
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "account_created"))
+        self.assertEqual(result["description_placeholders"], {"email": "new@example.com", "bridge": "Netvue Bridge"})
+        # The language of Netvue's e-mails is Home Assistant's.
+        self.assertEqual(self.bridge.signup_bodies,
+                         [{"email": "new@example.com", "password": "Exemple2026", "locale": "fr"}])
+        self.assertIsNotNone(dr.async_get(self.hass).async_get_device_by_identifier(
+            (DOMAIN, f"{entry.entry_id}_account_new@example.com"), entry.entry_id))
+        self.assertNotIn("Exemple2026", json.dumps([dict(entry.data), dict(entry.options)]))
+        for key in ("step.signup.title", "step.signup.description", "step.signup.data.email",
+                    "step.signup.data.password", "step.signup.data.confirm", "step.signup.data_description.password",
+                    "abort.account_created"):
+            self.assertTrue(all((await _translated(self.hass, "config_subentries", f"account.{key}")).values()), key)
+
+    async def test_create_account_mismatch(self):
+        await self.setup_bridge()
+        result = await self.add_account(
+            {"email": "new@example.com", "password": "Exemple2026", "confirm": "Exemple2025"}, "signup")
+        self.assertEqual(result["errors"], {"base": "password_mismatch"})
+        self.assertNotIn("Exemple202", json.dumps(_fields(result)))
+        self.assertEqual(self.bridge.signup_bodies, [])
+        self.assertTrue(all((await _translated(
+            self.hass, "config_subentries", "account.error.password_mismatch")).values()))
+
+    async def test_create_account_refused(self):
+        await self.setup_bridge()
+        new = {"email": "new@example.com", "password": "Exemple2026", "confirm": "Exemple2026"}
+        for refusal, error in (((409, "netvue_account_exists"), "email_taken"),
+                               ((400, "password_rule"), "password_rule"),
+                               ((422, "netvue_login_refused"), "login_refused"),
+                               ((502, "netvue_unreachable"), "netvue_unreachable"),
+                               ((400, "a data directory is required"), "cannot_connect")):
+            with self.subTest(error=error):
+                self.bridge.cloud_refusal = refusal
+                result = await self.add_account(new, "signup")
+                self.assertEqual(result["errors"], {"base": error})
                 self.assertTrue(all((await _translated(
                     self.hass, "config_subentries", f"account.error.{error}")).values()))
         self.assertEqual(self.bridge.accounts, [])

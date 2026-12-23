@@ -239,24 +239,47 @@
         "user": {
           "title": "Ajouter un compte Netvue",
           "description": "Un compte Netvue de {bridge}. Le pont le garde et s'en sert pour les caméras qu'il possède ou qu'on lui partage ; il apparaît sous le pont, avec son état et ses caméras. Home Assistant ne garde que son e-mail.",
+          "menu_options": {
+            "login": "J'ai déjà un compte Netvue",
+            "signup": "Créer un compte Netvue"
+          }
+        },
+        "login": {
+          "title": "Se connecter à un compte Netvue",
+          "description": "Le compte de l'app Netvue.",
           "data": {
             "email": "E-mail",
             "password": "Mot de passe"
           },
           "data_description": {
-            "email": "L'e-mail du compte de l'app Netvue.",
             "password": "Envoyé au pont, qui le garde ; jamais enregistré dans Home Assistant."
+          }
+        },
+        "signup": {
+          "title": "Créer un compte Netvue",
+          "description": "Créer le compte vaut acceptation des conditions d'utilisation de Netvue. Netvue envoie ensuite un e-mail de bienvenue à cette adresse.",
+          "data": {
+            "email": "E-mail",
+            "password": "Mot de passe",
+            "confirm": "Confirmer le mot de passe"
+          },
+          "data_description": {
+            "password": "Au moins 8 caractères, dont une majuscule, une minuscule et un chiffre, comme dans l'app Netvue. Envoyé au pont, qui le garde ; jamais enregistré dans Home Assistant."
           }
         }
       },
       "error": {
         "login_refused": "Netvue refuse cet e-mail ou ce mot de passe.",
+        "email_taken": "Un compte Netvue existe déjà avec cet e-mail : choisissez « J'ai déjà un compte Netvue ».",
+        "password_rule": "Ce mot de passe est trop simple.",
+        "password_mismatch": "Les deux mots de passe diffèrent.",
         "netvue_unreachable": "Le pont ne joint pas le cloud Netvue : vérifiez son accès à Internet, puis réessayez.",
         "cannot_connect": "Le pont n'a pas gardé le compte : vérifiez qu'il répond et qu'il a son volume de données (NETVUE_CAMERAS_FILE), puis réessayez."
       },
       "abort": {
         "account_added": "{email} est ajouté à {bridge} : il apparaît sous l'appareil du pont, avec son état et ses caméras.",
-        "account_password_updated": "{email} était déjà sur {bridge} : le pont garde son nouveau mot de passe."
+        "account_password_updated": "{email} était déjà sur {bridge} : le pont garde son nouveau mot de passe.",
+        "account_created": "{email} est créé et ajouté à {bridge} : il apparaît sous l'appareil du pont. Netvue envoie un e-mail de bienvenue à cette adresse."
       }
     }
   },

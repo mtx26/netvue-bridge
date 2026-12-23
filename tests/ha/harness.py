@@ -84,6 +84,8 @@ class FakeBridge:
         # Bodies of the Netvue accounts sent; the status and error of a refused one.
         self.account_bodies: list[dict] = []
         self.cloud_refusal: tuple[int, str] | None = None
+        # Bodies of the sign-ups sent, refused as the accounts by cloud_refusal.
+        self.signup_bodies: list[dict] = []
         # Address, key and body of each camera setting written.
         self.setting_writes: list[tuple[str, str, dict]] = []
         # Address, command and body of each camera command sent; scan_wifi's networks.
@@ -136,6 +138,7 @@ class FakeBridge:
         app.router.add_delete(base + "/{host}", self._delete)
         app.router.add_put("/api/v1/cloud/accounts", self._put_account)
         app.router.add_delete("/api/v1/cloud/accounts/{email}", self._delete_account)
+        app.router.add_post("/api/v1/cloud/signup", self._sign_up)
         app.router.add_put(base + "/{host}/cloud/settings/{key}", self._put_setting)
         app.router.add_post(base + "/{host}/cloud/commands/{command}", self._run_command)
         app.router.add_post("/api/v1/wifi-qr", self._wifi_qr)
@@ -245,6 +248,18 @@ class FakeBridge:
         account = {"email": body["email"], "state": "connected"}
         self.accounts = [*(old for old in self.accounts if old["email"].lower() != body["email"].lower()),
                          account]
+        return web.json_response(account)
+
+    async def _sign_up(self, request):
+        if (forced := self._forced(request)) is not None:
+            return forced
+        if self.cloud_refusal is not None:
+            status, error = self.cloud_refusal
+            return web.json_response({"error": error}, status=status)
+        body = await request.json()
+        self.signup_bodies.append(body)
+        account = {"email": body["email"], "state": "connected"}
+        self.accounts.append(account)
         return web.json_response(account)
 
     async def _delete_account(self, request):

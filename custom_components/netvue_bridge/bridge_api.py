@@ -355,6 +355,17 @@ async def async_put_account(
     return _account(data) or CloudAccount(email, "connected")
 
 
+async def async_sign_up(
+    hass: HomeAssistant, address: BridgeAddress, email: str, password: str, locale: str
+) -> CloudAccount:
+    """Create a Netvue account, which the bridge then keeps as async_put_account
+    does: status 400 "password_rule", 409 "netvue_account_exists", and the
+    refusals of async_put_account."""
+    _, data = await async_request(hass, address, "POST", "cloud/signup", timeout=CLOUD_TIMEOUT,
+                                  json={"email": email, "password": password, "locale": locale})
+    return _account(data) or CloudAccount(email, "connected")
+
+
 async def async_remove_account(hass: HomeAssistant, address: BridgeAddress, email: str) -> None:
     await async_request(hass, address, "DELETE", f"cloud/accounts/{quote(email, safe='')}", ok=(204,))
 

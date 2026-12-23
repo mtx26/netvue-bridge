@@ -239,24 +239,47 @@
         "user": {
           "title": "Add a Netvue account",
           "description": "A Netvue account of {bridge}. The bridge keeps it and uses it for the cameras it owns or that are shared with it; it shows under the bridge, with its state and its cameras. Home Assistant keeps only its e-mail.",
+          "menu_options": {
+            "login": "I already have a Netvue account",
+            "signup": "Create a Netvue account"
+          }
+        },
+        "login": {
+          "title": "Sign in to a Netvue account",
+          "description": "The account of the Netvue app.",
           "data": {
             "email": "E-mail",
             "password": "Password"
           },
           "data_description": {
-            "email": "The e-mail of the Netvue app account.",
             "password": "Sent to the bridge, which keeps it; never stored in Home Assistant."
+          }
+        },
+        "signup": {
+          "title": "Create a Netvue account",
+          "description": "Creating the account accepts Netvue's terms of use. Netvue then sends a welcome e-mail to this address.",
+          "data": {
+            "email": "E-mail",
+            "password": "Password",
+            "confirm": "Confirm the password"
+          },
+          "data_description": {
+            "password": "At least 8 characters, with an uppercase letter, a lowercase letter and a digit, as in the Netvue app. Sent to the bridge, which keeps it; never stored in Home Assistant."
           }
         }
       },
       "error": {
         "login_refused": "Netvue refuses this e-mail or password.",
+        "email_taken": "A Netvue account already has this e-mail: choose “I already have a Netvue account”.",
+        "password_rule": "This password is too simple.",
+        "password_mismatch": "The two passwords differ.",
         "netvue_unreachable": "The bridge cannot reach the Netvue cloud: check its Internet access, then try again.",
         "cannot_connect": "The bridge did not keep the account: check that it answers and has its data volume (NETVUE_CAMERAS_FILE), then try again."
       },
       "abort": {
         "account_added": "{email} is added to {bridge}: it shows under the bridge's device, with its state and its cameras.",
-        "account_password_updated": "{email} was already on {bridge}: the bridge keeps its new password."
+        "account_password_updated": "{email} was already on {bridge}: the bridge keeps its new password.",
+        "account_created": "{email} is created and added to {bridge}: it shows under the bridge's device. Netvue sends a welcome e-mail to this address."
       }
     }
   },

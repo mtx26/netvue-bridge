@@ -42,6 +42,11 @@ from .rtsp import stream_name_for_host, stream_name_for_serial, validate_host
 PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 # Error keys of an account the bridge did not take, by its status.
 ACCOUNT_ERRORS = {422: "login_refused", 502: "netvue_unreachable"}
+# A sign-up's refusals, by the bridge's reason: a 400 may also be the bridge's
+# missing data volume.
+SIGNUP_ERRORS = {"password_rule": "password_rule", "netvue_account_exists": "email_taken",
+                 "netvue_login_refused": "login_refused", "netvue_unreachable": "netvue_unreachable"}
+CONFIRM = "confirm"
 # Advanced: a bridge on another host or container, folded away by default.
 CONNECTION = "connection"
 # The Frigate instance the cameras go to; empty, none.
@@ -281,34 +286,69 @@ def _read_upload(hass: HomeAssistant, file_id: str) -> bytes:
 
 
 class AccountSubentryFlow(ConfigSubentryFlow):
-    """Give the bridge a Netvue account, or a new password for one it has. The
-    bridge keeps it and Home Assistant shows it as a device of the bridge: no
-    subentry is made, and only the e-mail is known here."""
+    """Give the bridge a Netvue account, a new password for one it has, or a
+    new account it creates. The bridge keeps it and Home Assistant shows it as
+    a device of the bridge: no subentry is made, and only the e-mail is known
+    here."""
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
+        return self.async_show_menu(step_id="user", menu_options=["login", "signup"],
+                                    description_placeholders={"bridge": self._get_entry().title})
+
+    async def _async_done(self, reason: str, email: str) -> SubentryFlowResult:
         entry = self._get_entry()
+        if (coordinator := getattr(entry, "runtime_data", None)) is not None:
+            await coordinator.async_refresh()
+        return self.async_abort(reason=reason, description_placeholders={"email": email, "bridge": entry.title})
+
+    async def async_step_login(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
             email = str(user_input.get(CONF_EMAIL, "")).strip()
-            address = bridge_api.bridge_address(entry.data)
+            address = bridge_api.bridge_address(self._get_entry().data)
             try:
                 known = {account.email.lower() for account in (await async_get_status(self.hass, address)).accounts}
                 await bridge_api.async_put_account(self.hass, address, email, str(user_input.get(CONF_PASSWORD, "")))
             except BridgeError as exc:
                 errors["base"] = ACCOUNT_ERRORS.get(exc.status, "cannot_connect")
             else:
-                if (coordinator := getattr(entry, "runtime_data", None)) is not None:
-                    await coordinator.async_refresh()
-                return self.async_abort(
-                    reason="account_password_updated" if email.lower() in known else "account_added",
-                    description_placeholders={"email": email, "bridge": entry.title})
+                return await self._async_done(
+                    "account_password_updated" if email.lower() in known else "account_added", email)
         return self.async_show_form(
-            step_id="user", errors=errors, description_placeholders={"bridge": entry.title},
+            step_id="login", errors=errors,
             data_schema=self.add_suggested_values_to_schema(vol.Schema({
                 vol.Required(CONF_EMAIL): str,
                 vol.Required(CONF_PASSWORD): PASSWORD,
+            }), {CONF_EMAIL: (user_input or {}).get(CONF_EMAIL)}))
+
+    async def async_step_signup(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            email = str(user_input.get(CONF_EMAIL, "")).strip()
+            password = str(user_input.get(CONF_PASSWORD, ""))
+            if password != user_input.get(CONFIRM):
+                errors["base"] = "password_mismatch"
+            else:
+                try:
+                    # Netvue's e-mails in Home Assistant's language.
+                    await bridge_api.async_sign_up(self.hass, bridge_api.bridge_address(self._get_entry().data),
+                                                   email, password, self.hass.config.language[:2].lower())
+                except BridgeError as exc:
+                    errors["base"] = SIGNUP_ERRORS.get(exc.reason or "", "cannot_connect")
+                else:
+                    return await self._async_done("account_created", email)
+        return self.async_show_form(
+            step_id="signup", errors=errors,
+            data_schema=self.add_suggested_values_to_schema(vol.Schema({
+                vol.Required(CONF_EMAIL): str,
+                vol.Required(CONF_PASSWORD): PASSWORD,
+                vol.Required(CONFIRM): PASSWORD,
             }), {CONF_EMAIL: (user_input or {}).get(CONF_EMAIL)}))
 
 
