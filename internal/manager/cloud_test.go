@@ -1618,3 +1618,90 @@ func TestNoCommandWithoutRequest(t *testing.T) {
 		t.Errorf("commands %+v, writes %+v without a request", commands, writes)
 	}
 }
+
+// accountTransport fails every request of one Netvue user, by its
+// x-nvs-userid: with a 503, or by hanging until the request gives up.
+type accountTransport struct {
+	base  http.RoundTripper
+	mu    sync.Mutex
+	first string // the user of the first camera list seen
+	user  string
+	hang  bool
+}
+
+func (transport *accountTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	user := r.Header.Get("x-nvs-userid")
+	transport.mu.Lock()
+	if transport.first == "" && strings.Contains(r.URL.Path, "/v1/devices/v3") {
+		transport.first = user
+	}
+	failed, hang := transport.user != "" && user == transport.user, transport.hang
+	transport.mu.Unlock()
+	switch {
+	case failed && hang:
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	case failed:
+		return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody, Header: http.Header{},
+			Request: r}, nil
+	}
+	return transport.base.RoundTrip(r)
+}
+
+// failFirstAccount makes the first account added, the guest, fail from now on.
+func failFirstAccount(transport *accountTransport, hang bool) {
+	transport.mu.Lock()
+	defer transport.mu.Unlock()
+	transport.user, transport.hang = transport.first, hang
+}
+
+// guestThenOwner is a manager whose guest account was added before the owner
+// of its camera, read once.
+func guestThenOwner(t *testing.T) (*Manager, *accountTransport) {
+	t.Helper()
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := newCloudManager(t, fake)
+	manager.cloudReadBack = []time.Duration{10 * time.Millisecond}
+	transport := &accountTransport{base: manager.cloudHTTP.Transport}
+	manager.cloudHTTP = &http.Client{Transport: transport}
+	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
+	putAccount(t, manager, guestEmail, guestPassword, http.StatusOK)
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return manager, transport
+}
+
+// A camera read through its owner is written through it alone: another
+// account that hangs does not hold the write back.
+func TestCloudWriteThroughOwnerIgnoresAHangingAccount(t *testing.T) {
+	manager, transport := guestThenOwner(t)
+	failFirstAccount(transport, true)
+	manager.cloudLogin = 300 * time.Millisecond
+	if code := putSettingCode(manager, "flip", true); code != http.StatusOK {
+		t.Errorf("write through the owner, the guest hanging: HTTP %d", code)
+	}
+}
+
+// One account's outage is that account's: the others' cameras are read, and
+// the read is not an error that slows them all down.
+func TestCloudOneAccountOutageKeepsTheOthersRead(t *testing.T) {
+	manager, transport := guestThenOwner(t)
+	failFirstAccount(transport, false)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Errorf("read: %v", err)
+	}
+	status, _ := cloudStatus(t, manager)
+	if status.Cameras[0].Cloud == nil || status.Cameras[0].Cloud.Account != ownerEmail {
+		t.Errorf("owner's camera: %+v", status.Cameras[0].Cloud)
+	}
+	states := map[string]string{}
+	for _, account := range status.Accounts {
+		states[account.Email] = account.State
+	}
+	if states[guestEmail] != cloudUnreachable || states[ownerEmail] != cloudConnected {
+		t.Errorf("accounts %v", states)
+	}
+}

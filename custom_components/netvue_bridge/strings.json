@@ -194,7 +194,7 @@
       },
       "progress": {
         "search": "The bridge waits for the camera on the network. This takes up to 2 minutes.",
-        "bind": "The bridge adds the camera to its Netvue account."
+        "bind": "The bridge adds the camera to the Netvue account."
       },
       "error": {
         "invalid_host": "Enter an IPv4 address.",
@@ -225,8 +225,8 @@
         "cloud_account_needed": "Give the bridge a Netvue account first: on the integration page, Add Netvue account.",
         "owned_elsewhere": "This camera is on another Netvue account: its owner must remove it in the Netvue app first.",
         "setup_failed": "The camera could not be set up: {error}",
-        "bound_already_configured": "The camera is now on the bridge's Netvue account. It was already in Home Assistant.",
-        "binding_refused": "Netvue refused to add the camera to the bridge's account. Reset it (Reset button), then start again.",
+        "bound_already_configured": "The camera is now on the Netvue account. It was already in Home Assistant.",
+        "binding_refused": "Netvue refused to add the camera to the account. Reset it (Reset button), then start again.",
         "cloud_login_failed": "Netvue refuses the password of every account of the bridge: fix it in Settings → Repairs, or add another account."
       }
     },
@@ -559,7 +559,7 @@
       "message": "Unable to change the camera setting: {error}"
     },
     "setting_not_offered": {
-      "message": "The bridge's Netvue account cannot change this setting of {camera} now."
+      "message": "The Netvue account serving {camera} cannot change this setting now."
     },
     "category_needed": {
       "message": "Turn on at least one category first (such as “Netvue app: notify people”): without “Netvue app: notify all motion”, the Netvue app notifies only the categories turned on. To receive nothing, turn off “Netvue app motion notifications” instead."
@@ -571,7 +571,7 @@
       "message": "Choose a camera of Netvue Bridge."
     },
     "command_not_offered": {
-      "message": "The bridge's Netvue account cannot send this command to {camera} now."
+      "message": "The Netvue account serving {camera} cannot send it this command now."
     },
     "command_failed": {
       "message": "Unable to send the camera command: {error}"

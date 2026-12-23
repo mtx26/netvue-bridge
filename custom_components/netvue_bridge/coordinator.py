@@ -191,7 +191,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             device_ids[account.email] = registry.async_get_or_create(
                 config_entry_id=entry_id, identifiers={identifier}, name=account.email,
                 manufacturer="Netvue", model="Netvue account", entry_type=dr.DeviceEntryType.SERVICE,
-                via_device=self.bridge_identifier).id
+                via_device_id=self.bridge_device_id).id
         prefix = f"{entry_id}_account_"
         for device in dr.async_entries_for_config_entry(registry, entry_id):
             if any(domain == DOMAIN and key.startswith(prefix) for domain, key in device.identifiers) \

@@ -170,9 +170,9 @@ Limits:
   Netvue Bridge connects to it through **Connection to the bridge**
   ([Network and security](./network-and-security.md#bridge-on-another-machine-than-home-assistant)).
 
-The cameras and the Netvue account (`cloud.json`) are kept in the app's
+The cameras and the Netvue accounts (`cloud.json`) are kept in the app's
 folder: they survive restarts and updates, and an HA backup includes them,
-the account's password MD5 too. The bridge runs with its own user; the
+the accounts' password MD5 too. The bridge runs with its own user; the
 startup script is root only long enough to give it the `/data` folder, which
 the Supervisor creates as root.
 
@@ -287,8 +287,8 @@ Publishing versions and checking an image:
 ## Back up and restore the bridge
 
 The cameras (`cameras.json`), the web interface administrator
-(`admin.json`) and the Netvue account (`cloud.json`, whose password MD5 opens
-the account like the password) are in the bridge's volume: `netvue-bridge-data` with Docker
+(`admin.json`) and the Netvue accounts (`cloud.json`, whose password MD5s open
+the accounts like the passwords) are in the bridge's volume: `netvue-bridge-data` with Docker
 Compose, `<stack>_netvue-bridge-data` in a Portainer stack
 (`docker volume ls`). The API token, if used (bridge on another machine, or
 [token on the loopback](./network-and-security.md#token-on-the-loopback)), is

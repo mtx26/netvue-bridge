@@ -194,7 +194,7 @@
       },
       "progress": {
         "search": "Le pont attend la caméra sur le réseau. Cela prend jusqu'à 2 minutes.",
-        "bind": "Le pont rattache la caméra à son compte Netvue."
+        "bind": "Le pont rattache la caméra au compte Netvue."
       },
       "error": {
         "invalid_host": "Saisissez une adresse IPv4.",
@@ -225,8 +225,8 @@
         "cloud_account_needed": "Donnez d'abord un compte Netvue au pont : sur la page de l'intégration, Ajouter un compte Netvue.",
         "owned_elsewhere": "Cette caméra est sur un autre compte Netvue : son propriétaire doit d'abord la retirer dans l'app Netvue.",
         "setup_failed": "La caméra n'a pas pu être mise en service : {error}",
-        "bound_already_configured": "La caméra est maintenant sur le compte Netvue du pont. Elle était déjà dans Home Assistant.",
-        "binding_refused": "Netvue a refusé de rattacher la caméra au compte du pont. Réinitialisez-la (bouton Reset), puis recommencez.",
+        "bound_already_configured": "La caméra est maintenant sur le compte Netvue. Elle était déjà dans Home Assistant.",
+        "binding_refused": "Netvue a refusé de rattacher la caméra au compte. Réinitialisez-la (bouton Reset), puis recommencez.",
         "cloud_login_failed": "Netvue refuse le mot de passe de tous les comptes du pont : corrigez-le dans Paramètres → Réparations, ou ajoutez un autre compte."
       }
     },
@@ -559,7 +559,7 @@
       "message": "Impossible de modifier le réglage de la caméra : {error}"
     },
     "setting_not_offered": {
-      "message": "Le compte Netvue du pont ne peut pas modifier ce réglage de {camera} pour le moment."
+      "message": "Le compte Netvue qui sert {camera} ne peut pas modifier ce réglage pour le moment."
     },
     "category_needed": {
       "message": "Activez d'abord au moins une catégorie (comme « App Netvue : notifier les personnes ») : sans « App Netvue : notifier tout mouvement », l'app Netvue ne notifie que les catégories activées. Pour ne plus rien recevoir, coupez plutôt « Notifications de mouvement de l'app Netvue »."
@@ -571,7 +571,7 @@
       "message": "Choisissez une caméra de Netvue Bridge."
     },
     "command_not_offered": {
-      "message": "Le compte Netvue du pont ne peut pas envoyer cette commande à {camera} pour le moment."
+      "message": "Le compte Netvue qui sert {camera} ne peut pas lui envoyer cette commande pour le moment."
     },
     "command_failed": {
       "message": "Impossible d'envoyer la commande à la caméra : {error}"

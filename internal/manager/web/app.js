@@ -481,10 +481,17 @@ function accountCameras(email) {
     .filter(Boolean).join(" ; ") || t.noCamera;
 }
 
+// Redrawn only when it changes: the status comes back every 5 s, and a new
+// list would take the keyboard's place and a busy Remove away.
+let accountsDrawn = "";
 function drawAccounts() {
-  $("accounts").replaceChildren(...accounts.map(account => {
+  const rows = accounts.map(account => ({ ...account, cameras: accountCameras(account.email) }));
+  const drawn = JSON.stringify([lang, rows]);
+  if (drawn === accountsDrawn) return;
+  accountsDrawn = drawn;
+  $("accounts").replaceChildren(...rows.map(account => {
     const row = element("li"), who = element("div", undefined, "who");
-    who.append(element("b", account.email), element("small", accountCameras(account.email)));
+    who.append(element("b", account.email), element("small", account.cameras));
     row.append(who, element("span", t.accountStates[account.state] || account.state,
       "pill " + ({ connected: "ok", authentication_failed: "bad" }[account.state] || "warn")));
     // Together, so that a narrow screen wraps them as one.

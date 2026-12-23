@@ -1662,7 +1662,9 @@ class AccountDeviceTests(HassTestCase):
     async def test_account_devices_under_their_bridge(self):
         self.bridge.accounts = [_account(), {**_account(self.GUEST, "authentication_failed"), "error": "refused"}]
         self.bridge.add(HOST, STREAM_NAME, cloud=_cloud())
-        cam = await self.create_entry(HOST, "Jardin")
+        # Linked to the bridge by its device id: via_device is deprecated.
+        with self.assertNoLogs("homeassistant.helpers.frame", level="WARNING"):
+            cam = await self.create_entry(HOST, "Jardin")
         self.bridge.add(OTHER_HOST, "web_camera", name="Entrée", cloud=_cloud(account=self.GUEST, access="shared"))
         await self.refresh()
         await self.hass.async_block_till_done(wait_background_tasks=True)

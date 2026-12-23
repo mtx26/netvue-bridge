@@ -339,6 +339,11 @@ func (manager *Manager) readCloud(ctx context.Context) error {
 		}
 	}
 	manager.cloud.cameras = mergeRead(manager.cloud.cameras, read, unreachable, listed)
+	// An account's outage is its own, said by its state: the other accounts'
+	// cameras keep their pace. Only a read that reached no account backs off.
+	if len(outages) < len(accounts) {
+		return nil
+	}
 	return errors.Join(outages...)
 }
 
@@ -825,18 +830,36 @@ func (manager *Manager) cloudOperation(ctx context.Context, host string,
 
 // cloudAccountFor is the account that serves the camera of that serial now,
 // by the read's rule (chooseAccounts), and the camera as it lists it: an
-// operation need not wait for a read after an account is added. An account
-// that fails is left out; its error is returned when no other lists the
-// camera.
+// operation need not wait for a read after an account is added. A camera the
+// last read found through its owner goes through that account alone, as none
+// ranks above it: another account's outage does not hold it back. Otherwise
+// every account is asked; one that fails is left out, and its error is
+// returned when no other lists the camera.
 func (manager *Manager) cloudAccountFor(ctx context.Context, serial string) (*cloudAccount, cloud.Device, bool, error) {
+	serial = strings.ToUpper(serial)
 	manager.cloud.mu.Lock()
 	var accounts []*cloudAccount
+	var owner *cloudAccount
+	last := manager.cloud.cameras[serial]
 	for _, account := range manager.cloud.accounts {
-		if account.status.State != cloudAuthenticationFailed {
-			accounts = append(accounts, account)
+		if account.status.State == cloudAuthenticationFailed {
+			continue
+		}
+		accounts = append(accounts, account)
+		if last != nil && last.Access == "owner" && strings.EqualFold(last.Account, account.saved.Email) {
+			owner = account
 		}
 	}
 	manager.cloud.mu.Unlock()
+	if owner != nil {
+		device, err := readDevice(ctx, owner.client, serial)
+		if err != nil && !errors.Is(err, errCloudNotOffered) {
+			return owner, cloud.Device{}, false, err
+		}
+		if err == nil && device.OwnedBy(owner.client.Username()) {
+			return owner, device, true, nil
+		}
+	}
 	lists, usernames := make([][]cloud.Device, len(accounts)), make([]string, len(accounts))
 	var failure error
 	for index, account := range accounts {
@@ -849,7 +872,6 @@ func (manager *Manager) cloudAccountFor(ctx context.Context, serial string) (*cl
 		}
 		usernames[index] = account.client.Username()
 	}
-	serial = strings.ToUpper(serial)
 	choice, found := chooseAccounts(lists, usernames, map[string]bool{serial: true})[serial]
 	switch {
 	case found:
