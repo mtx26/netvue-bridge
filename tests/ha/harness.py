@@ -309,7 +309,7 @@ class FakeBridge:
             return forced
         body = await request.json()
         self.searches.append(body)
-        if self.cloud.get("state") != "connected":
+        if self.cloud.get("state") not in ("connected", "unreachable"):
             return web.json_response({"error": "cloud_account_needed"}, status=409)
         if self.search_refusal is not None:
             status, error = self.search_refusal
@@ -323,6 +323,9 @@ class FakeBridge:
             return forced
         body = await request.json()
         self.bindings.append(body)
+        name = body.get("name")
+        if not isinstance(name, str) or not name.strip() or len(name) > 64 or not name.isprintable():
+            return web.json_response({"error": "invalid camera name"}, status=400)
         if self.bind_refusal is not None:
             status, error = self.bind_refusal
             return web.json_response({"error": error}, status=status)

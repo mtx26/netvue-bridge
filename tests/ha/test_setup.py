@@ -12,6 +12,7 @@ from unittest.mock import patch
 import probatio
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.netvue_bridge.const import SUBENTRY_CAMERA
 from harness import HOST, HassTestCase
@@ -102,6 +103,24 @@ class CameraSetupTests(HassTestCase):
         self.assertEqual(self.bridge.labels_read, [b"label photo"])
         self.assertEqual(list(Path(self._uploads.name).iterdir()), [])  # not kept
 
+    async def test_the_typed_serial_is_kept(self):
+        result = await self.new({"serial": "12 34-56"})
+        suggested = {key.schema: (key.description or {}).get("suggested_value")
+                     for key in result["data_schema"].schema}
+        self.assertEqual((result["errors"], suggested["serial"]), ({"serial": "serial_invalid"}, "12 34-56"))
+        # A photo the bridge cannot read, with the serial typed as well.
+        result = await self.new({"label_photo": self.upload(b"blurred"), **LABEL})
+        self.assertEqual((result["step_id"], result["description_placeholders"]["serial"]), ("network", SERIAL))
+        self.assertEqual(list(Path(self._uploads.name).iterdir()), [])
+
+    async def test_the_bridge_status_is_read_once(self):
+        result = await self.new()
+        read = self.bridge.requests.count(("GET", "/api/v1/status"))
+        result = await self.manager.async_configure(result["flow_id"], LABEL)
+        result = await self.manager.async_configure(result["flow_id"], {**WIFI, "wifi_ssid": ""})
+        self.assertEqual((result["step_id"], self.bridge.requests.count(("GET", "/api/v1/status"))),
+                         ("network", read))
+
     async def test_the_label_is_checked(self):
         for label, error in (({"label_photo": self.upload(b"blurred")}, {"label_photo": "label_unreadable"}),
                              ({"label_photo": self.upload(b"other code")}, {"label_photo": "not_a_label"}),
@@ -140,17 +159,28 @@ class CameraSetupTests(HassTestCase):
             [dict(subentry.data) for subentry in self.bridge_entry.subentries.values()]))
         self.assertNotIn("secret-pass", json.dumps(dict(self.bridge_entry.data)))
 
+    async def test_a_long_name_is_cut_as_the_bridge_keeps_it(self):
+        result = await self.advance(await self.new(LABEL, {**WIRED, "name": "J" * 70}))
+        self.assertEqual(result["type"], FlowResultType.CREATE_ENTRY, result)
+        self.assertEqual(self.bridge.bindings[0]["name"], "J" * 64)
+
     async def test_the_wifi_network_is_suggested(self):
         await self.setup_bridge()
         self.bridge.add(HOST, "netvue_cam", metadata={"wifi_ssid": "Maison"})
-        for entity_id, state in (("sensor.pixel_wifi_connection", "Bureau"),
-                                 ("sensor.tablette_wifi_connection", "<not connected>"),
-                                 ("sensor.vieux_wifi_connection", "unavailable"),
-                                 ("sensor.autre_wifi_connection", "Maison")):
-            self.hass.states.async_set(entity_id, state)
+        registry = er.async_get(self.hass)
+        # The Home Assistant app's sensors: Android's Wi-Fi connection, iOS's SSID.
+        for object_id, state, platform in (("pixel_wifi_connection", "Bureau", "mobile_app"),
+                                           ("tablette_wifi_connection", "<not connected>", "mobile_app"),
+                                           ("vieux_wifi_connection", "unavailable", "mobile_app"),
+                                           ("autre_wifi_connection", "Maison", "mobile_app"),
+                                           ("iphone_ssid", "Atelier", "mobile_app"),
+                                           ("ipad_ssid", "Not Connected", "mobile_app"),
+                                           ("routeur_ssid", "Invités", "other")):
+            entry = registry.async_get_or_create("sensor", platform, object_id, suggested_object_id=object_id)
+            self.hass.states.async_set(entry.entity_id, state)
         result = await self.new(LABEL)
         ssid = _field(result, "wifi_ssid")
-        self.assertEqual(ssid["selector"]["select"]["options"], ["Maison", "Bureau"])
+        self.assertEqual(ssid["selector"]["select"]["options"], ["Maison", "Bureau", "Atelier"])
         self.assertTrue(ssid["selector"]["select"]["custom_value"])
         suggested = {key.schema: (key.description or {}).get("suggested_value")
                      for key in result["data_schema"].schema}
@@ -170,12 +200,14 @@ class CameraSetupTests(HassTestCase):
                 self.assertIsNone(suggested.get("wifi_password"))  # never sent back
         self.assertEqual(self.bridge.qr_requests, [])
 
-    async def test_no_camera_found_goes_back_to_the_code(self):
+    async def test_no_camera_found_goes_back_to_the_network(self):
         self.bridge.setup_found = []
         result = await self.advance(await self.manager.async_configure(
             (await self.new(LABEL, WIFI))["flow_id"], {}))
-        self.assertEqual((result["step_id"], result["errors"]), ("code", {"base": "none_found"}))
-        self.assertTrue(result["description_placeholders"]["qr"].startswith("![QR](data:image/png;base64,"))
+        self.assertEqual((result["step_id"], result["errors"]), ("network", {"base": "none_found"}))
+        # The password typed again, the camera is shown its code again.
+        result = await self.manager.async_configure(result["flow_id"], WIFI)
+        self.assertEqual((result["step_id"], len(self.bridge.qr_requests)), ("code", 2))
         result = await self.advance(await self.new(LABEL, WIRED))
         self.assertEqual((result["step_id"], result["errors"]), ("network", {"base": "none_found_wired"}))
         self.assertEqual(self.bridge.bindings, [])
@@ -184,6 +216,13 @@ class CameraSetupTests(HassTestCase):
         self.bridge.cloud = {"state": "not_configured"}
         result = await self.new()
         self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "cloud_account_needed"))
+        self.bridge.cloud = {"state": "authentication_failed", "email": "owner@example.com"}
+        result = await self.new()
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "cloud_login_failed"))
+        # Netvue out of reach: the bridge's search and binding say so.
+        self.bridge.cloud = {"state": "unreachable", "email": "owner@example.com"}
+        result = await self.advance(await self.new(LABEL, WIRED))
+        self.assertEqual(result["type"], FlowResultType.CREATE_ENTRY, result)
         # Removed while the camera reads its code.
         self.bridge.cloud = {"state": "connected"}
         result = await self.new(LABEL, WIFI)
@@ -192,11 +231,16 @@ class CameraSetupTests(HassTestCase):
         self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "cloud_account_needed"))
 
     async def test_a_binding_refusal_ends_the_setup(self):
-        for refusal in ("owned_elsewhere", "binding_refused"):
+        for refusal, reason in (((409, "owned_elsewhere"), "owned_elsewhere"),
+                                ((409, "binding_refused"), "binding_refused"),
+                                ((502, "netvue_unreachable"), "setup_failed"),
+                                ((403, "netvue_refused"), "setup_failed")):
             with self.subTest(refusal=refusal):
-                self.bridge.bind_refusal = (409, refusal)
+                self.bridge.bind_refusal = refusal
                 result = await self.advance(await self.new(LABEL, WIRED))
-                self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, refusal))
+                self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, reason))
+                if reason == "setup_failed":
+                    self.assertIn(refusal[1], result["description_placeholders"]["error"])
                 self.assertNotIn(OTHER_HOST, self.bridge.cameras)
 
     async def test_a_bound_camera_already_in_home_assistant(self):

@@ -97,7 +97,7 @@ sequenceDiagram
     Note over Entry,Coord: Adding, removing or changing<br/>a camera reloads the entry.
     Note over Coord,Bridge: The stream name never changes:<br/>Frigate keeps reading the camera.
     Note over User,Bridge: Add a camera in HA
-    User->>Flow: Add camera
+    User->>Flow: Add camera → Camera already installed
     Flow->>Bridge: POST /discovery (starts no session)
     Bridge-->>Flow: addresses and serial numbers
     User->>Flow: address, name, quality,<br/>Add to Frigate (with a<br/>Frigate instance)
@@ -108,6 +108,21 @@ sequenceDiagram
     else accepted
         Note over Bridge: Saves its list,<br/>starts the session.
         Flow->>Entry: subentry (unique_id<br/>= stream name),<br/>reload
+    end
+    Note over User,Bridge: Set up a new or reset camera in HA
+    User->>Flow: Add camera → New or reset camera:<br/>a photo of its label, or its serial
+    Flow->>Bridge: POST /setup/label (the photo)
+    Bridge-->>Flow: serial number
+    User->>Flow: name, connection, Wi-Fi<br/>network and password
+    Flow->>Bridge: POST /wifi-qr
+    Flow-->>User: QR code, shown to the camera<br/>until it says "ding-dong"
+    Flow->>Bridge: POST /setup/search {serial}
+    alt not found in 2 min
+        Flow-->>User: back to the network
+    else found
+        Flow->>Bridge: POST /setup/bind {serial, name, time_zone}
+        Note over Bridge: Netvue account,<br/>then time zone.
+        Flow->>Bridge: POST /cameras, as above
     end
     Note over User,Bridge: Change or remove a camera
     alt Reconfigure in HA

@@ -150,14 +150,14 @@
         },
         "new": {
           "title": "Nouvelle caméra : son étiquette",
-          "description": "Elle sera rattachée au compte Netvue du pont ({email}). Photographiez l'étiquette sous la caméra : le pont lit son QR code. Ou tapez le numéro de série imprimé dessus.",
+          "description": "Elle sera rattachée au compte Netvue du pont ({email}). Photographiez l'étiquette de la caméra : le pont lit son QR code. Ou tapez le numéro de série imprimé dessus.",
           "data": {
             "label_photo": "Photo de l'étiquette",
             "serial": "Numéro de série"
           },
           "data_description": {
-            "label_photo": "Sur un téléphone, ouvre l'appareil photo. De près, net, tout le QR code dans l'image.",
-            "serial": "Inutile avec une photo. 16 chiffres sur une Vigil ; les espaces ne comptent pas."
+            "label_photo": "Une photo prise ou choisie sur le téléphone : de près, nette, tout le QR code dedans.",
+            "serial": "Inutile avec une photo que le pont lit. 16 chiffres sur une Vigil ; les espaces ne comptent pas."
           }
         },
         "network": {
@@ -173,7 +173,7 @@
           },
           "data_description": {
             "link": "Wi-Fi : on montre à la caméra un code qui lui donne le réseau. Câble Ethernet : branchez-la d'abord sur le réseau du pont.",
-            "wifi_ssid": "Pour le Wi-Fi seulement. Proposé : le réseau de vos caméras, puis celui de vos téléphones dans l'app Home Assistant.",
+            "wifi_ssid": "Pour le Wi-Fi seulement. Proposé : le réseau de vos caméras, puis celui de vos téléphones dans l'app Home Assistant (son capteur de connexion Wi-Fi sur Android, de SSID sur iOS).",
             "wifi_password": "Pour le Wi-Fi seulement ; vide pour un réseau ouvert. Mis seulement dans le code que lit la caméra."
           }
         },
@@ -234,10 +234,10 @@
         "no_cameras": "Aucune nouvelle caméra trouvée sur le réseau : tapez son adresse.",
         "cannot_connect": "Le pont Netvue a répondu par une erreur : {error}.",
         "wifi_password_short": "Le mot de passe d'un réseau protégé a au moins 6 caractères.",
-        "none_found": "La caméra n'a pas répondu en 2 minutes. Vérifiez qu'elle a dit « ding-dong », qu'elle est sur le réseau du pont et que son numéro de série est le bon, puis réessayez.",
+        "none_found": "La caméra n'a pas répondu en 2 minutes. Vérifiez le réseau et retapez son mot de passe : la caméra revoit son code (appuyez d'abord sur son bouton Wi-Fi si elle n'a pas dit « ding-dong »). Si le numéro de série ci-dessus est faux, fermez cette fenêtre et recommencez.",
         "none_found_wired": "La caméra n'a pas répondu en 2 minutes. Vérifiez qu'elle est branchée sur le réseau du pont et que son numéro de série est le bon, puis réessayez.",
         "wifi_ssid_invalid": "Entrez le nom du réseau (32 octets au plus).",
-        "wifi_password_long": "Le mot de passe a 63 caractères au plus.",
+        "wifi_password_long": "Le mot de passe a 63 octets au plus (une lettre accentuée en compte 2).",
         "label_unreadable": "Aucun QR code lisible sur cette photo. Reprenez-la de plus près et plus nette, ou tapez le numéro de série.",
         "not_a_label": "Ce QR code n'est pas celui d'une étiquette de caméra Netvue (16 chiffres).",
         "serial_invalid": "Le numéro de série n'a que des lettres et des chiffres (16 chiffres sur une Vigil).",
@@ -256,7 +256,8 @@
         "owned_elsewhere": "Cette caméra est sur un autre compte Netvue : son propriétaire doit d'abord la retirer dans l'app Netvue.",
         "setup_failed": "La caméra n'a pas pu être mise en service : {error}",
         "bound_already_configured": "La caméra est maintenant sur le compte Netvue du pont. Elle était déjà dans Home Assistant.",
-        "binding_refused": "Netvue a refusé de rattacher la caméra au compte du pont. Réinitialisez-la (bouton Reset), puis recommencez."
+        "binding_refused": "Netvue a refusé de rattacher la caméra au compte du pont. Réinitialisez-la (bouton Reset), puis recommencez.",
+        "cloud_login_failed": "Le compte Netvue du pont ne se connecte plus : vérifiez son mot de passe, ⋮ puis Reconfigurer sur le pont, section « Compte Netvue »."
       }
     }
   },
