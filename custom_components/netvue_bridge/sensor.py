@@ -3,11 +3,13 @@
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory, SIGNAL_STRENGTH_DECIBELS_MILLIWATT, UnitOfDataRate
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .bridge_api import CameraHealth
-from .coordinator import CameraData, NetvueEntity
+from .bridge_api import CameraHealth, CloudAccount
+from .coordinator import CameraData, NetvueCoordinator, NetvueEntity
 
 PARALLEL_UPDATES = 0
 # Bridge diagnostic of an A=11 answer to the LIVE request, often the camera's
@@ -53,6 +55,21 @@ async def async_setup_entry(
             async_add_entities([NetvueWifiSignalSensor(coordinator, subentry_id, "wifi_signal"),
                                 NetvueCloudSettingsSensor(coordinator, subentry_id, "cloud_settings")],
                                config_subentry_id=subentry_id)
+    # An account added on the bridge gets its sensors at the next read, without a
+    # reload; the coordinator removes the device of one gone, and its sensors with it.
+    added: set[str] = set()
+
+    @callback
+    def add_accounts() -> None:
+        added.intersection_update(account.email.lower() for account in coordinator.accounts)
+        new = [account for account in coordinator.accounts if account.email.lower() not in added]
+        added.update(account.email.lower() for account in new)
+        async_add_entities([sensor for account in new for sensor in (
+            NetvueAccountConnectionSensor(coordinator, account.email),
+            NetvueAccountCamerasSensor(coordinator, account.email))])
+
+    add_accounts()
+    entry.async_on_unload(coordinator.async_add_listener(add_accounts))
 
 
 class NetvueSessionSensor(NetvueEntity, SensorEntity):
@@ -226,6 +243,70 @@ class NetvueCloudSettingsSensor(NetvueEntity, SensorEntity):
         return {key: setting.get("value") for key, setting in cloud.settings.items()
                 if setting.get("kind") == "value"} if cloud else {}
 
+
+
+class NetvueAccountSensor(CoordinatorEntity[NetvueCoordinator], SensorEntity):
+    """A sensor of one of the bridge's Netvue accounts, on the account's device."""
+
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator: NetvueCoordinator, email: str, key: str) -> None:
+        super().__init__(coordinator)
+        self.email = email
+        identifier = coordinator.account_identifier(email)
+        self._attr_unique_id = f"{identifier[1]}_{key}"
+        self._attr_device_info = DeviceInfo(identifiers={identifier})
+
+    @property
+    def netvue_account(self) -> CloudAccount | None:
+        return self.coordinator.account(self.email)
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.netvue_account is not None
+
+
+class NetvueAccountConnectionSensor(NetvueAccountSensor):
+    """Whether Netvue accepts the account, with the bridge's error when not."""
+
+    _attr_translation_key = "account_connection"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_options = ["connected", "authentication_failed", "unreachable"]
+
+    def __init__(self, coordinator: NetvueCoordinator, email: str) -> None:
+        super().__init__(coordinator, email, "connection")
+
+    @property
+    def native_value(self) -> str | None:
+        account = self.netvue_account
+        return account.state if account else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str]:
+        account = self.netvue_account
+        return {"error": account.error} if account and account.error else {}
+
+
+class NetvueAccountCamerasSensor(NetvueAccountSensor):
+    """The cameras that go through the account, those it owns and those shared with it."""
+
+    _attr_translation_key = "account_cameras"
+
+    def __init__(self, coordinator: NetvueCoordinator, email: str) -> None:
+        super().__init__(coordinator, email, "cameras")
+
+    @property
+    def native_value(self) -> str | None:
+        cameras = self.coordinator.account_cameras(self.email)
+        titles = ", ".join(sorted(cameras["owner"] + cameras["shared"]))
+        # A state holds 255 characters at most.
+        return (titles if len(titles) <= 255 else titles[:254] + "…") or None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, list[str]]:
+        cameras = self.coordinator.account_cameras(self.email)
+        return {"owned": sorted(cameras["owner"]), "shared": sorted(cameras["shared"])}
 
 def _diagnostic_state(data: CameraData) -> str:
     if data.manager_error:

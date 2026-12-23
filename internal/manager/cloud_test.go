@@ -10,8 +10,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -66,15 +68,47 @@ func addSerialCamera(t *testing.T, manager *Manager, host, stream, serial string
 func putAccount(t *testing.T, manager *Manager, email, password string, want int) map[string]any {
 	t.Helper()
 	body, _ := json.Marshal(map[string]string{"email": email, "password": password})
-	result := request(t, manager.Handler(), http.MethodPut, "/api/v1/cloud/account", string(body), want)
+	result := request(t, manager.Handler(), http.MethodPut, "/api/v1/cloud/accounts", string(body), want)
+	var reply map[string]any
+	_ = json.Unmarshal(result.Body.Bytes(), &reply)
+	return reply
+}
+
+func deleteAccount(t *testing.T, manager *Manager, email string, want int) map[string]any {
+	t.Helper()
+	result := request(t, manager.Handler(), http.MethodDelete, "/api/v1/cloud/accounts/"+url.PathEscape(email), "", want)
 	var reply map[string]any
 	_ = json.Unmarshal(result.Body.Bytes(), &reply)
 	return reply
 }
 
 type statusWithCloud struct {
-	Cloud   CloudStatus `json:"cloud"`
-	Cameras []Camera    `json:"cameras"`
+	Accounts []AccountStatus `json:"accounts"`
+	Cameras  []Camera        `json:"cameras"`
+}
+
+// accountState is the state of the account of that e-mail, empty without it.
+func accountState(status statusWithCloud, email string) string {
+	for _, account := range status.Accounts {
+		if strings.EqualFold(account.Email, email) {
+			return account.State
+		}
+	}
+	return ""
+}
+
+// savedAccounts are the accounts of cloud.json.
+func savedAccounts(t *testing.T, manager *Manager) []cloud.Account {
+	t.Helper()
+	data, err := os.ReadFile(manager.cloudFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var accounts []cloud.Account
+	if err := json.Unmarshal(data, &accounts); err != nil {
+		t.Fatalf("cloud.json %s: %v", data, err)
+	}
+	return accounts
 }
 
 func cloudStatus(t *testing.T, manager *Manager) (statusWithCloud, string) {
@@ -87,15 +121,214 @@ func cloudStatus(t *testing.T, manager *Manager) (statusWithCloud, string) {
 	return status, result.Body.String()
 }
 
-func TestCloudNotConfiguredByDefault(t *testing.T) {
+func TestCloudNoAccountByDefault(t *testing.T) {
 	manager := newCloudManager(t, newFakeCloud(t))
 	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
 	if err := manager.readCloud(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	status, body := cloudStatus(t, manager)
+	if !strings.Contains(body, `"accounts":[]`) || status.Cameras[0].Cloud != nil {
+		t.Errorf("status %s", body)
+	}
+}
+
+func TestCloudAccountsAddedInOrder(t *testing.T) {
+	manager := newCloudManager(t, newFakeCloud(t))
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	if reply := putAccount(t, manager, guestEmail, guestPassword, http.StatusOK); reply["email"] != guestEmail ||
+		reply["state"] != cloudConnected {
+		t.Errorf("reply %v", reply)
+	}
 	status, _ := cloudStatus(t, manager)
-	if status.Cloud.State != cloudNotConfigured || status.Cameras[0].Cloud != nil {
-		t.Errorf("status %+v, camera cloud %+v", status.Cloud, status.Cameras[0].Cloud)
+	if len(status.Accounts) != 2 || status.Accounts[0].Email != ownerEmail || status.Accounts[1].Email != guestEmail ||
+		accountState(status, ownerEmail) != cloudConnected || accountState(status, guestEmail) != cloudConnected {
+		t.Errorf("accounts %+v", status.Accounts)
+	}
+	if saved := savedAccounts(t, manager); len(saved) != 2 || saved[0].Email != ownerEmail || saved[1].Email != guestEmail {
+		t.Errorf("saved %+v", saved)
+	}
+	if info, err := os.Stat(manager.cloudFile()); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("cloud.json %v, %v", info, err)
+	}
+}
+
+// The same e-mail, case ignored, replaces the account: a new password for it.
+func TestCloudAccountReplacedBySameEmail(t *testing.T) {
+	fake := newFakeCloud(t)
+	upper := strings.ToUpper(ownerEmail)
+	fake.AddUser(upper, ownerPassword, "owner_a")
+	manager := newCloudManager(t, fake)
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	putAccount(t, manager, upper, ownerPassword, http.StatusOK)
+	status, _ := cloudStatus(t, manager)
+	if len(status.Accounts) != 1 || status.Accounts[0].Email != upper {
+		t.Errorf("accounts %+v", status.Accounts)
+	}
+	if saved := savedAccounts(t, manager); len(saved) != 1 || saved[0].Email != upper {
+		t.Errorf("saved %+v", saved)
+	}
+}
+
+// An e-mail is one account whatever its case, and its "+" and "@" may come
+// escaped in the path.
+func TestCloudAccountEmailCaseAndEscaping(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddUser("Owner+Cam@Example.com", ownerPassword, "owner_a")
+	fake.AddUser("owner+cam@example.com", ownerPassword, "owner_a")
+	manager := newCloudManager(t, fake)
+	putAccount(t, manager, "Owner+Cam@Example.com", ownerPassword, http.StatusOK)
+	putAccount(t, manager, "owner+cam@example.com", ownerPassword, http.StatusOK)
+	if status, _ := cloudStatus(t, manager); len(status.Accounts) != 1 {
+		t.Fatalf("accounts %+v", status.Accounts)
+	}
+	request(t, manager.Handler(), http.MethodDelete, "/api/v1/cloud/accounts/OWNER%2Bcam%40example.com", "",
+		http.StatusNoContent)
+	if status, _ := cloudStatus(t, manager); len(status.Accounts) != 0 {
+		t.Errorf("accounts %+v", status.Accounts)
+	}
+}
+
+func TestCloudAccountWithoutEmailRefused(t *testing.T) {
+	manager := newCloudManager(t, newFakeCloud(t))
+	if reply := putAccount(t, manager, " ", ownerPassword, http.StatusBadRequest); reply["error"] == nil {
+		t.Errorf("reply %v", reply)
+	}
+}
+
+// A new password the cloud refuses leaves the account as it was.
+func TestCloudAccountFailedReplacementKeepsOld(t *testing.T) {
+	manager := newCloudManager(t, newFakeCloud(t))
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	before := savedAccounts(t, manager)
+	putAccount(t, manager, ownerEmail, "wrong", http.StatusUnprocessableEntity)
+	if saved := savedAccounts(t, manager); !reflect.DeepEqual(saved, before) {
+		t.Errorf("saved %+v, want %+v", saved, before)
+	}
+	if status, _ := cloudStatus(t, manager); accountState(status, ownerEmail) != cloudConnected {
+		t.Errorf("accounts %+v", status.Accounts)
+	}
+}
+
+func TestCloudAccountRemovedByEmail(t *testing.T) {
+	manager := newCloudManager(t, newFakeCloud(t))
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	putAccount(t, manager, guestEmail, guestPassword, http.StatusOK)
+	deleteAccount(t, manager, guestEmail, http.StatusNoContent)
+	status, _ := cloudStatus(t, manager)
+	if len(status.Accounts) != 1 || status.Accounts[0].Email != ownerEmail {
+		t.Errorf("accounts %+v", status.Accounts)
+	}
+	if saved := savedAccounts(t, manager); len(saved) != 1 || saved[0].Email != ownerEmail {
+		t.Errorf("saved %+v", saved)
+	}
+	if reply := deleteAccount(t, manager, "nobody@example.com", http.StatusNotFound); reply["error"] != "unknown_account" {
+		t.Errorf("reply %v", reply)
+	}
+}
+
+// A bridge of 1.10 or before saved one account, as an object: it is kept.
+func TestCloudOldSingleAccountFileLoads(t *testing.T) {
+	manager := newCloudManager(t, newFakeCloud(t))
+	data, _ := json.Marshal(cloud.NewAccount(ownerEmail, ownerPassword))
+	if err := os.WriteFile(manager.cloudFile(), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager.loadCloud()
+	if accounts := manager.accountStatuses(); len(accounts) != 1 || accounts[0] != (AccountStatus{
+		Email: ownerEmail, State: cloudConnected}) {
+		t.Errorf("accounts %+v", accounts)
+	}
+}
+
+func TestChooseAccountsOwnerBeforeShare(t *testing.T) {
+	device := cloud.Device{Serial: "sn1", OwnerName: "owner_a"}
+	chosen := chooseAccounts([][]cloud.Device{{device}, {device}}, []string{"guest_b", "owner_a"},
+		map[string]bool{"SN1": true})
+	if choice, found := chosen["SN1"]; !found || choice.account != 1 || !choice.owner {
+		t.Errorf("chosen %+v", chosen)
+	}
+}
+
+func TestChooseAccountsFirstAddedOnTie(t *testing.T) {
+	device := cloud.Device{Serial: "SN1", OwnerName: "owner_a"}
+	other := cloud.Device{Serial: "SN2", OwnerName: "owner_a"}
+	chosen := chooseAccounts([][]cloud.Device{nil, {device, other}, {device}}, []string{"owner_a", "guest_b", "guest_c"},
+		map[string]bool{"SN1": true})
+	if choice := chosen["SN1"]; len(chosen) != 1 || choice.account != 1 || choice.owner {
+		t.Errorf("chosen %+v", chosen)
+	}
+}
+
+// A read that ends after its account was removed brings none of its cameras back.
+func TestMergeReadDropsRemovedAccount(t *testing.T) {
+	previous := map[string]*CameraCloud{"SN1": {Account: "a@example.com"}}
+	merged := mergeRead(previous, map[string]*CameraCloud{}, map[string]bool{"a@example.com": true},
+		map[string]bool{"b@example.com": true})
+	if len(merged) != 0 {
+		t.Errorf("merged %+v", merged)
+	}
+}
+
+func TestMergeReadKeepsUnreachableAccountsCameras(t *testing.T) {
+	kept := &CameraCloud{Account: "A@example.com"}
+	previous := map[string]*CameraCloud{"SN1": kept}
+	unreachable, listed := map[string]bool{"a@example.com": true}, map[string]bool{"a@example.com": true, "b@example.com": true}
+	if merged := mergeRead(previous, map[string]*CameraCloud{}, unreachable, listed); merged["SN1"] != kept {
+		t.Errorf("merged %+v", merged)
+	}
+	other := &CameraCloud{Account: "b@example.com"}
+	if merged := mergeRead(previous, map[string]*CameraCloud{"SN1": other}, unreachable, listed); merged["SN1"] != other {
+		t.Errorf("merged %+v", merged)
+	}
+}
+
+// A camera in two accounts goes through its owner's, whichever was added first.
+func TestCloudCameraServedByOwnerAccount(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a", "guest_b")
+	manager := newCloudManager(t, fake)
+	manager.cloudReadBack = []time.Duration{10 * time.Millisecond}
+	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
+	putAccount(t, manager, guestEmail, guestPassword, http.StatusOK)
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	status, _ := cloudStatus(t, manager)
+	if camera := status.Cameras[0].Cloud; camera == nil || camera.Account != ownerEmail || camera.Access != "owner" {
+		t.Fatalf("camera cloud %+v", camera)
+	}
+	putSetting(t, manager, "flip", true, http.StatusOK)
+}
+
+// A refused account leaves its cameras to the others, and its password is not
+// tried again.
+func TestCloudRefusedAccountFallsBackToOther(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a", "guest_b")
+	manager := newCloudManager(t, fake)
+	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	putAccount(t, manager, guestEmail, guestPassword, http.StatusOK)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	fake.AddUser(ownerEmail, "changed", "owner_a") // changed in the Netvue app
+	fake.ExpireTokens()
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatalf("a refused account delays the reads: %v", err)
+	}
+	status, _ := cloudStatus(t, manager)
+	if accountState(status, ownerEmail) != cloudAuthenticationFailed || accountState(status, guestEmail) != cloudConnected {
+		t.Errorf("accounts %+v", status.Accounts)
+	}
+	if camera := status.Cameras[0].Cloud; camera == nil || camera.Account != guestEmail || camera.Access != "shared" {
+		t.Fatalf("camera cloud %+v", camera)
+	}
+	attempts := fake.LoginAttempts(ownerEmail)
+	if err := manager.readCloud(context.Background()); err != nil || fake.LoginAttempts(ownerEmail) != attempts {
+		t.Errorf("read: %v, owner logins %d → %d", err, attempts, fake.LoginAttempts(ownerEmail))
 	}
 }
 
@@ -113,12 +346,12 @@ func TestCloudAccountSavedOnlyAfterLogin(t *testing.T) {
 	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("account saved without a login: %v", err)
 	}
-	if status, _ := cloudStatus(t, manager); status.Cloud.State != cloudNotConfigured {
-		t.Errorf("state %q", status.Cloud.State)
+	if status, _ := cloudStatus(t, manager); len(status.Accounts) != 0 {
+		t.Errorf("accounts %+v", status.Accounts)
 	}
 
 	withoutData := newTestManager(t, func(context.Context, string, string, string) error { return nil })
-	request(t, withoutData.Handler(), http.MethodPut, "/api/v1/cloud/account",
+	request(t, withoutData.Handler(), http.MethodPut, "/api/v1/cloud/accounts",
 		`{"email":"owner@example.com","password":"owner-secret"}`, http.StatusBadRequest)
 }
 
@@ -136,12 +369,12 @@ func TestCloudAccountFileMode0600(t *testing.T) {
 		t.Errorf("mode %v, want 0600", info.Mode().Perm())
 	}
 	data, _ := os.ReadFile(file)
-	var saved map[string]string
-	if err := json.Unmarshal(data, &saved); err != nil {
-		t.Fatal(err)
+	var saved []map[string]string
+	if err := json.Unmarshal(data, &saved); err != nil || len(saved) != 1 {
+		t.Fatalf("cloud.json %s: %v", data, err)
 	}
 	for _, key := range []string{"email", "password_md5", "ucid", "udid"} {
-		if saved[key] == "" {
+		if saved[0][key] == "" {
 			t.Errorf("%s missing from %v", key, saved)
 		}
 	}
@@ -168,8 +401,8 @@ func TestCloudMatchesSavedSerialWithoutDiscovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	status, _ := cloudStatus(t, restarted)
-	if status.Cloud.State != cloudConnected || status.Cameras[0].Cloud == nil {
-		t.Fatalf("status %+v, cameras %+v", status.Cloud, status.Cameras)
+	if accountState(status, ownerEmail) != cloudConnected || status.Cameras[0].Cloud == nil {
+		t.Fatalf("status %+v, cameras %+v", status.Accounts, status.Cameras)
 	}
 	if status.Cameras[0].Cloud.Access != "owner" {
 		t.Errorf("access %q", status.Cameras[0].Cloud.Access)
@@ -268,8 +501,8 @@ func TestCloudFailureKeepsStreams(t *testing.T) {
 		t.Fatal("a read of a down cloud succeeded")
 	}
 	after, _ := cloudStatus(t, manager)
-	if after.Cloud.State != cloudUnreachable || after.Cameras[0].State != before.Cameras[0].State {
-		t.Errorf("cloud %+v, camera %s → %s", after.Cloud, before.Cameras[0].State, after.Cameras[0].State)
+	if accountState(after, ownerEmail) != cloudUnreachable || after.Cameras[0].State != before.Cameras[0].State {
+		t.Errorf("accounts %+v, camera %s → %s", after.Accounts, before.Cameras[0].State, after.Cameras[0].State)
 	}
 	// The last read stays, with its time.
 	if after.Cameras[0].Cloud == nil || !after.Cameras[0].Cloud.ReadAt.Equal(before.Cameras[0].Cloud.ReadAt) {
@@ -279,19 +512,18 @@ func TestCloudFailureKeepsStreams(t *testing.T) {
 	fake.SetDown(false)
 	fake.RefuseLogins(true)
 	manager.loadCloud() // a fresh client, which logs in
-	if err := manager.readCloud(context.Background()); !errors.Is(err, cloud.ErrLoginRefused) {
+	if err := manager.readCloud(context.Background()); err != nil {
 		t.Fatalf("error %v", err)
 	}
-	if status, _ := cloudStatus(t, manager); status.Cloud.State != cloudAuthenticationFailed {
-		t.Errorf("state %q", status.Cloud.State)
+	if status, _ := cloudStatus(t, manager); accountState(status, ownerEmail) != cloudAuthenticationFailed {
+		t.Errorf("accounts %+v", status.Accounts)
 	}
 }
 
 func TestCloudBackoffDoubles(t *testing.T) {
-	failure := errors.New("cloud down")
 	for failures, want := range map[int]time.Duration{1: time.Minute, 2: 2 * time.Minute, 3: 4 * time.Minute,
 		6: 32 * time.Minute, 7: time.Hour, 100: time.Hour} {
-		if got := cloudRetryDelay(failure, failures); got != want {
+		if got := cloudRetryDelay(failures); got != want {
 			t.Errorf("cloudRetryDelay(%d) = %v, want %v", failures, got, want)
 		}
 	}
@@ -355,10 +587,10 @@ func TestCloudSecretsNeverInStatusOrLogs(t *testing.T) {
 			t.Errorf("status holds %q", secret)
 		}
 	}
-	// The status names the account's e-mail once, in cloud.email, and the
-	// camera's serial on purpose (the page shows them); the logs do neither.
+	// The status names the account's e-mail in accounts, and the camera's serial
+	// on purpose (the page shows them); the logs do neither.
 	if n := strings.Count(status, ownerEmail); n != 1 {
-		t.Errorf("status names the e-mail %d times, want once (cloud.email):\n%s", n, status)
+		t.Errorf("status names the e-mail %d times, want once (accounts):\n%s", n, status)
 	}
 	for _, secret := range append(secrets, ownerEmail, "SN-HIDDEN-1") {
 		if strings.Contains(logs.String(), secret) {
@@ -376,16 +608,14 @@ func TestCloudAccountRemoved(t *testing.T) {
 	if err := manager.readCloud(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	request(t, manager.Handler(), http.MethodDelete, "/api/v1/cloud/account", "", http.StatusNoContent)
-	if _, err := os.Stat(filepath.Join(filepath.Dir(manager.camerasFile), "cloud.json")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("account file left: %v", err)
+	deleteAccount(t, manager, ownerEmail, http.StatusNoContent)
+	if saved := savedAccounts(t, manager); len(saved) != 0 {
+		t.Errorf("saved %+v", saved)
 	}
 	status, _ := cloudStatus(t, manager)
-	if status.Cloud.State != cloudNotConfigured || status.Cameras[0].Cloud != nil {
-		t.Errorf("status %+v, camera cloud %+v", status.Cloud, status.Cameras[0].Cloud)
+	if len(status.Accounts) != 0 || status.Cameras[0].Cloud != nil {
+		t.Errorf("accounts %+v, camera cloud %+v", status.Accounts, status.Cameras[0].Cloud)
 	}
-	// Removing no account is no error.
-	request(t, manager.Handler(), http.MethodDelete, "/api/v1/cloud/account", "", http.StatusNoContent)
 }
 
 // The status names the account the bridge uses, also once Netvue refuses it,
@@ -393,9 +623,6 @@ func TestCloudAccountRemoved(t *testing.T) {
 func TestCloudStatusNamesTheAccount(t *testing.T) {
 	fake := newFakeCloud(t)
 	manager := newCloudManager(t, fake)
-	if status, _ := cloudStatus(t, manager); status.Cloud.Email != "" {
-		t.Errorf("email %q with no account", status.Cloud.Email)
-	}
 	if reply := putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK); reply["email"] != ownerEmail {
 		t.Errorf("reply %v", reply)
 	}
@@ -403,12 +630,8 @@ func TestCloudStatusNamesTheAccount(t *testing.T) {
 	fake.ExpireTokens()
 	_ = manager.readCloud(context.Background())
 	status, body := cloudStatus(t, manager)
-	if status.Cloud.State != cloudAuthenticationFailed || status.Cloud.Email != ownerEmail || strings.Contains(body, ownerPassword) {
-		t.Errorf("status %+v", status.Cloud)
-	}
-	request(t, manager.Handler(), http.MethodDelete, "/api/v1/cloud/account", "", http.StatusNoContent)
-	if status, _ := cloudStatus(t, manager); status.Cloud.Email != "" {
-		t.Errorf("email %q after removal", status.Cloud.Email)
+	if accountState(status, ownerEmail) != cloudAuthenticationFailed || strings.Contains(body, ownerPassword) {
+		t.Errorf("status %s", body)
 	}
 }
 
@@ -434,16 +657,12 @@ func TestCloudRefusedLoginDropsReads(t *testing.T) {
 	}
 	fake.RefuseLogins(true)
 	fake.ExpireTokens()
-	err := manager.readCloud(context.Background())
-	if !errors.Is(err, cloud.ErrLoginRefused) {
+	if err := manager.readCloud(context.Background()); err != nil {
 		t.Fatalf("error %v", err)
 	}
 	status, _ := cloudStatus(t, manager)
-	if status.Cloud.State != cloudAuthenticationFailed || status.Cameras[0].Cloud != nil {
-		t.Errorf("cloud %+v, camera data %+v", status.Cloud, status.Cameras[0].Cloud)
-	}
-	if delay := cloudRetryDelay(err, 1); delay != 0 {
-		t.Errorf("a refused login is tried again in %v", delay)
+	if accountState(status, ownerEmail) != cloudAuthenticationFailed || status.Cameras[0].Cloud != nil {
+		t.Errorf("accounts %+v, camera data %+v", status.Accounts, status.Cameras[0].Cloud)
 	}
 	// Nor does a wake (a learned serial, an added camera) try it again.
 	logins := fake.Logins()
@@ -451,8 +670,8 @@ func TestCloudRefusedLoginDropsReads(t *testing.T) {
 	if err := manager.readCloud(context.Background()); err != nil || fake.Logins() != logins {
 		t.Errorf("read after a refusal: %v, logins %d → %d", err, logins, fake.Logins())
 	}
-	if manager.cloudStatus().State != cloudAuthenticationFailed {
-		t.Errorf("state %q", manager.cloudStatus().State)
+	if state := manager.accountStatuses()[0].State; state != cloudAuthenticationFailed {
+		t.Errorf("state %q", state)
 	}
 }
 
@@ -464,8 +683,8 @@ func TestCloudSavedAccountAsksNoSecondRead(t *testing.T) {
 	restarted := newCloudManager(t, fake)
 	restarted.camerasFile = first.camerasFile
 	restarted.loadCloud()
-	if restarted.cloudStatus().State != cloudConnected {
-		t.Fatalf("state %q", restarted.cloudStatus().State)
+	if accounts := restarted.accountStatuses(); len(accounts) != 1 || accounts[0].State != cloudConnected {
+		t.Fatalf("accounts %+v", accounts)
 	}
 	if len(restarted.cloud.wake) != 0 {
 		t.Error("loading the saved account asks for a read besides the loop's first one")
@@ -831,8 +1050,8 @@ func TestCloudWriteLoginRefused(t *testing.T) {
 	if !strings.Contains(result.Body.String(), "netvue_login_refused") {
 		t.Errorf("reply %s", result.Body)
 	}
-	if status, _ := cloudStatus(t, manager); status.Cloud.State != cloudAuthenticationFailed {
-		t.Errorf("state %q", status.Cloud.State)
+	if status, _ := cloudStatus(t, manager); accountState(status, ownerEmail) != cloudAuthenticationFailed {
+		t.Errorf("accounts %+v", status.Accounts)
 	}
 	putSetting(t, manager, "flip", true, http.StatusNotFound)
 	if gate.logins() != 1 {
@@ -1085,7 +1304,7 @@ func TestCloudFailureEndsAsleep(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertAsleep(t, cameraNow(t, manager))
-	request(t, manager.Handler(), http.MethodDelete, "/api/v1/cloud/account", "", http.StatusNoContent)
+	deleteAccount(t, manager, ownerEmail, http.StatusNoContent)
 	waitForRunning(t, counter, 1)
 }
 
@@ -1397,5 +1616,92 @@ func TestNoCommandWithoutRequest(t *testing.T) {
 	}
 	if commands, writes := fake.Commands("SN1"), fake.Writes("SN1"); len(commands)+len(writes) != 0 {
 		t.Errorf("commands %+v, writes %+v without a request", commands, writes)
+	}
+}
+
+// accountTransport fails every request of one Netvue user, by its
+// x-nvs-userid: with a 503, or by hanging until the request gives up.
+type accountTransport struct {
+	base  http.RoundTripper
+	mu    sync.Mutex
+	first string // the user of the first camera list seen
+	user  string
+	hang  bool
+}
+
+func (transport *accountTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	user := r.Header.Get("x-nvs-userid")
+	transport.mu.Lock()
+	if transport.first == "" && strings.Contains(r.URL.Path, "/v1/devices/v3") {
+		transport.first = user
+	}
+	failed, hang := transport.user != "" && user == transport.user, transport.hang
+	transport.mu.Unlock()
+	switch {
+	case failed && hang:
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	case failed:
+		return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody, Header: http.Header{},
+			Request: r}, nil
+	}
+	return transport.base.RoundTrip(r)
+}
+
+// failFirstAccount makes the first account added, the guest, fail from now on.
+func failFirstAccount(transport *accountTransport, hang bool) {
+	transport.mu.Lock()
+	defer transport.mu.Unlock()
+	transport.user, transport.hang = transport.first, hang
+}
+
+// guestThenOwner is a manager whose guest account was added before the owner
+// of its camera, read once.
+func guestThenOwner(t *testing.T) (*Manager, *accountTransport) {
+	t.Helper()
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := newCloudManager(t, fake)
+	manager.cloudReadBack = []time.Duration{10 * time.Millisecond}
+	transport := &accountTransport{base: manager.cloudHTTP.Transport}
+	manager.cloudHTTP = &http.Client{Transport: transport}
+	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
+	putAccount(t, manager, guestEmail, guestPassword, http.StatusOK)
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return manager, transport
+}
+
+// A camera read through its owner is written through it alone: another
+// account that hangs does not hold the write back.
+func TestCloudWriteThroughOwnerIgnoresAHangingAccount(t *testing.T) {
+	manager, transport := guestThenOwner(t)
+	failFirstAccount(transport, true)
+	manager.cloudLogin = 300 * time.Millisecond
+	if code := putSettingCode(manager, "flip", true); code != http.StatusOK {
+		t.Errorf("write through the owner, the guest hanging: HTTP %d", code)
+	}
+}
+
+// One account's outage is that account's: the others' cameras are read, and
+// the read is not an error that slows them all down.
+func TestCloudOneAccountOutageKeepsTheOthersRead(t *testing.T) {
+	manager, transport := guestThenOwner(t)
+	failFirstAccount(transport, false)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Errorf("read: %v", err)
+	}
+	status, _ := cloudStatus(t, manager)
+	if status.Cameras[0].Cloud == nil || status.Cameras[0].Cloud.Account != ownerEmail {
+		t.Errorf("owner's camera: %+v", status.Cameras[0].Cloud)
+	}
+	states := map[string]string{}
+	for _, account := range status.Accounts {
+		states[account.Email] = account.State
+	}
+	if states[guestEmail] != cloudUnreachable || states[ownerEmail] != cloudConnected {
+		t.Errorf("accounts %v", states)
 	}
 }

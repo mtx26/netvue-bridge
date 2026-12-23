@@ -26,20 +26,6 @@
             "data_description": {
               "frigate_entry": "Une entrée de l'intégration Frigate ; son URL doit être le port interne de Frigate (par exemple http://127.0.0.1:5005 pour un Frigate sur cette machine). Frigate lit chaque caméra là où Home Assistant la lit : 127.0.0.1 pour le pont de cette machine, lisible seulement par un Frigate sur le réseau de la machine du pont ; pour un autre Frigate, renseignez l'URL du pont sur le LAN et son jeton dans Connexion."
             }
-          },
-          "netvue_account": {
-            "name": "Compte Netvue",
-            "description": "Le compte Netvue des caméras, pour leurs réglages, leur firmware et leur signal Wi-Fi. Le pont le garde dans ses données (et leurs sauvegardes) et détecte s'il possède chaque caméra ou si elle lui est partagée ; cette intégration ne l'enregistre jamais. Le compte du propriétaire change tous les réglages, un compte partagé moins. Vide : le compte du pont reste tel quel.",
-            "data": {
-              "email": "E-mail",
-              "password": "Mot de passe",
-              "remove_account": "Retirer le compte Netvue du pont"
-            },
-            "data_description": {
-              "email": "L'e-mail du compte de l'application Netvue.",
-              "password": "Envoyé une fois au pont, qui le garde ; jamais enregistré par cette intégration ni affiché.",
-              "remove_account": "Le pont oublie son compte Netvue ; les flux continuent."
-            }
           }
         }
       },
@@ -68,20 +54,6 @@
             "data_description": {
               "frigate_entry": "Une entrée de l'intégration Frigate ; son URL doit être le port interne de Frigate (par exemple http://127.0.0.1:5005 pour un Frigate sur cette machine). Frigate lit chaque caméra là où Home Assistant la lit : 127.0.0.1 pour le pont de cette machine, lisible seulement par un Frigate sur le réseau de la machine du pont ; pour un autre Frigate, renseignez l'URL du pont sur le LAN et son jeton dans Connexion."
             }
-          },
-          "netvue_account": {
-            "name": "Compte Netvue",
-            "description": "Le compte Netvue des caméras, pour leurs réglages, leur firmware et leur signal Wi-Fi. Le pont le garde dans ses données (et leurs sauvegardes) et détecte s'il possède chaque caméra ou si elle lui est partagée ; cette intégration ne l'enregistre jamais. Le compte du propriétaire change tous les réglages, un compte partagé moins. Vide : le compte du pont reste tel quel.",
-            "data": {
-              "email": "E-mail",
-              "password": "Mot de passe",
-              "remove_account": "Retirer le compte Netvue du pont"
-            },
-            "data_description": {
-              "email": "L'e-mail du compte de l'application Netvue.",
-              "password": "Envoyé une fois au pont, qui le garde ; jamais enregistré par cette intégration ni affiché.",
-              "remove_account": "Le pont oublie son compte Netvue ; les flux continuent."
-            }
           }
         }
       },
@@ -103,11 +75,7 @@
     "error": {
       "cannot_connect": "Pont Netvue injoignable (par défaut 127.0.0.1:8765 sur cette machine). Vérifiez que son service tourne et, pour un pont sur une autre machine, son URL dans Connexion.",
       "invalid_auth": "Le pont refuse le jeton d'API : saisissez le contenu de son fichier de jeton (NETVUE_API_TOKEN_FILE), dans Connexion lors d'un ajout ou d'une reconfiguration.",
-      "invalid_connection": "Saisissez l'URL du pont sous la forme http://hôte:port ou https://hôte:port, sans chemin ; le jeton d'API ne prend que des caractères imprimables.",
-      "netvue_login_refused": "Netvue refuse cet e-mail et ce mot de passe.",
-      "netvue_unreachable": "Le pont n'atteint pas le cloud Netvue : vérifiez son accès à Internet, puis réessayez.",
-      "netvue_account_incomplete": "Saisissez l'e-mail et le mot de passe du compte Netvue.",
-      "netvue_account_failed": "Le pont n'a pas pu garder le compte Netvue : il lui faut NETVUE_CAMERAS_FILE sur un volume accessible en écriture ; voir son journal."
+      "invalid_connection": "Saisissez l'URL du pont sous la forme http://hôte:port ou https://hôte:port, sans chemin ; le jeton d'API ne prend que des caractères imprimables."
     },
     "abort": {
       "already_configured": "Ce pont est déjà dans Home Assistant : chaque pont s'ajoute une seule fois. Ses caméras et ses comptes Netvue se trouvent dans sa carte.",
@@ -150,14 +118,16 @@
         },
         "new": {
           "title": "Nouvelle caméra : son étiquette",
-          "description": "Elle sera rattachée au compte Netvue du pont ({email}). Photographiez l'étiquette de la caméra : le pont lit son QR code. Ou tapez le numéro de série imprimé dessus.",
+          "description": "Photographiez l'étiquette de la caméra : le pont lit son QR code. Ou tapez le numéro de série imprimé dessus.",
           "data": {
             "label_photo": "Photo de l'étiquette",
-            "serial": "Numéro de série"
+            "serial": "Numéro de série",
+            "account": "Compte Netvue"
           },
           "data_description": {
             "label_photo": "Une photo prise ou choisie sur le téléphone : de près, nette, tout le QR code dedans.",
-            "serial": "Inutile avec une photo que le pont lit. 16 chiffres sur une Vigil ; les espaces ne comptent pas."
+            "serial": "Inutile avec une photo que le pont lit. 16 chiffres sur une Vigil ; les espaces ne comptent pas.",
+            "account": "Le compte qui reçoit la caméra ; par défaut, le premier ajouté."
           }
         },
         "network": {
@@ -224,7 +194,7 @@
       },
       "progress": {
         "search": "Le pont attend la caméra sur le réseau. Cela prend jusqu'à 2 minutes.",
-        "bind": "Le pont rattache la caméra à son compte Netvue."
+        "bind": "Le pont rattache la caméra au compte Netvue."
       },
       "error": {
         "invalid_host": "Saisissez une adresse IPv4.",
@@ -252,12 +222,41 @@
         "wifi_sent": "Envoyé : la caméra rejoint {ssid}. Si elle ne revient pas en ligne, configurez-la à nouveau dans l'application Netvue.",
         "wifi_none": "La caméra ne capte aucun réseau Wi-Fi.",
         "wifi_scan_failed": "Impossible de lire les réseaux Wi-Fi de la caméra : {error}",
-        "cloud_account_needed": "Donnez d'abord un compte Netvue au pont : ⋮ puis Reconfigurer sur le pont, section « Compte Netvue ».",
+        "cloud_account_needed": "Donnez d'abord un compte Netvue au pont : sur la page de l'intégration, Ajouter un compte Netvue.",
         "owned_elsewhere": "Cette caméra est sur un autre compte Netvue : son propriétaire doit d'abord la retirer dans l'app Netvue.",
         "setup_failed": "La caméra n'a pas pu être mise en service : {error}",
-        "bound_already_configured": "La caméra est maintenant sur le compte Netvue du pont. Elle était déjà dans Home Assistant.",
-        "binding_refused": "Netvue a refusé de rattacher la caméra au compte du pont. Réinitialisez-la (bouton Reset), puis recommencez.",
-        "cloud_login_failed": "Le compte Netvue du pont ne se connecte plus : vérifiez son mot de passe, ⋮ puis Reconfigurer sur le pont, section « Compte Netvue »."
+        "bound_already_configured": "La caméra est maintenant sur le compte Netvue. Elle était déjà dans Home Assistant.",
+        "binding_refused": "Netvue a refusé de rattacher la caméra au compte. Réinitialisez-la (bouton Reset), puis recommencez.",
+        "cloud_login_failed": "Netvue refuse le mot de passe de tous les comptes du pont : corrigez-le dans Paramètres → Réparations, ou ajoutez un autre compte."
+      }
+    },
+    "account": {
+      "entry_type": "Compte Netvue",
+      "initiate_flow": {
+        "user": "Ajouter un compte Netvue"
+      },
+      "step": {
+        "user": {
+          "title": "Ajouter un compte Netvue",
+          "description": "Un compte Netvue de {bridge}. Le pont le garde et s'en sert pour les caméras qu'il possède ou qu'on lui partage ; il apparaît sous le pont, avec son état et ses caméras. Home Assistant ne garde que son e-mail.",
+          "data": {
+            "email": "E-mail",
+            "password": "Mot de passe"
+          },
+          "data_description": {
+            "email": "L'e-mail du compte de l'app Netvue.",
+            "password": "Envoyé au pont, qui le garde ; jamais enregistré dans Home Assistant."
+          }
+        }
+      },
+      "error": {
+        "login_refused": "Netvue refuse cet e-mail ou ce mot de passe.",
+        "netvue_unreachable": "Le pont ne joint pas le cloud Netvue : vérifiez son accès à Internet, puis réessayez.",
+        "cannot_connect": "Le pont n'a pas gardé le compte : vérifiez qu'il répond et qu'il a son volume de données (NETVUE_CAMERAS_FILE), puis réessayez."
+      },
+      "abort": {
+        "account_added": "{email} est ajouté à {bridge} : il apparaît sous l'appareil du pont, avec son état et ses caméras.",
+        "account_password_updated": "{email} était déjà sur {bridge} : le pont garde son nouveau mot de passe."
       }
     }
   },
@@ -334,6 +333,30 @@
           },
           "floodlight_schedule": {
             "name": "Planning du projecteur"
+          }
+        }
+      },
+      "account_connection": {
+        "name": "Connexion",
+        "state": {
+          "connected": "Connecté",
+          "authentication_failed": "Mot de passe refusé",
+          "unreachable": "Netvue injoignable"
+        },
+        "state_attributes": {
+          "error": {
+            "name": "Erreur"
+          }
+        }
+      },
+      "account_cameras": {
+        "name": "Caméras",
+        "state_attributes": {
+          "owned": {
+            "name": "Possédées par ce compte"
+          },
+          "shared": {
+            "name": "Partagées avec ce compte"
           }
         }
       }
@@ -536,7 +559,7 @@
       "message": "Impossible de modifier le réglage de la caméra : {error}"
     },
     "setting_not_offered": {
-      "message": "Le compte Netvue du pont ne peut pas modifier ce réglage de {camera} pour le moment."
+      "message": "Le compte Netvue qui sert {camera} ne peut pas modifier ce réglage pour le moment."
     },
     "category_needed": {
       "message": "Activez d'abord au moins une catégorie (comme « App Netvue : notifier les personnes ») : sans « App Netvue : notifier tout mouvement », l'app Netvue ne notifie que les catégories activées. Pour ne plus rien recevoir, coupez plutôt « Notifications de mouvement de l'app Netvue »."
@@ -548,10 +571,13 @@
       "message": "Choisissez une caméra de Netvue Bridge."
     },
     "command_not_offered": {
-      "message": "Le compte Netvue du pont ne peut pas envoyer cette commande à {camera} pour le moment."
+      "message": "Le compte Netvue qui sert {camera} ne peut pas lui envoyer cette commande pour le moment."
     },
     "command_failed": {
       "message": "Impossible d'envoyer la commande à la caméra : {error}"
+    },
+    "account_not_removed": {
+      "message": "Le pont n'a pas oublié le compte Netvue {email} : {error}"
     }
   },
   "issues": {
@@ -571,9 +597,24 @@
       "title": "Choisir l'instance Frigate de {bridge}",
       "description": "Plusieurs instances Frigate sont configurées dans Home Assistant : Netvue Bridge ne devine plus laquelle reçoit les caméras, et n'ajoute ni ne renomme rien dans Frigate tant qu'aucune n'est choisie. Ouvrez Netvue Bridge, puis ⋮ > Reconfigurer sur {bridge}, et choisissez l'instance dans Frigate (ou laissez vide pour aucune)."
     },
-    "netvue_account_refused": {
-      "title": "Compte Netvue refusé : {bridge}",
-      "description": "Netvue a refusé le compte du pont : son mot de passe a sans doute été changé dans l'application Netvue. Le pont ne lit plus le cloud : le firmware, le signal Wi-Fi et les réglages des caméras sont indisponibles ; les flux ne sont pas touchés. Ouvrez Netvue Bridge, puis ⋮ > Reconfigurer sur {bridge}, et saisissez de nouveau le compte sous Compte Netvue. Cette réparation disparaît dès que Netvue l'accepte."
+    "account_refused": {
+      "title": "Mot de passe Netvue refusé : {email} (pont {bridge})",
+      "fix_flow": {
+        "step": {
+          "password": {
+            "title": "Mot de passe refusé : {email}",
+            "description": "Netvue refuse le mot de passe de **{email}**, un compte du pont **{bridge}**. La vidéo continue, mais le pont ne peut plus régler les caméras de ce compte.\n\n1. Si le mot de passe a changé dans l'app Netvue, entrez le nouveau ci-dessous.\n2. Validez : le pont se reconnecte au compte et ce message disparaît.\n\nVous n'utilisez plus ce compte ? Supprimez-le depuis la page de son appareil, dans la carte du pont.",
+            "data": {
+              "password": "Mot de passe"
+            }
+          }
+        },
+        "error": {
+          "login_refused": "Netvue refuse ce mot de passe.",
+          "netvue_unreachable": "Le pont ne joint pas le cloud Netvue : vérifiez son accès à Internet, puis réessayez.",
+          "cannot_connect": "Le pont n'a pas pris le mot de passe : vérifiez qu'il répond, puis réessayez."
+        }
+      }
     }
   },
   "selector": {

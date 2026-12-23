@@ -78,11 +78,11 @@ class FakeBridge:
         self.rtsp_port: int | None = 8554
         # The `_sd` substream of HD cameras; False as with NETVUE_SUB_STREAM=0.
         self.sub_stream = True
-        # Status "cloud": the Netvue account's state. A camera's cloud data goes in
-        # its "cloud" field.
-        self.cloud = {"state": "not_configured"}
-        # Bodies of the Netvue accounts sent; the status and error of a refused one.
+        # Status "accounts": the Netvue accounts, {email, state[, error]}. A camera's
+        # cloud data goes in its "cloud" field, its account in cloud["account"].
         self.accounts: list[dict] = []
+        # Bodies of the Netvue accounts sent; the status and error of a refused one.
+        self.account_bodies: list[dict] = []
         self.cloud_refusal: tuple[int, str] | None = None
         # Address, key and body of each camera setting written.
         self.setting_writes: list[tuple[str, str, dict]] = []
@@ -134,8 +134,8 @@ class FakeBridge:
         app.router.add_post(base + "/{host}/stop", self._stop)
         app.router.add_patch(base + "/{host}", self._update)
         app.router.add_delete(base + "/{host}", self._delete)
-        app.router.add_put("/api/v1/cloud/account", self._put_account)
-        app.router.add_delete("/api/v1/cloud/account", self._delete_account)
+        app.router.add_put("/api/v1/cloud/accounts", self._put_account)
+        app.router.add_delete("/api/v1/cloud/accounts/{email}", self._delete_account)
         app.router.add_put(base + "/{host}/cloud/settings/{key}", self._put_setting)
         app.router.add_post(base + "/{host}/cloud/commands/{command}", self._run_command)
         app.router.add_post("/api/v1/wifi-qr", self._wifi_qr)
@@ -172,7 +172,7 @@ class FakeBridge:
     async def _status(self, request):
         return self._forced(request) or web.json_response(
             {"cameras": [self.cameras[host] for host in sorted(self.cameras)],
-             "instance_id": self.instance_id, "cloud": self.cloud, **self.version,
+             "instance_id": self.instance_id, "accounts": self.accounts, **self.version,
              **({} if self.rtsp_port is None else {"rtsp_port": self.rtsp_port})})
 
     async def _discovery(self, request):
@@ -239,16 +239,24 @@ class FakeBridge:
         if self.cloud_refusal is not None:
             status, error = self.cloud_refusal
             return web.json_response({"error": error}, status=status)
-        self.accounts.append(await request.json())
-        self.cloud = {"state": "connected"}
-        return web.json_response(self.cloud)
+        body = await request.json()
+        self.account_bodies.append(body)
+        # Like the bridge: the account of the same e-mail, case ignored, is replaced.
+        account = {"email": body["email"], "state": "connected"}
+        self.accounts = [*(old for old in self.accounts if old["email"].lower() != body["email"].lower()),
+                         account]
+        return web.json_response(account)
 
     async def _delete_account(self, request):
         if (forced := self._forced(request)) is not None:
             return forced
-        self.cloud = {"state": "not_configured"}
+        email = request.match_info["email"].lower()
+        if not any(account["email"].lower() == email for account in self.accounts):
+            return web.json_response({"error": "unknown_account"}, status=404)
+        self.accounts = [account for account in self.accounts if account["email"].lower() != email]
         for camera in self.cameras.values():
-            camera.pop("cloud", None)
+            if (camera.get("cloud") or {}).get("account", "").lower() == email:
+                camera.pop("cloud")
         return web.Response(status=204)
 
     async def _put_setting(self, request):
@@ -309,7 +317,7 @@ class FakeBridge:
             return forced
         body = await request.json()
         self.searches.append(body)
-        if self.cloud.get("state") not in ("connected", "unreachable"):
+        if not any(account["state"] in ("connected", "unreachable") for account in self.accounts):
             return web.json_response({"error": "cloud_account_needed"}, status=409)
         if self.search_refusal is not None:
             status, error = self.search_refusal

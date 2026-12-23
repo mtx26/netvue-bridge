@@ -12,9 +12,10 @@ from homeassistant.exceptions import (
     ConfigEntryAuthFailed, ConfigEntryNotReady, HomeAssistantError,
 )
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.typing import ConfigType
 
-from .bridge_api import BridgeError, async_get_status, bridge_address
+from .bridge_api import BridgeError, async_get_status, async_remove_account, bridge_address
 from .const import CONF_STREAM_NAME, DOMAIN
 from .coordinator import NetvueCoordinator, entry_settings, record_removed_cameras
 from .frigate import (
@@ -99,6 +100,30 @@ async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
     # entry; a camera removed in Home Assistant leaves the bridge from that reload on.
     if entry_settings(entry) != entry.runtime_data.settings:
         hass.config_entries.async_schedule_reload(entry.entry_id)
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: ConfigEntry, device: DeviceEntry
+) -> bool:
+    """Only the device of a Netvue account can be deleted: the bridge then forgets
+    the account. A camera goes with its subentry, the bridge with the entry."""
+    prefix = f"{entry.entry_id}_account_"
+    email = next((key.removeprefix(prefix) for domain, key in device.identifiers
+                  if domain == DOMAIN and key.startswith(prefix)), None)
+    if email is None:
+        return False
+    try:
+        await async_remove_account(hass, bridge_address(entry.data), email)
+    except BridgeError as exc:
+        # Already gone from the bridge: nothing left to forget.
+        if exc.status != 404:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="account_not_removed",
+                translation_placeholders={"email": device.name or email, "error": str(exc)},
+            ) from exc
+    if (coordinator := getattr(entry, "runtime_data", None)) is not None:
+        await coordinator.async_request_refresh()
+    return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:

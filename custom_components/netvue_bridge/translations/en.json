@@ -26,20 +26,6 @@
             "data_description": {
               "frigate_entry": "An entry of the Frigate integration; its URL must be Frigate's internal port (for example http://127.0.0.1:5005 for a Frigate on this host). Frigate reads each camera where Home Assistant does: 127.0.0.1 for the bridge on this host, which only a Frigate on the bridge's host network can read; for another Frigate, give the bridge's LAN URL and token under Connection."
             }
-          },
-          "netvue_account": {
-            "name": "Netvue account",
-            "description": "The Netvue account of the cameras, for their settings, firmware and Wi-Fi signal. The bridge keeps it in its data (and their backups) and finds out whether it owns each camera or has it shared; this integration never stores it. An owner's account changes every setting, a shared one fewer. Empty: the bridge's account stays as it is.",
-            "data": {
-              "email": "E-mail",
-              "password": "Password",
-              "remove_account": "Remove the bridge's Netvue account"
-            },
-            "data_description": {
-              "email": "The e-mail of the Netvue app account.",
-              "password": "Sent once to the bridge, which keeps it; never stored by this integration nor shown.",
-              "remove_account": "The bridge forgets its Netvue account; the streams keep working."
-            }
           }
         }
       },
@@ -68,20 +54,6 @@
             "data_description": {
               "frigate_entry": "An entry of the Frigate integration; its URL must be Frigate's internal port (for example http://127.0.0.1:5005 for a Frigate on this host). Frigate reads each camera where Home Assistant does: 127.0.0.1 for the bridge on this host, which only a Frigate on the bridge's host network can read; for another Frigate, give the bridge's LAN URL and token under Connection."
             }
-          },
-          "netvue_account": {
-            "name": "Netvue account",
-            "description": "The Netvue account of the cameras, for their settings, firmware and Wi-Fi signal. The bridge keeps it in its data (and their backups) and finds out whether it owns each camera or has it shared; this integration never stores it. An owner's account changes every setting, a shared one fewer. Empty: the bridge's account stays as it is.",
-            "data": {
-              "email": "E-mail",
-              "password": "Password",
-              "remove_account": "Remove the bridge's Netvue account"
-            },
-            "data_description": {
-              "email": "The e-mail of the Netvue app account.",
-              "password": "Sent once to the bridge, which keeps it; never stored by this integration nor shown.",
-              "remove_account": "The bridge forgets its Netvue account; the streams keep working."
-            }
           }
         }
       },
@@ -103,11 +75,7 @@
     "error": {
       "cannot_connect": "Cannot reach the Netvue bridge (by default 127.0.0.1:8765 on this host). Check that its service is running and, for a bridge on another host, its URL under Connection.",
       "invalid_auth": "The bridge refused the API token: enter the content of its token file (NETVUE_API_TOKEN_FILE), under Connection when adding or reconfiguring.",
-      "invalid_connection": "Enter the bridge URL as http://host:port or https://host:port, without a path; the API token takes printable characters only.",
-      "netvue_login_refused": "Netvue refused this e-mail and password.",
-      "netvue_unreachable": "The bridge cannot reach the Netvue cloud: check its Internet access, then try again.",
-      "netvue_account_incomplete": "Enter both the e-mail and the password of the Netvue account.",
-      "netvue_account_failed": "The bridge could not keep the Netvue account: it needs NETVUE_CAMERAS_FILE on a writable volume; see its log."
+      "invalid_connection": "Enter the bridge URL as http://host:port or https://host:port, without a path; the API token takes printable characters only."
     },
     "abort": {
       "already_configured": "This bridge is already in Home Assistant: each bridge is added once. Its cameras and Netvue accounts are in its card.",
@@ -150,14 +118,16 @@
         },
         "new": {
           "title": "New camera: its label",
-          "description": "It will be added to the bridge's Netvue account ({email}). Photograph the camera's label: the bridge reads its QR code. Or type the serial number printed on it.",
+          "description": "Photograph the camera's label: the bridge reads its QR code. Or type the serial number printed on it.",
           "data": {
             "label_photo": "Photo of the label",
-            "serial": "Serial number"
+            "serial": "Serial number",
+            "account": "Netvue account"
           },
           "data_description": {
             "label_photo": "A photo taken or chosen on the phone: close up, sharp, the whole QR code in it.",
-            "serial": "Not needed with a photo the bridge reads. 16 digits on a Vigil; spaces do not matter."
+            "serial": "Not needed with a photo the bridge reads. 16 digits on a Vigil; spaces do not matter.",
+            "account": "The account that receives the camera; by default, the first added."
           }
         },
         "network": {
@@ -224,7 +194,7 @@
       },
       "progress": {
         "search": "The bridge waits for the camera on the network. This takes up to 2 minutes.",
-        "bind": "The bridge adds the camera to its Netvue account."
+        "bind": "The bridge adds the camera to the Netvue account."
       },
       "error": {
         "invalid_host": "Enter an IPv4 address.",
@@ -252,12 +222,41 @@
         "wifi_sent": "Sent: the camera joins {ssid}. If it does not come back online, set it up again in the Netvue app.",
         "wifi_none": "The camera picks up no Wi-Fi network.",
         "wifi_scan_failed": "The camera's Wi-Fi networks could not be read: {error}",
-        "cloud_account_needed": "Give the bridge a Netvue account first: ⋮ then Reconfigure on the bridge, section “Netvue account”.",
+        "cloud_account_needed": "Give the bridge a Netvue account first: on the integration page, Add Netvue account.",
         "owned_elsewhere": "This camera is on another Netvue account: its owner must remove it in the Netvue app first.",
         "setup_failed": "The camera could not be set up: {error}",
-        "bound_already_configured": "The camera is now on the bridge's Netvue account. It was already in Home Assistant.",
-        "binding_refused": "Netvue refused to add the camera to the bridge's account. Reset it (Reset button), then start again.",
-        "cloud_login_failed": "The bridge's Netvue account no longer signs in: check its password, ⋮ then Reconfigure on the bridge, section “Netvue account”."
+        "bound_already_configured": "The camera is now on the Netvue account. It was already in Home Assistant.",
+        "binding_refused": "Netvue refused to add the camera to the account. Reset it (Reset button), then start again.",
+        "cloud_login_failed": "Netvue refuses the password of every account of the bridge: fix it in Settings → Repairs, or add another account."
+      }
+    },
+    "account": {
+      "entry_type": "Netvue account",
+      "initiate_flow": {
+        "user": "Add Netvue account"
+      },
+      "step": {
+        "user": {
+          "title": "Add a Netvue account",
+          "description": "A Netvue account of {bridge}. The bridge keeps it and uses it for the cameras it owns or that are shared with it; it shows under the bridge, with its state and its cameras. Home Assistant keeps only its e-mail.",
+          "data": {
+            "email": "E-mail",
+            "password": "Password"
+          },
+          "data_description": {
+            "email": "The e-mail of the Netvue app account.",
+            "password": "Sent to the bridge, which keeps it; never stored in Home Assistant."
+          }
+        }
+      },
+      "error": {
+        "login_refused": "Netvue refuses this e-mail or password.",
+        "netvue_unreachable": "The bridge cannot reach the Netvue cloud: check its Internet access, then try again.",
+        "cannot_connect": "The bridge did not keep the account: check that it answers and has its data volume (NETVUE_CAMERAS_FILE), then try again."
+      },
+      "abort": {
+        "account_added": "{email} is added to {bridge}: it shows under the bridge's device, with its state and its cameras.",
+        "account_password_updated": "{email} was already on {bridge}: the bridge keeps its new password."
       }
     }
   },
@@ -334,6 +333,30 @@
           },
           "floodlight_schedule": {
             "name": "Floodlight schedule"
+          }
+        }
+      },
+      "account_connection": {
+        "name": "Connection",
+        "state": {
+          "connected": "Connected",
+          "authentication_failed": "Password refused",
+          "unreachable": "Netvue unreachable"
+        },
+        "state_attributes": {
+          "error": {
+            "name": "Error"
+          }
+        }
+      },
+      "account_cameras": {
+        "name": "Cameras",
+        "state_attributes": {
+          "owned": {
+            "name": "Owned by this account"
+          },
+          "shared": {
+            "name": "Shared with this account"
           }
         }
       }
@@ -536,7 +559,7 @@
       "message": "Unable to change the camera setting: {error}"
     },
     "setting_not_offered": {
-      "message": "The bridge's Netvue account cannot change this setting of {camera} now."
+      "message": "The Netvue account serving {camera} cannot change this setting now."
     },
     "category_needed": {
       "message": "Turn on at least one category first (such as “Netvue app: notify people”): without “Netvue app: notify all motion”, the Netvue app notifies only the categories turned on. To receive nothing, turn off “Netvue app motion notifications” instead."
@@ -548,10 +571,13 @@
       "message": "Choose a camera of Netvue Bridge."
     },
     "command_not_offered": {
-      "message": "The bridge's Netvue account cannot send this command to {camera} now."
+      "message": "The Netvue account serving {camera} cannot send it this command now."
     },
     "command_failed": {
       "message": "Unable to send the camera command: {error}"
+    },
+    "account_not_removed": {
+      "message": "The bridge did not forget the Netvue account {email}: {error}"
     }
   },
   "issues": {
@@ -571,9 +597,24 @@
       "title": "Choose the Frigate instance of {bridge}",
       "description": "Several Frigate instances are set up in Home Assistant: Netvue Bridge no longer guesses which one gets the cameras, and adds or renames nothing in Frigate until one is chosen. Open Netvue Bridge, then ⋮ > Reconfigure on {bridge}, and pick the instance under Frigate (or leave it empty for none)."
     },
-    "netvue_account_refused": {
-      "title": "Netvue account refused: {bridge}",
-      "description": "Netvue refused the bridge's account: its password was probably changed in the Netvue app. The bridge no longer reads the cloud, so the cameras' firmware, Wi-Fi signal and settings are unavailable; the streams are not affected. Open Netvue Bridge, then ⋮ > Reconfigure on {bridge}, and enter the account again under Netvue account. This repair goes away once Netvue accepts it."
+    "account_refused": {
+      "title": "Netvue password refused: {email} (bridge {bridge})",
+      "fix_flow": {
+        "step": {
+          "password": {
+            "title": "Password refused: {email}",
+            "description": "Netvue refuses the password of **{email}**, an account of the bridge **{bridge}**. The video goes on, but the bridge can no longer change the settings of this account's cameras.\n\n1. If the password was changed in the Netvue app, enter the new one below.\n2. Submit: the bridge signs in to the account again and this message goes away.\n\nNo longer using this account? Delete it from its device's page, in the bridge's card.",
+            "data": {
+              "password": "Password"
+            }
+          }
+        },
+        "error": {
+          "login_refused": "Netvue refuses this password.",
+          "netvue_unreachable": "The bridge cannot reach the Netvue cloud: check its Internet access, then try again.",
+          "cannot_connect": "The bridge did not take the password: check that it answers, then try again."
+        }
+      }
     }
   },
   "selector": {

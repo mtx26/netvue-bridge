@@ -130,7 +130,8 @@ what the real cloud accepts.
 
 `TestWebPreview` serves the web page with three simulated cameras (two
 streaming, one asleep once the account is entered) and the fake cloud, whose account `owner@example.com` /
-`owner-secret` owns two of them and has the third shared. A reset camera,
+`owner-secret` owns two of them, and whose account `guest@example.com` /
+`guest-secret` has the third shared. A reset camera,
 serial `1234567890123456`, waits on its fake LAN to be set up as a new one. Built only with
 the `webpreview` tag, it serves at `NETVUE_TEST_WEB_PREVIEW` until stopped, with
 the API token `0123456789abcdef-token`. On a host that runs a bridge, keep it in a

@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, patch
 
 from PIL import Image
 import probatio
-from homeassistant.components import camera, websocket_api
+from homeassistant.components import camera, repairs, websocket_api
 from homeassistant.components.camera.webrtc import DATA_WEBRTC_PROVIDERS
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_READ_ONLY
@@ -68,7 +68,7 @@ class BridgeFlowTests(HassTestCase):
         flow = self.hass.config_entries.flow
         result = await flow.async_init(DOMAIN, context={"source": "user"})
         self.assertEqual((result["type"], result["step_id"]), ("form", "user"))
-        self.assertEqual([field["name"] for field in _fields(result)], ["connection", "frigate", "netvue_account"])
+        self.assertEqual([field["name"] for field in _fields(result)], ["connection", "frigate"])
         await self.bridge.stop()
         result = await flow.async_configure(result["flow_id"], {})
         self.assertEqual(result["errors"], {"base": "cannot_connect"})
@@ -1630,9 +1630,14 @@ ACCOUNT_EMAIL = "owner@example.test"
 ACCOUNT_PASSWORD = "netvue-test-password"
 
 
+def _account(email: str = ACCOUNT_EMAIL, state: str = "connected") -> dict:
+    """One of the bridge's Netvue accounts in its status."""
+    return {"email": email, "state": state}
+
+
 def _cloud(**fields) -> dict:
     """A camera's "cloud" field, as the bridge gives it for the owner's account."""
-    return {"access": "owner", "read_at": "2026-12-22T10:00:00Z",
+    return {"account": ACCOUNT_EMAIL, "access": "owner", "read_at": "2026-12-22T10:00:00Z",
             "settings": {"status_light": {"kind": "switch", "value": True, "writable": True},
                          "time_zone": {"kind": "text", "value": "Europe/Brussels",
                                        "writable": True}},
@@ -1641,105 +1646,190 @@ def _cloud(**fields) -> dict:
             **fields}
 
 
-class CloudTests(HassTestCase):
-    """The bridge's Netvue account, set from Home Assistant, and what it reads."""
+class AccountDeviceTests(HassTestCase):
+    """Each Netvue account of a bridge is a service device under it."""
 
-    async def reconfigure(self, values: dict):
-        flow = self.hass.config_entries.flow
-        result = await flow.async_init(
-            DOMAIN, context={"source": "reconfigure", "entry_id": self.bridge_entry.entry_id})
+    GUEST = "guest@example.test"
+
+    def account_entity(self, email: str, key: str) -> str | None:
+        return er.async_get(self.hass).async_get_entity_id(
+            "sensor", DOMAIN, f"{self.bridge_entry.entry_id}_account_{email.lower()}_{key}")
+
+    def account_device(self, email: str):
+        return dr.async_get(self.hass).async_get_device_by_identifier(
+            (DOMAIN, f"{self.bridge_entry.entry_id}_account_{email.lower()}"), self.bridge_entry.entry_id)
+
+    async def test_account_devices_under_their_bridge(self):
+        self.bridge.accounts = [_account(), {**_account(self.GUEST, "authentication_failed"), "error": "refused"}]
+        self.bridge.add(HOST, STREAM_NAME, cloud=_cloud())
+        # Linked to the bridge by its device id: via_device is deprecated.
+        with self.assertNoLogs("homeassistant.helpers.frame", level="WARNING"):
+            cam = await self.create_entry(HOST, "Jardin")
+        self.bridge.add(OTHER_HOST, "web_camera", name="Entrée", cloud=_cloud(account=self.GUEST, access="shared"))
+        await self.refresh()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        bridge = dr.async_get(self.hass).async_get_device_by_identifier(
+            (DOMAIN, f"{cam.entry.entry_id}_bridge"), cam.entry.entry_id)
+        for email in (ACCOUNT_EMAIL, self.GUEST):
+            device = self.account_device(email)
+            self.assertEqual((device.name, device.model, device.manufacturer, device.via_device_id, device.entry_type),
+                             (email, "Netvue account", "Netvue", bridge.id, dr.DeviceEntryType.SERVICE))
+        connection = self.hass.states.get(self.account_entity(ACCOUNT_EMAIL, "connection"))
+        self.assertEqual(connection.state, "connected")
+        refused = self.hass.states.get(self.account_entity(self.GUEST, "connection"))
+        self.assertEqual((refused.state, refused.attributes.get("error")), ("authentication_failed", "refused"))
+        cameras = self.hass.states.get(self.account_entity(ACCOUNT_EMAIL, "cameras"))
+        self.assertEqual((cameras.state, cameras.attributes["owned"], cameras.attributes["shared"]),
+                         ("Jardin", ["Jardin"], []))
+        shared = self.hass.states.get(self.account_entity(self.GUEST, "cameras"))
+        self.assertEqual((shared.state, shared.attributes["shared"]), ("Entrée", ["Entrée"]))
+        for key in ("name", "state.connected", "state.authentication_failed", "state.unreachable"):
+            self.assertTrue(all((await _translated(
+                self.hass, "entity", f"sensor.account_connection.{key}")).values()), key)
+        self.assertTrue(all((await _translated(self.hass, "entity", "sensor.account_cameras.name")).values()))
+
+    async def test_account_added_on_the_bridge_appears(self):
+        cam = await self.create_entry()
+        self.assertIsNone(self.account_device(ACCOUNT_EMAIL))
+        self.bridge.accounts = [_account()]
+        with patch.object(self.hass.config_entries, "async_schedule_reload") as reload:
+            await self.refresh()
+        reload.assert_not_called()
+        self.assertIsNotNone(self.account_device(ACCOUNT_EMAIL))
+        self.assertEqual(self.hass.states.get(self.account_entity(ACCOUNT_EMAIL, "connection")).state, "connected")
+        self.assertEqual(self.hass.states.get(self.account_entity(ACCOUNT_EMAIL, "cameras")).state, "unknown")
+        self.assertEqual(cam.entry.state, ConfigEntryState.LOADED)
+
+    async def test_account_gone_from_the_bridge_removes_its_device(self):
+        self.bridge.accounts = [_account(), _account(self.GUEST)]
+        await self.create_entry()
+        self.bridge.accounts = [_account()]
+        await self.refresh()
+        self.assertIsNone(self.account_device(self.GUEST))
+        self.assertIsNone(self.account_entity(self.GUEST, "connection"))
+        self.assertIsNotNone(self.account_device(ACCOUNT_EMAIL))
+        # Back on the bridge, it comes back.
+        self.bridge.accounts = [_account(), _account(self.GUEST)]
+        await self.refresh()
+        self.assertEqual(self.hass.states.get(self.account_entity(self.GUEST, "connection")).state, "connected")
+
+    async def test_delete_account_device_removes_it_from_the_bridge(self):
+        email = "owner+cam@example.test"
+        self.bridge.accounts = [_account(email)]
+        cam = await self.create_entry()
+        device = self.account_device(email)
+        self.assertTrue(await integration.async_remove_config_entry_device(self.hass, cam.entry, device))
+        # The fake records the path decoded, as the bridge reads it.
+        self.assertIn(("DELETE", f"/api/v1/cloud/accounts/{email}"), self.bridge.requests)
+        self.assertEqual(self.bridge.accounts, [])
+        registry = dr.async_get(self.hass)
+        bridge = registry.async_get_device_by_identifier((DOMAIN, f"{cam.entry.entry_id}_bridge"), cam.entry.entry_id)
+        camera = registry.async_get_device_by_identifier((DOMAIN, cam.id), cam.entry.entry_id)
+        for other in (bridge, camera):
+            self.assertFalse(await integration.async_remove_config_entry_device(self.hass, cam.entry, other))
+        # The bridge refuses: the device stays, and says why.
+        self.bridge.accounts = [_account(email)]
+        self.bridge.status_override, self.bridge.error = 500, "unable to remove the account"
+        with self.assertRaises(HomeAssistantError) as raised:
+            await integration.async_remove_config_entry_device(self.hass, cam.entry, device)
+        self.bridge.status_override = self.bridge.error = None
+        self.assertEqual(raised.exception.translation_key, "account_not_removed")
+        self.assertTrue(all((await _translated(self.hass, "exceptions", "account_not_removed.message")).values()))
+
+
+class AccountFlowTests(HassTestCase):
+    """A Netvue account added from Home Assistant, and its refused password fixed."""
+
+    async def add_account(self, values: dict):
+        flow = self.hass.config_entries.subentries
+        result = await flow.async_init((self.bridge_entry.entry_id, "account"), context={"source": "user"})
+        self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, "user"))
         result = await flow.async_configure(result["flow_id"], values)
         await self.hass.async_block_till_done(wait_background_tasks=True)
-        if result["type"] == "form":
+        if result["type"] == FlowResultType.FORM:
             flow.async_abort(result["flow_id"])
         return result
 
-    async def test_account_form_sends_password_not_stored(self):
+    async def test_add_account_through_subentry_flow(self):
         entry = await self.setup_bridge()
-        result = await self.reconfigure({"netvue_account": {
-            "email": f" {ACCOUNT_EMAIL} ", "password": ACCOUNT_PASSWORD}})
-        self.assertEqual(result["reason"], "reconfigure_successful")
-        self.assertEqual(self.bridge.accounts,
-                         [{"email": ACCOUNT_EMAIL, "password": ACCOUNT_PASSWORD}])
+        result = await self.add_account({"email": f" {ACCOUNT_EMAIL} ", "password": ACCOUNT_PASSWORD})
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "account_added"))
+        self.assertEqual(result["description_placeholders"], {"email": ACCOUNT_EMAIL, "bridge": "Netvue Bridge"})
+        self.assertEqual(self.bridge.account_bodies, [{"email": ACCOUNT_EMAIL, "password": ACCOUNT_PASSWORD}])
+        # No subentry: the account lives on the bridge, and shows as its device.
+        self.assertEqual([subentry.subentry_type for subentry in entry.subentries.values()], [])
         stored = json.dumps([dict(entry.data), dict(entry.options)])
-        for secret in (ACCOUNT_EMAIL, ACCOUNT_PASSWORD):
-            self.assertNotIn(secret, stored)
-        # The form never shows the account, and saving it empty sends nothing.
-        result = await self.hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
-        fields = json.dumps(_fields(result))
-        self.assertIn("netvue_account", fields)
-        self.assertNotIn(ACCOUNT_EMAIL, fields)
-        self.hass.config_entries.flow.async_abort(result["flow_id"])
-        result = await self.reconfigure({})
-        self.assertEqual(result["reason"], "reconfigure_successful")
+        self.assertNotIn(ACCOUNT_PASSWORD, stored)
+        self.assertIsNotNone(dr.async_get(self.hass).async_get_device_by_identifier(
+            (DOMAIN, f"{entry.entry_id}_account_{ACCOUNT_EMAIL}"), entry.entry_id))
+        # The same e-mail again, in another case: a new password for that account.
+        result = await self.add_account({"email": ACCOUNT_EMAIL.upper(), "password": "new-password"})
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "account_password_updated"))
         self.assertEqual(len(self.bridge.accounts), 1)
-        for key in ("name", "description", "data.email", "data.password", "data.remove_account"):
-            self.assertTrue(all((await _translated(
-                self.hass, "config", f"step.reconfigure.sections.netvue_account.{key}")).values()), key)
+        for key in ("entry_type", "initiate_flow.user", "step.user.title", "step.user.description",
+                    "step.user.data.email", "step.user.data.password", "abort.account_added",
+                    "abort.account_password_updated"):
+            self.assertTrue(all((await _translated(self.hass, "config_subentries", f"account.{key}")).values()), key)
 
-    async def test_account_refused_shows_error(self):
+    async def test_add_account_refused(self):
         await self.setup_bridge()
-        account = {"netvue_account": {"email": ACCOUNT_EMAIL, "password": ACCOUNT_PASSWORD}}
-        for refusal, error in (((422, "netvue_login_refused"), "netvue_login_refused"),
+        values = {"email": ACCOUNT_EMAIL, "password": ACCOUNT_PASSWORD}
+        for refusal, error in (((422, "netvue_login_refused"), "login_refused"),
                                ((502, "netvue_unreachable"), "netvue_unreachable"),
-                               ((500, "unable to save the account"), "netvue_account_failed")):
-            self.bridge.cloud_refusal = refusal
-            result = await self.reconfigure(account)
-            self.assertEqual(result["errors"], {"base": error})
-            self.assertNotIn(ACCOUNT_PASSWORD, json.dumps(_fields(result)))
-            self.assertTrue(all((await _translated(self.hass, "config", f"error.{error}")).values()))
-        self.bridge.cloud_refusal = None
-        # A bridge that does not answer in time: the account was not set.
-        self.bridge.latency = 0.3
-        with patch("custom_components.netvue_bridge.bridge_api.CLOUD_TIMEOUT", 0.1):
-            result = await self.reconfigure(account)
-        self.assertEqual(result["errors"], {"base": "cannot_connect"})
-        self.bridge.latency = 0
-        self.bridge.accounts.clear()
-        # Half an account is not sent.
-        for half in ({"email": ACCOUNT_EMAIL}, {"password": ACCOUNT_PASSWORD}):
-            result = await self.reconfigure({"netvue_account": half})
-            self.assertEqual(result["errors"], {"base": "netvue_account_incomplete"})
-        self.assertTrue(all((await _translated(
-            self.hass, "config", "error.netvue_account_incomplete")).values()))
+                               ((500, "unable to save the account"), "cannot_connect")):
+            with self.subTest(error=error):
+                self.bridge.cloud_refusal = refusal
+                result = await self.add_account(values)
+                self.assertEqual(result["errors"], {"base": error})
+                self.assertNotIn(ACCOUNT_PASSWORD, json.dumps(_fields(result)))
+                self.assertTrue(all((await _translated(
+                    self.hass, "config_subentries", f"account.error.{error}")).values()))
         self.assertEqual(self.bridge.accounts, [])
 
-    async def test_remove_account(self):
-        await self.setup_bridge()
-        self.bridge.cloud = {"state": "connected"}
-        result = await self.reconfigure({"netvue_account": {
-            "email": ACCOUNT_EMAIL, "password": ACCOUNT_PASSWORD, "remove_account": True}})
-        self.assertEqual(result["reason"], "reconfigure_successful")
-        self.assertEqual(self.bridge.cloud, {"state": "not_configured"})
-        self.assertIn(("DELETE", "/api/v1/cloud/account"), self.bridge.requests)
-        # Removing wins over an account typed in at the same time.
-        self.assertEqual(self.bridge.accounts, [])
-
-    async def test_refused_account_raises_a_repair_until_set_again(self):
+    async def test_refused_account_repair_fixes_the_password(self):
+        await async_setup_component(self.hass, "repairs", {})
         cam = await self.create_entry()
         issues = ir.async_get(self.hass)
-        self.bridge.cloud = {"state": "authentication_failed", "error": "Netvue login refused"}
+        self.bridge.accounts = [_account(ACCOUNT_EMAIL.upper(), "authentication_failed")]
         await self.refresh()
-        issue = issues.async_get_issue(DOMAIN, f"netvue_account_refused_{cam.entry.entry_id}")
-        self.assertEqual((issue.translation_key, issue.config_entry_id, issue.severity,
-                          issue.translation_placeholders),
-                         ("netvue_account_refused", cam.entry.entry_id, ir.IssueSeverity.WARNING,
-                          {"bridge": "Netvue Bridge"}))
-        self.assertTrue(all((await _translated(
-            self.hass, "issues", "netvue_account_refused.description")).values()))
-        # Unreachable: the account's state is unknown, the repair stays.
-        await self.bridge.stop()
+        # Named after the account's device: the downloaded diagnostics list the
+        # issue ids, unredacted.
+        device = dr.async_get(self.hass).async_get_device_by_identifier(
+            (DOMAIN, f"{cam.entry.entry_id}_account_{ACCOUNT_EMAIL}"), cam.entry.entry_id)
+        issue_id = f"account_refused_{device.id}"
+        issue = issues.async_get_issue(DOMAIN, issue_id)
+        self.assertEqual((issue.translation_key, issue.is_fixable, issue.severity, issue.translation_placeholders,
+                          issue.data),
+                         ("account_refused", True, ir.IssueSeverity.ERROR,
+                          {"email": ACCOUNT_EMAIL.upper(), "bridge": "Netvue Bridge"},
+                          {"entry_id": cam.entry.entry_id, "email": ACCOUNT_EMAIL.upper()}))
+        self.assertIsNone(issues.async_get_issue(DOMAIN, f"netvue_account_refused_{cam.entry.entry_id}"))
+        manager = repairs.repairs_flow_manager(self.hass)
+        result = await manager.async_init(DOMAIN, data={"issue_id": issue_id})
+        self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, "password"))
+        self.bridge.cloud_refusal = (422, "netvue_login_refused")
+        result = await manager.async_configure(result["flow_id"], {"password": "still-wrong"})
+        self.assertEqual(result["errors"], {"base": "login_refused"})
+        self.bridge.cloud_refusal = None
+        result = await manager.async_configure(result["flow_id"], {"password": ACCOUNT_PASSWORD})
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(result["type"], FlowResultType.CREATE_ENTRY)
+        self.assertEqual(self.bridge.account_bodies, [{"email": ACCOUNT_EMAIL.upper(), "password": ACCOUNT_PASSWORD}])
+        self.assertIsNone(issues.async_get_issue(DOMAIN, issue_id))
+        for key in ("title", "fix_flow.step.password.title", "fix_flow.step.password.description",
+                    "fix_flow.step.password.data.password", "fix_flow.error.login_refused"):
+            self.assertTrue(all((await _translated(self.hass, "issues", f"account_refused.{key}")).values()), key)
+        # Refused again, then removed from the bridge: the repair goes with it.
+        self.bridge.accounts = [_account(ACCOUNT_EMAIL, "authentication_failed")]
         await self.refresh()
-        self.assertIsNotNone(issues.async_get_issue(DOMAIN, f"netvue_account_refused_{cam.entry.entry_id}"))
-        await self.bridge.start()
-        for state in ("connected", "not_configured"):
-            with self.subTest(state=state):
-                self.bridge.cloud = {"state": "authentication_failed"}
-                await self.refresh()
-                self.bridge.cloud = {"state": state}
-                await self.refresh()
-                self.assertIsNone(issues.async_get_issue(DOMAIN, f"netvue_account_refused_{cam.entry.entry_id}"))
+        self.assertIsNotNone(issues.async_get_issue(DOMAIN, issue_id))
+        self.bridge.accounts = []
+        await self.refresh()
+        self.assertIsNone(issues.async_get_issue(DOMAIN, issue_id))
+
+
+class CloudTests(HassTestCase):
+    """The bridge's Netvue account, set from Home Assistant, and what it reads."""
 
     async def test_firmware_update_entity_versions(self):
         self.bridge.add(HOST, STREAM_NAME, cloud=_cloud())
@@ -1798,10 +1888,11 @@ class CloudTests(HassTestCase):
 
     async def test_diagnostics_redact_cloud(self):
         self.bridge.add(HOST, STREAM_NAME, cloud=_cloud())
-        self.bridge.cloud = {"state": "connected"}
+        self.bridge.accounts = [_account()]
         cam = await self.create_entry()
         diagnostics = await async_get_config_entry_diagnostics(self.hass, cam.entry)
-        self.assertEqual(diagnostics["netvue_account"], "connected")
+        self.assertEqual(diagnostics["netvue_accounts"], ["connected"])
+        self.assertNotIn(ACCOUNT_EMAIL, json.dumps(diagnostics))
         cloud = diagnostics["cameras"][cam.id]["session"]["cloud"]
         self.assertEqual(cloud["access"], "owner")
         self.assertEqual(cloud["firmware_installed"], "4203411735")
@@ -1835,7 +1926,7 @@ class CloudCommandTests(HassTestCase):
     """Camera commands of the Netvue app, and sleep, through the bridge."""
 
     async def owner_camera(self, **cloud) -> Camera:
-        self.bridge.cloud = {"state": "connected"}
+        self.bridge.accounts = [_account()]
         self.bridge.add(HOST, STREAM_NAME, cloud=_cloud(**cloud))
         return await self.create_entry()
 
@@ -1845,7 +1936,7 @@ class CloudCommandTests(HassTestCase):
         return result
 
     async def test_asleep_not_a_problem(self):
-        self.bridge.cloud = {"state": "connected"}
+        self.bridge.accounts = [_account()]
         asleep = {"state": "asleep", "reconnection_count": 0, "downtime_seconds": 0}
         self.bridge.add(HOST, STREAM_NAME, state="asleep", health=asleep,
                         sub_stream={"state": "unavailable"},
@@ -1866,7 +1957,7 @@ class CloudCommandTests(HassTestCase):
         self.assertEqual(self.state(cam, "binary_sensor", "unavailable").state, "on")
 
     async def test_asleep_camera_shows_a_sleeping_image(self):
-        self.bridge.cloud = {"state": "connected"}
+        self.bridge.accounts = [_account()]
         asleep = {"state": "asleep", "reconnection_count": 0, "downtime_seconds": 0}
         self.bridge.add(HOST, STREAM_NAME, state="asleep", health=asleep,
                         cloud=_cloud(settings={"sleep": {"kind": "switch", "value": True, "writable": True}},
@@ -2002,7 +2093,7 @@ class CloudSettingTests(HassTestCase):
     """Camera settings of the Netvue app, read and changed through the bridge."""
 
     async def owner_camera(self, settings: dict | None = None) -> Camera:
-        self.bridge.cloud = {"state": "connected"}
+        self.bridge.accounts = [_account()]
         self.bridge.add(HOST, STREAM_NAME, cloud=_cloud(
             settings=_settings() if settings is None else settings))
         return await self.create_entry()
@@ -2100,7 +2191,7 @@ class CloudSettingTests(HassTestCase):
         self.assertEqual(self.state(cam, "switch", "sleep").state, "unavailable")
         # The account no longer connects: nothing can be written.
         self.bridge.cameras[HOST]["cloud"]["settings"]["sleep"] = sleep
-        self.bridge.cloud = {"state": "unreachable"}
+        self.bridge.accounts = [_account(state="unreachable")]
         await self.refresh()
         self.assertEqual(self.state(cam, "switch", "sleep").state, "unavailable")
         self.assertEqual(self.bridge.setting_writes, [])
@@ -2250,7 +2341,7 @@ class SeveralBridgesTests(HassTestCase):
 
     async def test_action_goes_to_its_bridge(self):
         remote, second = await self.two_bridges()
-        remote.cloud = {"state": "connected"}
+        remote.accounts = [_account()]
         cam = await self.remote_camera(remote, second, cloud=_cloud(commands=["change_wifi", "scan_wifi"]))
         await self.hass.services.async_call(DOMAIN, "scan_wifi", {
             "entity_id": self.entity_id(cam, "camera")}, blocking=True, return_response=True)
@@ -2299,24 +2390,6 @@ class SeveralBridgesTests(HassTestCase):
             "connection": {"url": remote.url, "api_token": remote.api_token}})
         self.assertEqual((result["type"], result["reason"]), ("abort", "already_configured"))
         self.assertNotIn("url", self.bridge_entry.data)
-
-    async def test_account_for_an_added_bridge_is_not_sent(self):
-        remote, second = await self.two_bridges()
-        remote.cloud = {"state": "connected"}
-        connection = {"url": remote.url, "api_token": remote.api_token}
-        flow = self.hass.config_entries.flow
-        result = await flow.async_init(DOMAIN, context={"source": "user"})
-        result = await flow.async_configure(result["flow_id"], {
-            "connection": connection,
-            "netvue_account": {"email": "owner@example.com", "password": "secret"}})
-        self.assertEqual((result["type"], result["reason"]), ("abort", "already_configured"))
-        result = await flow.async_init(
-            DOMAIN, context={"source": "reconfigure", "entry_id": self.bridge_entry.entry_id})
-        result = await flow.async_configure(result["flow_id"], {
-            "connection": connection, "netvue_account": {"remove_account": True}})
-        self.assertEqual((result["type"], result["reason"]), ("abort", "already_configured"))
-        # The other entry's bridge keeps its account.
-        self.assertEqual((remote.accounts, remote.cloud), ([], {"state": "connected"}))
 
     async def test_bridge_of_another_entry_is_not_taken(self):
         remote, second = await self.two_bridges()

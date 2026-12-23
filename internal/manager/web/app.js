@@ -49,27 +49,29 @@ const texts = {
     fullscreen: "Plein écran", liveLost: "Flux interrompu, nouvelle tentative…",
     liveOpening: "Connexion à la caméra…", liveFull: "Trop de vues en direct ouvertes sur ce pont : fermez-en une. Nouvelle tentative…",
     addToHA: "Ajouter à Home Assistant", docs: "Documentation", showPassword: "Afficher le mot de passe",
-    cloudAccount: "Compte Netvue",
-    cloudHelp: "Le compte de l'application Netvue, pour les réglages, le firmware et le signal Wi-Fi des caméras. Le pont le garde et détecte s'il possède chaque caméra ou si elle lui est partagée : le propriétaire change tous les réglages, un compte partagé moins. Les flux n'en dépendent pas.",
-    cloudStates: { not_configured: "Aucun compte enregistré.", connected: "Connecté au cloud Netvue.",
-      authentication_failed: "Netvue refuse le mot de passe enregistré : saisissez-le à nouveau.",
-      unreachable: "Cloud Netvue injoignable : le pont réessaie seul." },
-    cloudInUse: email => "Compte : " + email + ".",
+    cloudAccounts: "Comptes Netvue",
+    cloudHelp: "Le pont lit et règle les caméras de chaque compte. Une caméra présente dans plusieurs comptes passe par celui qui a le plus de droits : propriétaire avant partage.",
+    cloudLoginHelp: "Un compte de l'application Netvue, pour les réglages, le firmware et le signal Wi-Fi des caméras. Le propriétaire d'une caméra change tous ses réglages, un compte avec qui elle est partagée moins. Les flux n'en dépendent pas.",
+    noAccounts: "Aucun compte : ajoutez celui de l'application Netvue.",
+    accountStates: { connected: "Connecté", authentication_failed: "Mot de passe refusé", unreachable: "Netvue injoignable" },
+    ownerOf: names => "Propriétaire de " + names, sharedWith: (names, count) => names + (count > 1 ? ", partagées" : ", partagée") + " avec ce compte",
+    noCamera: "Aucune caméra du pont",
+    addAccount: "Ajouter un compte", fixPassword: "Corriger", fixPasswordTitle: "Corriger le mot de passe", removeAccount: "Retirer",
     cloudEmail: "E-mail du compte Netvue", cloudPassword: "Mot de passe Netvue",
     loginRefused: "Netvue refuse cet e-mail et ce mot de passe.",
     cloudUnreachable: "Le pont n'atteint pas le cloud Netvue : vérifiez son accès à Internet.",
-    removeCloud: "Retirer le compte",
-    removeCloudTitle: "Retirer le compte Netvue ?", removeCloudText: "Le pont oublie le compte ; les flux continuent.",
+    removeAccountTitle: "Retirer le compte Netvue ?",
+    removeAccountText: email => "Le pont oublie " + email + " ; un autre compte reprend ses caméras s'il les voit. Les flux continuent.",
     owner: "Propriétaire", shared: "Partagée", wifi: dbm => "Wi-Fi " + String(dbm).replace("-", "−") + " dBm",
     firmwareCurrent: "Firmware à jour", firmwareUpdate: "Mise à jour du firmware disponible",
     duration: s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h",
     settings: "Réglages Netvue",
-    settingsHelp: "Changés par le compte Netvue du pont, un à la fois. Une valeur que la caméra n'a pas encore appliquée est signalée.",
+    settingsHelp: "Changés par le compte Netvue qui sert la caméra, un à la fois. Une valeur que la caméra n'a pas encore appliquée est signalée.",
     readOnly: "Affiché seulement : le pont ne le change pas encore.", saving: "Envoi…",
     notApplied: "Envoyé, mais la caméra ne l'affiche pas encore (en veille ou hors ligne ?).",
     valueRefused: "La caméra n'accepte pas cette valeur.",
     categoryNeeded: "Cochez d'abord au moins une catégorie : sans « Tout mouvement », l'app Netvue ne notifie que les catégories cochées. Pour ne plus rien recevoir, coupez plutôt « Mouvements ».",
-    accountRefused: "Netvue refuse le compte du pont : saisissez-le à nouveau dans « Compte Netvue ».",
+    accountRefused: "Netvue refuse le mot de passe du compte : corrigez-le dans « Comptes Netvue ».",
     ownerOnly: "Seul le propriétaire de la caméra peut changer ce réglage.", netvueRefused: "Le cloud Netvue refuse ce changement.",
     settingGone: "Ce réglage n'est plus proposé pour cette caméra.",
     asleepText: "En veille : la caméra ne filme pas.", wake: "Réveiller",
@@ -121,20 +123,21 @@ const texts = {
     linkWired: "Câble Ethernet", linkWiredHelp: "Branchée sur le réseau du pont", wifiSsid: "Réseau Wi-Fi",
     ssidFromCameras: "Le réseau de vos autres caméras.", ssidHelp: "Le Wi-Fi que la caméra rejoindra.",
     wifiPasswordHelp: "Il passe seulement dans le code : le pont ne l'enregistre pas.",
-    boundTo: email => "Elle sera rattachée au compte Netvue du pont (" + email + ").",
+    boundTo: email => "Elle sera rattachée au compte Netvue " + email + ".",
+    netvueAccount: "Compte Netvue", accountDefault: "Le compte qui reçoit la caméra ; par défaut, le premier ajouté.",
     showCode: "Afficher le code", findCamera: "Chercher la caméra",
     codeStep1: "Appuyez sur le bouton Wi-Fi de la caméra : son voyant clignote en vert.",
     codeStep2: "Montrez-lui ce code, face à l'objectif.", codeStep3: "Attendez qu'elle dise « ding-dong ».",
     qrAlt: "Code Wi-Fi à montrer à la caméra", dingDong: "Elle a dit « ding-dong »",
     setupSearching: "Le pont attend la caméra sur le réseau. Cela prend jusqu'à 2 minutes.",
-    setupBinding: "Caméra trouvée : le pont la rattache à son compte Netvue.",
+    setupBinding: "Caméra trouvée : le pont la rattache au compte Netvue.",
     noneFound: "La caméra n'a pas répondu en 2 minutes. Vérifiez le réseau et son mot de passe, puis montrez-lui le code à nouveau (appuyez d'abord sur son bouton Wi-Fi si elle n'a pas dit « ding-dong »). Si le numéro de série est faux, revenez à l'étiquette.",
     noneFoundWired: "La caméra n'a pas répondu en 2 minutes. Vérifiez qu'elle est branchée sur le réseau du pont et que son numéro de série est le bon, puis réessayez.",
     labelNeeded: "Photographiez l'étiquette ou tapez son numéro de série.",
     serialInvalid: "Le numéro de série n'a que des lettres et des chiffres (16 chiffres sur une Vigil).",
     nameNeeded: "Donnez un nom à la caméra.",
     wifiInvalid: "Le nom du réseau a de 1 à 32 octets et le mot de passe 63 au plus (une lettre accentuée en compte 2), sans retour à la ligne. Comme l'app Netvue, le pont refuse les espaces dans le mot de passe.",
-    setupNeedsAccount: "Le pont rattache la nouvelle caméra à son compte Netvue : donnez-lui d'abord un compte qui se connecte, dans « Compte Netvue ».",
+    setupNeedsAccount: "Le pont rattache la nouvelle caméra à un compte Netvue : ajoutez-lui d'abord un compte qui se connecte, dans « Comptes Netvue ».",
     setupErrors: { label_unreadable: "Aucun QR code lisible sur cette photo. Reprenez-la de plus près et plus nette, ou tapez le numéro de série.",
       not_a_label: "Ce QR code ne vient pas d'une étiquette de caméra Netvue (16 chiffres).",
       unsupported_image: "Le pont lit les photos JPEG et PNG, pas celle-ci (HEIC ou WebP ?). Réglez l'appareil photo en JPEG, ou envoyez une capture d'écran de la photo.",
@@ -194,27 +197,29 @@ const texts = {
     fullscreen: "Full screen", liveLost: "Stream lost, retrying…",
     liveOpening: "Connecting to the camera…", liveFull: "Too many live views open on this bridge: close one. Retrying…",
     addToHA: "Add to Home Assistant", docs: "Documentation", showPassword: "Show the password",
-    cloudAccount: "Netvue account",
-    cloudHelp: "The Netvue app's account, for the cameras' settings, firmware and Wi-Fi signal. The bridge keeps it and finds out whether it owns each camera or has it shared: the owner changes every setting, a shared account fewer. The streams do not depend on it.",
-    cloudStates: { not_configured: "No account saved.", connected: "Connected to the Netvue cloud.",
-      authentication_failed: "Netvue refuses the saved password: type it again.",
-      unreachable: "Netvue cloud unreachable: the bridge retries by itself." },
-    cloudInUse: email => "Account: " + email + ".",
+    cloudAccounts: "Netvue accounts",
+    cloudHelp: "The bridge reads and sets the cameras of each account. A camera in several accounts goes through the one with the most rights: owner before share.",
+    cloudLoginHelp: "A Netvue app account, for the cameras' settings, firmware and Wi-Fi signal. A camera's owner changes all its settings, an account it is shared with fewer. The streams do not depend on it.",
+    noAccounts: "No account: add the Netvue app's one.",
+    accountStates: { connected: "Connected", authentication_failed: "Password refused", unreachable: "Netvue unreachable" },
+    ownerOf: names => "Owner of " + names, sharedWith: names => names + ", shared with this account",
+    noCamera: "No camera of the bridge",
+    addAccount: "Add an account", fixPassword: "Fix", fixPasswordTitle: "Fix the password", removeAccount: "Remove",
     cloudEmail: "Netvue account e-mail", cloudPassword: "Netvue password",
     loginRefused: "Netvue refuses this e-mail and password.",
     cloudUnreachable: "The bridge cannot reach the Netvue cloud: check its Internet access.",
-    removeCloud: "Remove the account",
-    removeCloudTitle: "Remove the Netvue account?", removeCloudText: "The bridge forgets the account; the streams keep working.",
+    removeAccountTitle: "Remove the Netvue account?",
+    removeAccountText: email => "The bridge forgets " + email + "; another account takes over its cameras if it sees them. The streams keep working.",
     owner: "Owner", shared: "Shared", wifi: dbm => "Wi-Fi " + String(dbm).replace("-", "−") + " dBm",
     firmwareCurrent: "Firmware up to date", firmwareUpdate: "Firmware update available",
     duration: s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h",
     settings: "Netvue settings",
-    settingsHelp: "Changed by the bridge's Netvue account, one at a time. A value the camera has not applied yet is pointed out.",
+    settingsHelp: "Changed through the Netvue account that serves the camera, one at a time. A value the camera has not applied yet is pointed out.",
     readOnly: "Shown only: the bridge does not change it yet.", saving: "Sending…",
     notApplied: "Sent, but the camera does not show it yet (asleep or offline?).",
     valueRefused: "The camera does not accept this value.",
     categoryNeeded: "Tick at least one category first: without “All motion”, the Netvue app notifies only the ticked categories. To receive nothing, turn off “Motion” instead.",
-    accountRefused: "Netvue refuses the bridge's account: enter it again in “Netvue account”.",
+    accountRefused: "Netvue refuses the account's password: fix it in “Netvue accounts”.",
     ownerOnly: "Only the camera's owner can change this setting.", netvueRefused: "The Netvue cloud refuses this change.",
     settingGone: "This setting is no longer offered for this camera.",
     asleepText: "Asleep: the camera does not film.", wake: "Wake up",
@@ -266,20 +271,21 @@ const texts = {
     linkWired: "Ethernet cable", linkWiredHelp: "Plugged into the bridge's network", wifiSsid: "Wi-Fi network",
     ssidFromCameras: "The network of your other cameras.", ssidHelp: "The Wi-Fi the camera will join.",
     wifiPasswordHelp: "It only goes into the code: the bridge does not keep it.",
-    boundTo: email => "It will be bound to the bridge's Netvue account (" + email + ").",
+    boundTo: email => "It will be bound to the Netvue account " + email + ".",
+    netvueAccount: "Netvue account", accountDefault: "The account that receives the camera; by default, the first added.",
     showCode: "Show the code", findCamera: "Find the camera",
     codeStep1: "Press the camera's Wi-Fi button: its light blinks green.",
     codeStep2: "Show it this code, facing the lens.", codeStep3: "Wait until it says “ding-dong”.",
     qrAlt: "Wi-Fi code to show the camera", dingDong: "It said “ding-dong”",
     setupSearching: "The bridge waits for the camera on the network. This takes up to 2 minutes.",
-    setupBinding: "Camera found: the bridge binds it to its Netvue account.",
+    setupBinding: "Camera found: the bridge binds it to the Netvue account.",
     noneFound: "The camera did not answer within 2 minutes. Check the network and its password, then show it the code again (press its Wi-Fi button first if it did not say “ding-dong”). If the serial number is wrong, go back to the label.",
     noneFoundWired: "The camera did not answer within 2 minutes. Check that it is plugged into the bridge's network and that its serial number is right, then try again.",
     labelNeeded: "Take a photo of the label or type its serial number.",
     serialInvalid: "The serial number has only letters and digits (16 digits on a Vigil).",
     nameNeeded: "Give the camera a name.",
     wifiInvalid: "The network name has 1 to 32 bytes and the password 63 at most (an accented letter takes 2), with no line break. Like the Netvue app, the bridge refuses a space in the password.",
-    setupNeedsAccount: "The bridge binds the new camera to its Netvue account: first give it an account that logs in, in “Netvue account”.",
+    setupNeedsAccount: "The bridge binds the new camera to a Netvue account: first add an account that logs in, in “Netvue accounts”.",
     setupErrors: { label_unreadable: "No readable QR code in this photo. Take it again closer and sharper, or type the serial number.",
       not_a_label: "This QR code is not from a Netvue camera label (16 digits).",
       unsupported_image: "The bridge reads JPEG and PNG photos, not this one (HEIC or WebP?). Set the camera app to JPEG, or send a screenshot of the photo.",
@@ -297,7 +303,7 @@ let timer = null;
 let rtspPassword = "";
 let rtspPort; // from the status (--rtsp-listen), read before the cameras
 let cameras = [];
-let cloudState, cloudInUse; // the Netvue account's state and e-mail, from the status
+let accounts = []; // the bridge's Netvue accounts, from the status: { email, state }
 let editing = null; // the camera being edited
 let menuCamera = null; // the camera whose menu is open
 let settingsHost = null; // the camera whose Netvue settings are open
@@ -318,7 +324,7 @@ function setLanguage(choice) {
   for (const node of document.querySelectorAll("[data-label]")) node.setAttribute("aria-label", t[node.dataset.label]);
   $("camera-title").textContent = editing ? t.editTitle : t.addTitle;
   $("camera-submit").textContent = editing ? t.save : t.add;
-  showCloudState();
+  drawAccounts();
   if (settingsHost) drawSettings();
 }
 
@@ -375,7 +381,7 @@ async function call(method, path, body, signal) {
         422: t.accountRefused, 502: t.cloudUnreachable }[response.status]
       || path.startsWith("/api/v1/cameras") && {
       400: message.includes("stream name") ? t.badStream : t.badHost, 409: t.conflict }[response.status]
-      || path === "/api/v1/cloud/account" && { 422: t.loginRefused, 502: t.cloudUnreachable }[response.status]
+      || path === "/api/v1/cloud/accounts" && { 422: t.loginRefused, 502: t.cloudUnreachable }[response.status]
       || path.startsWith("/api/v1/setup/") && (t.setupErrors[message]
         || { 403: t.netvueRefused, 422: t.accountRefused, 502: t.cloudUnreachable }[response.status])
       || path === "/api/v1/wifi-qr" && response.status === 400 && t.wifiInvalid;
@@ -465,47 +471,81 @@ $("open-account").onclick = () => {
 };
 $("logout").onclick = async () => { await call("POST", "/ui/logout"); show(); };
 
-// The bridge keeps the Netvue account; the page shows its e-mail, never its password.
-function showCloudState() {
-  $("cloud-state").textContent = [t.cloudStates[cloudState], cloudInUse && t.cloudInUse(cloudInUse)]
-    .filter(Boolean).join(" ");
-  $("cloud-remove").hidden = !cloudState || cloudState === "not_configured";
+// The cameras an account serves, said by its access to them.
+function accountCameras(email) {
+  const served = access => cameras.filter(camera => camera.cloud && camera.cloud.access === access
+    && (camera.cloud.account || "").toLowerCase() === email.toLowerCase()).map(name);
+  const list = names => new Intl.ListFormat(lang, { type: "conjunction" }).format(names);
+  const owned = served("owner"), shared = served("shared");
+  return [owned.length && t.ownerOf(list(owned)), shared.length && t.sharedWith(list(shared), shared.length)]
+    .filter(Boolean).join(" ; ") || t.noCamera;
+}
+
+// Redrawn only when it changes: the status comes back every 5 s, and a new
+// list would take the keyboard's place and a busy Remove away.
+let accountsDrawn = "";
+function drawAccounts() {
+  const rows = accounts.map(account => ({ ...account, cameras: accountCameras(account.email) }));
+  const drawn = JSON.stringify([lang, rows]);
+  if (drawn === accountsDrawn) return;
+  accountsDrawn = drawn;
+  $("accounts").replaceChildren(...rows.map(account => {
+    const row = element("li"), who = element("div", undefined, "who");
+    who.append(element("b", account.email), element("small", account.cameras));
+    row.append(who, element("span", t.accountStates[account.state] || account.state,
+      "pill " + ({ connected: "ok", authentication_failed: "bad" }[account.state] || "warn")));
+    // Together, so that a narrow screen wraps them as one.
+    const actions = element("span", undefined, "row-actions");
+    if (account.state === "authentication_failed") actions.append(button(t.fixPassword, "", () => openLogin(account.email)));
+    const remove = button(t.removeAccount, "danger", () => removeAccount(account.email, remove));
+    remove.setAttribute("aria-label", t.removeAccount + " " + account.email);
+    actions.append(remove);
+    row.append(actions);
+    return row;
+  }));
+  if (!accounts.length) $("accounts").append(element("li", t.noAccounts, "none"));
 }
 $("open-cloud").onclick = () => {
   $("user-menu").hidePopover();
-  $("cloud").reset();
-  $("cloud-error").textContent = "";
-  showCloudState();
+  $("accounts-error").textContent = "";
+  drawAccounts();
   $("cloud-dialog").showModal();
 };
-form("cloud", async () => {
-  const status = await call("PUT", "/api/v1/cloud/account",
-    { email: $("cloud-email").value.trim(), password: $("cloud-password").value });
-  cloudState = status.state;
-  cloudInUse = status.email;
-  $("cloud").reset();
-  showCloudState();
-  refresh();
+
+// Without an e-mail, a new account; with one, the new password of a refused one.
+function openLogin(email) {
+  $("cloud-login").reset();
+  $("cloud-login-error").textContent = "";
+  $("cloud-login-title").textContent = email ? t.fixPasswordTitle : t.addAccount;
+  $("cloud-login-submit").textContent = email ? t.save : t.add;
+  $("cloud-email").value = email || "";
+  $("cloud-email").readOnly = !!email;
+  $("cloud-login-dialog").showModal();
+  $(email ? "cloud-password" : "cloud-email").focus();
+}
+$("add-account").onclick = () => openLogin();
+form("cloud-login", async () => {
+  await call("PUT", "/api/v1/cloud/accounts", { email: $("cloud-email").value.trim(), password: $("cloud-password").value });
+  $("cloud-login-dialog").close();
+  await refresh();
 });
-$("cloud-remove").onclick = () => {
-  $("confirm-title").textContent = t.removeCloudTitle;
-  $("confirm-text").textContent = t.removeCloudText;
-  $("confirm-ok").textContent = t.removeCloud;
+
+function removeAccount(email, remove) {
+  $("confirm-title").textContent = t.removeAccountTitle;
+  $("confirm-text").textContent = t.removeAccountText(email);
+  $("confirm-ok").textContent = t.removeAccount;
   $("confirm-ok").onclick = async () => {
     $("confirm-dialog").close();
-    $("cloud-error").textContent = "";
-    setBusy($("cloud-remove"), true);
+    $("accounts-error").textContent = "";
+    setBusy(remove, true);
     try {
-      await call("DELETE", "/api/v1/cloud/account");
-      cloudState = "not_configured";
-      cloudInUse = undefined;
-      showCloudState();
-    } catch (e) { $("cloud-error").textContent = e.message; }
-    setBusy($("cloud-remove"), false);
+      await call("DELETE", "/api/v1/cloud/accounts/" + encodeURIComponent(email));
+    } catch (e) { if (e.status !== 404) $("accounts-error").textContent = e.message; }
+    setBusy(remove, false);
     refresh();
   };
   $("confirm-dialog").showModal();
-};
+}
 
 // The camera dialog adds a camera, or edits one in place.
 function openCamera(camera) {
@@ -616,7 +656,11 @@ function startSetup() {
   const ssids = [...new Set(cameras.map(camera => camera.metadata && camera.metadata.wifi_ssid).filter(Boolean))];
   $("new-ssids").replaceChildren(...ssids.map(ssid => Object.assign(document.createElement("option"), { value: ssid })));
   $("new-ssid").value = ssids[0] || "";
-  setupStep(cloudState === "not_configured" || cloudState === "authentication_failed" ? "account" : "label");
+  // The accounts that may receive it, as the dialog opens; the bridge takes the first by default.
+  const usable = accounts.filter(account => account.state !== "authentication_failed").map(account => account.email);
+  $("new-account").replaceChildren(...usable.map(email => Object.assign(document.createElement("option"), { value: email, textContent: email })));
+  $("new-account-field").hidden = usable.length < 2;
+  setupStep(usable.length ? "label" : "account");
 }
 
 function setupStep(step, error) {
@@ -634,14 +678,15 @@ function drawSetup() {
   $("new-camera-error").textContent = setup.error;
   $("new-wifi").hidden = wired();
   $("new-ssid-hint").textContent = $("new-ssids").children.length ? t.ssidFromCameras : t.ssidHelp;
-  $("new-account").textContent = cloudInUse ? t.boundTo(cloudInUse) : "";
+  const chosen = $("new-account").value;
+  $("new-account-hint").textContent = !chosen ? "" : $("new-account-field").hidden ? t.boundTo(chosen) : t.accountDefault;
   $("new-qr").alt = t.qrAlt;
   $("new-back").hidden = step === "label" || step === "add" || step === "account";
   $("new-next").hidden = step === "add";
   if (step === "code") $("new-next").setAttribute("aria-describedby", "code-1 code-2 code-3");
   else $("new-next").removeAttribute("aria-describedby");
   $("new-next").textContent = setup.retry ? t.searchAgain : { label: t.next, network: wired() ? t.findCamera : t.showCode,
-    code: t.dingDong, account: t.cloudAccount }[step];
+    code: t.dingDong, account: t.cloudAccounts }[step];
 }
 $("new-camera").elements.link.forEach(choice => choice.addEventListener("change", () => { setup.retry = false; drawSetup(); }));
 $("new-back").onclick = () => setupStep(setupSteps()[setupSteps().indexOf(setup.step) - 1]);
@@ -700,7 +745,8 @@ async function setUp() {
     found = await call("POST", "/api/v1/setup/search", { serial: own.serial }, signal);
     $("new-progress").textContent = t.setupBinding;
     await call("POST", "/api/v1/setup/bind",
-      { serial: own.serial, name, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone }, signal);
+      { serial: own.serial, name, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        account: $("new-account").value }, signal);
     // A reset camera may still be in the bridge, maybe at another address:
     // binding it, and following it there, is all it needs.
     const known = cameras.find(camera => camera.host === found.host
@@ -1305,9 +1351,8 @@ async function refresh() {
     $("version").textContent = status.version;
     rtspPort = status.rtsp_port;
     cameras = status.cameras;
-    cloudState = status.cloud && status.cloud.state;
-    cloudInUse = status.cloud && status.cloud.email;
-    if ($("cloud-dialog").open) showCloudState();
+    accounts = status.accounts || [];
+    if ($("cloud-dialog").open) drawAccounts();
     render();
     takeStills();
   } catch (e) { /* shown at the next answer */ }

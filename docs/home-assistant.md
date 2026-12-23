@@ -11,8 +11,7 @@ subentry of its bridge's entry and has its own device and entities; these
 devices are attached to the bridge's device. A bridge is added once:
 **Add hub** on the integration page adds another one (its URL and token, see
 [Installation](./installation.md)), and a bridge already added, recognised by
-its `instance_id`, is refused, even before the Netvue account typed in is
-sent to it. An entry whose address later reaches another entry's bridge
+its `instance_id`, is refused. An entry whose address later reaches another entry's bridge
 (an address given to another machine) does not load: remove it, or
 reconfigure it with its own bridge's address. The entry is titled **Netvue
 Bridge** for this host's bridge and after its host name for another; rename
@@ -60,13 +59,15 @@ read: **Netvue bridge outdated** repair.
 | Action | Where | Effect |
 |---|---|---|
 | Add | Integration page → **Add camera → Camera already installed**, or the bridge web interface | LAN search by the bridge, list of the unconfigured cameras found; free entry of an IPv4 address is possible (private, unless the bridge has `NETVUE_ALLOW_NONPRIVATE=1`); a name. The bridge adds it and starts the session; a refusal from the bridge (address already taken, invalid address) is shown in the form, with the bridge's reason |
-| Set up a new or reset camera, without the Netvue app | Integration page → **Add camera → New or reset camera**; needs the bridge's Netvue account | First its serial number: a photo of the camera's label, whose QR code the bridge reads (Home Assistant forms have no QR scanner: the photo is taken or chosen on the phone), or the number typed. Then a name, the connection and, for Wi-Fi, the network and its password: the network is suggested from the bridge's cameras, then from the phones' Wi-Fi sensor in the Home Assistant app (Android's **Wi-Fi connection**, iOS's **SSID**, under their usual entity IDs). For Wi-Fi, the camera is shown a QR code (its Wi-Fi button pressed, light flashing green) until it says "ding-dong". The bridge then waits for that serial on the LAN, up to 2 minutes (if it does not answer, the form goes back to the network), binds the camera to the account in Home Assistant's time zone, and it is added as above. The photo is removed once read, and the Wi-Fi password only goes into the QR code: neither Home Assistant nor the bridge keeps them. A camera on another Netvue account is refused: its owner must remove it in the Netvue app first ([bridge API](./bridge.md#http-api-serve)) |
+| Set up a new or reset camera, without the Netvue app | Integration page → **Add camera → New or reset camera**; needs a Netvue account on the bridge that Netvue accepts | First its serial number: a photo of the camera's label, whose QR code the bridge reads (Home Assistant forms have no QR scanner: the photo is taken or chosen on the phone), or the number typed. Then a name, the connection and, for Wi-Fi, the network and its password: the network is suggested from the bridge's cameras, then from the phones' Wi-Fi sensor in the Home Assistant app (Android's **Wi-Fi connection**, iOS's **SSID**, under their usual entity IDs). For Wi-Fi, the camera is shown a QR code (its Wi-Fi button pressed, light flashing green) until it says "ding-dong". The bridge then waits for that serial on the LAN, up to 2 minutes (if it does not answer, the form goes back to the network), binds the camera to the account in Home Assistant's time zone (with several accounts, the one chosen in the first form, by default the first added), and it is added as above. The photo is removed once read, and the Wi-Fi password only goes into the QR code: neither Home Assistant nor the bridge keeps them. A camera on another Netvue account is refused: its owner must remove it in the Netvue app first ([bridge API](./bridge.md#http-api-serve)) |
 | Rename, change the IPv4 address or the quality | ⋮ of the camera → **Reconfigure** (→ **Name, address and quality** when the Wi-Fi can be changed too), the device page (name only) or the bridge web interface | The bridge changes the camera in place: same stream name, which Frigate keeps reading. The name is the same in the bridge, HA and Frigate; a name changed in the bridge replaces the one on the device page. Changing the IPv4 address or the quality restarts the session, unless it is stopped: the change then applies at its next start (see below) |
 | Delete | ⋮ of the camera → **Delete**, or the bridge web interface | Camera removed from the bridge, entities and device removed from HA |
 | Choose the Frigate instance | ⋮ of the Netvue Bridge entry → **Reconfigure → Frigate** | Entry of the Frigate integration that receives the cameras; empty, nothing is added or renamed in Frigate (see [Frigate](./frigate.md#automatic-camera-addition)) |
 | Change the bridge | ⋮ of the Netvue Bridge entry → **Reconfigure → Connection to the bridge** | The new bridge receives HA's cameras (entities and stream names kept), then HA follows its list; the old bridge keeps its own; the API token must be entered again ([network and security](./network-and-security.md#bridge-on-another-machine-than-home-assistant)) |
 | Change the camera's Wi-Fi network | ⋮ of the camera → **Reconfigure → Wi-Fi network**, or the bridge web interface; offered to the camera's owner account | The bridge lists the networks the camera picks up, best signal first; choose one and type its password (empty for an open network, else at least 6 characters). **The camera leaves its current network**: with a wrong password it stays offline until set up again in the Netvue app, and nothing confirms that it joined. A form rather than an action: Home Assistant keeps an action's data in its history, and no flow input; the bridge does not keep the password either |
-| Set the Netvue account | ⋮ of the Netvue Bridge entry → **Reconfigure → Netvue account**, or the bridge web interface | E-mail and password of the Netvue app account, sent to the bridge, which keeps them once the Netvue cloud accepts the login; Home Assistant never stores them. The bridge finds out for each camera whether the account owns it or has it shared, and reads the cloud every `NETVUE_CLOUD_INTERVAL` ([bridge API](./bridge.md#http-api-serve)). **Remove the bridge's Netvue account** makes it forget the account; the streams keep working |
+| Add a Netvue account | Integration page → **Add Netvue account** (with several bridges, Home Assistant asks which), or the bridge web interface | E-mail and password of a Netvue app account, sent to the bridge, which keeps them once the Netvue cloud accepts the login; Home Assistant keeps only the e-mail, as the account's device. The same e-mail again gives the bridge a new password. A bridge may have several accounts: each camera goes through the one with the most access to it (its owner, else the first added that has it shared), and the bridge reads the cloud every `NETVUE_CLOUD_INTERVAL` ([bridge API](./bridge.md#http-api-serve)) |
+| Give a refused password again | **Settings → Repairs → Netvue password refused** | The new password, sent to the bridge as above |
+| Remove a Netvue account | Device page of the account → ⋮ → **Delete**, or the bridge web interface | The bridge forgets the account; its cameras go through another account that has them, else lose their Netvue entities. The streams keep working |
 | Delete the integration | ⋮ of the Netvue Bridge entry → **Delete** | The bridge keeps its cameras and their sessions |
 
 Disabling or reloading the integration **does not stop** the bridge's
@@ -156,11 +157,23 @@ page, **Diagnostic** section. Without a Netvue account, no hardware command
 of the camera (standby, reboot, privacy) is offered: none is confirmed per
 model on the LAN ([commands](./netvue-commands.md)).
 
-A camera the bridge's Netvue account shows asleep has no stream: its
+A camera its Netvue account shows asleep has no stream: its
 diagnosis is **Asleep**, its problem sensors stay `off`, and its camera
 shows a still image that says it is asleep. **Sleep mode** wakes it: the
 switch turns off once the video is back, or 10 s after the camera woke
 without it.
+
+### Netvue accounts
+
+Each Netvue account of a bridge is a device under the bridge's device, named
+after its e-mail; it appears at the bridge's next read once the account is
+added, from Home Assistant or the bridge web interface, and goes away with
+it:
+
+| Entity | Type | Content |
+|---|---|---|
+| Connection | Sensor (diagnostic) | `connected`, `authentication_failed` (password refused) or `unreachable`; `error` attribute with the bridge's reason |
+| Cameras | Sensor | The names of the cameras that go through the account; as attributes, those it owns (`owned`) and those shared with it (`shared`) |
 
 ### Netvue actions
 
@@ -331,11 +344,12 @@ disappears on its own once the problem is fixed:
   **Netvue Bridge** card of the **Discovered** section, or under **Needs
   attention** on the Netvue Bridge page. Meanwhile the diagnosis shows the
   bridge unavailable, and a stream the bridge still serves stays visible.
-- **Netvue account refused: _bridge_**: Netvue refused the bridge's account
-  (password changed in the Netvue app); the firmware, Wi-Fi signal and
-  setting entities are unavailable, the streams are not affected. Enter the
-  account again through ⋮ → **Reconfigure** of that bridge's entry,
-  **Netvue account** section.
+- **Netvue password refused: _e-mail_ (bridge _bridge_)**: Netvue refused one
+  of the bridge's accounts (password changed in the Netvue app); its
+  cameras go through another account that has them, else their firmware,
+  Wi-Fi signal and setting entities are unavailable; the streams are not
+  affected. **Fix** asks for the new password and sends it to the bridge;
+  the repair also goes away when the account is removed.
 - **Netvue bridge outdated: _bridge_**: the bridge is older than the integration.
   Update the bridge: Portainer stack, Docker Compose or HA OS app
   (see [Installation](./installation.md#update)).
@@ -356,7 +370,7 @@ unavailable**) and the **Camera unavailable** sensor already report it.
 ## Diagnostics
 
 On the Netvue Bridge entry: ⋮ → **Download diagnostics**. The file contains
-the bridge version, the state of its Netvue account and, per camera, the
+the bridge version, the states of its Netvue accounts (not their e-mails) and, per camera, the
 session state, the stream health, the metadata and what the Netvue cloud
 gave: access, firmware, Wi-Fi signal and the names of the settings, not their
 values. If the bridge is unreachable, it only contains the list of

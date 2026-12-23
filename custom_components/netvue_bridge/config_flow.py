@@ -32,34 +32,28 @@ from .bridge_api import (
 )
 from .const import (
     BRIDGE_TITLE, CONF_API_TOKEN, CONF_FRIGATE, CONF_FRIGATE_ENTRY, CONF_HOST, CONF_QUALITY,
-    CONF_SERIAL, CONF_STREAM_NAME, CONF_URL, DOMAIN, QUALITY_HD, QUALITY_SD, SUBENTRY_CAMERA,
+    CONF_SERIAL, CONF_STREAM_NAME, CONF_URL, DOMAIN, QUALITY_HD, QUALITY_SD, SUBENTRY_ACCOUNT, SUBENTRY_CAMERA,
 )
 from .coordinator import bridge_settings, camera_name
 from .frigate import FRIGATE_DOMAIN, ISSUE_FRIGATE_CHOICE, frigate_entries
 from .rtsp import stream_name_for_host, stream_name_for_serial, validate_host
 
 
-_PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+# Error keys of an account the bridge did not take, by its status.
+ACCOUNT_ERRORS = {422: "login_refused", 502: "netvue_unreachable"}
 # Advanced: a bridge on another host or container, folded away by default.
 CONNECTION = "connection"
 # The Frigate instance the cameras go to; empty, none.
 FRIGATE = "frigate"
-# The bridge's Netvue account: sent to the bridge, which keeps it; never stored here.
-NETVUE_ACCOUNT = "netvue_account"
-REMOVE_ACCOUNT = "remove_account"
 _SCHEMA = vol.Schema({
     vol.Optional(CONNECTION): section(vol.Schema({
         vol.Optional(CONF_URL): str,
-        vol.Optional(CONF_API_TOKEN): _PASSWORD,
+        vol.Optional(CONF_API_TOKEN): PASSWORD,
     }), {"collapsed": True}),
     vol.Optional(FRIGATE): section(vol.Schema({
         vol.Optional(CONF_FRIGATE_ENTRY): ConfigEntrySelector(
             ConfigEntrySelectorConfig(integration=FRIGATE_DOMAIN)),
-    }), {"collapsed": True}),
-    vol.Optional(NETVUE_ACCOUNT): section(vol.Schema({
-        vol.Optional(CONF_EMAIL): str,
-        vol.Optional(CONF_PASSWORD): _PASSWORD,
-        vol.Optional(REMOVE_ACCOUNT, default=False): BooleanSelector(),
     }), {"collapsed": True}),
 })
 
@@ -89,8 +83,7 @@ async def _async_check_input(
     taken: Iterable[str | None] = (),
 ) -> tuple[dict[str, str], str | None, str | None]:
     """The entry data to save (the connection and the Frigate instance), the error key
-    and the bridge's instance id. A bridge whose instance id is `taken` (another
-    entry's) gets nothing, not even the account typed in."""
+    and the bridge's instance id, `taken` when another entry has it."""
     try:
         connection = _connection(user_input, stored)
     except ValueError:
@@ -102,8 +95,6 @@ async def _async_check_input(
         return connection, "invalid_auth" if exc.status == 401 else "cannot_connect", None
     if status.instance_id is not None and status.instance_id in taken:
         return connection, "already_configured", status.instance_id
-    if error := await _async_send_account(hass, address, user_input.get(NETVUE_ACCOUNT) or {}):
-        return connection, error, status.instance_id
     return {**connection, CONF_FRIGATE_ENTRY: str(
         (user_input.get(FRIGATE) or {}).get(CONF_FRIGATE_ENTRY) or "")}, None, status.instance_id
 
@@ -113,24 +104,6 @@ def bridge_title(url: str | None) -> str:
     bridge, else the host name of its URL."""
     host = urlsplit(url).hostname if url else None
     return BRIDGE_TITLE if host is None or host in bridge_api.LOOPBACK_HOSTS else host
-
-
-async def _async_send_account(
-    hass: HomeAssistant, address: bridge_api.BridgeAddress, account: Mapping[str, Any],
-) -> str | None:
-    """Give the bridge the Netvue account typed in, or remove its own; the error key."""
-    email, password = str(account.get(CONF_EMAIL, "")).strip(), str(account.get(CONF_PASSWORD, ""))
-    try:
-        if account.get(REMOVE_ACCOUNT):
-            await bridge_api.async_remove_cloud_account(hass, address)
-        elif email or password:
-            if not (email and password):
-                return "netvue_account_incomplete"
-            await bridge_api.async_set_cloud_account(hass, address, email, password)
-    except BridgeError as exc:
-        return {None: "cannot_connect", 422: "netvue_login_refused",
-                502: "netvue_unreachable"}.get(exc.status, "netvue_account_failed")
-    return None
 
 
 def _suggested(url: str | None, frigate: str | None) -> dict[str, dict]:
@@ -155,7 +128,7 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_supported_subentry_types(
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        return {SUBENTRY_CAMERA: CameraSubentryFlow}
+        return {SUBENTRY_CAMERA: CameraSubentryFlow, SUBENTRY_ACCOUNT: AccountSubentryFlow}
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         entries = self._async_current_entries(include_ignore=False)
@@ -251,7 +224,7 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
             errors["base"] = error
         return self.async_show_form(
             step_id="reauth_confirm", errors=errors,
-            data_schema=vol.Schema({vol.Required(CONF_API_TOKEN): _PASSWORD}),
+            data_schema=vol.Schema({vol.Required(CONF_API_TOKEN): PASSWORD}),
         )
 
     def _async_save(self, entry: ConfigEntry, data: Mapping[str, Any]) -> ConfigFlowResult:
@@ -272,6 +245,8 @@ _QUALITY = SelectSelector(SelectSelectorConfig(
 # frontend has no QR scanner for forms; iOS sends a photo as JPEG for this filter.
 LABEL_PHOTO = "label_photo"
 SERIAL = "serial"
+# The Netvue account that receives a new camera, among several.
+ACCOUNT = "account"
 _SERIAL = re.compile(r"[0-9A-Za-z]{1,32}")
 _LABEL_PHOTO = FileSelector(FileSelectorConfig(accept="image/jpeg,image/png"))
 LINK = "link"
@@ -305,6 +280,38 @@ def _read_upload(hass: HomeAssistant, file_id: str) -> bytes:
         return path.read_bytes()
 
 
+class AccountSubentryFlow(ConfigSubentryFlow):
+    """Give the bridge a Netvue account, or a new password for one it has. The
+    bridge keeps it and Home Assistant shows it as a device of the bridge: no
+    subentry is made, and only the e-mail is known here."""
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        entry = self._get_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            email = str(user_input.get(CONF_EMAIL, "")).strip()
+            address = bridge_api.bridge_address(entry.data)
+            try:
+                known = {account.email.lower() for account in (await async_get_status(self.hass, address)).accounts}
+                await bridge_api.async_put_account(self.hass, address, email, str(user_input.get(CONF_PASSWORD, "")))
+            except BridgeError as exc:
+                errors["base"] = ACCOUNT_ERRORS.get(exc.status, "cannot_connect")
+            else:
+                if (coordinator := getattr(entry, "runtime_data", None)) is not None:
+                    await coordinator.async_refresh()
+                return self.async_abort(
+                    reason="account_password_updated" if email.lower() in known else "account_added",
+                    description_placeholders={"email": email, "bridge": entry.title})
+        return self.async_show_form(
+            step_id="user", errors=errors, description_placeholders={"bridge": entry.title},
+            data_schema=self.add_suggested_values_to_schema(vol.Schema({
+                vol.Required(CONF_EMAIL): str,
+                vol.Required(CONF_PASSWORD): PASSWORD,
+            }), {CONF_EMAIL: (user_input or {}).get(CONF_EMAIL)}))
+
+
 class CameraSubentryFlow(ConfigSubentryFlow):
     """Add a camera found by the bridge's LAN discovery or typed in, or change one."""
 
@@ -318,6 +325,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
     # bridge's search or binding running, the address the search found, and the
     # error or abort the next step shows.
     _status: bridge_api.BridgeStatus | None = None
+    _account: str = ""
     _serial: str = ""
     _setup: dict[str, Any] = {}
     _qr: str = ""
@@ -453,13 +461,13 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                 self._status = await async_get_status(self.hass, self._address)
             except BridgeError as exc:
                 return self.async_abort(reason="setup_failed", description_placeholders={"error": str(exc)})
-        if self._status.cloud == "authentication_failed":
-            return self.async_abort(reason="cloud_login_failed")
-        if self._status.cloud not in ("connected", "unreachable"):
-            return self.async_abort(reason="cloud_account_needed")
+        usable = [account.email for account in self._status.accounts if account.state != "authentication_failed"]
+        if not usable:
+            return self.async_abort(reason="cloud_login_failed" if self._status.accounts else "cloud_account_needed")
         errors: dict[str, str] = {}
-        placeholders = {"email": self._status.cloud_email or ""}
+        placeholders: dict[str, str] = {}
         if user_input is not None:
+            self._account = user_input.get(ACCOUNT) if user_input.get(ACCOUNT) in usable else usable[0]
             serial = re.sub(r"\s+", "", str(user_input.get(SERIAL) or ""))
             if file_id := user_input.get(LABEL_PHOTO):
                 try:
@@ -488,6 +496,9 @@ class CameraSubentryFlow(ConfigSubentryFlow):
             data_schema=self.add_suggested_values_to_schema(vol.Schema({
                 vol.Optional(LABEL_PHOTO): _LABEL_PHOTO,
                 vol.Optional(SERIAL): str,
+                # The first added by default, as the bridge would choose.
+                **({vol.Required(ACCOUNT, default=usable[0]): SelectSelector(SelectSelectorConfig(
+                    options=usable, mode=SelectSelectorMode.DROPDOWN))} if len(usable) > 1 else {}),
             }), {SERIAL: (user_input or {}).get(SERIAL)}),
         )
 
@@ -533,7 +544,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                 vol.Required(LINK, default="wifi"): _LINK,
                 vol.Optional(WIFI_SSID): SelectSelector(SelectSelectorConfig(
                     options=names, custom_value=True, mode=SelectSelectorMode.DROPDOWN)),
-                vol.Optional(WIFI_PASSWORD): _PASSWORD,
+                vol.Optional(WIFI_PASSWORD): PASSWORD,
                 vol.Required(CONF_QUALITY, default=QUALITY_HD): _QUALITY,
                 **self._frigate_schema(True),
             }), suggested),
@@ -582,7 +593,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
         if self._task is None:
             self._task = self.hass.async_create_task(bridge_api.async_setup_bind(
                 self.hass, self._address, self._serial, bridge_settings(self._setup[CONF_NAME])["name"],
-                str(self.hass.config.time_zone)))
+                str(self.hass.config.time_zone), self._account))
         if not self._task.done():
             return self.async_show_progress(step_id="bind", progress_action="bind", progress_task=self._task)
         task, self._task = self._task, None
@@ -704,6 +715,6 @@ class CameraSubentryFlow(ConfigSubentryFlow):
             data_schema=self.add_suggested_values_to_schema(vol.Schema({
                 vol.Required("ssid"): SelectSelector(SelectSelectorConfig(
                     options=options, mode=SelectSelectorMode.LIST)),
-                vol.Optional(CONF_PASSWORD, default=""): _PASSWORD,
+                vol.Optional(CONF_PASSWORD, default=""): PASSWORD,
             }), {"ssid": user_input["ssid"]} if user_input else {}),
         )
