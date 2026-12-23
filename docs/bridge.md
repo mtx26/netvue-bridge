@@ -73,8 +73,9 @@ netvue-bridge run --source 192.168.1.10 --camera 192.168.1.20 \
 | `NETVUE_WEB_MAX_VIEWERS` | `4` | `1` to `32`. Simultaneous live views of the web page, each an FFmpeg process |
 | `NETVUE_ALLOW_NONPRIVATE` | `0` | `1` lets `serve` also accept cameras and a `--source` outside the private ranges (any unicast IPv4 but link-local `169.254.x.y`): a camera whose own address is not private, `100.64.x.y` on a VPN for example, routed without NAT from `--source` (the camera must announce the address it is reached at). The search on the network covers only the `--source` subnet; such a camera is added by its address. The protocol is not encrypted: only through an encrypted VPN or a routed private link, never for a camera exposed to the Internet ([Network and security](./network-and-security.md#cameras-and-container)) |
 | `NETVUE_CLOUD_INTERVAL` | `5m` | `1m` to `1h`. Wait between two reads of the Netvue cloud, once an account is set; when no account answers, the bridge retries after 1 min, doubling up to 1 h (one account's outage only marks it unreachable) |
-| `NETVUE_AUTO_ADD_LAN` | `1` | `0` stops the bridge from adding by itself the cameras of its Netvue accounts that answer on the network ([cameras of the accounts](#cameras-of-the-netvue-accounts)) |
-| `NETVUE_AUTO_ADD_RELAY` | `1` | `0` stops the bridge from adding by itself the cameras of its Netvue accounts that do not answer on the network, read through the Netvue relay |
+| `NETVUE_AUTO_ADD_LAN` | `owner` | Which cameras of its Netvue accounts the bridge adds by itself when they answer on the network ([cameras of the accounts](#cameras-of-the-netvue-accounts)): `owner` those an account owns, `all` the shared ones too, `0` none |
+| `NETVUE_AUTO_ADD_RELAY` | `owner` | The same for the cameras that do not answer on the network, read through the Netvue relay |
+| `NETVUE_RELAY_AFTER` | `5m` | `1m` to `24h`. Time without video after which a LAN camera that no longer answers a search moves to the Netvue relay; `0` never moves it. Checked at each read of the cloud (`NETVUE_CLOUD_INTERVAL`) |
 | `NETVUE_DISCOVERY_DURATION` | `2s` | `1s` to `20s`. How long a search of the cameras on the network (web page, Home Assistant) waits for their answers; raise it if a camera answers late, through a Wi-Fi repeater for example |
 | `TZ` | UTC | Time zone of the log times, for example `Europe/Brussels`; the image includes the zones |
 
@@ -246,15 +247,17 @@ it: the LAN when it answers a search there, the Netvue relay otherwise.
 - **Added by themselves.** A camera the bridge does not have is added, named
   as in the account, on the stream `netvue_<serial>`: at its address when it
   answers on the LAN (`NETVUE_AUTO_ADD_LAN`), as a relay camera otherwise
-  (`NETVUE_AUTO_ADD_RELAY`). Home Assistant then follows the bridge's list.
-  Every camera the accounts list is concerned, the shared ones too.
+  (`NETVUE_AUTO_ADD_RELAY`). By default only the cameras an account owns:
+  `all` also takes those shared with it. Home Assistant then follows the
+  bridge's list.
 - **Deleted, not added again.** The serial of a camera deleted from the
   bridge is kept in `ignored.json`, next to the cameras file; adding it by
   hand forgets it.
 - **Moved.** A relay camera that answers on the LAN moves to its address. A
-  LAN camera without video for a whole `NETVUE_CLOUD_INTERVAL`, which does
-  not answer the search either, moves to the relay; a shorter outage is left
-  to the LAN's reconnections. The stream, the name and the settings stay.
+  LAN camera without video for `NETVUE_RELAY_AFTER`, which does not answer
+  the search either, moves to the relay; a shorter outage is left to the
+  LAN's reconnections, and `0` keeps it on the LAN. The stream, the name and
+  the settings stay.
 - The search runs only when a camera may be added or moved. Without an
   account, or for a camera no account lists, nothing changes.
 

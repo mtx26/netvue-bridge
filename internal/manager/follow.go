@@ -81,12 +81,12 @@ func serialStreamName(serial string) string {
 // followAccounts makes the cameras that the Netvue accounts listed at the
 // last read the bridge's, each on the path that reaches it: the LAN when it
 // answers a search there, the relay otherwise.
-//   - A camera the bridge does not have is added (autoAddLAN, autoAddRelay),
-//     unless it was deleted from the bridge.
+//   - A camera the bridge does not have is added (autoAddLAN, autoAddRelay:
+//     the owned ones, or all), unless it was deleted from the bridge.
 //   - A relay camera that answers on the LAN moves there.
-//   - A LAN camera without video for a whole cloudInterval, which does not
-//     answer the search either, moves to the relay: a shorter outage is the
-//     LAN's to recover from, at its own pace.
+//   - A LAN camera without video for relayAfter, which does not answer the
+//     search either, moves to the relay: a shorter outage is the LAN's to
+//     recover from, at its own pace. Zero never moves it.
 //
 // The search runs only when one of these may apply.
 func (manager *Manager) followAccounts(ctx context.Context) {
@@ -110,8 +110,9 @@ func (manager *Manager) followAccounts(ctx context.Context) {
 		}
 		_, relayed := relaySerial(host)
 		health := session.health
-		down := (session.State == stateSupervising || session.State == stateFailed) && health != nil &&
-			!health.downSince.IsZero() && time.Since(health.downSince) >= manager.settings.cloudInterval
+		down := manager.settings.relayAfter > 0 &&
+			(session.State == stateSupervising || session.State == stateFailed) && health != nil &&
+			!health.downSince.IsZero() && time.Since(health.downSince) >= manager.settings.relayAfter
 		cameras[strings.ToUpper(session.Metadata.SerialNumber)] = camera{host, relayed, down}
 	}
 	manager.mu.RUnlock()
@@ -119,11 +120,15 @@ func (manager *Manager) followAccounts(ctx context.Context) {
 	ignored := maps.Clone(manager.ignored)
 	manager.ignoredMu.Unlock()
 
+	// offered tells whether a setting of the automatic adding takes the camera.
+	offered := func(setting string, device listedDevice) bool {
+		return setting == autoAddAll || setting == autoAddOwned && device.owned
+	}
 	search := false
-	for serial := range devices {
+	for serial, device := range devices {
 		known, added := cameras[serial]
-		search = search || known.relayed || known.down ||
-			!added && !ignored[serial] && (manager.settings.autoAddLAN || manager.settings.autoAddRelay)
+		search = search || known.relayed || known.down || !added && !ignored[serial] &&
+			(offered(manager.settings.autoAddLAN, device) || offered(manager.settings.autoAddRelay, device))
 	}
 	// A search already runs for a client: the next read follows.
 	if !search || !manager.discoveryMu.TryLock() {
@@ -165,9 +170,9 @@ func (manager *Manager) followAccounts(ctx context.Context) {
 		}
 		target := ""
 		switch {
-		case !added && !ignored[serial] && onLAN && manager.settings.autoAddLAN:
+		case !added && !ignored[serial] && onLAN && offered(manager.settings.autoAddLAN, device):
 			target = host
-		case !added && !ignored[serial] && !onLAN && manager.settings.autoAddRelay:
+		case !added && !ignored[serial] && !onLAN && offered(manager.settings.autoAddRelay, device):
 			target = relayHost
 		case added && known.relayed && onLAN, added && !known.relayed && known.down && !onLAN:
 			if target = host; !onLAN {

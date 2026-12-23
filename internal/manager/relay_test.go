@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -384,23 +385,28 @@ func TestAccountCamerasAreAddedOnThePathThatReachesThem(t *testing.T) {
 
 func TestAutomaticAddingFollowsItsTwoSettings(t *testing.T) {
 	for name, test := range map[string]struct {
-		lan, relay bool
+		lan, relay string
 		want       []string
 	}{
-		"both off":   {false, false, nil},
-		"LAN only":   {true, false, []string{"192.168.10.40"}},
-		"relay only": {false, true, []string{"relay-SN-AWAY"}},
+		"both off":   {"", "", nil},
+		"LAN only":   {autoAddAll, "", []string{"192.168.10.40", "192.168.10.41"}},
+		"relay only": {"", autoAddAll, []string{"relay-SN-AWAY", "relay-SN-SHARED-AWAY"}},
+		// By default only the cameras an account owns: a share is not asked for.
+		"owned": {autoAddOwned, autoAddOwned, []string{"192.168.10.40", "relay-SN-AWAY"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fake := newFakeCloud(t)
 			fake.AddCamera("SN-HOME", ourCameras, "owner_a")
 			fake.AddCamera("SN-AWAY", ourCameras, "owner_a")
-			manager := followManager(t, fake, map[string]string{"192.168.10.40": "SN-HOME"})
+			fake.AddCamera("SN-SHARED-HOME", ourCameras, "guest_b", "owner_a")
+			fake.AddCamera("SN-SHARED-AWAY", ourCameras, "guest_b", "owner_a")
+			manager := followManager(t, fake, map[string]string{"192.168.10.40": "SN-HOME", "192.168.10.41": "SN-SHARED-HOME"})
 			manager.settings.autoAddLAN, manager.settings.autoAddRelay = test.lan, test.relay
 			var hosts []string
 			for host := range follow(t, manager) {
 				hosts = append(hosts, host)
 			}
+			slices.Sort(hosts)
 			if !reflect.DeepEqual(hosts, test.want) {
 				t.Fatalf("cameras = %v, want %v", hosts, test.want)
 			}
@@ -466,11 +472,17 @@ func TestCamerasMoveToThePathThatReachesThem(t *testing.T) {
 		manager.cameras["192.168.10.41"].health.downSince = time.Now().Add(-since)
 		manager.mu.Unlock()
 	}
-	down(manager.settings.cloudInterval - time.Second)
+	down(manager.settings.relayAfter - time.Second)
 	if cameras := follow(t, manager); cameras["192.168.10.41"].StreamName == "" {
 		t.Fatalf("camera moved after a short outage: %+v", cameras)
 	}
-	down(manager.settings.cloudInterval + time.Second)
+	manager.settings.relayAfter = 0
+	down(24 * time.Hour)
+	if cameras := follow(t, manager); cameras["192.168.10.41"].StreamName == "" {
+		t.Fatalf("camera moved though the relay is never taken: %+v", cameras)
+	}
+	manager.settings.relayAfter = 5 * time.Minute
+	down(manager.settings.relayAfter + time.Second)
 	cameras = follow(t, manager)
 	if away := cameras["relay-SN1"]; len(cameras) != 1 || away.StreamName != "netvue_sn1" || away.Connection != connectionRelay {
 		t.Fatalf("cameras after a long LAN outage = %+v", cameras)

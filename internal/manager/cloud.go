@@ -97,7 +97,7 @@ type cloudState struct {
 	cameras  map[string]*CameraCloud
 	// devices are the cameras the accounts listed at the last read, the
 	// bridge's or not, by upper-case serial.
-	devices map[string]cloud.Device
+	devices map[string]listedDevice
 	// changeMu runs one account change at a time: cloud.json follows the list.
 	changeMu sync.Mutex
 	// wake asks the read loop for a read now.
@@ -106,6 +106,13 @@ type cloudState struct {
 	writeMu sync.Mutex
 	// follow ends, by serial, the quick reads that follow a firmware install.
 	follow map[string]time.Time
+}
+
+// listedDevice is a camera an account lists; owned when one of the accounts
+// that list it owns it.
+type listedDevice struct {
+	cloud.Device
+	owned bool
 }
 
 // cloudFollowFor is how long the bridge follows a firmware install.
@@ -349,13 +356,15 @@ func (manager *Manager) readCloud(ctx context.Context) error {
 		}
 	}
 	manager.cloud.cameras = mergeRead(manager.cloud.cameras, read, unreachable, listed)
-	manager.cloud.devices = map[string]cloud.Device{}
+	manager.cloud.devices = map[string]listedDevice{}
 	for index, account := range accounts {
 		if errs[index] != nil && lists[index] == nil || !manager.cloud.listed(account) {
 			continue
 		}
 		for _, device := range lists[index] {
-			manager.cloud.devices[strings.ToUpper(device.Serial)] = device
+			serial := strings.ToUpper(device.Serial)
+			owned := manager.cloud.devices[serial].owned || device.OwnedBy(usernames[index])
+			manager.cloud.devices[serial] = listedDevice{device, owned}
 		}
 	}
 	// An account's outage is its own, said by its state: the other accounts'
