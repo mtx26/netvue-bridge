@@ -103,7 +103,7 @@
     <section id="camera-local" aria-labelledby="camera-local-title">
       <h3 id="camera-local-title" data-t="localSection"></h3>
       <label for="camera-host" data-t="host"></label>
-      <input id="camera-host" placeholder="192.168.1.20" autocomplete="off" required>
+      <input id="camera-host" name="host" inputmode="decimal" placeholder="192.168.1.20…" autocomplete="off" required>
       <fieldset class="choices">
         <legend data-t="quality"></legend>
         <label class="choice"><input type="radio" name="quality" value="hd" checked><b>HD</b><small data-t="hdHelp"></small></label>
@@ -112,7 +112,7 @@
     </section>
     <section id="camera-online" aria-labelledby="camera-online-title" hidden>
       <h3 id="camera-online-title" data-t="onlineSection"></h3>
-      <p class="hint" data-t="onlineHelp"></p>
+      <p class="hint" id="camera-online-help" data-t="onlineHelp"></p>
       <fieldset class="choices">
         <legend data-t="relayQuality"></legend>
         <label class="choice"><input type="radio" name="relay_quality" value="hd" checked><b>HD</b><small data-t="relayHdHelp"></small></label>

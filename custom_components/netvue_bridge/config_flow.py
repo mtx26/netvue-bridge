@@ -255,7 +255,10 @@ _QUALITY = SelectSelector(SelectSelectorConfig(
 # A camera's settings by how the bridge knows it: on the local network, and
 # through a Netvue account, where the relay carries one quality.
 LOCAL = "local"
+# ONLINE alone for a camera only an account lists; ONLINE_TOO next to LOCAL,
+# where the form also says when the bridge goes through the cloud.
 ONLINE = "online"
+ONLINE_TOO = "online_too"
 # Not a key of the subentry: the bridge keeps it.
 RELAY_QUALITY = "relay_quality"
 _RELAY_QUALITY = SelectSelector(SelectSelectorConfig(
@@ -744,8 +747,9 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                              CONF_FRIGATE: user_input.get(
                                  CONF_FRIGATE, subentry.data.get(CONF_FRIGATE, True))})
                 changes = {CONF_HOST: host, CONF_QUALITY: quality, **bridge_settings(name)}
-                if RELAY_QUALITY in (user_input.get(ONLINE) or {}):
-                    changes[RELAY_QUALITY] = user_input[ONLINE][RELAY_QUALITY]
+                online_input = user_input.get(ONLINE) or user_input.get(ONLINE_TOO) or {}
+                if RELAY_QUALITY in online_input:
+                    changes[RELAY_QUALITY] = online_input[RELAY_QUALITY]
                 error = await self._async_send(async_update_camera(
                     self.hass, self._address, subentry.data[CONF_HOST], data[CONF_STREAM_NAME],
                     changes), placeholders)
@@ -764,7 +768,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
             }), {"collapsed": False})
             suggested[LOCAL] = {CONF_HOST: subentry.data[CONF_HOST]}
         if online:
-            schema[vol.Required(ONLINE)] = section(vol.Schema({
+            schema[vol.Required(ONLINE if relay else ONLINE_TOO)] = section(vol.Schema({
                 vol.Required(RELAY_QUALITY,
                              default=session.relay_quality if session is not None else QUALITY_HD):
                     _RELAY_QUALITY,

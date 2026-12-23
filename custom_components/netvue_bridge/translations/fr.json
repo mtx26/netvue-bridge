@@ -168,7 +168,7 @@
         },
         "camera": {
           "title": "Modifier la caméra",
-          "description": "Une nouvelle adresse ou qualité relance la session du pont. Chaque section n'apparaît que si le pont connaît la caméra de cette façon.",
+          "description": "Une nouvelle adresse ou qualité relance la session du pont.",
           "data": {
             "name": "Nom",
             "frigate": "Ajouter à Frigate"
@@ -190,6 +190,15 @@
               }
             },
             "online": {
+              "name": "En ligne (compte Netvue)",
+              "data": {
+                "relay_quality": "Qualité vidéo par le nuage Netvue"
+              },
+              "data_description": {
+                "relay_quality": "HD : 1080p, environ 1,6 Mbit/s par les serveurs Netvue. SD : 360p. Une seule qualité pour tous les flux."
+              }
+            },
+            "online_too": {
               "name": "En ligne (compte Netvue)",
               "data": {
                 "relay_quality": "Qualité vidéo par le nuage Netvue"

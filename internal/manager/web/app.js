@@ -28,8 +28,8 @@ const texts = {
     searchFailed: "Le pont n'a pas pu chercher sur votre réseau. Saisissez l'adresse de la caméra ci-dessous.",
     localSection: "Réseau local", onlineSection: "En ligne (compte Netvue)",
     onlineHelp: "Quand la caméra ne répond pas sur le réseau local, le pont la lit par le nuage Netvue, dans une seule qualité.",
-    relayQuality: "Qualité par le nuage", relayHdHelp: "1080p, environ 1,6 Mbit/s par les serveurs Netvue", relaySdHelp: "360p, léger",
-    viaCloud: "par le nuage Netvue", viaCloudNote: "Vidéo par le nuage Netvue : une seule qualité à la fois.",
+    relayQuality: "Qualité par le nuage", relayHdHelp: "1080p, environ 1,6\u00a0Mbit/s par les serveurs Netvue", relaySdHelp: "360p, léger",
+    viaCloud: "par le nuage Netvue",
     isNew: "nouvelle", alreadyAdded: name => "déjà ajoutée : " + name,
     host: "Adresse IPv4 de la caméra", displayName: "Nom affiché", displayNameHelp: "Facultatif, repris dans Home Assistant.",
     quality: "Qualité", hdHelp: "1080p, plus un flux léger pour la détection", sdOnly: "SD seulement", sdHelp: "360p, pour un Wi-Fi faible",
@@ -201,8 +201,8 @@ const texts = {
     searchFailed: "The bridge could not search your network. Type the camera's address below.",
     localSection: "Local network", onlineSection: "Online (Netvue account)",
     onlineHelp: "When the camera does not answer on the local network, the bridge reads it through the Netvue cloud, in one quality.",
-    relayQuality: "Quality through the cloud", relayHdHelp: "1080p, about 1.6 Mbit/s through Netvue's servers", relaySdHelp: "360p, light",
-    viaCloud: "through the Netvue cloud", viaCloudNote: "Video through the Netvue cloud: one quality at a time.",
+    relayQuality: "Quality through the cloud", relayHdHelp: "1080p, about 1.6\u00a0Mbit/s through Netvue's servers", relaySdHelp: "360p, light",
+    viaCloud: "through the Netvue cloud",
     isNew: "new", alreadyAdded: name => "already added: " + name,
     host: "Camera IPv4 address", displayName: "Display name", displayNameHelp: "Optional, used in Home Assistant.",
     quality: "Quality", hdHelp: "1080p, plus a light stream for detection", sdOnly: "SD only", sdHelp: "360p, for weak Wi-Fi",
@@ -651,6 +651,8 @@ function drawSections() {
   const relay = $("camera-host").value.trim().startsWith("relay-");
   $("camera-local").hidden = relay;
   $("camera-online").hidden = !(relay || editing && (editing.cloud || editing.connection === "relay"));
+  // How the bridge goes from one to the other only matters with both.
+  $("camera-online-help").hidden = relay;
 }
 $("camera-host").addEventListener("input", () => {
   drawSections();
@@ -959,7 +961,6 @@ function card(camera) {
     box.append(note);
   }
   else if (state === "ok" && camera.sub_stream && !subStream(camera)) box.append(element("p", t.subLost, "note"));
-  else if (state === "ok" && camera.connection === "relay") box.append(element("p", t.viaCloudNote, "note"));
   if (menuCamera === camera.host) { box.append($("menu")); more.setAttribute("aria-expanded", "true"); }
   return box;
 }

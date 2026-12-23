@@ -168,7 +168,7 @@
         },
         "camera": {
           "title": "Change the camera",
-          "description": "A new address or quality restarts the bridge session. Each section shows only when the bridge knows the camera that way.",
+          "description": "A new address or quality restarts the bridge session.",
           "data": {
             "name": "Name",
             "frigate": "Add to Frigate"
@@ -190,6 +190,15 @@
               }
             },
             "online": {
+              "name": "Online (Netvue account)",
+              "data": {
+                "relay_quality": "Video quality through the Netvue cloud"
+              },
+              "data_description": {
+                "relay_quality": "HD: 1080p, about 1.6 Mbit/s through Netvue's servers. SD: 360p. One quality for every stream."
+              }
+            },
+            "online_too": {
               "name": "Online (Netvue account)",
               "data": {
                 "relay_quality": "Video quality through the Netvue cloud"

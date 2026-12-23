@@ -1424,6 +1424,16 @@ class AddressChangeTests(HassTestCase):
         self.assertEqual(result["reason"], "reconfigure_successful")
         self.assertEqual(self.bridge.updated[-1], ("relay-AB12", {
             "host": "relay-AB12", "quality": "hd", "relay_quality": "hd", "name": "Chalet"}))
+        # The two sections of the camera's online part read alike but for one
+        # sentence: when the bridge goes through the cloud, said only next to
+        # the local network's section.
+        for language, sentence in (("en", "does not answer on the local network"),
+                                   ("fr", "ne répond pas sur le réseau local")):
+            texts = await async_get_translations(self.hass, language, "config_subentries", [DOMAIN])
+            prefix = f"component.{DOMAIN}.config_subentries.camera.step.camera.sections"
+            self.assertNotIn(sentence, texts[f"{prefix}.online.data_description.relay_quality"])
+            self.assertIn(sentence, texts[f"{prefix}.online_too.data_description.relay_quality"])
+            self.assertEqual(texts[f"{prefix}.online.name"], texts[f"{prefix}.online_too.name"])
 
     async def test_reconfigure_learns_the_serial_number_again(self):
         cam = await self.create_entry(name="Garage")
