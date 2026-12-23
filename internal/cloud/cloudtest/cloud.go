@@ -70,6 +70,7 @@ type Cloud struct {
 	refuseLogins bool
 	failNext     []int
 	logins       int
+	attempts     map[string]int // login attempts by e-mail
 }
 
 func New(t testing.TB) *Cloud {
@@ -246,6 +247,13 @@ func (f *Cloud) Logins() int {
 	return f.logins
 }
 
+// LoginAttempts counts the logins tried with email, refused ones included.
+func (f *Cloud) LoginAttempts(email string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.attempts[email]
+}
+
 func (f *Cloud) login(w http.ResponseWriter, r *http.Request) {
 	var body struct{ Username, Password string }
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -254,6 +262,10 @@ func (f *Cloud) login(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.attempts == nil {
+		f.attempts = map[string]int{}
+	}
+	f.attempts[body.Username]++
 	account := f.users[body.Username]
 	if f.refuseLogins || account == nil || account.passwordMD5 != body.Password {
 		w.WriteHeader(http.StatusUnauthorized)

@@ -36,24 +36,41 @@ type setupBindRequest struct {
 	Serial   string `json:"serial"`
 	Name     string `json:"name"`
 	TimeZone string `json:"time_zone"`
+	// Account is the e-mail of the account to bind to; empty for the first
+	// not refused.
+	Account string `json:"account"`
 }
 
 // setupSerial is a serial number to wait for: the label's 16 digits for a
 // Vigil, letters and digits for another model.
 var setupSerial = regexp.MustCompile(`^[0-9A-Za-z]{1,32}$`)
 
-// setupClient is the account's client, nil without an account that logs in.
-func (manager *Manager) setupClient(w http.ResponseWriter) *cloud.Client {
+// setupAccount is the account of that e-mail, case ignored, or the first not
+// refused when it is empty; nil, with the error written, without an account
+// that logs in.
+func (manager *Manager) setupAccount(w http.ResponseWriter, email string) *cloudAccount {
 	manager.cloud.mu.Lock()
-	client := manager.cloud.client
-	if manager.cloud.status.State == cloudAuthenticationFailed {
-		client = nil
+	index := slices.IndexFunc(manager.cloud.accounts, func(account *cloudAccount) bool {
+		if email == "" {
+			return account.status.State != cloudAuthenticationFailed
+		}
+		return strings.EqualFold(account.saved.Email, email)
+	})
+	var account *cloudAccount
+	if index >= 0 {
+		account = manager.cloud.accounts[index]
 	}
+	refused := account != nil && account.status.State == cloudAuthenticationFailed
 	manager.cloud.mu.Unlock()
-	if client == nil {
+	switch {
+	case account == nil && email != "":
+		writeAPIError(w, http.StatusBadRequest, "unknown_account")
+	case account == nil || refused:
 		writeAPIError(w, http.StatusConflict, "cloud_account_needed")
+	default:
+		return account
 	}
-	return client
+	return nil
 }
 
 // handleSetupSearch searches the LAN until the camera with the label's serial
@@ -68,7 +85,7 @@ func (manager *Manager) handleSetupSearch(w http.ResponseWriter, r *http.Request
 		writeAPIError(w, http.StatusBadRequest, "invalid serial number")
 		return
 	}
-	if manager.setupClient(w) == nil {
+	if manager.setupAccount(w, "") == nil {
 		return
 	}
 	ctx, done := manager.startDiscovery(w, r)
@@ -124,10 +141,11 @@ func (manager *Manager) handleSetupBind(w http.ResponseWriter, r *http.Request) 
 	if !decodeJSONRequest(w, r, &request, "invalid setup request") {
 		return
 	}
-	client := manager.setupClient(w)
-	if client == nil {
+	account := manager.setupAccount(w, request.Account)
+	if account == nil {
 		return
 	}
+	client := account.client
 	name := strings.TrimSpace(request.Name)
 	if name == "" || !validCameraName(name) {
 		writeAPIError(w, http.StatusBadRequest, "invalid camera name")
@@ -160,7 +178,7 @@ func (manager *Manager) handleSetupBind(w http.ResponseWriter, r *http.Request) 
 		writeAPIError(w, http.StatusConflict, "binding_refused")
 		return
 	case err != nil:
-		manager.noteLoginRefused(client, err)
+		manager.noteLoginRefused(account, err)
 		writeCloudError(w, err, "binding", "setup")
 		return
 	}

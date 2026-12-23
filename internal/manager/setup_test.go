@@ -288,8 +288,29 @@ func TestSetupBindLoginRefused(t *testing.T) {
 	if !strings.Contains(result.Body.String(), "netvue_login_refused") {
 		t.Fatalf("reply %s", result.Body.String())
 	}
-	if status, _ := cloudStatus(t, manager); status.Cloud.State != cloudAuthenticationFailed {
-		t.Fatalf("state %q", status.Cloud.State)
+	if status, _ := cloudStatus(t, manager); accountState(status, ownerEmail) != cloudAuthenticationFailed {
+		t.Fatalf("accounts %+v", status.Accounts)
+	}
+}
+
+// The camera goes to the account asked, else to the first added.
+func TestSetupBindUsesChosenAccount(t *testing.T) {
+	for account, owner := range map[string]string{guestEmail: "guest_b", "": "owner_a"} {
+		manager, fake := newSetupManager(t, "")
+		putAccount(t, manager, guestEmail, guestPassword, http.StatusOK)
+		setupSearch(t, manager, "SNNEW")
+		body := `{"serial":"SNNEW","name":"Jardin","time_zone":"Europe/Paris","account":"` + account + `"}`
+		request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind", body, http.StatusOK)
+		if got, _, _ := fake.Binding("SNNEW"); got != owner {
+			t.Errorf("account %q: bound to %q, want %q", account, got, owner)
+		}
+	}
+	manager, _ := newSetupManager(t, "")
+	setupSearch(t, manager, "SNNEW")
+	result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind",
+		`{"serial":"SNNEW","name":"Jardin","time_zone":"Europe/Paris","account":"nobody@example.com"}`, http.StatusBadRequest)
+	if !strings.Contains(result.Body.String(), "unknown_account") {
+		t.Errorf("reply %s", result.Body.String())
 	}
 }
 

@@ -22,24 +22,24 @@ import (
 	"github.com/mtx26/netvue-bridge/internal/cloud"
 )
 
-// The Netvue account's states in the status.
+// The states of a Netvue account in the status.
 const (
-	cloudNotConfigured        = "not_configured"
 	cloudConnected            = "connected"
 	cloudAuthenticationFailed = "authentication_failed"
 	cloudUnreachable          = "unreachable"
 )
 
-// CloudStatus is the Netvue account's state; it never names the account.
-type CloudStatus struct {
+// AccountStatus is one Netvue account of the bridge; never its password.
+type AccountStatus struct {
+	Email string `json:"email"`
 	State string `json:"state"`
 	Error string `json:"error,omitempty"`
-	// Email names the account in use, never its password.
-	Email string `json:"email,omitempty"`
 }
 
 // CameraCloud is what the Netvue cloud last gave about a camera.
 type CameraCloud struct {
+	// Account is the e-mail of the account the camera goes through.
+	Account string `json:"account"`
 	// Access is "owner" or "shared": a shared account changes fewer settings.
 	Access   string                  `json:"access"`
 	ReadAt   time.Time               `json:"read_at"`
@@ -71,12 +71,32 @@ type CloudFirmware struct {
 	UpgradeState *int   `json:"upgrade_state,omitempty"`
 }
 
-// cloudState is the account and the last read, by upper-case serial.
+// cloudAccount is one Netvue account: what cloud.json keeps, its client and
+// its state.
+type cloudAccount struct {
+	saved  cloud.Account
+	client *cloud.Client
+	status AccountStatus
+}
+
+// setState sets the account's state; called with cloudState.mu held, or before
+// the account is listed.
+func (account *cloudAccount) setState(state string, err error) {
+	account.status = AccountStatus{Email: account.saved.Email, State: state}
+	if err != nil {
+		account.status.Error = err.Error()
+	}
+}
+
+// cloudState is the accounts and the last read, by upper-case serial.
 type cloudState struct {
-	mu      sync.Mutex
-	client  *cloud.Client
-	status  CloudStatus
-	cameras map[string]*CameraCloud
+	mu sync.Mutex
+	// accounts, in the order added; a camera in several goes through the one
+	// with the most access (chooseAccounts).
+	accounts []*cloudAccount
+	cameras  map[string]*CameraCloud
+	// changeMu runs one account change at a time: cloud.json follows the list.
+	changeMu sync.Mutex
 	// wake asks the read loop for a read now.
 	wake chan struct{}
 	// writeMu runs one write or command at a time, each on a fresh read.
@@ -104,14 +124,26 @@ func (manager *Manager) cloudFile() string {
 	return filepath.Join(filepath.Dir(manager.camerasFile), "cloud.json")
 }
 
-// setCloudClient replaces the account, forgets what the last one read and
-// asks for a read.
-func (manager *Manager) setCloudClient(client *cloud.Client, state string) {
-	manager.cloud.mu.Lock()
-	manager.cloud.client, manager.cloud.status = client, CloudStatus{State: state}
-	manager.cloud.cameras = nil
-	manager.cloud.mu.Unlock()
-	manager.wakeCloud()
+func (manager *Manager) newCloudAccount(saved cloud.Account) *cloudAccount {
+	account := &cloudAccount{saved: saved, client: cloud.NewClient(saved, manager.cloudEndpoints, manager.cloudHTTP)}
+	account.setState(cloudConnected, nil)
+	return account
+}
+
+// dropServedBy forgets the cameras read through the account of that e-mail;
+// called with mu held.
+func (state *cloudState) dropServedBy(email string) {
+	for serial, camera := range state.cameras {
+		if strings.EqualFold(camera.Account, email) {
+			delete(state.cameras, serial)
+		}
+	}
+}
+
+// listed tells whether the account is still the bridge's, not replaced;
+// called with mu held.
+func (state *cloudState) listed(account *cloudAccount) bool {
+	return slices.Contains(state.accounts, account)
 }
 
 // wakeCloud asks the read loop for a read now.
@@ -122,8 +154,9 @@ func (manager *Manager) wakeCloud() {
 	}
 }
 
-// loadCloud takes the saved account. The streams do not depend on the
-// cloud: an unreadable file leaves the account unset.
+// loadCloud takes the saved accounts: a list, or the single account a bridge
+// of 1.10 or before saved. The streams do not depend on the cloud: an
+// unreadable file leaves no account.
 func (manager *Manager) loadCloud() {
 	if manager.camerasFile == "" {
 		return
@@ -132,22 +165,45 @@ func (manager *Manager) loadCloud() {
 	if errors.Is(err, fs.ErrNotExist) {
 		return
 	}
-	var account cloud.Account
+	var saved []cloud.Account
 	if err == nil {
-		err = json.Unmarshal(data, &account)
+		if err = json.Unmarshal(data, &saved); err != nil {
+			var single cloud.Account
+			if json.Unmarshal(data, &single) == nil {
+				saved, err = []cloud.Account{single}, nil
+			}
+		}
 	}
-	if err == nil && (account.Email == "" || account.PasswordMD5 == "" || account.UCID == "" || account.UDID == "") {
-		err = errors.New("incomplete account")
+	for _, account := range saved {
+		if err == nil && (account.Email == "" || account.PasswordMD5 == "" || account.UCID == "" || account.UDID == "") {
+			err = errors.New("incomplete account")
+		}
 	}
 	if err != nil {
-		slog.Error("Unable to read the Netvue account; set it again", "error", err)
+		slog.Error("Unable to read the Netvue accounts; set them again", "error", err)
 		return
+	}
+	accounts := make([]*cloudAccount, len(saved))
+	for index, account := range saved {
+		accounts[index] = manager.newCloudAccount(account)
 	}
 	// The loop's first read follows: no wake, which would read twice.
 	manager.cloud.mu.Lock()
-	manager.cloud.client = cloud.NewClient(account, manager.cloudEndpoints, manager.cloudHTTP)
-	manager.cloud.status = CloudStatus{State: cloudConnected}
+	manager.cloud.accounts = accounts
 	manager.cloud.mu.Unlock()
+}
+
+// saveAccounts writes the list to cloud.json.
+func (manager *Manager) saveAccounts(accounts []*cloudAccount) error {
+	saved := make([]cloud.Account, len(accounts))
+	for index, account := range accounts {
+		saved[index] = account.saved
+	}
+	data, err := json.Marshal(saved)
+	if err != nil {
+		return err
+	}
+	return writeFileSynced(manager.cloudFile(), data)
 }
 
 // startCloud reads the cloud every cloudInterval, and at once when the
@@ -162,12 +218,9 @@ func (manager *Manager) startCloud() {
 			var next <-chan time.Time
 			if err := manager.readCloud(manager.ctx); err != nil && manager.ctx.Err() == nil {
 				failures++
-				if delay := cloudRetryDelay(err, failures); delay > 0 {
-					next = time.After(delay)
-					slog.Warn("Netvue cloud read failed", "retry_in", delay, "error", err)
-				} else {
-					slog.Warn("Netvue login refused; set the Netvue account again", "error", err)
-				}
+				delay := cloudRetryDelay(failures)
+				next = time.After(delay)
+				slog.Warn("Netvue cloud read failed", "retry_in", delay, "error", err)
 			} else {
 				failures = 0
 				next = time.After(manager.cloudDelay())
@@ -208,20 +261,18 @@ func (manager *Manager) cloudDelay() time.Duration {
 	return delay
 }
 
-// cloudRetryDelay is 1 min after a failure, doubling up to 1 h. A refused
-// login gets 0: only a new account or a restart tries the password again
-// (readCloud), as Netvue's lockout policy is unknown.
-func cloudRetryDelay(err error, failures int) time.Duration {
-	if errors.Is(err, cloud.ErrLoginRefused) {
-		return 0
-	}
+// cloudRetryDelay is 1 min after a failure, doubling up to 1 h.
+func cloudRetryDelay(failures int) time.Duration {
 	return min(time.Minute<<min(failures-1, 6), time.Hour)
 }
 
-// readCloud reads the account's cameras that the bridge streams. An outage
-// keeps the last read, a refused login drops it (it would never be renewed);
-// a change of account meanwhile drops this read. A refused account is not
-// read again: only a new account or a restart tries its password.
+// readCloud reads the cameras that the bridge streams, each through the
+// account with the most access to it (chooseAccounts). An account's outage
+// keeps the cameras it served; a refused login drops them, which another
+// account may serve, and that account is not read again: only setting it
+// again or a restart tries its password, as Netvue's lockout policy is
+// unknown. An account removed or replaced meanwhile drops its part of this
+// read. The error is the outages', for the backoff.
 func (manager *Manager) readCloud(ctx context.Context) error {
 	defer manager.syncAsleep() // once writeMu is released
 	// Not during a write: this read would bring back the values from before
@@ -229,47 +280,142 @@ func (manager *Manager) readCloud(ctx context.Context) error {
 	manager.cloud.writeMu.Lock()
 	defer manager.cloud.writeMu.Unlock()
 	manager.cloud.mu.Lock()
-	client := manager.cloud.client
-	refused := manager.cloud.status.State == cloudAuthenticationFailed
+	var accounts []*cloudAccount
+	for _, account := range manager.cloud.accounts {
+		if account.status.State != cloudAuthenticationFailed {
+			accounts = append(accounts, account)
+		}
+	}
 	manager.cloud.mu.Unlock()
-	if client == nil || refused {
+	if len(accounts) == 0 {
 		return nil
 	}
-	cameras, err := readCloudCameras(ctx, client, manager.cameraSerials(), time.Now())
+	lists, usernames, errs := make([][]cloud.Device, len(accounts)), make([]string, len(accounts)),
+		make([]error, len(accounts))
+	for index, account := range accounts {
+		lists[index], errs[index] = account.client.Devices(ctx)
+		usernames[index] = account.client.Username()
+	}
+	read, servedBy, now := map[string]*CameraCloud{}, map[string]*cloudAccount{}, time.Now()
+	for serial, choice := range chooseAccounts(lists, usernames, manager.cameraSerials()) {
+		account := accounts[choice.account]
+		if errs[choice.account] != nil {
+			continue // failed on another of its cameras
+		}
+		state, err := readCameraState(ctx, account.client, choice.device, choice.owner)
+		if err != nil {
+			errs[choice.account] = err
+			continue
+		}
+		read[serial] = cameraCloud(account.saved.Email, choice.device, choice.owner, state, now)
+		servedBy[serial] = account
+	}
 	manager.cloud.mu.Lock()
 	defer manager.cloud.mu.Unlock()
-	if manager.cloud.client != client {
-		return nil
+	unreachable, listed, outages := map[string]bool{}, map[string]bool{}, []error(nil)
+	for index, account := range accounts {
+		if !manager.cloud.listed(account) {
+			continue
+		}
+		switch err := errs[index]; {
+		case err == nil:
+			account.setState(cloudConnected, nil)
+		case errors.Is(err, cloud.ErrLoginRefused):
+			account.refuse(err)
+		default:
+			account.setState(cloudUnreachable, err)
+			unreachable[strings.ToLower(account.saved.Email)] = true
+			outages = append(outages, err)
+		}
 	}
-	switch {
-	case err == nil:
-		manager.cloud.status, manager.cloud.cameras = CloudStatus{State: cloudConnected}, cameras
-	case errors.Is(err, cloud.ErrLoginRefused):
-		manager.cloud.refuse(err)
-	default:
-		manager.cloud.status = CloudStatus{State: cloudUnreachable, Error: err.Error()}
+	for _, account := range manager.cloud.accounts {
+		if account.status.State != cloudAuthenticationFailed {
+			listed[strings.ToLower(account.saved.Email)] = true
+		}
 	}
-	return err
+	for serial, account := range servedBy {
+		if !manager.cloud.listed(account) {
+			delete(read, serial)
+		}
+	}
+	manager.cloud.cameras = mergeRead(manager.cloud.cameras, read, unreachable, listed)
+	return errors.Join(outages...)
+}
+
+// chosen is the account that serves a camera, and the camera as it lists it.
+type chosen struct {
+	account int
+	device  cloud.Device
+	owner   bool
+}
+
+// chooseAccounts picks, by upper-case serial in serials, the account that serves
+// each camera: an owner before a share, then the first added. lists[i] is nil
+// when account i was not read.
+func chooseAccounts(lists [][]cloud.Device, usernames []string, serials map[string]bool) map[string]chosen {
+	result := map[string]chosen{}
+	for index, devices := range lists {
+		for _, device := range devices {
+			serial := strings.ToUpper(device.Serial)
+			if !serials[serial] {
+				continue
+			}
+			owner := device.OwnedBy(usernames[index])
+			if previous, found := result[serial]; found && (previous.owner || !owner) {
+				continue
+			}
+			result[serial] = chosen{account: index, device: device, owner: owner}
+		}
+	}
+	return result
+}
+
+// mergeRead is the camera map after a read: read's cameras, plus the previous
+// ones of each still-listed account the read could not reach that no other
+// account now serves. Cameras of removed or refused accounts are dropped. The
+// e-mails of unreachable and listed are lower-case.
+func mergeRead(previous, read map[string]*CameraCloud, unreachable, listed map[string]bool) map[string]*CameraCloud {
+	merged := map[string]*CameraCloud{}
+	for serial, camera := range read {
+		if listed[strings.ToLower(camera.Account)] {
+			merged[serial] = camera
+		}
+	}
+	for serial, camera := range previous {
+		account := strings.ToLower(camera.Account)
+		if _, served := merged[serial]; !served && unreachable[account] && listed[account] {
+			merged[serial] = camera
+		}
+	}
+	return merged
 }
 
 // noteLoginRefused refuses the account when err is its refused login, unless
-// another account replaced it meanwhile.
-func (manager *Manager) noteLoginRefused(client *cloud.Client, err error) {
-	if !errors.Is(err, cloud.ErrLoginRefused) {
+// it was removed or replaced meanwhile; another account may then serve its
+// cameras.
+func (manager *Manager) noteLoginRefused(account *cloudAccount, err error) {
+	if account == nil || !errors.Is(err, cloud.ErrLoginRefused) {
 		return
 	}
 	manager.cloud.mu.Lock()
-	defer manager.cloud.mu.Unlock()
-	if manager.cloud.client == client {
-		manager.cloud.refuse(err)
+	refused := manager.cloud.listed(account) && account.status.State != cloudAuthenticationFailed
+	if refused {
+		account.refuse(err)
+		manager.cloud.dropServedBy(account.saved.Email)
+	}
+	manager.cloud.mu.Unlock()
+	if refused {
+		manager.wakeCloud()
 	}
 }
 
-// refuse drops what a refused account read; only a new account or a restart
-// tries its password again. Called with mu held.
-func (state *cloudState) refuse(err error) {
-	state.status = CloudStatus{State: cloudAuthenticationFailed, Error: err.Error()}
-	state.cameras = nil
+// refuse marks the account refused; only setting it again or a restart tries
+// its password again. Called with cloudState.mu held.
+func (account *cloudAccount) refuse(err error) {
+	if account.status.State != cloudAuthenticationFailed {
+		slog.Warn("Netvue login refused; set the Netvue account again", "error", err)
+	}
+	account.setState(cloudAuthenticationFailed, err)
 }
 
 // cameraSerials are the upper-case serials of the bridge's cameras,
@@ -284,28 +430,6 @@ func (manager *Manager) cameraSerials() map[string]bool {
 		}
 	}
 	return serials
-}
-
-func readCloudCameras(ctx context.Context, client *cloud.Client, serials map[string]bool,
-	now time.Time) (map[string]*CameraCloud, error) {
-	devices, err := client.Devices(ctx)
-	if err != nil {
-		return nil, err
-	}
-	cameras := map[string]*CameraCloud{}
-	for _, device := range devices {
-		serial := strings.ToUpper(device.Serial)
-		if !serials[serial] {
-			continue
-		}
-		owner := device.OwnedBy(client.Username())
-		state, err := readCameraState(ctx, client, device, owner)
-		if err != nil {
-			return nil, err
-		}
-		cameras[serial] = cameraCloud(device, owner, state, now)
-	}
-	return cameras, nil
 }
 
 func readCameraState(ctx context.Context, client *cloud.Client, device cloud.Device, owner bool) (cloud.State, error) {
@@ -329,8 +453,9 @@ func readCameraState(ctx context.Context, client *cloud.Client, device cloud.Dev
 }
 
 // cameraCloud keeps the settings and commands this account may use.
-func cameraCloud(device cloud.Device, owner bool, state cloud.State, now time.Time) *CameraCloud {
-	camera := &CameraCloud{Access: "shared", ReadAt: now, Settings: map[string]CloudSetting{}, Commands: []string{},
+func cameraCloud(account string, device cloud.Device, owner bool, state cloud.State, now time.Time) *CameraCloud {
+	camera := &CameraCloud{Account: account, Access: "shared", ReadAt: now, Settings: map[string]CloudSetting{},
+		Commands: []string{},
 		Firmware: CloudFirmware{Installed: device.CurrentFirmware, Latest: device.NewestFirmware}}
 	if owner {
 		camera.Access = "owner"
@@ -390,18 +515,20 @@ func (manager *Manager) withCloud(cameras []Camera) []Camera {
 	return cameras
 }
 
-func (manager *Manager) cloudStatus() CloudStatus {
+// accountStatuses are the accounts' states, in the order added.
+func (manager *Manager) accountStatuses() []AccountStatus {
 	manager.cloud.mu.Lock()
 	defer manager.cloud.mu.Unlock()
-	status := manager.cloud.status
-	if manager.cloud.client != nil {
-		status.Email = manager.cloud.client.Email()
+	statuses := make([]AccountStatus, 0, len(manager.cloud.accounts))
+	for _, account := range manager.cloud.accounts {
+		statuses = append(statuses, account.status)
 	}
-	return status
+	return statuses
 }
 
-// handlePutCloudAccount saves the account once the cloud accepts it. Its
-// errors are never 401, which Home Assistant reads as a refused bridge token.
+// handlePutCloudAccount adds the account once the cloud accepts it, or
+// replaces the one of the same e-mail, case ignored. Its errors are never
+// 401, which Home Assistant reads as a refused bridge token.
 func (manager *Manager) handlePutCloudAccount(w http.ResponseWriter, r *http.Request) {
 	var request cloudAccountRequest
 	if !decodeJSONRequest(w, r, &request, "invalid account request") {
@@ -416,11 +543,11 @@ func (manager *Manager) handlePutCloudAccount(w http.ResponseWriter, r *http.Req
 		writeAPIError(w, http.StatusBadRequest, "email and password are required")
 		return
 	}
-	account := cloud.NewAccount(email, request.Password)
-	client := cloud.NewClient(account, manager.cloudEndpoints, manager.cloudHTTP)
+	added := manager.newCloudAccount(cloud.NewAccount(email, request.Password))
+	// Outside changeMu: a slow login holds back no other change.
 	ctx, cancel := context.WithTimeout(r.Context(), manager.cloudLogin)
 	defer cancel()
-	switch err := client.Login(ctx); {
+	switch err := added.client.Login(ctx); {
 	case errors.Is(err, cloud.ErrLoginRefused):
 		writeAPIError(w, http.StatusUnprocessableEntity, "netvue_login_refused")
 		return
@@ -429,42 +556,80 @@ func (manager *Manager) handlePutCloudAccount(w http.ResponseWriter, r *http.Req
 		writeAPIError(w, http.StatusBadGateway, "netvue_unreachable")
 		return
 	}
-	data, err := json.Marshal(account)
-	if err == nil {
-		err = writeFileSynced(manager.cloudFile(), data)
+	status := added.status
+	manager.cloud.changeMu.Lock()
+	defer manager.cloud.changeMu.Unlock()
+	manager.cloud.mu.Lock()
+	accounts := slices.Clone(manager.cloud.accounts)
+	manager.cloud.mu.Unlock()
+	replaced := slices.IndexFunc(accounts, func(account *cloudAccount) bool {
+		return strings.EqualFold(account.saved.Email, email)
+	})
+	if replaced >= 0 {
+		accounts[replaced] = added
+	} else {
+		accounts = append(accounts, added)
 	}
-	if err != nil {
-		slog.Error("Unable to save the Netvue account", "error", err)
+	if err := manager.saveAccounts(accounts); err != nil {
+		slog.Error("Unable to save the Netvue accounts", "error", err)
 		writeAPIError(w, http.StatusInternalServerError, "unable to save the account")
 		return
 	}
-	manager.setCloudClient(client, cloudConnected)
-	writeJSON(w, http.StatusOK, manager.cloudStatus())
+	manager.cloud.mu.Lock()
+	manager.cloud.accounts = accounts
+	// What the account read before is read again with the new one.
+	manager.cloud.dropServedBy(email)
+	manager.cloud.mu.Unlock()
+	manager.wakeCloud()
+	writeJSON(w, http.StatusOK, status)
 }
 
-func (manager *Manager) handleDeleteCloudAccount(w http.ResponseWriter, _ *http.Request) {
-	if manager.camerasFile != "" {
-		if err := os.Remove(manager.cloudFile()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			slog.Error("Unable to remove the Netvue account", "error", err)
-			writeAPIError(w, http.StatusInternalServerError, "unable to remove the account")
-			return
-		}
+// handleDeleteCloudAccount removes the account of that e-mail, case ignored;
+// another account may then serve its cameras.
+func (manager *Manager) handleDeleteCloudAccount(w http.ResponseWriter, r *http.Request) {
+	email := r.PathValue("email")
+	manager.cloud.changeMu.Lock()
+	defer manager.cloud.changeMu.Unlock()
+	manager.cloud.mu.Lock()
+	accounts := slices.Clone(manager.cloud.accounts)
+	manager.cloud.mu.Unlock()
+	index := slices.IndexFunc(accounts, func(account *cloudAccount) bool {
+		return strings.EqualFold(account.saved.Email, email)
+	})
+	if index < 0 {
+		writeAPIError(w, http.StatusNotFound, "unknown_account")
+		return
 	}
-	manager.setCloudClient(nil, cloudNotConfigured)
+	accounts = slices.Delete(accounts, index, index+1)
+	if err := manager.saveAccounts(accounts); err != nil {
+		slog.Error("Unable to remove the Netvue account", "error", err)
+		writeAPIError(w, http.StatusInternalServerError, "unable to remove the account")
+		return
+	}
+	manager.cloud.mu.Lock()
+	manager.cloud.accounts = accounts
+	manager.cloud.dropServedBy(email)
+	manager.cloud.mu.Unlock()
 	manager.syncAsleep()
+	manager.wakeCloud()
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // syncAsleep ends as asleep the session of each camera the last read shows
 // asleep, and restarts each asleep camera it no longer shows so: a sleeping
 // camera neither streams nor answers, and its session would only fail.
-// Without an account that reads, no camera is taken for asleep; a camera the
-// user stopped stays stopped.
+// A camera is taken for asleep only through an account that reads; a camera
+// the user stopped stays stopped.
 func (manager *Manager) syncAsleep() {
-	asleep := map[string]bool{}
+	asleep, connected := map[string]bool{}, map[string]bool{}
 	manager.cloud.mu.Lock()
-	if manager.cloud.status.State == cloudConnected {
-		for serial, camera := range manager.cloud.cameras {
+	for _, account := range manager.cloud.accounts {
+		if account.status.State == cloudConnected {
+			connected[strings.ToLower(account.saved.Email)] = true
+		}
+	}
+	for serial, camera := range manager.cloud.cameras {
+		if connected[strings.ToLower(camera.Account)] {
 			asleep[serial] = camera.Asleep
 		}
 	}
@@ -544,8 +709,9 @@ func (manager *Manager) writeCloudSetting(ctx context.Context, host, key string,
 	manager.mu.RLock()
 	waking := key == "sleep" && value == false && manager.cameras[host] != nil && manager.cameras[host].State == stateAsleep
 	manager.mu.RUnlock()
-	err = manager.cloudOperation(ctx, host, func(client *cloud.Client, device cloud.Device, owner bool,
+	err = manager.cloudOperation(ctx, host, func(account *cloudAccount, device cloud.Device, owner bool,
 		state cloud.State) error {
+		client := account.client
 		if !setting.Available(device.Ability) {
 			return errCloudNotOffered
 		}
@@ -577,8 +743,9 @@ func (manager *Manager) writeCloudSetting(ctx context.Context, host, key string,
 			}
 		}
 		manager.cloud.mu.Lock()
-		if manager.cloud.client == client && manager.cloud.cameras != nil {
-			manager.cloud.cameras[strings.ToUpper(device.Serial)] = cameraCloud(device, owner, state, time.Now())
+		if manager.cloud.listed(account) && manager.cloud.cameras != nil {
+			manager.cloud.cameras[strings.ToUpper(device.Serial)] = cameraCloud(account.saved.Email, device, owner,
+				state, time.Now())
 		}
 		manager.cloud.mu.Unlock()
 		return nil
@@ -617,12 +784,13 @@ func (manager *Manager) awaitFirstFrame(ctx context.Context, host string) {
 	}
 }
 
-// cloudOperation runs operate on a fresh read of the camera at host, after
-// the writes and commands before it and never during a cloud read, then
-// follows the sleep that the cloud shows. The account is checked once the
-// operations before are done: one of them may have found it refused.
+// cloudOperation runs operate on a fresh read of the camera at host, through
+// the account that serves it, after the writes and commands before it and
+// never during a cloud read, then follows the sleep that the cloud shows. The
+// account is checked once the operations before are done: one of them may
+// have found it refused.
 func (manager *Manager) cloudOperation(ctx context.Context, host string,
-	operate func(client *cloud.Client, device cloud.Device, owner bool, state cloud.State) error) (err error) {
+	operate func(account *cloudAccount, device cloud.Device, owner bool, state cloud.State) error) (err error) {
 	host, err = normalizeCameraHost(host)
 	if err != nil {
 		return err
@@ -640,24 +808,56 @@ func (manager *Manager) cloudOperation(ctx context.Context, host string,
 	defer manager.syncAsleep() // once writeMu is released
 	manager.cloud.writeMu.Lock()
 	defer manager.cloud.writeMu.Unlock()
-	manager.cloud.mu.Lock()
-	client := manager.cloud.client
-	refused := manager.cloud.status.State == cloudAuthenticationFailed
-	manager.cloud.mu.Unlock()
-	if serial == "" || client == nil || refused {
+	if serial == "" {
 		return errCloudNotOffered
 	}
-	defer func() { manager.noteLoginRefused(client, err) }()
-	device, err := readDevice(ctx, client, serial)
+	account, device, owner, err := manager.cloudAccountFor(ctx, serial)
+	defer func() { manager.noteLoginRefused(account, err) }()
 	if err != nil {
 		return err
 	}
-	owner := device.OwnedBy(client.Username())
-	state, err := readCameraState(ctx, client, device, owner)
+	state, err := readCameraState(ctx, account.client, device, owner)
 	if err != nil {
 		return err
 	}
-	return operate(client, device, owner, state)
+	return operate(account, device, owner, state)
+}
+
+// cloudAccountFor is the account that serves the camera of that serial now,
+// by the read's rule (chooseAccounts), and the camera as it lists it: an
+// operation need not wait for a read after an account is added. An account
+// that fails is left out; its error is returned when no other lists the
+// camera.
+func (manager *Manager) cloudAccountFor(ctx context.Context, serial string) (*cloudAccount, cloud.Device, bool, error) {
+	manager.cloud.mu.Lock()
+	var accounts []*cloudAccount
+	for _, account := range manager.cloud.accounts {
+		if account.status.State != cloudAuthenticationFailed {
+			accounts = append(accounts, account)
+		}
+	}
+	manager.cloud.mu.Unlock()
+	lists, usernames := make([][]cloud.Device, len(accounts)), make([]string, len(accounts))
+	var failure error
+	for index, account := range accounts {
+		var err error
+		if lists[index], err = account.client.Devices(ctx); err != nil {
+			manager.noteLoginRefused(account, err)
+			if failure == nil {
+				failure = err
+			}
+		}
+		usernames[index] = account.client.Username()
+	}
+	serial = strings.ToUpper(serial)
+	choice, found := chooseAccounts(lists, usernames, map[string]bool{serial: true})[serial]
+	switch {
+	case found:
+		return accounts[choice.account], choice.device, choice.owner, nil
+	case failure != nil:
+		return nil, cloud.Device{}, false, failure
+	}
+	return nil, cloud.Device{}, false, errCloudNotOffered
 }
 
 // cloudCommandRequest is change_wifi's network. The password goes to the
@@ -696,8 +896,9 @@ func (manager *Manager) runCloudCommand(ctx context.Context, host, name string,
 		payload = map[string]any{"wifi": map[string]any{"ssid": request.SSID, "pwd": *request.Password}}
 	}
 	var result any
-	err := manager.cloudOperation(ctx, host, func(client *cloud.Client, device cloud.Device, owner bool,
+	err := manager.cloudOperation(ctx, host, func(account *cloudAccount, device cloud.Device, owner bool,
 		state cloud.State) error {
+		client := account.client
 		if !command.Offered(device, state) {
 			return errCloudNotOffered
 		}

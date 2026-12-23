@@ -471,7 +471,7 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 		cloudFollow:    10 * time.Second,
 		setupWait:      120 * time.Second,
 		setupBindWait:  50 * time.Second,
-		cloud:          cloudState{status: CloudStatus{State: cloudNotConfigured}, wake: make(chan struct{}, 1)},
+		cloud:          cloudState{wake: make(chan struct{}, 1)},
 	}
 	return manager, nil
 }
