@@ -17,7 +17,8 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
 
 from .bridge_api import (
-    BRIDGE_REVISION, LOOPBACK_HOSTS, BridgeError, BridgeStatus, CameraCloud, CameraMetadata, SessionStatus,
+    BRIDGE_REVISION, LOOPBACK_HOSTS, BridgeError, BridgeStatus, CameraCloud, CameraMetadata, CloudAccount,
+    SessionStatus,
     async_add_camera,
     async_delete_camera, async_discover_cameras, async_get_status, async_run_cloud_command, async_set_cloud_setting,
     async_update_camera,
@@ -153,13 +154,48 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         # What the Netvue cloud offers for each camera with cloud data: its setting
         # keys, as at the first refresh, when the entities are made (see _cloud_grew).
         self.cloud_offered: dict[str, frozenset[str]] = {}
-        # The bridge's Netvue account state, as last read.
-        self.cloud_state: str | None = None
+        # The bridge's Netvue accounts, as last read.
+        self.accounts: tuple[CloudAccount, ...] = ()
 
     @property
     def bridge_connected(self) -> bool:
         """The last read of the bridge API succeeded."""
         return self._bridge_error is None
+
+    def account_identifier(self, email: str) -> tuple[str, str]:
+        """The device of one of the bridge's Netvue accounts; an e-mail is one
+        account whatever its case, as for the bridge."""
+        return DOMAIN, f"{self.config_entry.entry_id}_account_{email.lower()}"
+
+    def account(self, email: str | None) -> CloudAccount | None:
+        return next((account for account in self.accounts
+                     if email is not None and account.email.lower() == email.lower()), None)
+
+    def account_cameras(self, email: str) -> dict[str, list[str]]:
+        """The titles of the cameras the account serves, by its access to them."""
+        cameras: dict[str, list[str]] = {"owner": [], "shared": []}
+        for subentry_id, data in (self.data or {}).items():
+            cloud = data.session.cloud if data.session else None
+            if cloud is not None and (cloud.account or "").lower() == email.lower():
+                cameras[cloud.access].append(self.cameras[subentry_id].title)
+        return cameras
+
+    def _sync_account_devices(self) -> None:
+        """A device per account, under the bridge; that of an account gone goes with it."""
+        registry = dr.async_get(self.hass)
+        entry_id = self.config_entry.entry_id
+        kept = set()
+        for account in self.accounts:
+            kept.add(identifier := self.account_identifier(account.email))
+            registry.async_get_or_create(
+                config_entry_id=entry_id, identifiers={identifier}, name=account.email,
+                manufacturer="Netvue", model="Netvue account", entry_type=dr.DeviceEntryType.SERVICE,
+                via_device=self.bridge_identifier)
+        prefix = f"{entry_id}_account_"
+        for device in dr.async_entries_for_config_entry(registry, entry_id):
+            if any(domain == DOMAIN and key.startswith(prefix) for domain, key in device.identifiers) \
+                    and not device.identifiers & kept:
+                registry.async_update_device(device.id, remove_config_entry_id=entry_id)
 
     def device_info(self, subentry_id: str) -> DeviceInfo:
         return DeviceInfo(
@@ -456,9 +492,10 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 _LOGGER.info("Netvue bridge available again")
             self._bridge_error = None
             self.bridge_version = status.version
-            self.cloud_state = status.cloud
+            self.accounts = status.accounts
+            self._sync_account_devices()
             # The bridge no longer tries a refused password: only the user can.
-            if status.cloud == "authentication_failed":
+            if any(account.state == "authentication_failed" for account in status.accounts):
                 ir.async_create_issue(
                     self.hass, DOMAIN, f"{ISSUE_NETVUE_ACCOUNT_REFUSED}_{self.config_entry.entry_id}",
                     config_entry_id=self.config_entry.entry_id, is_fixable=False,
@@ -534,12 +571,18 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         return [key for key, setting in cloud.settings.items()
                 if setting.get("kind") == kind and setting.get("writable") is True] if cloud else []
 
+    def _served(self, cloud: CameraCloud | None) -> bool:
+        """Whether the account the camera goes through connects now."""
+        account = self.account(cloud.account) if cloud else None
+        return account is not None and account.state == "connected"
+
     def cloud_setting(self, subentry_id: str, key: str) -> Mapping | None:
-        """The camera's setting as last read, if the bridge's account may change it now."""
+        """The camera's setting as last read, if the account it goes through may change
+        it now."""
         data = (self.data or {}).get(subentry_id)
         cloud = data.session.cloud if data and data.session else None
         setting = cloud.settings.get(key) if cloud else None
-        if self.cloud_state == "connected" and setting is not None and setting.get("writable") is True:
+        if self._served(cloud) and setting is not None and setting.get("writable") is True:
             return setting
         return None
 
@@ -565,10 +608,10 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         await self.async_refresh()
 
     def cloud_command_offered(self, subentry_id: str, command: str) -> bool:
-        """Whether the bridge's account may send the command to the camera now."""
+        """Whether the account the camera goes through may send it the command now."""
         data = (self.data or {}).get(subentry_id)
         cloud = data.session.cloud if data and data.session else None
-        return self.cloud_state == "connected" and cloud is not None and command in cloud.commands
+        return self._served(cloud) and command in cloud.commands
 
     async def async_run_cloud_command(self, subentry_id: str, command: str, body: dict | None = None):
         """Send a camera command through the bridge's Netvue account, then read the

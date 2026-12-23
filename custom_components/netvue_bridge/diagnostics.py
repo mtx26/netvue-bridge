@@ -9,7 +9,8 @@ from homeassistant.core import HomeAssistant
 
 from .const import CONF_HOST
 
-TO_REDACT = {CONF_HOST, "serial_number", "wifi_ssid"}
+# "account" is the e-mail of the Netvue account a camera goes through.
+TO_REDACT = {CONF_HOST, "serial_number", "wifi_ssid", "account"}
 
 
 async def async_get_config_entry_diagnostics(
@@ -41,6 +42,6 @@ async def async_get_config_entry_diagnostics(
     return async_redact_data({
         "loaded": coordinator is not None,
         "bridge_version": coordinator.bridge_version if coordinator else None,
-        "netvue_account": coordinator.cloud_state if coordinator else None,
+        "netvue_accounts": [account.state for account in coordinator.accounts] if coordinator else None,
         "cameras": cameras,
     }, TO_REDACT)

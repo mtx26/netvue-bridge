@@ -35,7 +35,7 @@ class CameraSetupTests(HassTestCase):
     async def asyncSetUp(self) -> None:
         await super().asyncSetUp()
         self.hass.config.time_zone, self.hass.config.language = "Europe/Paris", "fr"
-        self.bridge.cloud = {"state": "connected", "email": "owner@example.com"}
+        self.bridge.accounts = [{"email": "owner@example.com", "state": "connected"}]
         self.bridge.setup_found = [{"host": OTHER_HOST, "serial": SERIAL}]
         self.bridge.label_photos = {b"label photo": SERIAL, b"other code": None, b"heic": (415, "unsupported_image"),
                                     b"huge": (413, "photo_too_large")}
@@ -213,20 +213,20 @@ class CameraSetupTests(HassTestCase):
         self.assertEqual(self.bridge.bindings, [])
 
     async def test_setup_needs_the_bridge_account(self):
-        self.bridge.cloud = {"state": "not_configured"}
+        self.bridge.accounts = []
         result = await self.new()
         self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "cloud_account_needed"))
-        self.bridge.cloud = {"state": "authentication_failed", "email": "owner@example.com"}
+        self.bridge.accounts = [{"email": "owner@example.com", "state": "authentication_failed"}]
         result = await self.new()
         self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "cloud_login_failed"))
         # Netvue out of reach: the bridge's search and binding say so.
-        self.bridge.cloud = {"state": "unreachable", "email": "owner@example.com"}
+        self.bridge.accounts = [{"email": "owner@example.com", "state": "unreachable"}]
         result = await self.advance(await self.new(LABEL, WIRED))
         self.assertEqual(result["type"], FlowResultType.CREATE_ENTRY, result)
         # Removed while the camera reads its code.
-        self.bridge.cloud = {"state": "connected"}
+        self.bridge.accounts = [{"email": "owner@example.com", "state": "connected"}]
         result = await self.new(LABEL, WIFI)
-        self.bridge.cloud = {"state": "not_configured"}
+        self.bridge.accounts = []
         result = await self.advance(await self.manager.async_configure(result["flow_id"], {}))
         self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "cloud_account_needed"))
 

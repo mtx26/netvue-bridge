@@ -14,7 +14,7 @@ from homeassistant.config_entries import (
     ConfigEntry, ConfigEntryState, ConfigFlow, ConfigFlowResult, ConfigSubentryFlow,
     SubentryFlowResult,
 )
-from homeassistant.const import CONF_EMAIL, CONF_NAME, CONF_PASSWORD, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import CONF_NAME, CONF_PASSWORD, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
 from homeassistant.exceptions import HomeAssistantError
@@ -44,9 +44,6 @@ _PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 CONNECTION = "connection"
 # The Frigate instance the cameras go to; empty, none.
 FRIGATE = "frigate"
-# The bridge's Netvue account: sent to the bridge, which keeps it; never stored here.
-NETVUE_ACCOUNT = "netvue_account"
-REMOVE_ACCOUNT = "remove_account"
 _SCHEMA = vol.Schema({
     vol.Optional(CONNECTION): section(vol.Schema({
         vol.Optional(CONF_URL): str,
@@ -55,11 +52,6 @@ _SCHEMA = vol.Schema({
     vol.Optional(FRIGATE): section(vol.Schema({
         vol.Optional(CONF_FRIGATE_ENTRY): ConfigEntrySelector(
             ConfigEntrySelectorConfig(integration=FRIGATE_DOMAIN)),
-    }), {"collapsed": True}),
-    vol.Optional(NETVUE_ACCOUNT): section(vol.Schema({
-        vol.Optional(CONF_EMAIL): str,
-        vol.Optional(CONF_PASSWORD): _PASSWORD,
-        vol.Optional(REMOVE_ACCOUNT, default=False): BooleanSelector(),
     }), {"collapsed": True}),
 })
 
@@ -89,8 +81,7 @@ async def _async_check_input(
     taken: Iterable[str | None] = (),
 ) -> tuple[dict[str, str], str | None, str | None]:
     """The entry data to save (the connection and the Frigate instance), the error key
-    and the bridge's instance id. A bridge whose instance id is `taken` (another
-    entry's) gets nothing, not even the account typed in."""
+    and the bridge's instance id, `taken` when another entry has it."""
     try:
         connection = _connection(user_input, stored)
     except ValueError:
@@ -102,8 +93,6 @@ async def _async_check_input(
         return connection, "invalid_auth" if exc.status == 401 else "cannot_connect", None
     if status.instance_id is not None and status.instance_id in taken:
         return connection, "already_configured", status.instance_id
-    if error := await _async_send_account(hass, address, user_input.get(NETVUE_ACCOUNT) or {}):
-        return connection, error, status.instance_id
     return {**connection, CONF_FRIGATE_ENTRY: str(
         (user_input.get(FRIGATE) or {}).get(CONF_FRIGATE_ENTRY) or "")}, None, status.instance_id
 
@@ -113,24 +102,6 @@ def bridge_title(url: str | None) -> str:
     bridge, else the host name of its URL."""
     host = urlsplit(url).hostname if url else None
     return BRIDGE_TITLE if host is None or host in bridge_api.LOOPBACK_HOSTS else host
-
-
-async def _async_send_account(
-    hass: HomeAssistant, address: bridge_api.BridgeAddress, account: Mapping[str, Any],
-) -> str | None:
-    """Give the bridge the Netvue account typed in, or remove its own; the error key."""
-    email, password = str(account.get(CONF_EMAIL, "")).strip(), str(account.get(CONF_PASSWORD, ""))
-    try:
-        if account.get(REMOVE_ACCOUNT):
-            await bridge_api.async_remove_cloud_account(hass, address)
-        elif email or password:
-            if not (email and password):
-                return "netvue_account_incomplete"
-            await bridge_api.async_set_cloud_account(hass, address, email, password)
-    except BridgeError as exc:
-        return {None: "cannot_connect", 422: "netvue_login_refused",
-                502: "netvue_unreachable"}.get(exc.status, "netvue_account_failed")
-    return None
 
 
 def _suggested(url: str | None, frigate: str | None) -> dict[str, dict]:
@@ -453,12 +424,11 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                 self._status = await async_get_status(self.hass, self._address)
             except BridgeError as exc:
                 return self.async_abort(reason="setup_failed", description_placeholders={"error": str(exc)})
-        if self._status.cloud == "authentication_failed":
-            return self.async_abort(reason="cloud_login_failed")
-        if self._status.cloud not in ("connected", "unreachable"):
-            return self.async_abort(reason="cloud_account_needed")
+        usable = [account for account in self._status.accounts if account.state != "authentication_failed"]
+        if not usable:
+            return self.async_abort(reason="cloud_login_failed" if self._status.accounts else "cloud_account_needed")
         errors: dict[str, str] = {}
-        placeholders = {"email": self._status.cloud_email or ""}
+        placeholders = {"email": usable[0].email}
         if user_input is not None:
             serial = re.sub(r"\s+", "", str(user_input.get(SERIAL) or ""))
             if file_id := user_input.get(LABEL_PHOTO):

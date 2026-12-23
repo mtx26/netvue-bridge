@@ -71,10 +71,18 @@ class CameraHealth(NamedTuple):
     height: int = 0
 
 
+class CloudAccount(NamedTuple):
+    """One of the bridge's Netvue accounts; never its password."""
+
+    email: str
+    state: str  # connected, authentication_failed or unreachable
+    error: str | None = None
+
+
 @dataclass(frozen=True)
 class CameraCloud:
-    """What the Netvue cloud last gave about the camera through the bridge's account
-    (docs/bridge.md); invalid fields are left out, as from a newer bridge."""
+    """What the Netvue cloud last gave about the camera through one of the bridge's
+    accounts (docs/bridge.md); invalid fields are left out, as from a newer bridge."""
 
     access: str  # "owner" or "shared": a shared account changes fewer settings
     settings: Mapping[str, dict]  # by key, as the bridge gives them
@@ -83,6 +91,7 @@ class CameraCloud:
     wifi_signal_dbm: int | None
     commands: tuple[str, ...] = ()  # those the camera and the account allow now
     upgrade_state: int | None = None  # 1 to 6 while a firmware update runs
+    account: str | None = None  # e-mail of the account the camera goes through
 
 
 class SessionStatus(NamedTuple):
@@ -226,6 +235,7 @@ def _camera_cloud(data) -> CameraCloud | None:
         tuple(command for command in commands if isinstance(command, str))
         if isinstance(commands, list) else (),
         upgrade if type(upgrade) is int else None,
+        _text(data.get("account")),
     )
 
 
@@ -300,10 +310,16 @@ class BridgeStatus(NamedTuple):
     # Changes when the bridge loses its data, or is another one; None before 0.24.
     instance_id: str | None = None
     rtsp_port: int = DEFAULT_RTSP_PORT
-    # State of the bridge's Netvue account (not_configured, connected,
-    # authentication_failed, unreachable); None from a bridge older than it.
-    cloud: str | None = None
-    cloud_email: str | None = None
+    # The bridge's Netvue accounts, in the order added.
+    accounts: tuple[CloudAccount, ...] = ()
+
+
+def _account(data) -> CloudAccount | None:
+    if not isinstance(data, dict) or data.get("state") not in (
+            "connected", "authentication_failed", "unreachable"):
+        return None
+    email = _text(data.get("email"))
+    return CloudAccount(email, data["state"], _text(data.get("error"))) if email else None
 
 
 async def async_get_status(hass: HomeAssistant, address: BridgeAddress) -> BridgeStatus:
@@ -323,22 +339,24 @@ async def async_get_status(hass: HomeAssistant, address: BridgeAddress) -> Bridg
         revision if type(revision) is int else None,
         instance if isinstance(instance, str) and instance else None,
         port,
-        *((_text(data["cloud"].get("state")), _text(data["cloud"].get("email")))
-          if isinstance(data.get("cloud"), dict) else (None, None)),
+        tuple(account for account in map(_account, data.get("accounts") or ())
+              if account is not None) if isinstance(data.get("accounts"), list) else (),
     )
 
 
-async def async_set_cloud_account(
+async def async_put_account(
     hass: HomeAssistant, address: BridgeAddress, email: str, password: str
-) -> None:
-    """Give the bridge a Netvue account, which it keeps once the cloud accepts the
-    login: status 422 when the cloud refuses it, 502 when the cloud is unreachable."""
-    await async_request(hass, address, "PUT", "cloud/account", timeout=CLOUD_TIMEOUT,
-                        json={"email": email, "password": password})
+) -> CloudAccount:
+    """Give the bridge a Netvue account, or a new password for the one of that
+    e-mail, which it keeps once the cloud accepts the login: status 422 when the
+    cloud refuses it, 502 when the cloud is unreachable."""
+    _, data = await async_request(hass, address, "PUT", "cloud/accounts", timeout=CLOUD_TIMEOUT,
+                                  json={"email": email, "password": password})
+    return _account(data) or CloudAccount(email, "connected")
 
 
-async def async_remove_cloud_account(hass: HomeAssistant, address: BridgeAddress) -> None:
-    await async_request(hass, address, "DELETE", "cloud/account", ok=(204,))
+async def async_remove_account(hass: HomeAssistant, address: BridgeAddress, email: str) -> None:
+    await async_request(hass, address, "DELETE", f"cloud/accounts/{quote(email, safe='')}", ok=(204,))
 
 
 async def async_set_cloud_setting(

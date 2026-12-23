@@ -26,20 +26,6 @@
             "data_description": {
               "frigate_entry": "An entry of the Frigate integration; its URL must be Frigate's internal port (for example http://127.0.0.1:5005 for a Frigate on this host). Frigate reads each camera where Home Assistant does: 127.0.0.1 for the bridge on this host, which only a Frigate on the bridge's host network can read; for another Frigate, give the bridge's LAN URL and token under Connection."
             }
-          },
-          "netvue_account": {
-            "name": "Netvue account",
-            "description": "The Netvue account of the cameras, for their settings, firmware and Wi-Fi signal. The bridge keeps it in its data (and their backups) and finds out whether it owns each camera or has it shared; this integration never stores it. An owner's account changes every setting, a shared one fewer. Empty: the bridge's account stays as it is.",
-            "data": {
-              "email": "E-mail",
-              "password": "Password",
-              "remove_account": "Remove the bridge's Netvue account"
-            },
-            "data_description": {
-              "email": "The e-mail of the Netvue app account.",
-              "password": "Sent once to the bridge, which keeps it; never stored by this integration nor shown.",
-              "remove_account": "The bridge forgets its Netvue account; the streams keep working."
-            }
           }
         }
       },
@@ -68,20 +54,6 @@
             "data_description": {
               "frigate_entry": "An entry of the Frigate integration; its URL must be Frigate's internal port (for example http://127.0.0.1:5005 for a Frigate on this host). Frigate reads each camera where Home Assistant does: 127.0.0.1 for the bridge on this host, which only a Frigate on the bridge's host network can read; for another Frigate, give the bridge's LAN URL and token under Connection."
             }
-          },
-          "netvue_account": {
-            "name": "Netvue account",
-            "description": "The Netvue account of the cameras, for their settings, firmware and Wi-Fi signal. The bridge keeps it in its data (and their backups) and finds out whether it owns each camera or has it shared; this integration never stores it. An owner's account changes every setting, a shared one fewer. Empty: the bridge's account stays as it is.",
-            "data": {
-              "email": "E-mail",
-              "password": "Password",
-              "remove_account": "Remove the bridge's Netvue account"
-            },
-            "data_description": {
-              "email": "The e-mail of the Netvue app account.",
-              "password": "Sent once to the bridge, which keeps it; never stored by this integration nor shown.",
-              "remove_account": "The bridge forgets its Netvue account; the streams keep working."
-            }
           }
         }
       },
@@ -103,11 +75,7 @@
     "error": {
       "cannot_connect": "Cannot reach the Netvue bridge (by default 127.0.0.1:8765 on this host). Check that its service is running and, for a bridge on another host, its URL under Connection.",
       "invalid_auth": "The bridge refused the API token: enter the content of its token file (NETVUE_API_TOKEN_FILE), under Connection when adding or reconfiguring.",
-      "invalid_connection": "Enter the bridge URL as http://host:port or https://host:port, without a path; the API token takes printable characters only.",
-      "netvue_login_refused": "Netvue refused this e-mail and password.",
-      "netvue_unreachable": "The bridge cannot reach the Netvue cloud: check its Internet access, then try again.",
-      "netvue_account_incomplete": "Enter both the e-mail and the password of the Netvue account.",
-      "netvue_account_failed": "The bridge could not keep the Netvue account: it needs NETVUE_CAMERAS_FILE on a writable volume; see its log."
+      "invalid_connection": "Enter the bridge URL as http://host:port or https://host:port, without a path; the API token takes printable characters only."
     },
     "abort": {
       "already_configured": "This bridge is already in Home Assistant: each bridge is added once. Its cameras and Netvue accounts are in its card.",
@@ -336,6 +304,30 @@
             "name": "Floodlight schedule"
           }
         }
+      },
+      "account_connection": {
+        "name": "Connection",
+        "state": {
+          "connected": "Connected",
+          "authentication_failed": "Password refused",
+          "unreachable": "Netvue unreachable"
+        },
+        "state_attributes": {
+          "error": {
+            "name": "Error"
+          }
+        }
+      },
+      "account_cameras": {
+        "name": "Cameras",
+        "state_attributes": {
+          "owned": {
+            "name": "Owned by this account"
+          },
+          "shared": {
+            "name": "Shared with this account"
+          }
+        }
       }
     },
     "button": {
@@ -552,6 +544,9 @@
     },
     "command_failed": {
       "message": "Unable to send the camera command: {error}"
+    },
+    "account_not_removed": {
+      "message": "The bridge did not forget the Netvue account {email}: {error}"
     }
   },
   "issues": {
