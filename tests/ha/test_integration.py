@@ -6,9 +6,10 @@ Run from the repository root; see tests/ha/harness.py for the isolation model.
 import asyncio
 import json
 from io import BytesIO
+from ipaddress import ip_address
 from pathlib import Path
-from urllib.parse import urlsplit
 from unittest.mock import AsyncMock, patch
+from urllib.parse import urlsplit
 
 from PIL import Image
 import probatio
@@ -24,6 +25,8 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.service_info.hassio import HassioServiceInfo
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
 from homeassistant.components.web_rtc import async_register_ice_servers
@@ -80,6 +83,156 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual(result["data"], {"frigate_entry": ""})
         await self.hass.async_block_till_done()
         self.assertEqual(result["result"].state, ConfigEntryState.LOADED)
+
+    def _announced(self, bridge: FakeBridge, **config) -> HassioServiceInfo:
+        """The bridge as the Home Assistant OS app announces it to the Supervisor."""
+        parts = urlsplit(bridge.url)
+        return HassioServiceInfo(config={"host": parts.hostname, "port": parts.port, **config},
+                                 name="Netvue Bridge", slug="local_netvue_bridge", uuid="1234")
+
+    async def test_the_app_bridge_is_offered_by_itself(self):
+        flow = self.hass.config_entries.flow
+        result = await flow.async_init(DOMAIN, context={"source": "hassio"}, data=self._announced(self.bridge))
+        self.assertEqual((result["type"], result["step_id"]), ("form", "hassio_confirm"))
+        self.assertEqual(result["description_placeholders"], {"name": "Netvue Bridge"})
+        self.assertIsNone(result["data_schema"])
+        for key in ("flow_title", "step.hassio_confirm.title", "step.hassio_confirm.description",
+                    "abort.cannot_connect"):
+            self.assertTrue(all((await _translated(self.hass, "config", key)).values()), key)
+        result = await flow.async_configure(result["flow_id"], {})
+        self.assertEqual((result["type"], result["title"]), ("create_entry", "Netvue Bridge"))
+        # This host's bridge: no URL kept; Frigate is chosen at setup.
+        self.assertEqual(result["data"], {})
+        entry = result["result"]
+        self.assertEqual(entry.unique_id, "bridge-1")
+        await self.hass.async_block_till_done()
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(entry.data["frigate_entry"], "")
+        # Announced again, at each start of the app: not offered twice.
+        result = await flow.async_init(DOMAIN, context={"source": "hassio"}, data=self._announced(self.bridge))
+        self.assertEqual((result["type"], result["reason"]), ("abort", "already_configured"))
+
+    async def test_the_app_bridge_with_a_token_is_offered_with_it(self):
+        remote = await self._remote_bridge()
+        flow = self.hass.config_entries.flow
+        # Without its token, or while it does not answer: not offered.
+        for announced in (self._announced(remote), self._announced(remote, api_token="wrong-token-0123456789"),
+                          HassioServiceInfo(config={"host": "127.0.0.1", "port": 1}, name="Netvue Bridge",
+                                            slug="local_netvue_bridge", uuid="1234"),
+                          HassioServiceInfo(config={}, name="Netvue Bridge", slug="local_netvue_bridge", uuid="1234")):
+            result = await flow.async_init(DOMAIN, context={"source": "hassio"}, data=announced)
+            self.assertEqual((result["type"], result["reason"]), ("abort", "cannot_connect"))
+        result = await flow.async_init(DOMAIN, context={"source": "hassio"},
+                                       data=self._announced(remote, api_token=REMOTE_TOKEN))
+        result = await flow.async_configure(result["flow_id"], {})
+        self.assertEqual(result["data"], {"url": remote.url, "api_token": REMOTE_TOKEN})
+        entry = result["result"]
+        await self.hass.async_block_till_done()
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        # The app's token changed: the entry follows it, without a new offer.
+        remote.api_token = new_token = "fedcba9876543210-token"
+        reloads = []
+        schedule = self.hass.config_entries.async_schedule_reload
+        self.hass.config_entries.async_schedule_reload = lambda entry_id: (reloads.append(entry_id), schedule(entry_id))[1]
+        result = await flow.async_init(DOMAIN, context={"source": "hassio"},
+                                       data=self._announced(remote, api_token=new_token))
+        self.assertEqual((result["type"], result["reason"]), ("abort", "already_configured"))
+        await self.hass.async_block_till_done()
+        self.assertEqual(entry.data["api_token"], new_token)
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(len(reloads), 1, "reloaded once, by the entry's own listener")
+
+    def _on_the_lan(self, bridge: FakeBridge, **changes) -> ZeroconfServiceInfo:
+        """The bridge as it announces itself on the LAN (mDNS)."""
+        parts = urlsplit(bridge.url)
+        return ZeroconfServiceInfo(**{
+            "ip_address": ip_address(parts.hostname), "ip_addresses": [ip_address(parts.hostname)],
+            "port": parts.port, "hostname": "netvue-bridge-bridge-2.local.", "type": "_netvue-bridge._tcp.local.",
+            "name": "Netvue Bridge._netvue-bridge._tcp.local.",
+            "properties": {"instance_id": bridge.instance_id}, **changes})
+
+    async def test_a_bridge_on_the_lan_is_offered_and_asks_its_token(self):
+        remote = await self._remote_bridge()
+        flow = self.hass.config_entries.flow
+        result = await flow.async_init(DOMAIN, context={"source": "zeroconf"}, data=self._on_the_lan(remote))
+        self.assertEqual((result["type"], result["step_id"]), ("form", "zeroconf_confirm"))
+        self.assertEqual(result["description_placeholders"], {"url": remote.url})
+        fields = _fields(result)
+        self.assertEqual([field["name"] for field in fields], ["api_token"])
+        self.assertEqual(fields[0]["selector"]["text"]["type"], "password")
+        for key in ("title", "description", "data.api_token", "data_description.api_token"):
+            self.assertTrue(all((await _translated(self.hass, "config", f"step.zeroconf_confirm.{key}")).values()), key)
+        # Announced again meanwhile: one offer.
+        again = await flow.async_init(DOMAIN, context={"source": "zeroconf"}, data=self._on_the_lan(remote))
+        self.assertEqual((again["type"], again["reason"]), ("abort", "already_in_progress"))
+        result = await flow.async_configure(result["flow_id"], {"api_token": "wrong-token-0123456789"})
+        self.assertEqual(result["errors"], {"base": "invalid_auth"})
+        await remote.stop()
+        result = await flow.async_configure(result["flow_id"], {"api_token": REMOTE_TOKEN})
+        self.assertEqual(result["errors"], {"base": "cannot_connect"})
+        await remote.start()
+        # Another bridge answers there: not added under the announced identity.
+        remote.instance_id = "bridge-3"
+        result = await flow.async_configure(result["flow_id"], {"api_token": REMOTE_TOKEN})
+        self.assertEqual(result["errors"], {"base": "cannot_connect"})
+        remote.instance_id = "bridge-2"
+        result = await flow.async_configure(result["flow_id"], {"api_token": REMOTE_TOKEN})
+        self.assertEqual(result["type"], "create_entry")
+        self.assertEqual(result["data"], {"url": remote.url, "api_token": REMOTE_TOKEN})
+        entry = result["result"]
+        self.assertEqual(entry.unique_id, "bridge-2")
+        await self.hass.async_block_till_done()
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
+
+    async def test_a_known_bridge_announced_elsewhere_keeps_its_address(self):
+        # Anything on the LAN can announce a bridge's identity: its entry, and
+        # the token it holds, stay with the address the user gave.
+        remote = await self._remote_bridge()
+        entry = await self.setup_bridge(bridge=remote)
+        result = await self.hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "zeroconf"},
+            data=self._on_the_lan(remote, ip_address=ip_address("192.0.2.66"), port=9999))
+        self.assertEqual((result["type"], result["reason"]), ("abort", "already_configured"))
+        await self.hass.async_block_till_done()
+        self.assertEqual(entry.data["url"], remote.url)
+
+    async def test_an_announcement_without_identity_or_port_is_ignored(self):
+        remote = await self._remote_bridge()
+        for changes in ({"properties": {}}, {"properties": {"instance_id": ""}}, {"port": None}):
+            result = await self.hass.config_entries.flow.async_init(
+                DOMAIN, context={"source": "zeroconf"}, data=self._on_the_lan(remote, **changes))
+            self.assertEqual((result["type"], result["reason"]), ("abort", "cannot_connect"))
+        # An IPv6 address goes between brackets in the URL.
+        result = await self.hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "zeroconf"},
+            data=self._on_the_lan(remote, ip_address=ip_address("fd00::20"), port=8765))
+        self.assertEqual(result["description_placeholders"], {"url": "http://[fd00::20]:8765"})
+
+    async def test_the_app_announcement_never_moves_a_bridge(self):
+        # Another app could announce a known bridge's address: the entry keeps
+        # its address and its token unless it is reached at that same address.
+        remote = await self._remote_bridge()
+        other = FakeBridge()
+        other.api_token, other.instance_id = "another-token-0123456789", "bridge-2"
+        await other.start()
+        self.addAsyncCleanup(other.stop)
+        entry = await self.setup_bridge(bridge=remote)
+        flow = self.hass.config_entries.flow
+        result = await flow.async_init(DOMAIN, context={"source": "hassio"},
+                                       data=self._announced(other, api_token=other.api_token))
+        self.assertEqual((result["type"], result["reason"]), ("abort", "already_configured"))
+        await self.hass.async_block_till_done()
+        self.assertEqual(dict(entry.data) | {"url": remote.url, "api_token": REMOTE_TOKEN}, dict(entry.data))
+        # An app's bridge is on this host: another address is not followed.
+        result = await flow.async_init(DOMAIN, context={"source": "hassio"}, data=HassioServiceInfo(
+            config={"host": "192.0.2.66", "port": 8765}, name="Netvue Bridge", slug="x", uuid="1234"))
+        self.assertEqual((result["type"], result["reason"]), ("abort", "cannot_connect"))
+
+    async def test_a_bridge_added_by_hand_is_not_offered_again(self):
+        await self.setup_bridge()
+        result = await self.hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "hassio"}, data=self._announced(self.bridge))
+        self.assertEqual((result["type"], result["reason"]), ("abort", "already_configured"))
 
     async def _remote_bridge(self, token: str = REMOTE_TOKEN) -> FakeBridge:
         """A second bridge, as on another host: its own port and an API token."""

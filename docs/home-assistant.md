@@ -21,6 +21,29 @@ and its repairs name it.
 Home Assistant never speaks the Netvue protocol: it drives the bridge's local
 API, and the bridge handles discovery, authentication and video reception.
 
+### Bridge found by itself
+
+The bridge of the [Home Assistant OS app](./installation.md#variant-home-assistant-os-app)
+is offered under **Settings → Devices & services → Discovered** once the
+integration is installed and the app runs: the app announces it to the
+Supervisor at each start ([`announce`](./bridge.md#version-and-health-check)),
+with its API token if it has one. **Add** asks nothing else. A bridge already
+added is not offered again; when the app's token changed, its entry takes the
+new one, if it reaches the bridge at the announced address. A bridge that does not answer when announced is not offered: restart
+the app, or add the bridge by hand.
+
+A bridge on another machine, whose API listens on the LAN with a token
+([Bridge on another machine](./network-and-security.md#bridge-on-another-machine-than-home-assistant)),
+announces itself by mDNS ([`NETVUE_MDNS`](./bridge.md#options-and-variables)) and is
+offered the same way, at `http://<its address>:<port>`: **Add** asks for its
+API token, which goes to that address; check that it is your bridge's. Home Assistant must be on the same network, on the host network
+(Home Assistant OS, or a container with `network_mode: host`). A bridge
+already added is not offered again and keeps the address it was given: if
+its address changed, reconfigure it.
+
+A bridge on Home Assistant's own machine, with its API on `127.0.0.1`, is not
+announced: add it by hand, with nothing to type.
+
 **The bridge holds the list of cameras; Home Assistant follows and drives
 it.** Each entry's coordinator polls its bridge every 30 s (`GET /api/v1/status`),
 then probes each camera's RTSP stream:

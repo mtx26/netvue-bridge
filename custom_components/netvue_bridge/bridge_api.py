@@ -109,7 +109,7 @@ class SessionStatus(NamedTuple):
     quality: str = QUALITY_HD
     # None without a Netvue account on the bridge, or before its first read.
     cloud: CameraCloud | None = None
-    # The camera's quality through the Netvue relay; HD from a bridge before 1.12.
+    # The camera's quality through the Netvue relay; HD from a bridge before 1.13.
     relay_quality: str = QUALITY_HD
     # Read through the Netvue relay now, not on the LAN.
     relayed: bool = False
@@ -547,7 +547,7 @@ async def async_search_cameras(
 ) -> tuple[dict[str, str | None], dict[str, tuple[str, str]]]:
     """The cameras of async_discover_cameras, then the cameras of the bridge's Netvue
     accounts that did not answer on the LAN, which it can read through the Netvue
-    cloud's relay: (name, serial number) by relay host. A bridge before 1.12 gives none."""
+    cloud's relay: (name, serial number) by relay host. A bridge before 1.13 gives none."""
     return await _async_search(hass, address, "discovery?relay=1")
 
 

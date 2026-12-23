@@ -25,6 +25,7 @@ receive the address of a real camera.
 | `run` | One camera supervised until Ctrl+C or SIGTERM, served at the `--rtsp` address |
 | `test` | Session bounded by `--duration` |
 | `healthcheck` | Image health check ([details](#version-and-health-check)) |
+| `announce` | Home Assistant OS app only: tells the Supervisor where the bridge answers ([details](#version-and-health-check)) |
 
 ```text
 netvue-bridge serve --source 192.168.1.10 --listen 127.0.0.1:8765
@@ -72,11 +73,12 @@ netvue-bridge run --source 192.168.1.10 --camera 192.168.1.20 \
 | `NETVUE_WEB_SESSION_TTL` | `168h` (7 days) | `1h` to `2160h` (90 days), a duration such as `72h` (no `d` unit). How long a web page login lasts |
 | `NETVUE_WEB_MAX_VIEWERS` | `4` | `1` to `32`. Simultaneous live views of the web page, each an FFmpeg process |
 | `NETVUE_ALLOW_NONPRIVATE` | `0` | `1` lets `serve` also accept cameras and a `--source` outside the private ranges (any unicast IPv4 but link-local `169.254.x.y`): a camera whose own address is not private, `100.64.x.y` on a VPN for example, routed without NAT from `--source` (the camera must announce the address it is reached at). The search on the network covers only the `--source` subnet; such a camera is added by its address. The protocol is not encrypted: only through an encrypted VPN or a routed private link, never for a camera exposed to the Internet ([Network and security](./network-and-security.md#cameras-and-container)) |
-| `NETVUE_CHECK_INTERVAL` | `5m` | `1m` to `1h`. Wait between two checks of the cameras: the bridge reads its Netvue accounts when it has some, then adds and moves the cameras ([cameras added by themselves](#cameras-added-by-themselves)); when no account answers, it retries after 1 min, doubling up to 1 h (one account's outage only marks it unreachable). Named `NETVUE_CLOUD_INTERVAL` up to 1.11 |
+| `NETVUE_CHECK_INTERVAL` | `5m` | `1m` to `1h`. Wait between two checks of the cameras: the bridge reads its Netvue accounts when it has some, then adds and moves the cameras ([cameras added by themselves](#cameras-added-by-themselves)); when no account answers, it retries after 1 min, doubling up to 1 h (one account's outage only marks it unreachable). Named `NETVUE_CLOUD_INTERVAL` up to 1.12 |
 | `NETVUE_AUTO_ADD_LAN` | `1` | `0` stops the bridge from adding by itself the cameras that answer a search of the network, which it then runs every `NETVUE_CHECK_INTERVAL`, with or without a Netvue account ([cameras added by themselves](#cameras-added-by-themselves)) |
 | `NETVUE_AUTO_ADD_RELAY` | `all` | Which cameras of its Netvue accounts the bridge adds by itself when they do not answer on the network, read through the Netvue relay: `all`, `owner` only those an account owns (not those shared with it), `0` none |
 | `NETVUE_RELAY_AFTER` | `5m` | `1m` to `24h`. Time without video after which a LAN camera that no longer answers a search moves to the Netvue relay; `0` never moves it. Checked at each read of the cloud (`NETVUE_CHECK_INTERVAL`) |
 | `NETVUE_DISCOVERY_DURATION` | `2s` | `1s` to `20s`. How long a search of the cameras on the network (web page, Home Assistant) waits for their answers; raise it if a camera answers late, through a Wi-Fi repeater for example |
+| `NETVUE_MDNS` | `1` | `0` stops the bridge from announcing itself on the LAN. With `1`, a bridge whose API listens on all interfaces (`NETVUE_LISTEN`, so with a token) announces the mDNS service `_netvue-bridge._tcp` on the interface of `--source`: its API port and its `instance_id`, never the token. Home Assistant then [offers the bridge](./home-assistant.md#bridge-found-by-itself). Nothing is announced for an API on `127.0.0.1`. Needs the host network and UDP 5353; a failure is only logged |
 | `TZ` | UTC | Time zone of the log times, for example `Europe/Brussels`; the image includes the zones |
 
 The test variables (`NETVUE_TEST_*`, `NETVUE_REQUIRE_INTEGRATION`) are in
@@ -90,6 +92,7 @@ The test variables (`NETVUE_TEST_*`, `NETVUE_REQUIRE_INTEGRATION`) are in
 | 8765 by default | TCP | inbound | API and web page (`--listen`) |
 | 8554 by default | TCP | inbound | RTSP (`--rtsp-listen`); no UDP |
 | 36868 | UDP | outbound broadcast, inbound replies | Camera discovery |
+| 5353 | UDP | multicast, both ways | mDNS announcement of the bridge, only with an API on the LAN (`NETVUE_MDNS`) |
 | announced by the camera (5555 observed) | TCP | outbound | Camera session: login, LIVE, media, microphone |
 
 Who can reach the API and RTSP, token and credentials of remote players:
@@ -429,7 +432,18 @@ older bridge with the repair **Netvue bridge outdated**. CI checks both rules
 `netvue-bridge healthcheck` queries `GET /api/v1/status` on `127.0.0.1` at
 the port of `NETVUE_LISTEN` (8765 by default), with the token if there is one (3 s at most): this is the
 image health check, which makes Swarm replace a bridge whose API no longer
-answers. If the RTSP server stops by itself (its library stops it at the
+answers.
+
+`netvue-bridge announce`, started by the Home Assistant OS app next to
+`serve`, waits up to 1 min for that same status, then posts to the
+Supervisor's discovery (`POST http://supervisor/discovery`, with the app's
+`SUPERVISOR_TOKEN`) the service `netvue_bridge` and `{host: "127.0.0.1",
+port, api_token}`: the port of `NETVUE_LISTEN`, and the token only when the
+bridge has one. Home Assistant then offers the bridge
+([discovery](./home-assistant.md#bridge-found-by-itself)). Outside an app
+(`SUPERVISOR_TOKEN` unset) it sends nothing and exits with an error.
+
+If the RTSP server stops by itself (its library stops it at the
 first connection accept error), `serve` exits with an error. The stack
 restarts the bridge with no limit on attempts.
 

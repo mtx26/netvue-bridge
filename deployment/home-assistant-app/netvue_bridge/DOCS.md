@@ -9,9 +9,10 @@ not affiliated with Netvue.
 
 1. In **Configuration**, set `source` to the IPv4 address of this Home
    Assistant OS host on the cameras' network, then start the app.
-2. Install the Netvue Bridge integration and add it, with no URL, and no
-   token unless `api_token` is set: the default `http://127.0.0.1:8765`
-   reaches this app.
+2. Install the Netvue Bridge integration. Home Assistant then offers this
+   app's bridge under **Settings → Devices & services → Discovered**, with
+   its token: choose **Add**. It can also be added by hand, with no URL, and
+   no token unless `api_token` is set.
 3. Add the cameras from the integration (**Add camera**).
 
 ## Options
@@ -23,10 +24,12 @@ not affiliated with Netvue.
   their detection input).
 - `api_token` (none, under **Show unused optional configuration options**):
   API token, at least 16 characters among letters, digits and `._~+/=-`. Home
-  Assistant then asks for it; RTSP stays open on `127.0.0.1`.
+  Assistant gets it from the app (asked only when the bridge is added by
+  hand); RTSP stays open on `127.0.0.1`.
 - `listen_lan` (off): API and RTSP on all interfaces instead of `127.0.0.1`,
   only with `api_token`. Other machines read the streams with the user
-  `netvue` and a password derived from the token.
+  `netvue` and a password derived from the token. Another Home Assistant
+  adds this bridge by its URL: the app does not announce it on the network.
 
 Restart the app after a change.
 

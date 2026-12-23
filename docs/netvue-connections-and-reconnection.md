@@ -120,7 +120,7 @@ failure. A sleep set from the bridge shows at once; one set by the app, at
 the next read (5 min, `NETVUE_CHECK_INTERVAL`). A sleep schedule sets the
 same value (Real, 2026-12-22), but until that read the camera fails as before:
 2 min 17 s shown unavailable for a two-minute schedule
-([#141](https://github.com/mtx26/netvue-bridge/issues/141)). The session
+([#169](https://github.com/mtx26/netvue-bridge/issues/169)). The session
 starts again at once when a read shows the camera awake, when the cloud
 cannot tell (read failed, login refused, account removed) and when the camera
 answers a search ([transitions](./model/camera-states.md)).

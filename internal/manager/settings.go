@@ -32,6 +32,8 @@ type settings struct {
 	// checkInterval is the wait between two checks of the cameras: a read of
 	// the Netvue accounts, then the cameras to add or to move (followAccounts).
 	checkInterval time.Duration
+	// mdns announces a bridge whose API listens beyond the loopback.
+	mdns bool
 	// allowNonPrivate accepts cameras and a source outside the private
 	// ranges (netvue.AllowNonPrivateIPv4).
 	allowNonPrivate bool
@@ -64,6 +66,7 @@ var defaultSettings = settings{
 	autoAddLAN:        true,
 	autoAddRelay:      autoAddAll,
 	relayAfter:        5 * time.Minute,
+	mdns:              true,
 }
 
 func readSettings() (settings, error) {
@@ -97,12 +100,17 @@ func readSettings() (settings, error) {
 		}
 		*setting.value = value
 	}
-	switch text := os.Getenv("NETVUE_ALLOW_NONPRIVATE"); text {
-	case "", "0":
-	case "1":
-		result.allowNonPrivate = true
-	default:
-		return settings{}, fmt.Errorf("NETVUE_ALLOW_NONPRIVATE=%q: want 0 or 1", text)
+	for _, setting := range []struct {
+		env   string
+		value *bool
+	}{{"NETVUE_ALLOW_NONPRIVATE", &result.allowNonPrivate}, {"NETVUE_MDNS", &result.mdns}} {
+		switch text := os.Getenv(setting.env); text {
+		case "":
+		case "0", "1":
+			*setting.value = text == "1"
+		default:
+			return settings{}, fmt.Errorf("%s=%q: want 0 or 1", setting.env, text)
+		}
 	}
 	switch text := os.Getenv("NETVUE_AUTO_ADD_LAN"); text {
 	case "", "1":

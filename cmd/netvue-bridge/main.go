@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -51,6 +54,9 @@ func runCommand(
 	}
 
 	command := args[0]
+	if command == "announce" {
+		return announce(ctx)
+	}
 	if command == "healthcheck" {
 		url, err := healthURL()
 		if err != nil {
@@ -186,36 +192,121 @@ func healthURL() (string, error) {
 // checkHealth is the container healthcheck: the image has no curl, and a
 // hung control API leaves Home Assistant and the restart policy blind.
 func checkHealth(ctx context.Context, url string) int {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	// The healthcheck runs in the bridge's container, with its token file.
+	token, err := manager.APIToken()
+	if err == nil {
+		err = bridgeAnswers(ctx, url, token)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	// The healthcheck runs in the bridge's container, with its token file.
-	token, err := manager.APIToken()
+	return 0
+}
+
+func bridgeAnswers(ctx context.Context, url, token string) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
+		return err
 	}
 	if token != "" {
 		request.Header.Set("Authorization", "Bearer "+token)
 	}
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
+		return err
 	}
 	response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		fmt.Fprintln(os.Stderr, "bridge status:", response.Status)
+		return fmt.Errorf("bridge status: %s", response.Status)
+	}
+	return nil
+}
+
+// The Home Assistant Supervisor as an app reaches it, and how long announce
+// waits for the bridge; variables for the tests.
+var (
+	supervisorURL = "http://supervisor"
+	announceWait  = time.Minute
+	announceRetry = time.Second
+)
+
+// announce is run by the Home Assistant OS app next to serve: once the bridge
+// answers, it gives the Supervisor's discovery the address where Home
+// Assistant reaches it, and its API token if it has one. Home Assistant then
+// offers the bridge by itself. The Supervisor keeps one announcement per app
+// and replaces it when the address or the token changes.
+func announce(ctx context.Context) int {
+	if err := announceBridge(ctx); err != nil {
+		fmt.Fprintln(os.Stderr, "announce:", err)
 		return 1
 	}
 	return 0
 }
 
+func announceBridge(ctx context.Context) error {
+	supervisorToken := os.Getenv("SUPERVISOR_TOKEN")
+	if supervisorToken == "" {
+		return errors.New("SUPERVISOR_TOKEN is not set: not a Home Assistant app")
+	}
+	url, err := healthURL()
+	if err != nil {
+		return err
+	}
+	token, err := manager.APIToken()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, announceWait)
+	defer cancel()
+	for {
+		if err = bridgeAnswers(ctx, url, token); err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the bridge does not answer: %w", err)
+		case <-time.After(announceRetry):
+		}
+	}
+	// Home Assistant, on the host network as the app, reaches the bridge on
+	// the loopback whatever NETVUE_LISTEN's address.
+	_, portText, _ := net.SplitHostPort(cmp.Or(os.Getenv(listenEnv), defaultListen))
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		return fmt.Errorf("invalid %s: %w", listenEnv, err)
+	}
+	config := map[string]any{"host": "127.0.0.1", "port": port}
+	if token != "" {
+		config["api_token"] = token
+	}
+	body, err := json.Marshal(map[string]any{"service": "netvue_bridge", "config": config})
+	if err != nil {
+		return err
+	}
+	// Its own time: a bridge slow to answer leaves none of the wait.
+	postCtx, cancelPost := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancelPost()
+	request, err := http.NewRequestWithContext(postCtx, http.MethodPost, supervisorURL+"/discovery", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Authorization", "Bearer "+supervisorToken)
+	request.Header.Set("Content-Type", "application/json")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return err
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("Supervisor discovery: %s", response.Status)
+	}
+	return nil
+}
+
 func printUsage(output *os.File) {
-	fmt.Fprintln(output, "usage: netvue-bridge <test|run|serve|healthcheck> [flags]")
+	fmt.Fprintln(output, "usage: netvue-bridge <test|run|serve|healthcheck|announce> [flags]")
 	fmt.Fprintln(output, "use `netvue-bridge <test|run|serve> --help` for options")
 }

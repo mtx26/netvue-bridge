@@ -410,6 +410,19 @@ func run(ctx context.Context, source, listenAddress, rtspAddress, apiToken strin
 	go func() {
 		serveResult <- server.Serve(listener)
 	}()
+	// Withdrawn before run returns: Home Assistant drops the bridge's offer.
+	announceCtx, stopAnnounce := context.WithCancel(ctx)
+	announced := make(chan struct{})
+	go func() {
+		defer close(announced)
+		if service, wanted := mdnsService(source, listenAddress, manager.instanceID); wanted && manager.settings.mdns {
+			announceMDNS(announceCtx, service)
+		}
+	}()
+	defer func() {
+		stopAnnounce()
+		<-announced
+	}()
 	rtspStopped := make(chan error, 1)
 	go func() {
 		rtspStopped <- rtsp.Wait()

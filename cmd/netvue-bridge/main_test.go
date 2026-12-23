@@ -5,12 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -369,6 +372,70 @@ func TestHealthcheckFollowsTheBridgeStatus(t *testing.T) {
 	server.Close()
 	if code := runCommand(context.Background(), []string{"healthcheck"}, nil, nil, unused); code != 1 {
 		t.Fatalf("unreachable bridge exit code = %d", code)
+	}
+}
+
+// The Home Assistant OS app's announcement: sent to the Supervisor once the
+// bridge answers, with the loopback address, the API's port and its token.
+func TestAnnounceTellsTheSupervisorWhereTheBridgeAnswers(t *testing.T) {
+	unused := func(context.Context, string, string, string) error { t.Fatal("manager started"); return nil }
+	var failures atomic.Int32
+	bridge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if failures.Add(-1) >= 0 {
+			w.WriteHeader(http.StatusServiceUnavailable) // still starting
+		}
+	}))
+	defer bridge.Close()
+	var posted []string
+	answer := http.StatusOK
+	supervisor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		posted = append(posted, r.Method+" "+r.URL.Path+" "+r.Header.Get("Authorization")+" "+string(body))
+		w.WriteHeader(answer)
+	}))
+	defer supervisor.Close()
+	previousURL, previousWait, previousRetry := supervisorURL, announceWait, announceRetry
+	supervisorURL, announceWait, announceRetry = supervisor.URL, 2*time.Second, 10*time.Millisecond
+	t.Cleanup(func() { supervisorURL, announceWait, announceRetry = previousURL, previousWait, previousRetry })
+	_, port, _ := net.SplitHostPort(strings.TrimPrefix(bridge.URL, "http://"))
+	t.Setenv("NETVUE_LISTEN", "0.0.0.0:"+port)
+	t.Setenv("NETVUE_API_TOKEN_FILE", "")
+	run := func() int { return runCommand(context.Background(), []string{"announce"}, nil, nil, unused) }
+
+	// Outside Home Assistant OS: nothing is sent.
+	t.Setenv("SUPERVISOR_TOKEN", "")
+	if code := run(); code != 1 || len(posted) != 0 {
+		t.Fatalf("without a Supervisor: exit %d, posted %v", code, posted)
+	}
+	t.Setenv("SUPERVISOR_TOKEN", "supervisor-secret")
+	failures.Store(2)
+	if code := run(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	want := `POST /discovery Bearer supervisor-secret {"config":{"host":"127.0.0.1","port":` + port + `},"service":"netvue_bridge"}`
+	if len(posted) != 1 || posted[0] != want {
+		t.Fatalf("posted %q, want %q", posted, want)
+	}
+	// With the app's API token: Home Assistant needs it too.
+	tokenFile := filepath.Join(t.TempDir(), "api_token")
+	if err := os.WriteFile(tokenFile, []byte("app-token-0123456789\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NETVUE_API_TOKEN_FILE", tokenFile)
+	if code := run(); code != 0 || !strings.Contains(posted[len(posted)-1], `"api_token":"app-token-0123456789"`) {
+		t.Fatalf("with a token: exit %d, posted %q", code, posted[len(posted)-1])
+	}
+	// The Supervisor refuses (a service missing from the app's config): said, not hidden.
+	answer = http.StatusForbidden
+	if code := run(); code != 1 {
+		t.Fatalf("refused by the Supervisor: exit %d", code)
+	}
+	// A bridge that never answers is not announced.
+	count := len(posted)
+	bridge.Close()
+	announceWait = 50 * time.Millisecond
+	if code := run(); code != 1 || len(posted) != count {
+		t.Fatalf("bridge down: exit %d, posted %d more", code, len(posted)-count)
 	}
 }
 

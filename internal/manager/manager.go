@@ -831,7 +831,7 @@ type savedCamera struct {
 	Host       string `json:"host"`
 	StreamName string `json:"stream_name"`
 	Quality    string `json:"quality,omitempty"`
-	// RelayQuality is absent from a file of 1.11 or before: HD then.
+	// RelayQuality is absent from a file of 1.12 or before: HD then.
 	RelayQuality string `json:"relay_quality,omitempty"`
 	Name         string `json:"name,omitempty"`
 	// SerialNumber, from discovery, matches the camera in the Netvue cloud
@@ -852,7 +852,7 @@ func (manager *Manager) saveCameras() error {
 	for _, session := range manager.cameras {
 		camera := savedCamera{Host: session.Host, StreamName: session.StreamName,
 			Quality: session.Quality, Name: session.Name}
-		// As a file of 1.11: HD is the absent value.
+		// As a file of 1.12: HD is the absent value.
 		if session.RelayQuality != qualityHD {
 			camera.RelayQuality = session.RelayQuality
 		}

@@ -138,9 +138,12 @@ On Home Assistant OS, the bridge is installed as an app:
    `https://github.com/mtx26/netvue-bridge`.
 2. Install **Netvue Bridge**. In **Configuration**, set `source` to the IPv4
    of the HA machine on the cameras' LAN, then start it.
-3. Install the integration ([step 3](#3-install-the-netvue-bridge-integration)):
-   the bridge's default URL, `http://127.0.0.1:8765`, is fine, with no token
-   unless `api_token` is set.
+3. Install the integration ([step 3](#3-install-the-netvue-bridge-integration)).
+   Home Assistant then offers the app's bridge by itself, under **Settings →
+   Devices & services → Discovered**, token included: choose **Add**
+   ([details](./home-assistant.md#bridge-found-by-itself)). Adding it by hand
+   also works: the default URL, `http://127.0.0.1:8765`, with no token unless
+   `api_token` is set.
 
 The other options, to change before step 3 or followed by a restart of the
 app; `api_token` appears under **Show unused optional configuration options**:
