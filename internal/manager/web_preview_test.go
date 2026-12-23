@@ -42,6 +42,9 @@ func TestWebPreview(t *testing.T) {
 	fake.PauseShare("SN-GARDEN", "paul.dupont")
 	fake.AddCamera("SN-ENTRY", ourCameras, "owner_a")
 	fake.AddCamera("SN-GARAGE", ourCameras, "neighbour", "guest_b")
+	// Not on the LAN: once the owner's account is entered, the bridge adds it
+	// by itself, through the relay.
+	fake.AddCamera("SN-CHALET", ourCameras, "owner_a")
 	fake.SetReported("SN-ENTRY", "netStatus.wifiSignalStrength", -66)
 	// Values for the settings panel: a volume, the middle row of the grid, a
 	// weekday detection schedule and a sleep schedule.
@@ -66,6 +69,19 @@ func TestWebPreview(t *testing.T) {
 		{"ssid": "Home-guests", "cryptType": 1, "signalLevel": -63}, {"ssid": "Neighbour", "cryptType": 4, "signalLevel": -79}}
 	fake.AddUnbound(previewNewSerial, "ab12cd34", ourCameras)
 	manager := newCloudManager(t, fake)
+	// The reset camera stays to be set up as a new one: not added by itself.
+	manager.settings.autoAddLAN = false
+	manager.runRelay = func(ctx context.Context, _, _, _ string, _ *netvue.LiveTalkback, _ *slog.Logger,
+		event func(netvue.SessionEvent)) error {
+		for {
+			event(netvue.SessionEvent{FrameAt: time.Now(), FrameRate: 12, BitrateKbps: 300, Width: 640, Height: 360})
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Second):
+			}
+		}
+	}
 	lan := []netvue.DiscoveryResult{{Host: "192.168.1.23", ConnectionPort: 36868, OfflineToken: "ab12cd34",
 		Metadata: &netvue.DiscoveryMetadata{SerialNumber: previewNewSerial, WiFiSSID: "Home"}}}
 	for host, serial := range map[string]string{"192.168.1.20": "SN-GARDEN", "192.168.1.21": "SN-ENTRY", "192.168.1.22": "SN-GARAGE"} {

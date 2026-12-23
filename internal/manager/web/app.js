@@ -925,7 +925,7 @@ function card(camera) {
     tile.setAttribute("aria-label", t.watch(name(camera)));
     const play = element("span", undefined, "play");
     play.innerHTML = playIcon;
-    tile.append(element("span", camera.quality === "sd" ? "SD" : "HD", "q"), play);
+    tile.append(element("span", (camera.connection === "relay" ? camera.relay_quality : camera.quality) === "sd" ? "SD" : "HD", "q"), play);
     const still = stills.get(camera.host);
     // The time tells a still from the live view.
     if (still && still.img) {
