@@ -196,7 +196,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         for device in dr.async_entries_for_config_entry(registry, entry_id):
             if any(domain == DOMAIN and key.startswith(prefix) for domain, key in device.identifiers) \
                     and not device.identifiers & kept:
-                registry.async_update_device(device.id, remove_config_entry_id=entry_id)
+                registry.async_remove_device(device.id)
         return device_ids
 
     def _sync_account_issues(self, device_ids: dict[str, str]) -> None:

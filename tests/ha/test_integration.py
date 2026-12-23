@@ -1704,7 +1704,9 @@ class AccountDeviceTests(HassTestCase):
         self.bridge.accounts = [_account(), _account(self.GUEST)]
         await self.create_entry()
         self.bridge.accounts = [_account()]
-        await self.refresh()
+        # Removed, not detached: a device belongs to one entry since HA 2026.12.
+        with self.assertNoLogs("homeassistant.helpers.frame", level="WARNING"):
+            await self.refresh()
         self.assertIsNone(self.account_device(self.GUEST))
         self.assertIsNone(self.account_entity(self.GUEST, "connection"))
         self.assertIsNotNone(self.account_device(ACCOUNT_EMAIL))
