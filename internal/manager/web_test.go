@@ -515,8 +515,8 @@ func TestWebServesCloudPanel(t *testing.T) {
 	client := newWebTest(t, filepath.Join(t.TempDir(), "admin.json"), http.NotFoundHandler())
 	html := client.do("GET", "/", "", false).Body.String()
 	script := client.do("GET", "/ui/app.js", "", false).Body.String()
-	for _, id := range []string{"open-cloud", "cloud-dialog", "cloud-state", "cloud-email", "cloud-password",
-		"cloud-error", "cloud-remove"} {
+	for _, id := range []string{"open-cloud", "cloud-dialog", "accounts", "accounts-error", "add-account",
+		"cloud-login-dialog", "cloud-login", "cloud-email", "cloud-password", "cloud-login-error", "new-account"} {
 		if !strings.Contains(html, `id="`+id+`"`) {
 			t.Errorf("the page has no #%s", id)
 		}
@@ -527,12 +527,14 @@ func TestWebServesCloudPanel(t *testing.T) {
 			t.Errorf("app.js uses #%s, absent from the page", match[1])
 		}
 	}
-	if !strings.Contains(script, `"/api/v1/cloud/account"`) {
-		t.Error("app.js does not set the Netvue account")
+	if !strings.Contains(script, `"/api/v1/cloud/accounts"`) || !strings.Contains(script, `"/api/v1/cloud/accounts/" + encodeURIComponent(email)`) {
+		t.Error("app.js does not add and remove the Netvue accounts")
 	}
 	// Each text of the panel and of the cards, in French and in English.
-	for _, key := range []string{"cloudAccount", "cloudHelp", "cloudStates", "loginRefused", "cloudUnreachable",
-		"removeCloud", "removeCloudTitle", "removeCloudText", "cloudEmail", "cloudPassword", "owner", "shared",
+	for _, key := range []string{"cloudAccounts", "cloudHelp", "cloudLoginHelp", "noAccounts", "accountStates", "ownerOf",
+		"sharedWith", "noCamera", "addAccount", "fixPassword", "fixPasswordTitle", "removeAccount", "loginRefused", "cloudUnreachable",
+		"removeAccountTitle", "removeAccountText", "cloudEmail", "cloudPassword", "netvueAccount", "accountDefault",
+		"boundTo", "owner", "shared",
 		"wifi", "firmwareCurrent", "firmwareUpdate"} {
 		if count := len(regexp.MustCompile(`(?m)(^\s+|, )`+key+`: `).FindAllString(script, -1)); count != 2 {
 			t.Errorf("text %s found %d times, want French and English", key, count)

@@ -14,7 +14,7 @@
   <button type="button" id="open-user" class="user" popovertarget="user-menu" data-label="account" hidden><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></button>
   <!-- A native popover: Escape and a click elsewhere close it. -->
   <div class="menu user-menu" id="user-menu" popover>
-    <button type="button" id="open-cloud" data-t="cloudAccount"></button>
+    <button type="button" id="open-cloud" data-t="cloudAccounts"></button>
     <button type="button" id="open-account" data-t="changePassword"></button>
     <button type="button" id="logout" popovertarget="user-menu" popovertargetaction="hide" data-t="logout"></button>
   </div>
@@ -128,6 +128,11 @@
     <section data-step="network" hidden>
       <label for="new-name" data-t="newName"></label>
       <input id="new-name" maxlength="64" autocomplete="off">
+      <div id="new-account-field">
+        <label for="new-account" data-t="netvueAccount"></label>
+        <select id="new-account"></select>
+      </div>
+      <p class="hint" id="new-account-hint"></p>
       <fieldset class="choices">
         <legend data-t="link"></legend>
         <label class="choice"><input type="radio" name="link" value="wifi" checked><b>Wi-Fi</b><small data-t="linkWifiHelp"></small></label>
@@ -147,7 +152,6 @@
         <label class="choice"><input type="radio" name="quality" value="hd" checked><b>HD</b><small data-t="hdHelp"></small></label>
         <label class="choice"><input type="radio" name="quality" value="sd"><b data-t="sdOnly"></b><small data-t="sdHelp"></small></label>
       </fieldset>
-      <p class="hint" id="new-account"></p>
     </section>
     <section data-step="code" hidden>
       <p class="step"><b>1</b><span id="code-1" data-t="codeStep1"></span></p>
@@ -228,17 +232,26 @@
   </form>
 </dialog>
 
-<dialog id="cloud-dialog" aria-labelledby="cloud-title">
-  <form id="cloud">
-    <div class="dialog-head"><div><h2 id="cloud-title" data-t="cloudAccount"></h2></div><button type="button" class="close" data-close data-label="close"></button></div>
-    <p class="lead" id="cloud-state" role="status"></p>
-    <p class="hint" data-t="cloudHelp"></p>
+<!-- The bridge's Netvue accounts, from its status: the page shows their e-mail, never a password. -->
+<dialog id="cloud-dialog" aria-labelledby="cloud-title" class="wide-dialog" closedby="any">
+  <div class="dialog-head"><div><h2 id="cloud-title" data-t="cloudAccounts"></h2></div><button type="button" class="close" data-close data-label="close"></button></div>
+  <p class="lead" data-t="cloudHelp"></p>
+  <ul class="accounts" id="accounts"></ul>
+  <p class="error" id="accounts-error" role="alert"></p>
+  <div class="actions"><button type="button" class="primary" id="add-account" data-t="addAccount"></button></div>
+</dialog>
+
+<!-- Adds an account, or takes a refused one's new password: the bridge saves it once Netvue accepts it. -->
+<dialog id="cloud-login-dialog" aria-labelledby="cloud-login-title">
+  <form id="cloud-login">
+    <div class="dialog-head"><div><h2 id="cloud-login-title"></h2></div><button type="button" class="close" data-close data-label="close"></button></div>
+    <p class="hint" data-t="cloudLoginHelp"></p>
     <label for="cloud-email" data-t="cloudEmail"></label>
     <input id="cloud-email" type="email" autocomplete="off" required>
     <label for="cloud-password" data-t="cloudPassword"></label>
     <input id="cloud-password" type="password" autocomplete="off" required>
-    <p class="error" id="cloud-error" role="alert"></p>
-    <div class="actions"><button type="button" class="danger quiet" id="cloud-remove" data-t="removeCloud"></button><button class="primary" data-t="save"></button></div>
+    <p class="error" id="cloud-login-error" role="alert"></p>
+    <div class="actions"><button class="primary" id="cloud-login-submit"></button></div>
   </form>
 </dialog>
 </body>

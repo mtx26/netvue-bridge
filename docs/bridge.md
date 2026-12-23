@@ -240,7 +240,7 @@ stopped; an offline tile says for how long), and its last error shows only
 while it is not doing well, in the page's language (the technical text of the
 API is in its tooltip). The camera's address is in its edit dialog.
 The **⋯** menu holds the less frequent actions; the account button in the
-header holds the Netvue account, the page's password and logging out. A
+header holds the Netvue accounts, the page's password and logging out. A
 dialog closes with its cross at the top right (a confirmation with Cancel) or
 Escape; where the browser supports `closedby`, the live view, the RTSP URLs
 and the settings also close with a click beside them. The interface lets
@@ -251,10 +251,11 @@ you:
   out; an address can also be typed;
 - set up a new or reset camera, with a Netvue account (**New camera** tab):
   a photo of its label, whose QR code the bridge reads, or its serial number
-  typed; a name and the connection, and for Wi-Fi the network (suggested from
-  the cameras') and its password, made into a QR code shown to the camera
-  until it says "ding-dong". The bridge then searches for that serial, binds
-  the camera to its account in the browser's time zone and adds it, or
+  typed; a name, the account that receives it when several are connected
+  (the first added by default), the connection, and for Wi-Fi the network
+  (suggested from the cameras') and its password, made into a QR code shown
+  to the camera until it says "ding-dong". The bridge then searches for that
+  serial, binds the camera to that account in the browser's time zone and adds it, or
   follows it at its new address if it is already there
   ([setup API](#http-api-serve)). Closing the dialog stops it all and clears
   the password and the code;
@@ -264,10 +265,12 @@ you:
 - copy its RTSP URLs. Outside loopback, these URLs carry the user `netvue`
   and its password derived from the token, which also lets you talk through
   the camera (backchannel);
-- set or remove the Netvue account (**account button → Netvue account**): the
-  dialog says its state and the account's e-mail, never its password. With an account,
-  each tile also says whether the account owns the camera or has it shared,
-  its Wi-Fi signal and whether a newer firmware exists;
+- add, fix and remove the Netvue accounts (**account button → Netvue
+  accounts**): one row per account with its e-mail, never its password, the
+  cameras it serves and its state; **Fix** takes a refused account's new
+  password, **Remove** asks first. With an account, each tile also says
+  whether its account owns the camera or has it shared, its Wi-Fi signal and
+  whether a newer firmware exists;
 - change the camera's Netvue settings (**⋯ → Netvue settings**, with a
   Netvue account): the settings the account may write, one at a time,
   through the [bridge API](#http-api-serve). What is being sent spins in
