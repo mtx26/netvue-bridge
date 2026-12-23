@@ -454,7 +454,7 @@ var (
 // JPEG is read on its luminance plane, up to a phone's 50 megapixels; any
 // other image costs far more than its header says (a progressive JPEG keeps
 // its coefficients, an Adobe one may be RGB, a grey PNG with a transparent
-// colour becomes NRGBA): 12 megapixels, 6 at 16 bits.
+// colour becomes NRGBA): a phone's 12 megapixels, half at 16 bits.
 func TestSetupLabelSaysWhyItCannotRead(t *testing.T) {
 	manager := newCloudManager(t, newFakeCloud(t))
 	for body, want := range map[string]struct {
@@ -480,6 +480,7 @@ func TestSetupLabelSaysWhyItCannotRead(t *testing.T) {
 		jpegOf(jfif, rgbFrame(5000, 4000), jpegScan, []byte{0xff, 0xe0, 0, 7, 'J', 'F', 'X', 'X', 0}, jpegScan): {http.StatusRequestEntityTooLarge, "photo_too_large"},
 		pngHeader(4000, 3500, 8, 0):          {http.StatusRequestEntityTooLarge, "photo_too_large"},
 		pngHeader(4000, 3500, 8, 6):          {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		pngHeader(4080, 3072, 8, 6):          {http.StatusUnprocessableEntity, "label_unreadable"}, // a phone's 12 megapixels
 		pngHeader(3000, 2500, 16, 6):         {http.StatusRequestEntityTooLarge, "photo_too_large"},
 		pngHeader(2000, 2000, 16, 6):         {http.StatusUnprocessableEntity, "label_unreadable"},
 		strings.Repeat("x", maxLabelPhoto+1): {http.StatusRequestEntityTooLarge, "photo_too_large"},

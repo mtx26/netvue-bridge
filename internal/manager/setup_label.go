@@ -29,7 +29,8 @@ const (
 	// which costs more than its header tells: a progressive JPEG keeps all its
 	// coefficients, a PNG is read pixel by pixel, and a grey one with a
 	// transparent colour becomes NRGBA. Half as many at 16 bits.
-	maxLabelOtherPixels = 12_000_000
+	// A phone's 12-megapixel photo (up to 4080 × 3072) stays within it.
+	maxLabelOtherPixels = 12_600_000
 	// labelUploadTime is a phone's upload over a slow Wi-Fi, instead of the
 	// server's 5 s read time of an API call.
 	labelUploadTime = 60 * time.Second
