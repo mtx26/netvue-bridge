@@ -640,10 +640,17 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
     async def create_entry(self, host: str = HOST, name: str = "Test") -> Camera:
         """Add a camera (and the bridge entry first if needed), as a user would."""
         if self.bridge_entry is None:
+            # A camera the bridge already has comes with the bridge, under the
+            # name the bridge gives it: nothing is left to add.
+            if host in self.bridge.cameras:
+                self.bridge.cameras[host].setdefault("name", name)
             await self.setup_bridge()
-        result = await self.camera_flow({"name": name, "host": host})
-        assert result["type"] == "create_entry", result
-        await self.hass.async_block_till_done(wait_background_tasks=True)
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+        entry = self.bridge_entry
+        if not any(subentry.data["host"] == host for subentry in entry.subentries.values()):
+            result = await self.camera_flow({"name": name, "host": host})
+            assert result["type"] == "create_entry", result
+            await self.hass.async_block_till_done(wait_background_tasks=True)
         entry = self.bridge_entry
         subentry_id = next(subentry_id for subentry_id, subentry in entry.subentries.items()
                            if subentry.data["host"] == host)
