@@ -180,39 +180,43 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 cameras[cloud.access].append(self.cameras[subentry_id].title)
         return cameras
 
-    def _sync_account_devices(self) -> None:
-        """A device per account, under the bridge; that of an account gone goes with it."""
+    def _sync_account_devices(self) -> dict[str, str]:
+        """A device per account, under the bridge; that of an account gone goes
+        with it. Returns each account's device id, by e-mail."""
         registry = dr.async_get(self.hass)
         entry_id = self.config_entry.entry_id
-        kept = set()
+        kept, device_ids = set(), {}
         for account in self.accounts:
             kept.add(identifier := self.account_identifier(account.email))
-            registry.async_get_or_create(
+            device_ids[account.email] = registry.async_get_or_create(
                 config_entry_id=entry_id, identifiers={identifier}, name=account.email,
                 manufacturer="Netvue", model="Netvue account", entry_type=dr.DeviceEntryType.SERVICE,
-                via_device=self.bridge_identifier)
+                via_device=self.bridge_identifier).id
         prefix = f"{entry_id}_account_"
         for device in dr.async_entries_for_config_entry(registry, entry_id):
             if any(domain == DOMAIN and key.startswith(prefix) for domain, key in device.identifiers) \
                     and not device.identifiers & kept:
                 registry.async_update_device(device.id, remove_config_entry_id=entry_id)
+        return device_ids
 
-    def _sync_account_issues(self) -> None:
+    def _sync_account_issues(self, device_ids: dict[str, str]) -> None:
         """A repair per refused account, which takes its new password: the bridge
-        no longer tries a refused one, only the user can."""
+        no longer tries a refused one, only the user can. Named after the
+        account's device: the downloaded diagnostics list issue ids unredacted."""
         entry = self.config_entry
-        prefix = f"{ISSUE_ACCOUNT_REFUSED}_{entry.entry_id}_"
+        prefix = f"{ISSUE_ACCOUNT_REFUSED}_"
         refused = set()
         for account in self.accounts:
             if account.state == "authentication_failed":
-                refused.add(issue_id := prefix + account.email.lower())
+                refused.add(issue_id := prefix + device_ids[account.email])
                 ir.async_create_issue(
                     self.hass, DOMAIN, issue_id, config_entry_id=entry.entry_id, is_fixable=True,
                     severity=ir.IssueSeverity.ERROR, translation_key=ISSUE_ACCOUNT_REFUSED,
                     translation_placeholders={"email": account.email, "bridge": entry.title},
                     data={"entry_id": entry.entry_id, "email": account.email})
-        for domain, issue_id in list(ir.async_get(self.hass).issues):
-            if domain == DOMAIN and issue_id.startswith(prefix) and issue_id not in refused:
+        for (domain, issue_id), issue in list(ir.async_get(self.hass).issues.items()):
+            if domain == DOMAIN and issue.config_entry_id == entry.entry_id \
+                    and issue_id.startswith(prefix) and issue_id not in refused:
                 ir.async_delete_issue(self.hass, DOMAIN, issue_id)
 
     def device_info(self, subentry_id: str) -> DeviceInfo:
@@ -511,8 +515,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             self._bridge_error = None
             self.bridge_version = status.version
             self.accounts = status.accounts
-            self._sync_account_devices()
-            self._sync_account_issues()
+            self._sync_account_issues(self._sync_account_devices())
             # Its streams' port: a change reloads the entry, which reads them there.
             if status.rtsp_port != self.address.rtsp_port:
                 self.hass.config_entries.async_update_entry(self.config_entry, data={

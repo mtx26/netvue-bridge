@@ -1788,9 +1788,13 @@ class AccountFlowTests(HassTestCase):
         await async_setup_component(self.hass, "repairs", {})
         cam = await self.create_entry()
         issues = ir.async_get(self.hass)
-        issue_id = f"account_refused_{cam.entry.entry_id}_{ACCOUNT_EMAIL}"
         self.bridge.accounts = [_account(ACCOUNT_EMAIL.upper(), "authentication_failed")]
         await self.refresh()
+        # Named after the account's device: the downloaded diagnostics list the
+        # issue ids, unredacted.
+        device = dr.async_get(self.hass).async_get_device_by_identifier(
+            (DOMAIN, f"{cam.entry.entry_id}_account_{ACCOUNT_EMAIL}"), cam.entry.entry_id)
+        issue_id = f"account_refused_{device.id}"
         issue = issues.async_get_issue(DOMAIN, issue_id)
         self.assertEqual((issue.translation_key, issue.is_fixable, issue.severity, issue.translation_placeholders,
                           issue.data),
