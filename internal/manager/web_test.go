@@ -516,7 +516,10 @@ func TestWebServesCloudPanel(t *testing.T) {
 	html := client.do("GET", "/", "", false).Body.String()
 	script := client.do("GET", "/ui/app.js", "", false).Body.String()
 	for _, id := range []string{"open-cloud", "cloud-dialog", "accounts", "accounts-error", "add-account",
-		"cloud-login-dialog", "cloud-login", "cloud-email", "cloud-password", "cloud-login-error", "new-account"} {
+		"cloud-login-dialog", "cloud-login", "cloud-email", "cloud-password", "cloud-login-error", "new-account",
+		"cloud-tabs", "tab-login", "tab-signup", "cloud-signup", "signup-email", "signup-password", "signup-confirm",
+		"cloud-signup-error", "menu-sharing", "menu-leave", "share-dialog", "shares", "shares-error", "share-add",
+		"share-user", "share-add-error"} {
 		if !strings.Contains(html, `id="`+id+`"`) {
 			t.Errorf("the page has no #%s", id)
 		}
@@ -530,13 +533,23 @@ func TestWebServesCloudPanel(t *testing.T) {
 	if !strings.Contains(script, `"/api/v1/cloud/accounts"`) || !strings.Contains(script, `"/api/v1/cloud/accounts/" + encodeURIComponent(email)`) {
 		t.Error("app.js does not add and remove the Netvue accounts")
 	}
+	for _, path := range []string{`"/api/v1/cloud/signup"`, `"/cloud/shares"`, `"/cloud/leave"`} {
+		if !strings.Contains(script, path) {
+			t.Errorf("app.js does not call %s", path)
+		}
+	}
 	// Each text of the panel and of the cards, in French and in English.
 	for _, key := range []string{"cloudAccounts", "cloudHelp", "cloudLoginHelp", "noAccounts", "accountStates", "ownerOf",
 		"sharedWith", "noCamera", "addAccount", "fixPassword", "fixPasswordTitle", "removeAccount", "loginRefused", "cloudUnreachable",
 		"removeAccountTitle", "removeAccountText", "cloudEmail", "cloudPassword", "netvueAccount", "accountDefault",
 		"boundTo", "owner", "shared",
-		"wifi", "firmwareCurrent", "firmwareUpdate"} {
-		if count := len(regexp.MustCompile(`(?m)(^\s+|, )`+key+`: `).FindAllString(script, -1)); count != 2 {
+		"wifi", "firmwareCurrent", "firmwareUpdate",
+		"addAccountTitle", "haveAccount", "signupTab", "netvuePasswordRule", "netvueTerms", "signupSubmit", "signupErrors",
+		"password_rule", "netvue_account_exists", "sharing", "sharingHelp", "noShares", "shareStates", "pauseShare",
+		"resumeShare", "stopShare", "shareWith", "shareUser", "share", "shareHint", "stopShareTitle", "stopShareText",
+		"stopShareOk", "leaveShare", "leaveShareTitle", "leaveShareText", "shareErrors", "netvue_no_such_user",
+		"own_account", "already_shared", "owner_only", "not_shared"} {
+		if count := len(regexp.MustCompile(`(?m)(^\s+|, |\{ )`+key+`: `).FindAllString(script, -1)); count != 2 {
 			t.Errorf("text %s found %d times, want French and English", key, count)
 		}
 	}

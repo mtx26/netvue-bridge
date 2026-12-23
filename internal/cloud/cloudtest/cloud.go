@@ -249,6 +249,17 @@ func (f *Cloud) Shares(serial string) []ShareView {
 	return views
 }
 
+// PauseShare pauses the camera's share with user, as its owner would.
+func (f *Cloud) PauseShare(serial, user string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, item := range f.cameras[serial].shared {
+		if item.user == user {
+			item.enabled = false
+		}
+	}
+}
+
 // Commands are the MQTT commands published to the camera, in order.
 func (f *Cloud) Commands(serial string) []Published {
 	f.mu.Lock()

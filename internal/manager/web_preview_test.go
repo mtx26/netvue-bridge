@@ -27,7 +27,8 @@ const previewNewSerial = "1234567890123456"
 // camera nor the real cloud: three cameras, two that stream and one asleep,
 // and a fake Netvue cloud whose account owner@example.com, password
 // owner-secret, owns two of them, and whose account guest@example.com,
-// password guest-secret, has the third shared. A reset camera,
+// password guest-secret, has the third shared. The garden camera is shared
+// with two accounts, one of them paused. A reset camera,
 // previewNewSerial, waits on the LAN to be set up as a new one. The API token
 // is webTestToken. Built only with the webpreview tag, as CI allows no skipped
 // test; run it in a container on an internal network (docs/testing.md).
@@ -37,7 +38,8 @@ func TestWebPreview(t *testing.T) {
 		t.Fatal("NETVUE_TEST_WEB_PREVIEW is not set")
 	}
 	fake := newFakeCloud(t)
-	fake.AddCamera("SN-GARDEN", ourCameras, "owner_a")
+	fake.AddCamera("SN-GARDEN", ourCameras, "owner_a", "marie@example.com", "paul.dupont")
+	fake.PauseShare("SN-GARDEN", "paul.dupont")
 	fake.AddCamera("SN-ENTRY", ourCameras, "owner_a")
 	fake.AddCamera("SN-GARAGE", ourCameras, "neighbour", "guest_b")
 	fake.SetReported("SN-ENTRY", "netStatus.wifiSignalStrength", -66)

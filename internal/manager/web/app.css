@@ -136,6 +136,12 @@ dialog::backdrop { background: rgba(10, 12, 14, .6); }
 .accounts .who b { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .accounts .who small, .accounts .none { color: var(--muted); }
 .accounts .row-actions { display: flex; gap: .5rem; }
+/* A share's row fits the narrower dialog on one line; a long name wraps it. */
+#shares .who { flex-basis: auto; }
+/* A field and its button on one line. */
+.inline { display: flex; gap: .5rem; }
+.inline input { flex: 1; min-width: 0; }
+.hint.terms { margin-top: 1rem; }
 .found { display: grid; border: 1px solid var(--line); border-radius: .6rem; overflow: hidden; }
 .found:empty { display: none; }
 .found button { display: flex; gap: .75rem; align-items: center; border: 0; border-top: 1px solid var(--line); border-radius: 0; text-align: left; background: none; }

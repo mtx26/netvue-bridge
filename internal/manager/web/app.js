@@ -62,6 +62,24 @@ const texts = {
     cloudUnreachable: "Le pont n'atteint pas le cloud Netvue : vérifiez son accès à Internet.",
     removeAccountTitle: "Retirer le compte Netvue ?",
     removeAccountText: email => "Le pont oublie " + email + " ; un autre compte reprend ses caméras s'il les voit. Les flux continuent.",
+    addAccountTitle: "Ajouter un compte Netvue", haveAccount: "J'ai déjà un compte", signupTab: "Créer un compte",
+    netvuePasswordRule: "8 caractères au moins, avec une majuscule, une minuscule et un chiffre.",
+    netvueTerms: "Créer le compte vaut acceptation des conditions d'utilisation de Netvue.", signupSubmit: "Créer le compte",
+    signupErrors: { password_rule: "Le mot de passe ne suit pas la règle de Netvue : 8 caractères au moins, avec une majuscule, une minuscule et un chiffre.",
+      netvue_account_exists: "Cette adresse e-mail a déjà un compte Netvue : ajoutez-le avec l'onglet « J'ai déjà un compte »." },
+    sharing: "Partage",
+    sharingHelp: "Ces comptes Netvue voient sa vidéo et ses notifications dans l'app Netvue. En pause, ils ne voient ni l'une ni les autres.",
+    noShares: "Partagée avec aucun compte.", shareStates: { true: "Actif", false: "En pause" },
+    pauseShare: "Mettre en pause", resumeShare: "Reprendre", stopShare: "Arrêter",
+    shareWith: "Partager avec", shareUser: "E-mail ou nom d'utilisateur Netvue", share: "Partager",
+    shareHint: "Le compte doit déjà exister ; il n'a rien à accepter.",
+    stopShareTitle: user => "Arrêter le partage avec " + user + " ?",
+    stopShareText: camera => "Ce compte ne verra plus " + camera + ". Vous pourrez la partager à nouveau.", stopShareOk: "Arrêter le partage",
+    leaveShare: "Quitter le partage", leaveShareTitle: camera => "Quitter le partage de " + camera + " ?",
+    leaveShareText: camera => camera + " quitte le compte Netvue du pont : ses réglages Netvue disparaissent de cette page et de Home Assistant, ses flux continuent. Pour la revoir, son propriétaire doit la partager à nouveau.",
+    shareErrors: { netvue_no_such_user: "Aucun compte Netvue ne porte ce nom.", own_account: "Ce compte est celui du propriétaire de la caméra.",
+      already_shared: "La caméra est déjà partagée avec ce compte.", owner_only: "Seul le propriétaire de la caméra peut la partager.",
+      not_shared: "La caméra n'est pas partagée avec le compte qui la sert." },
     owner: "Propriétaire", shared: "Partagée", wifi: dbm => "Wi-Fi " + String(dbm).replace("-", "−") + " dBm",
     firmwareCurrent: "Firmware à jour", firmwareUpdate: "Mise à jour du firmware disponible",
     duration: s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h",
@@ -210,6 +228,24 @@ const texts = {
     cloudUnreachable: "The bridge cannot reach the Netvue cloud: check its Internet access.",
     removeAccountTitle: "Remove the Netvue account?",
     removeAccountText: email => "The bridge forgets " + email + "; another account takes over its cameras if it sees them. The streams keep working.",
+    addAccountTitle: "Add a Netvue account", haveAccount: "I already have an account", signupTab: "Create an account",
+    netvuePasswordRule: "8 characters or more, with an upper case letter, a lower case letter and a digit.",
+    netvueTerms: "Creating the account means accepting Netvue's terms of use.", signupSubmit: "Create the account",
+    signupErrors: { password_rule: "The password does not follow Netvue's rule: 8 characters or more, with an upper case letter, a lower case letter and a digit.",
+      netvue_account_exists: "This e-mail address already has a Netvue account: add it with the “I already have an account” tab." },
+    sharing: "Sharing",
+    sharingHelp: "These Netvue accounts see its video and its notifications in the Netvue app. Paused, they see neither.",
+    noShares: "Shared with no account.", shareStates: { true: "Active", false: "Paused" },
+    pauseShare: "Pause", resumeShare: "Resume", stopShare: "Stop",
+    shareWith: "Share with", shareUser: "Netvue e-mail or user name", share: "Share",
+    shareHint: "The account must already exist; it has nothing to accept.",
+    stopShareTitle: user => "Stop sharing with " + user + "?",
+    stopShareText: camera => "This account will no longer see " + camera + ". You can share it again.", stopShareOk: "Stop sharing",
+    leaveShare: "Leave the share", leaveShareTitle: camera => "Leave the share of " + camera + "?",
+    leaveShareText: camera => camera + " leaves the bridge's Netvue account: its Netvue settings disappear from this page and from Home Assistant, its streams keep working. To see it again, its owner must share it again.",
+    shareErrors: { netvue_no_such_user: "No Netvue account has this name.", own_account: "This account is the camera's owner.",
+      already_shared: "The camera is already shared with this account.", owner_only: "Only the camera's owner can share it.",
+      not_shared: "The camera is not shared with the account that serves it." },
     owner: "Owner", shared: "Shared", wifi: dbm => "Wi-Fi " + String(dbm).replace("-", "−") + " dBm",
     firmwareCurrent: "Firmware up to date", firmwareUpdate: "Firmware update available",
     duration: s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h",
@@ -322,6 +358,7 @@ function setLanguage(choice) {
   for (const button of document.querySelectorAll("[data-lang]")) button.setAttribute("aria-pressed", button.dataset.lang === lang);
   for (const eye of document.querySelectorAll(".eye")) eye.setAttribute("aria-label", t.showPassword);
   for (const node of document.querySelectorAll("[data-label]")) node.setAttribute("aria-label", t[node.dataset.label]);
+  $("share-user").placeholder = t.shareUser;
   $("camera-title").textContent = editing ? t.editTitle : t.addTitle;
   $("camera-submit").textContent = editing ? t.save : t.add;
   drawAccounts();
@@ -379,9 +416,13 @@ async function call(method, path, body, signal) {
         403: message === "owner_only" ? t.ownerOnly : t.netvueRefused,
         404: path.includes("/cloud/commands/") ? t.commandGone : t.settingGone,
         422: t.accountRefused, 502: t.cloudUnreachable }[response.status]
+      || /\/cloud\/(shares|leave)/.test(path) && (t.shareErrors[message]
+        || { 403: t.netvueRefused, 422: t.accountRefused, 502: t.cloudUnreachable }[response.status])
       || path.startsWith("/api/v1/cameras") && {
       400: message.includes("stream name") ? t.badStream : t.badHost, 409: t.conflict }[response.status]
       || path === "/api/v1/cloud/accounts" && { 422: t.loginRefused, 502: t.cloudUnreachable }[response.status]
+      || path === "/api/v1/cloud/signup" && (t.signupErrors[message]
+        || { 422: t.loginRefused, 502: t.cloudUnreachable }[response.status])
       || path.startsWith("/api/v1/setup/") && (t.setupErrors[message]
         || { 403: t.netvueRefused, 422: t.accountRefused, 502: t.cloudUnreachable }[response.status])
       || path === "/api/v1/wifi-qr" && response.status === 400 && t.wifiInvalid;
@@ -512,11 +553,16 @@ $("open-cloud").onclick = () => {
   $("cloud-dialog").showModal();
 };
 
-// Without an e-mail, a new account; with one, the new password of a refused one.
+// Without an e-mail, an account to add or to create; with one, the new
+// password of a refused one.
 function openLogin(email) {
   $("cloud-login").reset();
-  $("cloud-login-error").textContent = "";
-  $("cloud-login-title").textContent = email ? t.fixPasswordTitle : t.addAccount;
+  $("cloud-signup").reset();
+  $("cloud-login-error").textContent = $("cloud-signup-error").textContent = "";
+  $("cloud-login-title").textContent = email ? t.fixPasswordTitle : t.addAccountTitle;
+  $("cloud-tabs").hidden = !!email;
+  showTab($("tab-login"));
+  if (email) $("cloud-login").removeAttribute("role"); else $("cloud-login").setAttribute("role", "tabpanel");
   $("cloud-login-submit").textContent = email ? t.save : t.add;
   $("cloud-email").value = email || "";
   $("cloud-email").readOnly = !!email;
@@ -524,8 +570,17 @@ function openLogin(email) {
   $(email ? "cloud-password" : "cloud-email").focus();
 }
 $("add-account").onclick = () => openLogin();
+for (const tab of $("cloud-tabs").children) tab.onclick = () => showTab(tab);
 form("cloud-login", async () => {
   await call("PUT", "/api/v1/cloud/accounts", { email: $("cloud-email").value.trim(), password: $("cloud-password").value });
+  $("cloud-login-dialog").close();
+  await refresh();
+});
+// Netvue writes to the new account in the page's language; the bridge checks
+// the password's rule and adds the account once created.
+form("cloud-signup", async () => {
+  if ($("signup-password").value !== $("signup-confirm").value) throw new Error(t.mismatch);
+  await call("POST", "/api/v1/cloud/signup", { email: $("signup-email").value.trim(), password: $("signup-password").value, locale: lang });
   $("cloud-login-dialog").close();
   await refresh();
 });
@@ -624,24 +679,29 @@ async function discover() {
 }
 $("discover").onclick = () => { searching = discover(); };
 
-function selectTab(tab) {
-  for (const [id, panel] of [["tab-installed", "camera"], ["tab-new", "new-camera"]]) {
-    const selected = id === "tab-" + tab;
-    $(id).setAttribute("aria-selected", selected);
-    $(id).tabIndex = selected ? 0 : -1;
-    $(panel).hidden = !selected;
+// A tab shows its panel and hides its neighbours'.
+function showTab(tab) {
+  for (const other of tab.parentElement.children) {
+    const selected = other === tab;
+    other.setAttribute("aria-selected", selected);
+    other.tabIndex = selected ? 0 : -1;
+    $(other.getAttribute("aria-controls")).hidden = !selected;
   }
+}
+// The tabs' keyboard: the arrows move from one to the other.
+for (const list of document.querySelectorAll(".tabs")) list.addEventListener("keydown", event => {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  const next = list.querySelector('[aria-selected="false"]');
+  next.click();
+  next.focus();
+});
+
+function selectTab(tab) {
+  showTab($("tab-" + tab));
   if (tab === "new") { if (!setup) startSetup(); else drawSetup(); } else if (!editing) $("camera-sub").textContent = "";
 }
 $("tab-installed").onclick = () => selectTab("installed");
 $("tab-new").onclick = () => selectTab("new");
-// The tabs' keyboard: the arrows move from one to the other.
-$("camera-tabs").addEventListener("keydown", event => {
-  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-  const next = $("tab-installed").getAttribute("aria-selected") === "true" ? "new" : "installed";
-  selectTab(next);
-  $("tab-" + next).focus();
-});
 
 // A new or reset camera: its label's serial, its network, the Wi-Fi code it
 // reads (not over a cable), then the bridge waits for it on the LAN, binds it
@@ -877,7 +937,10 @@ async function wake(camera) {
 function toggleMenu(camera, box, more) {
   if (menuCamera === camera.host) { closeMenu(); return; }
   menuCamera = camera.host;
-  $("menu-settings").hidden = !camera.cloud;
+  const access = camera.cloud && camera.cloud.access;
+  $("menu-settings").hidden = !access;
+  $("menu-sharing").hidden = access !== "owner";
+  $("menu-leave").hidden = access !== "shared";
   for (const open of document.querySelectorAll('[aria-expanded="true"]')) open.removeAttribute("aria-expanded");
   more.setAttribute("aria-expanded", "true");
   box.append($("menu"));
@@ -916,6 +979,86 @@ $("menu-remove").onclick = menuAction(camera => {
     $("confirm-dialog").close();
     if (live && live.host === camera.host) closeLive();
     try { await call("DELETE", "/api/v1/cameras/" + camera.host); } catch (e) { $("action-error").textContent = e.message; }
+    refresh();
+  };
+  $("confirm-dialog").showModal();
+});
+
+// The accounts an owned camera is shared with.
+let sharing = null;
+function sharesPath(host) { return "/api/v1/cameras/" + host + "/cloud/shares"; }
+$("menu-sharing").onclick = menuAction(camera => {
+  sharing = { host: camera.host, name: name(camera) };
+  $("share-sub").textContent = sharing.name;
+  $("share-add").reset();
+  $("shares-error").textContent = $("share-add-error").textContent = "";
+  const reading = element("li", undefined, "none");
+  reading.append(spinner());
+  $("shares").replaceChildren(reading);
+  $("share-dialog").showModal();
+  drawShares();
+});
+$("share-dialog").addEventListener("close", () => { sharing = null; });
+
+async function drawShares() {
+  const own = sharing;
+  let shares;
+  try {
+    shares = (await call("GET", sharesPath(own.host))).shares;
+  } catch (e) {
+    if (sharing === own) { $("shares").replaceChildren(); $("shares-error").textContent = e.message; }
+    return;
+  }
+  if (sharing !== own) return;
+  $("shares").replaceChildren(...shares.map(share => {
+    const row = element("li"), who = element("div", undefined, "who");
+    who.append(element("b", share.user));
+    row.append(who, element("span", t.shareStates[share.enabled], "pill " + (share.enabled ? "ok" : "warn")));
+    const actions = element("span", undefined, "row-actions");
+    const turn = button(share.enabled ? t.pauseShare : t.resumeShare, "",
+      () => changeShare(turn, "PUT", share, { enabled: !share.enabled }));
+    const stop = button(t.stopShare, "danger", () => {
+      $("confirm-title").textContent = t.stopShareTitle(share.user);
+      $("confirm-text").textContent = t.stopShareText(own.name);
+      $("confirm-ok").textContent = t.stopShareOk;
+      $("confirm-ok").onclick = () => { $("confirm-dialog").close(); changeShare(stop, "DELETE", share); };
+      $("confirm-dialog").showModal();
+    });
+    for (const node of [turn, stop]) node.setAttribute("aria-label", node.textContent + " " + share.user);
+    actions.append(turn, stop);
+    row.append(actions);
+    return row;
+  }));
+  if (!shares.length) $("shares").append(element("li", t.noShares, "none"));
+}
+
+async function changeShare(node, method, share, body) {
+  const own = sharing;
+  $("shares-error").textContent = "";
+  setBusy(node, true);
+  try {
+    await call(method, sharesPath(own.host) + "/" + encodeURIComponent(share.id), body);
+  } catch (e) { if (sharing === own) $("shares-error").textContent = e.message; }
+  setBusy(node, false);
+  if (sharing === own) await drawShares();
+}
+
+// The account needs nothing to accept: the camera is in its app at once.
+form("share-add", async () => {
+  const own = sharing;
+  await call("POST", sharesPath(own.host), { user: $("share-user").value.trim() });
+  if (sharing !== own) return;
+  $("share-add").reset();
+  await drawShares();
+});
+
+$("menu-leave").onclick = menuAction(camera => {
+  $("confirm-title").textContent = t.leaveShareTitle(name(camera));
+  $("confirm-text").textContent = t.leaveShareText(name(camera));
+  $("confirm-ok").textContent = t.leaveShare;
+  $("confirm-ok").onclick = async () => {
+    $("confirm-dialog").close();
+    try { await call("POST", "/api/v1/cameras/" + camera.host + "/cloud/leave"); } catch (e) { $("action-error").textContent = e.message; }
     refresh();
   };
   $("confirm-dialog").showModal();
