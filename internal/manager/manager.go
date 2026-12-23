@@ -338,6 +338,9 @@ type Manager struct {
 	// bridge (ignoredFile).
 	ignoredMu sync.Mutex
 	ignored   map[string]bool
+	// lastLANAdding is when the cameras found on the network were last added
+	// by themselves; under ignoredMu.
+	lastLANAdding time.Time
 	// relayRoots and relayName check the relay's certificate; nil and empty
 	// for the system's authorities and Netvue's domain.
 	relayRoots  *x509.CertPool

@@ -94,7 +94,7 @@ func serialStreamName(serial string) string {
 //     search either, moves to the relay: a shorter outage is the LAN's to
 //     recover from, at its own pace. Zero never moves it.
 //
-// It runs after each read of the cloud, so every cloudInterval, with or
+// It runs after each read of the cloud, so every checkInterval, with or
 // without an account; the search runs only when one of these may apply.
 func (manager *Manager) followAccounts(ctx context.Context) {
 	manager.cloud.mu.Lock()
@@ -132,8 +132,16 @@ func (manager *Manager) followAccounts(ctx context.Context) {
 	relayed := func(device listedDevice) bool {
 		return manager.settings.autoAddRelay == autoAddAll || manager.settings.autoAddRelay == autoAddOwned && device.owned
 	}
-	// Any camera may be on the network: its adding searches at each turn.
-	search := manager.settings.autoAddLAN
+	// Any camera may be on the network: its adding searches, once per
+	// checkInterval whatever asks for a check meanwhile, an added camera
+	// among them: what answers a search cannot make the bridge search on.
+	manager.ignoredMu.Lock()
+	addLAN := manager.settings.autoAddLAN && time.Since(manager.lastLANAdding) >= manager.settings.checkInterval
+	if addLAN {
+		manager.lastLANAdding = time.Now()
+	}
+	manager.ignoredMu.Unlock()
+	search := addLAN
 	for serial, device := range devices {
 		known, added := cameras[serial]
 		search = search || known.relayed || known.down || !added && !ignored[serial] && relayed(device)
@@ -182,7 +190,7 @@ func (manager *Manager) followAccounts(ctx context.Context) {
 		}
 		target := ""
 		switch {
-		case !added && !ignored[serial] && onLAN && manager.settings.autoAddLAN:
+		case !added && !ignored[serial] && onLAN && addLAN:
 			target = host
 		case !added && !ignored[serial] && !onLAN && relayed(device):
 			target = relayHost

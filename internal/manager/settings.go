@@ -29,8 +29,9 @@ type settings struct {
 	// discoveryDuration is how long a search of the cameras on the network
 	// listens for their answers.
 	discoveryDuration time.Duration
-	// cloudInterval is the wait between two reads of the Netvue cloud.
-	cloudInterval time.Duration
+	// checkInterval is the wait between two checks of the cameras: a read of
+	// the Netvue accounts, then the cameras to add or to move (followAccounts).
+	checkInterval time.Duration
 	// allowNonPrivate accepts cameras and a source outside the private
 	// ranges (netvue.AllowNonPrivateIPv4).
 	allowNonPrivate bool
@@ -59,7 +60,7 @@ var defaultSettings = settings{
 	webSession:        7 * 24 * time.Hour,
 	webViewers:        4,
 	discoveryDuration: 2 * time.Second,
-	cloudInterval:     5 * time.Minute,
+	checkInterval:     5 * time.Minute,
 	autoAddLAN:        true,
 	autoAddRelay:      autoAddOwned,
 	relayAfter:        5 * time.Minute,
@@ -83,7 +84,7 @@ func readSettings() (settings, error) {
 		{"NETVUE_WEB_SESSION_TTL", &result.webSession, time.Hour, 90 * 24 * time.Hour},
 		// Home Assistant waits 30 s for a search.
 		{"NETVUE_DISCOVERY_DURATION", &result.discoveryDuration, time.Second, 20 * time.Second},
-		{"NETVUE_CLOUD_INTERVAL", &result.cloudInterval, time.Minute, time.Hour},
+		{"NETVUE_CHECK_INTERVAL", &result.checkInterval, time.Minute, time.Hour},
 	} {
 		text := os.Getenv(setting.env)
 		if text == "" {

@@ -218,7 +218,7 @@ func (manager *Manager) saveAccounts(accounts []*cloudAccount) error {
 	return writeFileSynced(manager.cloudFile(), data)
 }
 
-// startCloud reads the cloud every cloudInterval, and at once when the
+// startCloud reads the cloud every checkInterval, and at once when the
 // account changes.
 func (manager *Manager) startCloud() {
 	manager.loadCloud()
@@ -255,7 +255,7 @@ func (manager *Manager) startCloud() {
 func (manager *Manager) cloudDelay() time.Duration {
 	manager.cloud.mu.Lock()
 	defer manager.cloud.mu.Unlock()
-	delay := manager.settings.cloudInterval
+	delay := manager.settings.checkInterval
 	for serial, until := range manager.cloud.follow {
 		camera := manager.cloud.cameras[serial]
 		state := (*int)(nil)

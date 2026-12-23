@@ -110,7 +110,7 @@ func (manager *Manager) relayTicket(ctx context.Context, serial string) (ticket 
 // a relay camera asks the Netvue cloud: it keeps the pace of the cloud reads.
 func (manager *Manager) retryDelay(session *cameraSession) time.Duration {
 	if _, relay := relaySerial(session.Host); relay {
-		return max(manager.settings.failedRetry, manager.settings.cloudInterval)
+		return max(manager.settings.failedRetry, manager.settings.checkInterval)
 	}
 	return manager.settings.failedRetry
 }

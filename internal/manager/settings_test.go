@@ -19,28 +19,28 @@ func TestReadSettings(t *testing.T) {
 			env: map[string]string{"NETVUE_VIDEO_SILENCE_TIMEOUT": "15s", "NETVUE_RETRY_MAX_DELAY": "2s",
 				"NETVUE_FAILED_RETRY_DELAY": "10s", "NETVUE_STALE_AFTER": "2s",
 				"NETVUE_TALK_MAX_DURATION": "10s", "NETVUE_WEB_SESSION_TTL": "1h", "NETVUE_WEB_MAX_VIEWERS": "1",
-				"NETVUE_DISCOVERY_DURATION": "1s", "NETVUE_CLOUD_INTERVAL": "1m",
+				"NETVUE_DISCOVERY_DURATION": "1s", "NETVUE_CHECK_INTERVAL": "1m",
 				"NETVUE_AUTO_ADD_LAN": "0", "NETVUE_AUTO_ADD_RELAY": "0", "NETVUE_RELAY_AFTER": "1m"},
 			want: settings{videoSilence: 15 * time.Second, retryMaxDelay: 2 * time.Second,
 				failedRetry: 10 * time.Second, staleAfter: 2 * time.Second,
 				talkMax: 10 * time.Second, webSession: time.Hour, webViewers: 1, discoveryDuration: time.Second,
-				cloudInterval: time.Minute, relayAfter: time.Minute},
+				checkInterval: time.Minute, relayAfter: time.Minute},
 		},
 		{
 			name: "all at their maximum",
 			env: map[string]string{"NETVUE_VIDEO_SILENCE_TIMEOUT": "2m", "NETVUE_RETRY_MAX_DELAY": "5m",
 				"NETVUE_FAILED_RETRY_DELAY": "1h", "NETVUE_STALE_AFTER": "119s",
 				"NETVUE_TALK_MAX_DURATION": "10m", "NETVUE_WEB_SESSION_TTL": "2160h", "NETVUE_WEB_MAX_VIEWERS": "32",
-				"NETVUE_DISCOVERY_DURATION": "20s", "NETVUE_ALLOW_NONPRIVATE": "1", "NETVUE_CLOUD_INTERVAL": "1h",
+				"NETVUE_DISCOVERY_DURATION": "20s", "NETVUE_ALLOW_NONPRIVATE": "1", "NETVUE_CHECK_INTERVAL": "1h",
 				"NETVUE_AUTO_ADD_LAN": "1", "NETVUE_AUTO_ADD_RELAY": "all", "NETVUE_RELAY_AFTER": "24h"},
 			want: settings{videoSilence: 2 * time.Minute, retryMaxDelay: 5 * time.Minute,
 				failedRetry: time.Hour, staleAfter: 119 * time.Second,
 				talkMax: 10 * time.Minute, webSession: 90 * 24 * time.Hour, webViewers: 32, discoveryDuration: 20 * time.Second,
-				cloudInterval: time.Hour, allowNonPrivate: true, autoAddLAN: true, autoAddRelay: autoAddAll,
+				checkInterval: time.Hour, allowNonPrivate: true, autoAddLAN: true, autoAddRelay: autoAddAll,
 				relayAfter: 24 * time.Hour},
 		},
-		{name: "cloud read too often", env: map[string]string{"NETVUE_CLOUD_INTERVAL": "59s"}, err: "NETVUE_CLOUD_INTERVAL"},
-		{name: "cloud read too rarely", env: map[string]string{"NETVUE_CLOUD_INTERVAL": "61m"}, err: "NETVUE_CLOUD_INTERVAL"},
+		{name: "cloud read too often", env: map[string]string{"NETVUE_CHECK_INTERVAL": "59s"}, err: "NETVUE_CHECK_INTERVAL"},
+		{name: "cloud read too rarely", env: map[string]string{"NETVUE_CHECK_INTERVAL": "61m"}, err: "NETVUE_CHECK_INTERVAL"},
 		{name: "silence too short", env: map[string]string{"NETVUE_VIDEO_SILENCE_TIMEOUT": "14.999s"}, err: "NETVUE_VIDEO_SILENCE_TIMEOUT"},
 		{name: "silence too long", env: map[string]string{"NETVUE_VIDEO_SILENCE_TIMEOUT": "121s"}, err: "NETVUE_VIDEO_SILENCE_TIMEOUT"},
 		{name: "retry under the first delay", env: map[string]string{"NETVUE_RETRY_MAX_DELAY": "1s"}, err: "NETVUE_RETRY_MAX_DELAY"},
@@ -82,7 +82,7 @@ func TestReadSettings(t *testing.T) {
 			for _, name := range []string{"NETVUE_VIDEO_SILENCE_TIMEOUT", "NETVUE_RETRY_MAX_DELAY",
 				"NETVUE_FAILED_RETRY_DELAY", "NETVUE_STALE_AFTER", "NETVUE_TALK_MAX_DURATION",
 				"NETVUE_WEB_SESSION_TTL", "NETVUE_WEB_MAX_VIEWERS", "NETVUE_DISCOVERY_DURATION",
-				"NETVUE_ALLOW_NONPRIVATE", "NETVUE_CLOUD_INTERVAL", "NETVUE_AUTO_ADD_LAN", "NETVUE_AUTO_ADD_RELAY", "NETVUE_RELAY_AFTER"} {
+				"NETVUE_ALLOW_NONPRIVATE", "NETVUE_CHECK_INTERVAL", "NETVUE_AUTO_ADD_LAN", "NETVUE_AUTO_ADD_RELAY", "NETVUE_RELAY_AFTER"} {
 				t.Setenv(name, test.env[name])
 			}
 			got, err := readSettings()

@@ -255,7 +255,7 @@ func TestRelayTicketComesFromTheServingAccount(t *testing.T) {
 // is read; a LAN camera keeps its own pace.
 func TestFailedRelayCameraRetriesAtTheCloudPace(t *testing.T) {
 	manager := relayManager(t, newFakeCloud(t), untilCanceled)
-	manager.settings.failedRetry, manager.settings.cloudInterval = time.Minute, 5*time.Minute
+	manager.settings.failedRetry, manager.settings.checkInterval = time.Minute, 5*time.Minute
 	if got := manager.retryDelay(&cameraSession{Camera: Camera{Host: "relay-SN1"}}); got != 5*time.Minute {
 		t.Errorf("relay retry delay = %v", got)
 	}
@@ -534,12 +534,29 @@ func TestLANCamerasAreAddedWithoutAnAccount(t *testing.T) {
 	if _, err := manager.DeleteCamera(context.Background(), "192.168.10.50"); err != nil {
 		t.Fatal(err)
 	}
+	// due lets the next check add the network's cameras again.
+	due := func() {
+		manager.ignoredMu.Lock()
+		manager.lastLANAdding = time.Time{}
+		manager.ignoredMu.Unlock()
+	}
+	due()
 	if cameras := follow(t, manager); len(cameras) != 0 {
 		t.Fatalf("deleted camera added again: %+v", cameras)
 	}
 	manager.setIgnored("SN-A", false)
+	// Within a check interval, nothing that asks for a check adds from the
+	// network again: a device there cannot make the bridge search on.
+	if cameras := follow(t, manager); len(cameras) != 0 {
+		t.Fatalf("camera added twice within a check interval: %+v", cameras)
+	}
 	manager.settings.autoAddLAN = false
+	due()
 	if cameras := follow(t, manager); len(cameras) != 0 {
 		t.Fatalf("camera added though the LAN's adding is off: %+v", cameras)
+	}
+	manager.settings.autoAddLAN = true
+	if cameras := follow(t, manager); len(cameras) != 1 {
+		t.Fatalf("camera not added once due: %+v", cameras)
 	}
 }

@@ -72,10 +72,10 @@ netvue-bridge run --source 192.168.1.10 --camera 192.168.1.20 \
 | `NETVUE_WEB_SESSION_TTL` | `168h` (7 days) | `1h` to `2160h` (90 days), a duration such as `72h` (no `d` unit). How long a web page login lasts |
 | `NETVUE_WEB_MAX_VIEWERS` | `4` | `1` to `32`. Simultaneous live views of the web page, each an FFmpeg process |
 | `NETVUE_ALLOW_NONPRIVATE` | `0` | `1` lets `serve` also accept cameras and a `--source` outside the private ranges (any unicast IPv4 but link-local `169.254.x.y`): a camera whose own address is not private, `100.64.x.y` on a VPN for example, routed without NAT from `--source` (the camera must announce the address it is reached at). The search on the network covers only the `--source` subnet; such a camera is added by its address. The protocol is not encrypted: only through an encrypted VPN or a routed private link, never for a camera exposed to the Internet ([Network and security](./network-and-security.md#cameras-and-container)) |
-| `NETVUE_CLOUD_INTERVAL` | `5m` | `1m` to `1h`. Wait between two reads of the Netvue cloud, once an account is set; when no account answers, the bridge retries after 1 min, doubling up to 1 h (one account's outage only marks it unreachable) |
-| `NETVUE_AUTO_ADD_LAN` | `1` | `0` stops the bridge from adding by itself the cameras that answer a search of the network, which it then runs every `NETVUE_CLOUD_INTERVAL`, with or without a Netvue account ([cameras added by themselves](#cameras-added-by-themselves)) |
+| `NETVUE_CHECK_INTERVAL` | `5m` | `1m` to `1h`. Wait between two checks of the cameras: the bridge reads its Netvue accounts when it has some, then adds and moves the cameras ([cameras added by themselves](#cameras-added-by-themselves)); when no account answers, it retries after 1 min, doubling up to 1 h (one account's outage only marks it unreachable). Named `NETVUE_CLOUD_INTERVAL` up to 1.11 |
+| `NETVUE_AUTO_ADD_LAN` | `1` | `0` stops the bridge from adding by itself the cameras that answer a search of the network, which it then runs every `NETVUE_CHECK_INTERVAL`, with or without a Netvue account ([cameras added by themselves](#cameras-added-by-themselves)) |
 | `NETVUE_AUTO_ADD_RELAY` | `owner` | Which cameras of its Netvue accounts the bridge adds by itself when they do not answer on the network, read through the Netvue relay: `owner` those an account owns, `all` the shared ones too, `0` none |
-| `NETVUE_RELAY_AFTER` | `5m` | `1m` to `24h`. Time without video after which a LAN camera that no longer answers a search moves to the Netvue relay; `0` never moves it. Checked at each read of the cloud (`NETVUE_CLOUD_INTERVAL`) |
+| `NETVUE_RELAY_AFTER` | `5m` | `1m` to `24h`. Time without video after which a LAN camera that no longer answers a search moves to the Netvue relay; `0` never moves it. Checked at each read of the cloud (`NETVUE_CHECK_INTERVAL`) |
 | `NETVUE_DISCOVERY_DURATION` | `2s` | `1s` to `20s`. How long a search of the cameras on the network (web page, Home Assistant) waits for their answers; raise it if a camera answers late, through a Wi-Fi repeater for example |
 | `TZ` | UTC | Time zone of the log times, for example `Europe/Brussels`; the image includes the zones |
 
@@ -182,7 +182,7 @@ The fields `metadata`, `health`, `sub_stream`, `connection_port`, `error`,
 account the bridge keeps the e-mail, the password's MD5 (equivalent to the
 password, so keep the data volume private) and a random device id (`udid`;
 the client id sent is the Netvue app's) in `cloud.json`, mode 0600, in the order added, and reads the cloud every
-`NETVUE_CLOUD_INTERVAL`: the cameras that the bridge streams, matched by
+`NETVUE_CHECK_INTERVAL`: the cameras that the bridge streams, matched by
 serial number (saved in `cameras.json`, so a sleeping camera that does not
 answer discovery is still found). A camera that several accounts see goes
 through the one with the most access to it: its owner, else the first added
@@ -240,7 +240,7 @@ its next update (30 s at most).
 
 ### Cameras added by themselves
 
-Every `NETVUE_CLOUD_INTERVAL`, after reading its Netvue accounts when it has
+Every `NETVUE_CHECK_INTERVAL`, after reading its Netvue accounts when it has
 some, the bridge follows the cameras, each on the path that reaches it: the
 LAN when it answers a search there, the Netvue relay otherwise.
 
@@ -281,7 +281,7 @@ the bridge's Netvue accounts, owner or shared, for as long as it streams.
   Netvue's servers and a reader of `{stream}_sd` gets 1080p.
 - The video depends on the Netvue cloud. An outage on the way is retried as
   on the LAN; a session that cannot open (ticket refused, camera away) is
-  tried again after `NETVUE_CLOUD_INTERVAL`, or `NETVUE_FAILED_RETRY_DELAY`
+  tried again after `NETVUE_CHECK_INTERVAL`, or `NETVUE_FAILED_RETRY_DELAY`
   when longer.
 - A `PATCH` with an IPv4 `host` moves it to the LAN, its stream kept.
 

@@ -419,7 +419,7 @@ that the relay ends or that loses its video, and an outage on the way to the
 cloud or the relay, are retried as on the LAN; a ticket refused, a
 certificate that is not Netvue's or a camera that does not join end the
 supervisor, and the manager tries again no sooner than it reads the cloud
-(`NETVUE_CLOUD_INTERVAL`).
+(`NETVUE_CHECK_INTERVAL`).
 
 Not verified: the length a relay session may last, a camera on another
 network than the bridge's, relays of other regions and their certificates,
