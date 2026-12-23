@@ -497,6 +497,7 @@ func TestCamerasOutsideTheAccountsStayAsTheyAre(t *testing.T) {
 	fake := newFakeCloud(t)
 	fake.AddCamera("SN1", ourCameras, "owner_a")
 	manager := followManager(t, fake, nil)
+	manager.settings.autoAddLAN = false
 	var searches atomic.Int32
 	manager.discoverLAN = func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error) {
 		searches.Add(1)
@@ -512,5 +513,33 @@ func TestCamerasOutsideTheAccountsStayAsTheyAre(t *testing.T) {
 	}
 	if searches.Load() != 0 {
 		t.Fatalf("%d searches, want none", searches.Load())
+	}
+}
+
+// On the LAN a camera is added with or without an account: it is in the
+// house. One without a serial is left to the search by hand, as it could not
+// be remembered once deleted.
+func TestLANCamerasAreAddedWithoutAnAccount(t *testing.T) {
+	manager := relayManager(t, newFakeCloud(t), untilCanceled)
+	manager.discoverLAN = func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error) {
+		return []netvue.DiscoveryResult{
+			{Host: "192.168.10.50", ConnectionPort: 5555, Metadata: &netvue.DiscoveryMetadata{SerialNumber: "SN-A"}},
+			{Host: "192.168.10.51", ConnectionPort: 5555},
+		}, nil
+	}
+	cameras := follow(t, manager)
+	if camera := cameras["192.168.10.50"]; len(cameras) != 1 || camera.StreamName != "netvue_sn_a" || camera.Name != "" {
+		t.Fatalf("cameras = %+v", cameras)
+	}
+	if _, err := manager.DeleteCamera(context.Background(), "192.168.10.50"); err != nil {
+		t.Fatal(err)
+	}
+	if cameras := follow(t, manager); len(cameras) != 0 {
+		t.Fatalf("deleted camera added again: %+v", cameras)
+	}
+	manager.setIgnored("SN-A", false)
+	manager.settings.autoAddLAN = false
+	if cameras := follow(t, manager); len(cameras) != 0 {
+		t.Fatalf("camera added though the LAN's adding is off: %+v", cameras)
 	}
 }

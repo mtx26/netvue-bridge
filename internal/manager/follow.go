@@ -1,6 +1,7 @@
 package manager
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -11,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/mtx26/netvue-bridge/internal/cloud"
 )
 
 // ignoredFile keeps, next to the cameras file, the serials of the cameras
@@ -78,23 +81,27 @@ func serialStreamName(serial string) string {
 	return name
 }
 
-// followAccounts makes the cameras that the Netvue accounts listed at the
-// last read the bridge's, each on the path that reaches it: the LAN when it
-// answers a search there, the relay otherwise.
-//   - A camera the bridge does not have is added (autoAddLAN; autoAddRelay,
-//     for the owned ones or all), unless it was deleted from the bridge.
+// followAccounts makes the cameras of the network and of the Netvue accounts
+// the bridge's, each on the path that reaches it: the LAN when it answers a
+// search there, the relay otherwise.
+//   - A camera that answers the search and that the bridge does not have is
+//     added (autoAddLAN), with or without an account.
+//   - A camera an account lists, which does not answer, is added through the
+//     relay (autoAddRelay, for the owned ones or all).
+//   - Neither is added when it was deleted from the bridge.
 //   - A relay camera that answers on the LAN moves there.
 //   - A LAN camera without video for relayAfter, which does not answer the
 //     search either, moves to the relay: a shorter outage is the LAN's to
 //     recover from, at its own pace. Zero never moves it.
 //
-// The search runs only when one of these may apply.
+// It runs after each read of the cloud, so every cloudInterval, with or
+// without an account; the search runs only when one of these may apply.
 func (manager *Manager) followAccounts(ctx context.Context) {
 	manager.cloud.mu.Lock()
 	devices := maps.Clone(manager.cloud.devices)
 	manager.cloud.mu.Unlock()
-	if len(devices) == 0 {
-		return
+	if devices == nil {
+		devices = map[string]listedDevice{}
 	}
 	type camera struct {
 		host    string
@@ -125,11 +132,11 @@ func (manager *Manager) followAccounts(ctx context.Context) {
 	relayed := func(device listedDevice) bool {
 		return manager.settings.autoAddRelay == autoAddAll || manager.settings.autoAddRelay == autoAddOwned && device.owned
 	}
-	search := false
+	// Any camera may be on the network: its adding searches at each turn.
+	search := manager.settings.autoAddLAN
 	for serial, device := range devices {
 		known, added := cameras[serial]
-		search = search || known.relayed || known.down ||
-			!added && !ignored[serial] && (manager.settings.autoAddLAN || relayed(device))
+		search = search || known.relayed || known.down || !added && !ignored[serial] && relayed(device)
 	}
 	// A search already runs for a client: the next read follows.
 	if !search || !manager.discoveryMu.TryLock() {
@@ -152,6 +159,10 @@ func (manager *Manager) followAccounts(ctx context.Context) {
 			serial := strings.ToUpper(result.Metadata.SerialNumber)
 			found[serial] = result.Host
 			claimed[serial]++
+			// A camera no account lists is known by what it announces.
+			if _, listed := devices[serial]; !listed {
+				devices[serial] = listedDevice{Device: cloud.Device{Serial: result.Metadata.SerialNumber}}
+			}
 		}
 	}
 	for serial, count := range claimed {
@@ -200,9 +211,9 @@ func (manager *Manager) followAccounts(ctx context.Context) {
 			continue
 		}
 		if _, _, err := manager.addAndSaveCamera(addCameraRequest{Host: target, StreamName: stream, Name: &name}); err != nil {
-			slog.Warn("Unable to add a camera of the Netvue accounts", "host", target, "error", err)
+			slog.Warn("Unable to add a camera by itself", "host", target, "error", err)
 		} else {
-			slog.Info("Camera of the Netvue accounts added", "camera", name, "host", target)
+			slog.Info("Camera added by itself", "camera", cmp.Or(name, stream), "host", target)
 		}
 	}
 }
