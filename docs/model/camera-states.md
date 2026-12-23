@@ -57,7 +57,7 @@ stateDiagram-v2
 - `asleep`: the last read of the Netvue account it goes through shows the
   camera asleep (its sleep setting, from the bridge, the app or a sleep schedule;
   the bridge sees a schedule or the app only at its next read,
-  [#141](https://github.com/mtx26/netvue-bridge/issues/141)). A
+  [#169](https://github.com/mtx26/netvue-bridge/issues/169)). A
   sleeping camera neither streams nor answers, so no supervisor runs. It
   wakes when a read shows it awake, when the cloud cannot tell (read failed,
   login refused, account removed) and when it answers a search. A stopped
