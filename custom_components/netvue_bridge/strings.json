@@ -110,7 +110,7 @@
       "netvue_account_failed": "The bridge could not keep the Netvue account: it needs NETVUE_CAMERAS_FILE on a writable volume; see its log."
     },
     "abort": {
-      "single_instance_allowed": "Netvue Bridge is already configured. Add cameras from its page.",
+      "already_configured": "This bridge is already in Home Assistant: each bridge is added once. Its cameras and Netvue accounts are in its card.",
       "reconfigure_successful": "Reconfiguration was successful",
       "migration_done": "Netvue Local is already migrated.",
       "migration_too_old": "This Netvue Local entry predates 0.6: update Netvue Local to 0.21.0 first, then add Netvue Bridge."

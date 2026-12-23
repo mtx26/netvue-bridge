@@ -763,7 +763,8 @@ class FrigateTests(HassTestCase):
         self.assertNotIn("frigate", self.bridge.added[-1])
 
     def choice_issue(self):
-        return ir.async_get(self.hass).async_get_issue("netvue_bridge", "frigate_choice")
+        entry = self.hass.config_entries.async_entries("netvue_bridge")[0]
+        return ir.async_get(self.hass).async_get_issue("netvue_bridge", f"frigate_choice_{entry.entry_id}")
 
     async def reconfigure_bridge(self, user_input: dict):
         flow = self.hass.config_entries.flow

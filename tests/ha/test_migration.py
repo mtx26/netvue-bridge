@@ -133,9 +133,10 @@ class MigrationTests(HassTestCase):
 
         # Second pass: adding Netvue Bridge again, reloading and finishing again
         # change nothing.
-        result = await self.hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": "user"})
-        self.assertEqual(result["reason"], "single_instance_allowed")
+        flow = self.hass.config_entries.flow
+        result = await flow.async_init(DOMAIN, context={"source": "user"})
+        result = await flow.async_configure(result["flow_id"], {})
+        self.assertEqual(result["reason"], "already_configured")
         added = list(self.bridge.added)
         await self.hass.config_entries.async_reload(entry.entry_id)
         await self.hass.async_block_till_done()

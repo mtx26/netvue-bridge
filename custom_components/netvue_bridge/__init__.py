@@ -14,7 +14,7 @@ from homeassistant.exceptions import (
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .bridge_api import BridgeError, async_get_status
+from .bridge_api import BridgeError, async_get_status, bridge_address
 from .const import CONF_STREAM_NAME, DOMAIN
 from .coordinator import NetvueCoordinator, entry_settings, record_removed_cameras
 from .frigate import (
@@ -61,7 +61,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     # Also while the bridge does not answer: a camera removed meanwhile stays removed.
     record_removed_cameras(hass, entry)
     try:
-        await async_get_status(hass)
+        status = await async_get_status(hass, bridge_address(entry.data))
     except BridgeError as exc:
         if exc.status == 401:
             raise ConfigEntryAuthFailed(
@@ -70,6 +70,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
             translation_domain=DOMAIN, translation_key="bridge_unavailable",
             translation_placeholders={"error": str(exc)},
         ) from exc
+    # One entry per bridge (config flow); entries from 1.10 and before have no id yet.
+    if status.instance_id is not None and entry.unique_id != status.instance_id:
+        hass.config_entries.async_update_entry(entry, unique_id=status.instance_id)
     # Before 0.24 a camera was known by its address, which the bridge may now
     # change: by its stream, which never changes.
     for subentry in entry.subentries.values():

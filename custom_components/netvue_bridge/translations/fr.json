@@ -110,7 +110,7 @@
       "netvue_account_failed": "Le pont n'a pas pu garder le compte Netvue : il lui faut NETVUE_CAMERAS_FILE sur un volume accessible en écriture ; voir son journal."
     },
     "abort": {
-      "single_instance_allowed": "Netvue Bridge est déjà configuré. Ajoutez les caméras depuis sa page.",
+      "already_configured": "Ce pont est déjà dans Home Assistant : chaque pont s'ajoute une seule fois. Ses caméras et ses comptes Netvue se trouvent dans sa carte.",
       "reconfigure_successful": "La reconfiguration a réussi",
       "migration_done": "Netvue Local est déjà migré.",
       "migration_too_old": "Cette entrée Netvue Local est antérieure à 0.6 : mettez d'abord Netvue Local à jour en 0.21.0, puis ajoutez Netvue Bridge."

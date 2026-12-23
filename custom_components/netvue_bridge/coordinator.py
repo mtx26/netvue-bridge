@@ -6,6 +6,7 @@ from datetime import timedelta
 import logging
 import time
 from typing import NamedTuple
+from urllib.parse import urlsplit
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import EntityCategory
@@ -16,13 +17,14 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
 
 from .bridge_api import (
-    BRIDGE_REVISION, BridgeError, BridgeStatus, CameraCloud, CameraMetadata, SessionStatus, async_add_camera,
+    BRIDGE_REVISION, LOOPBACK_HOSTS, BridgeError, BridgeStatus, CameraCloud, CameraMetadata, SessionStatus,
+    async_add_camera,
     async_delete_camera, async_discover_cameras, async_get_status, async_run_cloud_command, async_set_cloud_setting,
     async_update_camera,
     bridge_address, parse_camera, stream_url,
 )
 from .const import (
-    BRIDGE_TITLE, CONF_BRIDGE_ID, CONF_DELETED_STREAMS, CONF_FOLLOWED_STREAMS, CONF_FRIGATE,
+    CONF_BRIDGE_ID, CONF_DELETED_STREAMS, CONF_FOLLOWED_STREAMS, CONF_FRIGATE,
     CONF_HOST, CONF_QUALITY, CONF_RTSP_PORT, CONF_SERIAL, CONF_STREAM_NAME, DOMAIN, QUALITY_HD, QUALITY_SD, SUBENTRY_CAMERA, UPDATE_INTERVAL,
 )
 from .rtsp import async_probe_stream
@@ -132,7 +134,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         # reload its removal schedules.
         self.cameras = self.settings[1]
         self.bridge_version: str | None = None
-        self.address = bridge_address(hass, entry.data)
+        self.address = bridge_address(entry.data)
         # The bridge's own device, which the camera devices are linked to.
         self.bridge_identifier = (DOMAIN, f"{entry.entry_id}_bridge")
         self.bridge_device_id: str | None = None
@@ -172,7 +174,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         self.bridge_device_id = dr.async_get(self.hass).async_get_or_create(
             config_entry_id=self.config_entry.entry_id,
             identifiers={self.bridge_identifier},
-            name=BRIDGE_TITLE, manufacturer="Netvue Bridge",
+            name=self.config_entry.title, manufacturer="Netvue Bridge", model="Netvue Bridge",
         ).id
 
     def _update_device_metadata(self, subentry_id: str, metadata: CameraMetadata) -> None:
@@ -204,12 +206,12 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             settings = bridge_settings(camera_name(self.hass, entry, subentry_id, subentry.title))
             try:
                 if (current := streams.get(stream_name)) is None:
-                    camera = await async_add_camera(self.hass, data[CONF_HOST], stream_name,
+                    camera = await async_add_camera(self.hass, self.address, data[CONF_HOST], stream_name,
                                                     data.get(CONF_QUALITY, QUALITY_HD), settings)
                 elif current.get("name"):
                     continue
                 else:
-                    camera = await async_update_camera(self.hass, current["host"], stream_name,
+                    camera = await async_update_camera(self.hass, self.address, current["host"], stream_name,
                                                        settings)
             except BridgeError as exc:
                 sent = False
@@ -222,7 +224,8 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 status.cameras[camera["host"]] = camera
         if sent:
             self.hass.config_entries.async_update_entry(
-                entry, data={**entry.data, CONF_BRIDGE_ID: status.instance_id})
+                entry, data={**entry.data, CONF_BRIDGE_ID: status.instance_id},
+                unique_id=status.instance_id)
 
     async def _async_delete_removed(self) -> None:
         """Delete from the bridge the cameras removed in Home Assistant, again at each
@@ -236,7 +239,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                     subentry.data[CONF_STREAM_NAME] for subentry in entry.subentries.values()}:
                 try:
                     # Where the bridge has the stream: another camera may now be at its address.
-                    await async_delete_camera(self.hass, camera["host"])
+                    await async_delete_camera(self.hass, self.address, camera["host"])
                 except BridgeError as exc:
                     level = logging.DEBUG if stream_name in self._undeleted else logging.WARNING
                     self._undeleted.add(stream_name)
@@ -304,7 +307,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             return
         try:
             self.bridge_cameras[stream_name] = await async_update_camera(
-                self.hass, camera["host"], stream_name, {"name": name})
+                self.hass, self.address, camera["host"], stream_name, {"name": name})
         except BridgeError as exc:
             _LOGGER.warning("Unable to rename camera %s in the bridge: %s", subentry.title, exc)
 
@@ -333,7 +336,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             return
         self._next_search = time.monotonic() + SEARCH_INTERVAL
         try:
-            found = await async_discover_cameras(self.hass)
+            found = await async_discover_cameras(self.hass, self.address)
         except BridgeError as exc:
             _LOGGER.debug("LAN search for cameras that moved failed: %s", exc)
             return
@@ -374,7 +377,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         # Cameras that swapped addresses: freed first, then added back at their new one.
         try:
             for subentry_id in moves:
-                await async_delete_camera(self.hass, cameras[subentry_id].data[CONF_HOST])
+                await async_delete_camera(self.hass, self.address, cameras[subentry_id].data[CONF_HOST])
             for subentry_id, host in moves.items():
                 await self._async_move(subentry_id, host, True)
                 moved[subentry_id] = host
@@ -400,11 +403,11 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         camera = self.bridge_cameras[stream_name]
         if add:
             camera = await async_add_camera(
-                self.hass, host, stream_name, bridge_quality(camera),
+                self.hass, self.address, host, stream_name, bridge_quality(camera),
                 {"name": camera.get("name") or ""})
         else:
             camera = await async_update_camera(
-                self.hass, subentry.data[CONF_HOST], stream_name, {"host": host})
+                self.hass, self.address, subentry.data[CONF_HOST], stream_name, {"host": host})
         self.bridge_cameras[stream_name] = camera
         _LOGGER.warning("Camera %s found at a new address, %s; following it", subentry.title, host)
 
@@ -426,7 +429,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         errors: dict[str, str] = {}
         lost: set[str] = set()
         try:
-            status = await async_get_status(self.hass)
+            status = await async_get_status(self.hass, self.address)
         except BridgeError as exc:
             if exc.status == 401:
                 # Home Assistant asks for the new token; meanwhile the bridge is
@@ -445,27 +448,32 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             # The bridge no longer tries a refused password: only the user can.
             if status.cloud == "authentication_failed":
                 ir.async_create_issue(
-                    self.hass, DOMAIN, ISSUE_NETVUE_ACCOUNT_REFUSED,
+                    self.hass, DOMAIN, f"{ISSUE_NETVUE_ACCOUNT_REFUSED}_{self.config_entry.entry_id}",
                     config_entry_id=self.config_entry.entry_id, is_fixable=False,
                     severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_NETVUE_ACCOUNT_REFUSED)
             else:
-                ir.async_delete_issue(self.hass, DOMAIN, ISSUE_NETVUE_ACCOUNT_REFUSED)
+                ir.async_delete_issue(
+                    self.hass, DOMAIN, f"{ISSUE_NETVUE_ACCOUNT_REFUSED}_{self.config_entry.entry_id}")
             # Its streams' port: a change reloads the entry, which reads them there.
             if status.rtsp_port != self.address.rtsp_port:
                 self.hass.config_entries.async_update_entry(self.config_entry, data={
                     **self.config_entry.data, CONF_RTSP_PORT: status.rtsp_port})
             # Written only when it changes; an unreachable bridge keeps the last one.
+            # No link to a bridge on the loopback: it would open the user's own machine.
             dr.async_get(self.hass).async_update_device(
-                self.bridge_device_id, sw_version=status.version)
+                self.bridge_device_id, sw_version=status.version,
+                configuration_url=None if urlsplit(self.address.url).hostname in LOOPBACK_HOSTS
+                else self.address.url)
             # Older than its list API, the bridge is only read: nothing is sent or removed.
             outdated = (status.revision or 0) < BRIDGE_REVISION or status.instance_id is None
             if outdated:
                 ir.async_create_issue(
-                    self.hass, DOMAIN, ISSUE_BRIDGE_OUTDATED,
+                    self.hass, DOMAIN, f"{ISSUE_BRIDGE_OUTDATED}_{self.config_entry.entry_id}",
                     config_entry_id=self.config_entry.entry_id, is_fixable=False,
                     severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_BRIDGE_OUTDATED)
             else:
-                ir.async_delete_issue(self.hass, DOMAIN, ISSUE_BRIDGE_OUTDATED)
+                ir.async_delete_issue(
+                    self.hass, DOMAIN, f"{ISSUE_BRIDGE_OUTDATED}_{self.config_entry.entry_id}")
                 followed = status.instance_id == self.config_entry.data.get(CONF_BRIDGE_ID)
                 if not followed:
                     await self._async_send_cameras(status)
@@ -530,7 +538,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 translation_domain=DOMAIN, translation_key="setting_not_offered",
                 translation_placeholders={"camera": camera.title if camera else subentry_id})
         try:
-            await async_set_cloud_setting(self.hass, camera.host, key, value)
+            await async_set_cloud_setting(self.hass, self.address, camera.host, key, value)
         except BridgeError as exc:
             if exc.status == 400 and str(exc).endswith(": category_needed"):
                 raise ServiceValidationError(
@@ -557,7 +565,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 translation_domain=DOMAIN, translation_key="command_not_offered",
                 translation_placeholders={"camera": camera.title if camera else subentry_id})
         try:
-            result = await async_run_cloud_command(self.hass, camera.host, command, body)
+            result = await async_run_cloud_command(self.hass, self.address, camera.host, command, body)
         except BridgeError as exc:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="command_failed",

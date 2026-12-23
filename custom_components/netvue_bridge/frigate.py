@@ -200,7 +200,7 @@ async def _async_add_camera(
     # Where Home Assistant reads it. shortcut: 127.0.0.1 for a bridge HA reaches on
     # its loopback, which only a Frigate on the bridge's host network can read;
     # give HA the bridge's LAN URL and token (Connection) for another Frigate.
-    address = bridge_api.bridge_address(hass, entry.data)
+    address = bridge_api.bridge_address(entry.data)
     stream_url = bridge_api.stream_url(address, stream_name)
     name = frigate_name(camera)
     created = completing = False
@@ -296,7 +296,7 @@ async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
         _LOGGER.warning("Frigate's camera names were not checked (%s)", _reason(exc))
         return
     names, detects_main = {}, set()
-    port = bridge_api.bridge_address(hass, entry.data).rtsp_port
+    port = bridge_api.bridge_address(entry.data).rtsp_port
     for camera in list(entry.subentries.values()):
         if not camera.data.get(CONF_FRIGATE_OFFERED):
             continue
@@ -346,7 +346,7 @@ async def _async_follow_token(hass: HomeAssistant, entry: ConfigEntry,
     is left alone, as Frigate gives camera inputs with their variables replaced."""
     offered = [camera.data[CONF_STREAM_NAME] for camera in entry.subentries.values()
                if camera.data.get(CONF_FRIGATE_OFFERED)]
-    address = bridge_api.bridge_address(hass, entry.data)
+    address = bridge_api.bridge_address(entry.data)
     if not offered or not (given := urlsplit(bridge_api.stream_url(address, offered[0]))).password:
         return
     paths = {f"/{name}{suffix}" for name in offered for suffix in ("", "_sd")}
@@ -533,7 +533,7 @@ def async_choose_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
     if len(entries) > 1:
         # Persistent: it stays until the choice is made in the bridge entry's settings.
         ir.async_create_issue(
-            hass, DOMAIN, ISSUE_FRIGATE_CHOICE, config_entry_id=entry.entry_id,
+            hass, DOMAIN, f"{ISSUE_FRIGATE_CHOICE}_{entry.entry_id}", config_entry_id=entry.entry_id,
             is_fixable=False, is_persistent=True, severity=ir.IssueSeverity.WARNING,
             translation_key=ISSUE_FRIGATE_CHOICE)
 

@@ -45,8 +45,9 @@ class NetvueRestartButton(NetvueEntity, ButtonEntity):
             # A supervised session is stopped first, to reconnect from scratch.
             if data is not None and data.session is not None \
                     and data.session.state == "supervising":
-                await async_stop_camera(self.hass, self.camera.host)
-            await async_start_camera(self.hass, self.camera.host, self.camera.stream_name)
+                await async_stop_camera(self.hass, self.coordinator.address, self.camera.host)
+            await async_start_camera(
+                self.hass, self.coordinator.address, self.camera.host, self.camera.stream_name)
         except BridgeError as exc:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="restart_failed",
