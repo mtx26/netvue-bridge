@@ -2301,13 +2301,12 @@ class SharingTests(HassTestCase):
 
     async def test_leave_refused_by_the_bridge(self):
         cam = await self.camera("shared")
-        result = await self.open_menu(cam, "leave")
         for refusal, reason in (((404, "camera_not_served"), "camera_not_served"), ((409, "not_shared"), "not_shared")):
             with self.subTest(reason=reason):
                 self.bridge.share_refusal = refusal
                 refused = await self.submit(await self.open_menu(cam, "leave"))
                 self.assertEqual((refused["type"], refused["reason"]), (FlowResultType.ABORT, reason))
-        self.assertEqual(result["step_id"], "leave")
+        self.assertEqual(self.bridge.share_changes, [])
 
     async def test_leave_share(self):
         cam = await self.camera("shared")

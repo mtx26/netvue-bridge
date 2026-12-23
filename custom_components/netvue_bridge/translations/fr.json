@@ -280,7 +280,7 @@
         "share_gone": "Ce partage n'existe plus : il a été arrêté entre-temps.",
         "owner_only": "Seul le compte propriétaire de la caméra gère ses partages.",
         "sharing_failed": "Le pont Netvue a répondu par une erreur : {error}.",
-        "camera_not_served": "Aucun compte Netvue du pont n'a {camera} : ajoutez le compte qui la possède, ou un compte avec qui elle est partagée.",
+        "camera_not_served": "Aucun compte Netvue connecté du pont n'a {camera} : ajoutez ou reconnectez le compte qui la possède, ou un compte avec qui elle est partagée.",
         "not_shared": "{camera} n'est pas partagée avec le compte Netvue qui la sert : ce compte la possède."
       }
     },

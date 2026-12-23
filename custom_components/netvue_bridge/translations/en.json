@@ -280,7 +280,7 @@
         "share_gone": "This share no longer exists: it was stopped meanwhile.",
         "owner_only": "Only the account that owns the camera manages its shares.",
         "sharing_failed": "The Netvue bridge answered with an error: {error}.",
-        "camera_not_served": "No Netvue account of the bridge has {camera}: add the account that owns it, or one it is shared with.",
+        "camera_not_served": "No connected Netvue account of the bridge has {camera}: add or reconnect the account that owns it, or one it is shared with.",
         "not_shared": "{camera} is not shared with the Netvue account that serves it: that account owns it."
       }
     },

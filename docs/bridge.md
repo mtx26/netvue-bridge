@@ -294,7 +294,8 @@ you:
   or stop (after confirmation), and a field to share it with an existing
   account by its e-mail or Netvue user name; or leave the share of a camera
   that goes through an account it is shared with (**⋯ → Leave the share**,
-  after confirmation): its Netvue settings go, its streams stay.
+  after confirmation): unless another account of the bridge has the
+  camera, its Netvue settings go; its streams stay.
 
 When adding an installed camera, the proposed stream name is `netvue_`
 followed by the address (`netvue_192_168_1_20`), editable under

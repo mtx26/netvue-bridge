@@ -108,10 +108,11 @@ func (manager *Manager) ownerOperation(r *http.Request,
 func (manager *Manager) shareOperation(r *http.Request,
 	operate func(client *cloud.Client, ctx context.Context, device cloud.Device, id string) error) error {
 	id := r.PathValue("id")
-	if !shareIDPattern.MatchString(id) {
-		return cloud.ErrUnknownShare
-	}
 	return manager.ownerOperation(r, func(ctx context.Context, client *cloud.Client, device cloud.Device) error {
+		// After the camera and its owner: their refusals come first, as for the list.
+		if !shareIDPattern.MatchString(id) {
+			return cloud.ErrUnknownShare
+		}
 		shares, err := client.Shares(ctx, device)
 		if err != nil {
 			return err

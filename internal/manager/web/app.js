@@ -82,7 +82,7 @@ const texts = {
       already_shared: "La caméra est déjà partagée avec ce compte.", owner_only: "Seul le propriétaire de la caméra peut la partager.",
       not_shared: "La caméra n'est pas partagée avec le compte qui la sert.", unknown_share: "Ce partage n'existe plus.",
       user_required: "Tapez l'e-mail ou le nom d'utilisateur Netvue du compte.",
-      camera_not_served: "Aucun compte Netvue du pont n'a cette caméra." },
+      camera_not_served: "Aucun compte Netvue du pont n'a cette caméra : ajoutez ou reconnectez le compte qui la possède, ou un compte avec qui elle est partagée." },
     owner: "Propriétaire", shared: "Partagée", wifi: dbm => "Wi-Fi " + String(dbm).replace("-", "−") + " dBm",
     firmwareCurrent: "Firmware à jour", firmwareUpdate: "Mise à jour du firmware disponible",
     duration: s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h",
@@ -251,7 +251,7 @@ const texts = {
       already_shared: "The camera is already shared with this account.", owner_only: "Only the camera's owner can share it.",
       not_shared: "The camera is not shared with the account that serves it.", unknown_share: "This share no longer exists.",
       user_required: "Type the Netvue e-mail or user name of the account.",
-      camera_not_served: "No Netvue account of the bridge has this camera." },
+      camera_not_served: "No Netvue account of the bridge has this camera: add or reconnect the account that owns it, or one it is shared with." },
     owner: "Owner", shared: "Shared", wifi: dbm => "Wi-Fi " + String(dbm).replace("-", "−") + " dBm",
     firmwareCurrent: "Firmware up to date", firmwareUpdate: "Firmware update available",
     duration: s => s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h",
@@ -420,7 +420,8 @@ async function call(method, path, body, signal) {
     const known = /\/cloud\/(settings|commands)\//.test(path) && {
         400: message === "category_needed" ? t.categoryNeeded : t.valueRefused,
         403: message === "owner_only" ? t.ownerOnly : t.netvueRefused,
-        404: path.includes("/cloud/commands/") ? t.commandGone : t.settingGone,
+        404: message === "camera_not_served" ? t.shareErrors.camera_not_served
+          : path.includes("/cloud/commands/") ? t.commandGone : t.settingGone,
         422: t.accountRefused, 502: t.cloudUnreachable }[response.status]
       || /\/cloud\/(shares|leave)/.test(path) && (t.shareErrors[message]
         || { 403: t.netvueRefused, 422: t.accountRefused, 502: t.cloudUnreachable }[response.status])

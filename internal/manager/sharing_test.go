@@ -235,6 +235,19 @@ func TestSharingCameraNotServed(t *testing.T) {
 				t.Errorf("%s %s %s: reply %v", method, host, path, reply)
 			}
 		}
+		// A setting or a command of such a camera says the same.
+		for path, body := range map[string]string{"settings/flip": `{"value":true}`, "commands/reboot": ""} {
+			method := map[bool]string{true: http.MethodPut, false: http.MethodPost}[body != ""]
+			reply := shareRequest(t, manager, method, "/api/v1/cameras/"+host+"/cloud/"+path, body, http.StatusNotFound)
+			if reply["error"] != "camera_not_served" {
+				t.Errorf("%s %s %s: reply %v", method, host, path, reply)
+			}
+		}
+	}
+	// A share id is looked at after the camera and its owner.
+	if reply := shareRequest(t, manager, http.MethodDelete, "/api/v1/cameras/192.168.10.21/cloud/shares/abc", "",
+		http.StatusNotFound); reply["error"] != "camera_not_served" {
+		t.Errorf("bad id on a camera not served: reply %v", reply)
 	}
 }
 
