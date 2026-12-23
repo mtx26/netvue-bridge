@@ -35,6 +35,8 @@ type Published struct {
 
 type user struct {
 	passwordMD5, username, userID, token string
+	// locale is what the account's sign-up sent.
+	locale string
 }
 
 // share is one of a camera's shares, with the invitee's user name.
@@ -291,6 +293,16 @@ func (f *Cloud) ExpireTokens() {
 	}
 }
 
+// SignUpLocale is the locale the account of that e-mail signed up with.
+func (f *Cloud) SignUpLocale(email string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if account := f.users[email]; account != nil {
+		return account.locale
+	}
+	return ""
+}
+
 // FailNext answers the next request with status, whatever it is.
 func (f *Cloud) FailNext(status int) {
 	f.mu.Lock()
@@ -345,8 +357,8 @@ func (f *Cloud) signUp(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad body", http.StatusBadRequest)
 		return
 	}
-	// A random client id got ret 35 before the e-mail was checked (Real,
-	// 2026-12-23); the fake takes the app's id as the cause (Hypothesis).
+	// A random client id got ret 35 before the e-mail was checked; the same
+	// sign-up with the app's id was accepted (Real, 2026-12-23).
 	if r.Header.Get("x-nvs-ucid") != cloud.AppUCID {
 		w.WriteHeader(http.StatusBadRequest)
 		fmt.Fprint(w, `{"ret":35,"msg":"client not exists"}`)
@@ -360,6 +372,7 @@ func (f *Cloud) signUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	account := f.addUser(body.Email, body.Password, "")
+	account.locale = body.Locale
 	json.NewEncoder(w).Encode(map[string]any{"userID": json.Number(account.userID)})
 }
 

@@ -229,7 +229,7 @@
         },
         "leave": {
           "title": "Leave the share of {camera}",
-          "description": "{camera} is shared with the account {account} by its owner. Leaving the share removes it from this Netvue account: its Netvue settings leave Home Assistant. The live view, read on the local network, stays; delete the camera to stop it too. Only its owner can share it again."
+          "description": "{camera} is shared with the account {account} by its owner. Leaving the share removes it from this Netvue account: unless another account of the bridge has the camera, its Netvue settings leave Home Assistant. The live view, read on the local network, stays; delete the camera to stop it too. Only its owner can share it with this account again."
         }
       },
       "progress": {
@@ -257,7 +257,8 @@
         "wifi_password_space": "The Netvue app refuses a space in the Wi-Fi password, and so does the bridge.",
         "no_such_user": "No Netvue account has this name or e-mail.",
         "already_shared": "Already shared with this account.",
-        "own_account": "This is the account that owns the camera."
+        "own_account": "This is the account that owns the camera.",
+        "user_required": "Type the Netvue e-mail or user name of the account."
       },
       "abort": {
         "already_configured": "This camera is already configured.",
@@ -278,7 +279,9 @@
         "share_left": "You no longer share {camera}.",
         "share_gone": "This share no longer exists: it was stopped meanwhile.",
         "owner_only": "Only the account that owns the camera manages its shares.",
-        "sharing_failed": "The Netvue bridge answered with an error: {error}."
+        "sharing_failed": "The Netvue bridge answered with an error: {error}.",
+        "camera_not_served": "No Netvue account of the bridge has {camera}: add the account that owns it, or one it is shared with.",
+        "not_shared": "{camera} is not shared with the Netvue account that serves it: that account owns it."
       }
     },
     "account": {
@@ -325,7 +328,8 @@
         "password_rule": "This password is too simple.",
         "password_mismatch": "The two passwords differ.",
         "netvue_unreachable": "The bridge cannot reach the Netvue cloud: check its Internet access, then try again.",
-        "cannot_connect": "The bridge did not keep the account: check that it answers and has its data volume (NETVUE_CAMERAS_FILE), then try again."
+        "cannot_connect": "The bridge did not keep the account: check that it answers and has its data volume (NETVUE_CAMERAS_FILE), then try again.",
+        "signup_refused": "Netvue refused to create this account. Check the e-mail address, or create the account in the Netvue app, then choose “I already have a Netvue account”."
       },
       "abort": {
         "account_added": "{email} is added to {bridge}: it shows under the bridge's device, with its state and its cameras.",
@@ -652,6 +656,9 @@
     },
     "account_not_removed": {
       "message": "The bridge did not forget the Netvue account {email}: {error}"
+    },
+    "device_not_removable": {
+      "message": "Only the device of a Netvue account is deleted here. To remove a camera, use ⋮ > Delete on its line under the Netvue Bridge integration; the bridge leaves with the integration itself."
     }
   },
   "issues": {

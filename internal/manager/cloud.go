@@ -111,6 +111,8 @@ const cloudFollowFor = 15 * time.Minute
 // Setting write errors; the cloud's own failures stay as they are.
 var (
 	errCloudNotOffered = errors.New("setting not offered")
+	// errCameraNotServed: no account of the bridge lists the camera.
+	errCameraNotServed = errors.New("camera_not_served")
 	errOwnerOnly       = errors.New("owner_only")
 	errCloudValue      = errors.New("invalid setting value")
 )
@@ -834,7 +836,7 @@ func (manager *Manager) cloudCamera(ctx context.Context, host string,
 	manager.cloud.writeMu.Lock()
 	defer manager.cloud.writeMu.Unlock()
 	if serial == "" {
-		return errCloudNotOffered
+		return errCameraNotServed
 	}
 	account, device, owner, err := manager.cloudAccountFor(ctx, serial)
 	defer func() { manager.noteLoginRefused(account, err) }()
@@ -895,7 +897,7 @@ func (manager *Manager) cloudAccountFor(ctx context.Context, serial string) (*cl
 	case failure != nil:
 		return nil, cloud.Device{}, false, failure
 	}
-	return nil, cloud.Device{}, false, errCloudNotOffered
+	return nil, cloud.Device{}, false, errCameraNotServed
 }
 
 // cloudCommandRequest is change_wifi's network. The password goes to the
@@ -1092,7 +1094,7 @@ func (manager *Manager) handleCloudCommand(w http.ResponseWriter, r *http.Reques
 // failed, never what was sent.
 func writeCloudError(w http.ResponseWriter, err error, kind, name string) {
 	switch {
-	case errors.Is(err, errCloudNotOffered):
+	case errors.Is(err, errCloudNotOffered), errors.Is(err, errCameraNotServed):
 		writeAPIError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, errOwnerOnly):
 		writeAPIError(w, http.StatusForbidden, err.Error())

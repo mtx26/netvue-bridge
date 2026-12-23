@@ -6,9 +6,9 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/mtx26/netvue-bridge/internal/cloud"
 )
@@ -16,16 +16,20 @@ import (
 // errNotShared: leaving a camera the serving account owns.
 var errNotShared = errors.New("not_shared")
 
-var localePattern = regexp.MustCompile(`^[a-z]{2}$`)
+var (
+	localePattern = regexp.MustCompile(`^[a-z]{2}$`)
+	// The cloud's share ids are numbers (Real).
+	shareIDPattern = regexp.MustCompile(`^[0-9]{1,19}$`)
+)
 
 // passwordAccepted is the app's rule for a new account: 8 characters at
-// least, with an uppercase letter, a lowercase letter and a digit (APK).
+// least, with an ASCII uppercase letter, lowercase letter and digit (APK).
 func passwordAccepted(password string) bool {
 	var upper, lower, digit bool
 	for _, r := range password {
-		upper = upper || unicode.IsUpper(r)
-		lower = lower || unicode.IsLower(r)
-		digit = digit || unicode.IsDigit(r)
+		upper = upper || 'A' <= r && r <= 'Z'
+		lower = lower || 'a' <= r && r <= 'z'
+		digit = digit || '0' <= r && r <= '9'
 	}
 	return len([]rune(password)) >= 8 && upper && lower && digit
 }
@@ -68,6 +72,10 @@ func (manager *Manager) handleSignUp(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, cloud.ErrAccountExists):
 		writeAPIError(w, http.StatusConflict, "netvue_account_exists")
 		return
+	case errors.Is(err, cloud.ErrSignUpRefused):
+		slog.Warn("Netvue sign-up refused", "error", err)
+		writeAPIError(w, http.StatusUnprocessableEntity, "netvue_signup_refused")
+		return
 	case err != nil:
 		slog.Warn("Netvue sign-up failed", "error", err)
 		writeAPIError(w, http.StatusBadGateway, "netvue_unreachable")
@@ -95,6 +103,26 @@ func (manager *Manager) ownerOperation(r *http.Request,
 	})
 }
 
+// shareOperation runs operate on the share the path names, which must be one
+// of the camera's: the cloud's own routes name a share without its camera.
+func (manager *Manager) shareOperation(r *http.Request,
+	operate func(client *cloud.Client, ctx context.Context, device cloud.Device, id string) error) error {
+	id := r.PathValue("id")
+	if !shareIDPattern.MatchString(id) {
+		return cloud.ErrUnknownShare
+	}
+	return manager.ownerOperation(r, func(ctx context.Context, client *cloud.Client, device cloud.Device) error {
+		shares, err := client.Shares(ctx, device)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(shares, func(share cloud.Share) bool { return share.ID == id }) {
+			return cloud.ErrUnknownShare
+		}
+		return operate(client, ctx, device, id)
+	})
+}
+
 func (manager *Manager) handleGetShares(w http.ResponseWriter, r *http.Request) {
 	var shares []cloud.Share
 	err := manager.ownerOperation(r, func(ctx context.Context, client *cloud.Client, device cloud.Device) (err error) {
@@ -118,7 +146,7 @@ func (manager *Manager) handleAddShare(w http.ResponseWriter, r *http.Request) {
 	// A user name or an e-mail.
 	user := strings.TrimSpace(request.User)
 	if user == "" || len(user) > 254 {
-		writeAPIError(w, http.StatusBadRequest, "a user name or an e-mail is required")
+		writeAPIError(w, http.StatusBadRequest, "user_required")
 		return
 	}
 	var share cloud.Share
@@ -144,8 +172,8 @@ func (manager *Manager) handleSetShare(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "enabled is required")
 		return
 	}
-	err := manager.ownerOperation(r, func(ctx context.Context, client *cloud.Client, device cloud.Device) error {
-		return client.SetShareEnabled(ctx, device, r.PathValue("id"), *request.Enabled)
+	err := manager.shareOperation(r, func(client *cloud.Client, ctx context.Context, device cloud.Device, id string) error {
+		return client.SetShareEnabled(ctx, device, id, *request.Enabled)
 	})
 	if err != nil {
 		writeCloudError(w, err, "share", "change")
@@ -155,9 +183,7 @@ func (manager *Manager) handleSetShare(w http.ResponseWriter, r *http.Request) {
 }
 
 func (manager *Manager) handleStopShare(w http.ResponseWriter, r *http.Request) {
-	err := manager.ownerOperation(r, func(ctx context.Context, client *cloud.Client, device cloud.Device) error {
-		return client.StopShare(ctx, device, r.PathValue("id"))
-	})
+	err := manager.shareOperation(r, (*cloud.Client).StopShare)
 	if err != nil {
 		writeCloudError(w, err, "share", "stop")
 		return

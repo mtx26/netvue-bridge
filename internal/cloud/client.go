@@ -62,6 +62,8 @@ var (
 	ErrUnavailable = errors.New("Netvue cloud unavailable")
 	// ErrAccountExists: a sign-up whose e-mail already has an account.
 	ErrAccountExists = errors.New("a Netvue account already has this e-mail")
+	// ErrSignUpRefused: the cloud answered a sign-up with another refusal.
+	ErrSignUpRefused = errors.New("Netvue cloud refused the sign-up")
 	// ErrNoSuchUser: no account has the user name or e-mail shared with.
 	ErrNoSuchUser = errors.New("no such Netvue user")
 	// ErrAlreadyShared: the camera is already shared with this user.
@@ -177,6 +179,11 @@ func (c *Client) SignUp(ctx context.Context, locale string) error {
 	// match: the app sends the user to its sign-in for all three (APK).
 	if errors.As(err, &api) && (api.ret == 3 || api.ret == 4 || api.ret == 5) {
 		return fmt.Errorf("%w (ret %d)", ErrAccountExists, api.ret)
+	}
+	// Any other answer of the cloud that is not an outage: trying again as
+	// it is would be refused again.
+	if errors.As(err, &api) && api.status < 500 && api.status != http.StatusTooManyRequests {
+		return fmt.Errorf("%w (HTTP %d, ret %d)", ErrSignUpRefused, api.status, api.ret)
 	}
 	return err
 }

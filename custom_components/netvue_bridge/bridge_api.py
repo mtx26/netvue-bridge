@@ -23,7 +23,7 @@ from .rtsp import DEFAULT_RTSP_PORT, rtsp_password, stream_url_from_name, valida
 API_URL = "http://127.0.0.1:8765"
 # Revision of the bridge's code (status "revision") this integration was written
 # with: the bridge raises it with every change, and CI keeps both equal.
-BRIDGE_REVISION = 31
+BRIDGE_REVISION = 32
 REQUEST_TIMEOUT = 5
 DISCOVERY_TIMEOUT = 30
 # The bridge talks to the Netvue cloud before it answers: it logs in, or writes
@@ -75,7 +75,7 @@ class CloudAccount(NamedTuple):
     """One of the bridge's Netvue accounts; never its password."""
 
     email: str
-    state: str  # connected, authentication_failed or unreachable
+    state: str  # connected, authentication_failed, unreachable, or one a newer bridge adds
     error: str | None = None
 
 
@@ -315,11 +315,12 @@ class BridgeStatus(NamedTuple):
 
 
 def _account(data) -> CloudAccount | None:
-    if not isinstance(data, dict) or data.get("state") not in (
-            "connected", "authentication_failed", "unreachable"):
+    """An account in a state unknown here, as from a newer bridge, is still an
+    account: it keeps its device."""
+    if not isinstance(data, dict):
         return None
-    email = _text(data.get("email"))
-    return CloudAccount(email, data["state"], _text(data.get("error"))) if email else None
+    email, state = _text(data.get("email")), _text(data.get("state"))
+    return CloudAccount(email, state, _text(data.get("error"))) if email and state else None
 
 
 async def async_get_status(hass: HomeAssistant, address: BridgeAddress) -> BridgeStatus:
@@ -360,7 +361,7 @@ async def async_sign_up(
 ) -> CloudAccount:
     """Create a Netvue account, which the bridge then keeps as async_put_account
     does: status 400 "password_rule", 409 "netvue_account_exists", and the
-    refusals of async_put_account."""
+    422 "netvue_signup_refused", and the refusals of async_put_account."""
     _, data = await async_request(hass, address, "POST", "cloud/signup", timeout=CLOUD_TIMEOUT,
                                   json={"email": email, "password": password, "locale": locale})
     return _account(data) or CloudAccount(email, "connected")

@@ -280,7 +280,7 @@ class NetvueAccountConnectionSensor(NetvueAccountSensor):
     @property
     def native_value(self) -> str | None:
         account = self.netvue_account
-        return account.state if account else None
+        return account.state if account and account.state in self._attr_options else None
 
     @property
     def extra_state_attributes(self) -> dict[str, str]:
