@@ -138,10 +138,21 @@ func (manager *Manager) followAccounts(ctx context.Context) {
 		slog.Warn("Camera search failed; the Netvue accounts' cameras are followed at the next read", "error", err)
 		return
 	}
-	found := map[string]string{}
+	// A serial is only what a device on the LAN announces: two that announce
+	// the same one move or add nothing.
+	found, claimed := map[string]string{}, map[string]int{}
 	for _, result := range results {
 		if result.Metadata != nil && result.Metadata.SerialNumber != "" {
-			found[strings.ToUpper(result.Metadata.SerialNumber)] = result.Host
+			serial := strings.ToUpper(result.Metadata.SerialNumber)
+			found[serial] = result.Host
+			claimed[serial]++
+		}
+	}
+	for serial, count := range claimed {
+		if count > 1 {
+			slog.Warn("Several devices announce the same serial on the network; its camera is left as it is")
+			delete(found, serial)
+			delete(devices, serial)
 		}
 	}
 	for _, serial := range slices.Sorted(maps.Keys(devices)) {

@@ -292,6 +292,10 @@ func (manager *Manager) readCloud(ctx context.Context) error {
 			accounts = append(accounts, account)
 		}
 	}
+	if len(accounts) == 0 {
+		// No account lists a camera any more.
+		manager.cloud.devices = nil
+	}
 	manager.cloud.mu.Unlock()
 	if len(accounts) == 0 {
 		return nil

@@ -235,7 +235,7 @@ func TestRelayTicketComesFromTheServingAccount(t *testing.T) {
 	fake.AddCamera("SN1", ourCameras, "owner_a", "guest_b")
 	fake.SetRelay("SN1", func() (string, string) { return "192.0.2.9:6699", "one-ticket" })
 	manager := relayManager(t, fake, untilCanceled)
-	if _, err := manager.relayTicket(context.Background(), "SN1"); !errors.Is(err, errCloudNotOffered) {
+	if _, err := manager.relayTicket(context.Background(), "SN1"); !errors.Is(err, netvue.ErrRelayUnavailable) {
 		t.Fatalf("ticket without an account: error = %v", err)
 	}
 	putAccount(t, manager, guestEmail, guestPassword, http.StatusOK)
