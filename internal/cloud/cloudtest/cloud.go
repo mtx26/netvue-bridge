@@ -366,8 +366,9 @@ func (f *Cloud) cameraFor(w http.ResponseWriter, serial string, account *user) *
 	return c
 }
 
-// bind answers as the cloud does: ret 90003 for a serial it does not know,
-// 28 when the camera is already the caller's, 12 when it is someone else's.
+// bind answers as the cloud does: 28 when the camera is already the caller's,
+// 12 when it is someone else's. For a serial it does not know, the cloud's
+// reply is unknown: the fake answers ret 13, the app's ERR_DEVICE_NOT_EXISTS.
 func (f *Cloud) bind(w http.ResponseWriter, r *http.Request, account *user) {
 	var body struct{ SerialNumber, Name, Token, Key string }
 	_ = json.NewDecoder(r.Body).Decode(&body)
@@ -380,7 +381,7 @@ func (f *Cloud) bind(w http.ResponseWriter, r *http.Request, account *user) {
 	}
 	switch {
 	case c == nil:
-		refuse(90003)
+		refuse(13)
 	case strings.EqualFold(c.owner, account.username):
 		refuse(28)
 	case c.owner != "":

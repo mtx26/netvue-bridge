@@ -4,14 +4,17 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -98,6 +101,37 @@ func TestSetupSearchGivesUp(t *testing.T) {
 	if !strings.Contains(result.Body.String(), "not_found") || rounds < 2 {
 		t.Fatalf("reply %s after %d rounds", result.Body.String(), rounds)
 	}
+}
+
+// A search the network refuses fails at once, and frees the bridge's search.
+func TestSetupSearchFailsWithTheNetwork(t *testing.T) {
+	manager, _ := newSetupManager(t, "")
+	manager.discoverLAN = func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error) {
+		return nil, errors.New("no such network interface")
+	}
+	request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/search", `{"serial":"SNNEW"}`,
+		http.StatusInternalServerError)
+	manager.discoverLAN = func(ctx context.Context, _ string, _ time.Duration) ([]netvue.DiscoveryResult, error) {
+		return setupLAN, ctx.Err()
+	}
+	setupSearch(t, manager, "SNNEW")
+}
+
+// After the binding, the camera is added as an installed one, with the
+// serial its search found: what the web page and Home Assistant do.
+func TestSetupAddsTheBoundCamera(t *testing.T) {
+	manager, _ := newSetupManager(t, "")
+	camera := setupSearch(t, manager, "SNNEW")
+	request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind", setupBind, http.StatusOK)
+	request(t, manager.Handler(), http.MethodPost, "/api/v1/cameras",
+		`{"host":"`+camera.Host+`","stream_name":"netvue_snnew","quality":"hd","name":"Jardin"}`, http.StatusAccepted)
+	status, _ := cloudStatus(t, manager)
+	for _, added := range status.Cameras {
+		if added.Host == camera.Host && added.Metadata != nil && added.Metadata.SerialNumber == "SNNEW" {
+			return
+		}
+	}
+	t.Fatalf("cameras %+v", status.Cameras)
 }
 
 func TestSetupSearchNeedsASerial(t *testing.T) {
@@ -282,6 +316,32 @@ func (f failPath) RoundTrip(r *http.Request) (*http.Response, error) {
 	return f.base.RoundTrip(r)
 }
 
+// hangPath holds the requests whose path ends with suffix until they are
+// given up.
+type hangPath failPath
+
+func (f hangPath) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.HasSuffix(r.URL.Path, f.suffix) {
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	}
+	return f.base.RoundTrip(r)
+}
+
+// A binding the cloud does not answer is given up before Home Assistant
+// stops waiting (60 s).
+func TestSetupBindGivesUp(t *testing.T) {
+	manager, _ := newSetupManager(t, "")
+	manager.setupBindWait = 100 * time.Millisecond
+	setupSearch(t, manager, "SNNEW")
+	manager.cloudHTTP.Transport = hangPath{base: manager.cloudHTTP.Transport, suffix: "/device/0/v2"}
+	started := time.Now()
+	result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/bind", setupBind, http.StatusBadGateway)
+	if !strings.Contains(result.Body.String(), "netvue_unreachable") || time.Since(started) > 5*time.Second {
+		t.Fatalf("reply %s after %s", result.Body.String(), time.Since(started))
+	}
+}
+
 // As in the app, the camera stays bound when its time zone is not written.
 func TestSetupBindWithoutTheTimeZone(t *testing.T) {
 	manager, fake := newSetupManager(t, "")
@@ -294,16 +354,16 @@ func TestSetupBindWithoutTheTimeZone(t *testing.T) {
 }
 
 // labelImage is a photo-like image: the label's QR code of text, small, on a
-// large grey background.
+// larger beige background. Its JPEG is in colour, as a phone's photo.
 func labelImage(t *testing.T, text string, format string) string {
 	t.Helper()
 	code, err := qrcode.NewQRCodeWriter().Encode(text, gozxing.BarcodeFormat_QR_CODE, 300, 300, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	photo := image.NewGray(image.Rect(0, 0, 3000, 2000))
-	draw.Draw(photo, photo.Bounds(), image.NewUniform(color.Gray{Y: 170}), image.Point{}, draw.Src)
-	draw.Draw(photo, image.Rect(1200, 700, 1500, 1000), code, image.Point{}, draw.Src)
+	photo := image.NewRGBA(image.Rect(0, 0, 1600, 1200))
+	draw.Draw(photo, photo.Bounds(), image.NewUniform(color.RGBA{R: 205, G: 190, B: 160, A: 255}), image.Point{}, draw.Src)
+	draw.Draw(photo, image.Rect(600, 400, 900, 700), code, image.Point{}, draw.Src)
 	var data bytes.Buffer
 	if format == "png" {
 		err = png.Encode(&data, photo)
@@ -335,7 +395,6 @@ func TestSetupLabelRefusesWhatIsNotALabel(t *testing.T) {
 		labelImage(t, "https://example.com/1234567890123456", "jpeg"): "not_a_label",
 		labelImage(t, "123456789012345", "jpeg"):                      "not_a_label",
 		blank:                                                         "label_unreadable",
-		"not an image":                                                "label_unreadable",
 	} {
 		result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/label", body,
 			http.StatusUnprocessableEntity)
@@ -343,6 +402,65 @@ func TestSetupLabelRefusesWhatIsNotALabel(t *testing.T) {
 			t.Errorf("reply %s, want %s", result.Body.String(), reason)
 		}
 	}
-	request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/label",
-		strings.Repeat("x", maxLabelPhoto+1), http.StatusRequestEntityTooLarge)
+}
+
+// pngHeader is the start of a PNG of that size and colour type: enough to
+// read its size, not its pixels.
+func pngHeader(width, height uint32, colorType byte) string {
+	chunk := binary.BigEndian.AppendUint32([]byte("IHDR"), width)
+	chunk = binary.BigEndian.AppendUint32(chunk, height)
+	chunk = append(chunk, 8, colorType, 0, 0, 0)
+	data := binary.BigEndian.AppendUint32([]byte("\x89PNG\r\n\x1a\n"), 13)
+	data = append(data, chunk...)
+	return string(binary.BigEndian.AppendUint32(data, crc32.ChecksumIEEE(chunk)))
+}
+
+// What the bridge does not read says why: a format it does not decode (HEIC,
+// WebP), or a photo too large to decode within the stack's memory. A JPEG
+// (YCbCr) or grey image is read on its luminance plane, up to a phone's 50
+// megapixels; any other, pixel by pixel, up to 12.
+func TestSetupLabelSaysWhyItCannotRead(t *testing.T) {
+	manager := newCloudManager(t, newFakeCloud(t))
+	for body, want := range map[string]struct {
+		status int
+		reason string
+	}{
+		"not an image": {http.StatusUnsupportedMediaType, "unsupported_image"},
+		"\x00\x00\x00\x1cftypheic\x00\x00\x00\x00": {http.StatusUnsupportedMediaType, "unsupported_image"},
+		pngHeader(8000, 7000, 0):                   {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		pngHeader(4000, 3500, 6):                   {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		strings.Repeat("x", maxLabelPhoto+1):       {http.StatusRequestEntityTooLarge, "photo_too_large"},
+	} {
+		result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/label", body, want.status)
+		if !strings.Contains(result.Body.String(), want.reason) {
+			t.Errorf("reply %s, want %s", result.Body.String(), want.reason)
+		}
+	}
+}
+
+// A phone sends its photo for longer than the server's 5 s read time.
+func TestSetupLabelWaitsForASlowUpload(t *testing.T) {
+	manager := newCloudManager(t, newFakeCloud(t))
+	server := httptest.NewUnstartedServer(manager.Handler())
+	server.Config.ReadTimeout = 200 * time.Millisecond
+	server.Start()
+	defer server.Close()
+	photo := labelImage(t, "1234567890123456", "jpeg")
+	body, writer := io.Pipe()
+	go func() {
+		for part := range 4 {
+			time.Sleep(100 * time.Millisecond)
+			_, _ = writer.Write([]byte(photo[part*len(photo)/4 : (part+1)*len(photo)/4]))
+		}
+		writer.Close()
+	}()
+	response, err := http.Post(server.URL+"/api/v1/setup/label", "image/jpeg", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	reply, _ := io.ReadAll(response.Body)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("%d %s", response.StatusCode, reply)
+	}
 }

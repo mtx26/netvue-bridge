@@ -330,7 +330,10 @@ type Manager struct {
 	setupFound netvue.DiscoveryResult
 	// setupWait bounds a setup search: 120 s, as the app on Wi-Fi.
 	setupWait time.Duration
-	// labelMu reads one label photo at a time.
+	// setupBindWait bounds a binding, its retries and its time zone: 50 s,
+	// under Home Assistant's 60 s.
+	setupBindWait time.Duration
+	// labelMu reads one label photo at a time, its body included.
 	labelMu     sync.Mutex
 	cameras     map[string]*cameraSession
 	camerasFile string
@@ -467,6 +470,7 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 		wakeWait:       10 * time.Second,
 		cloudFollow:    10 * time.Second,
 		setupWait:      120 * time.Second,
+		setupBindWait:  50 * time.Second,
 		cloud:          cloudState{status: CloudStatus{State: cloudNotConfigured}, wake: make(chan struct{}, 1)},
 	}
 	return manager, nil

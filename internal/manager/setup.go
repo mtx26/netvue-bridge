@@ -145,7 +145,9 @@ func (manager *Manager) handleSetupBind(w http.ResponseWriter, r *http.Request) 
 		writeAPIError(w, http.StatusNotFound, "not_found")
 		return
 	}
-	device, err := client.Bind(r.Context(), cloud.Binding{
+	ctx, cancel := context.WithTimeout(r.Context(), manager.setupBindWait)
+	defer cancel()
+	device, err := client.Bind(ctx, cloud.Binding{
 		Serial: result.Metadata.SerialNumber, Name: name, OfflineToken: result.OfflineToken,
 		SSID: result.Metadata.WiFiSSID, Address: net.JoinHostPort(result.Host, strconv.Itoa(result.ConnectionPort)),
 	})
@@ -162,7 +164,7 @@ func (manager *Manager) handleSetupBind(w http.ResponseWriter, r *http.Request) 
 		writeCloudError(w, err, "binding", "setup")
 		return
 	}
-	if err := client.SetTimeZone(r.Context(), device, zone); err != nil {
+	if err := client.SetTimeZone(ctx, device, zone); err != nil {
 		slog.Warn("Netvue time zone not written after binding", "error", err)
 	}
 	manager.mu.Lock()

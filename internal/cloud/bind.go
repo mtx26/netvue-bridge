@@ -15,7 +15,7 @@ var (
 	// its owner can remove it.
 	ErrOwnedElsewhere = errors.New("the camera is on another Netvue account")
 	// ErrBindingRefused: the cloud answered the binding with an error of
-	// its own, such as a camera it still does not know (ret 90003).
+	// its own, such as a token it does not accept.
 	ErrBindingRefused = errors.New("the Netvue cloud refused the binding")
 )
 
@@ -27,7 +27,8 @@ type Binding struct {
 }
 
 // Bind gives the camera to the account and returns it from the account's list.
-// A camera already on this account counts as bound.
+// A camera already on this account counts as bound. As the app, it makes 3
+// attempts on a network failure, and reads the list 3 times, 2 s apart.
 func (c *Client) Bind(ctx context.Context, binding Binding) (Device, error) {
 	if len(binding.OfflineToken) != 8 {
 		return Device{}, fmt.Errorf("%w: the camera sent no offline token", ErrBindingRefused)
@@ -44,21 +45,18 @@ func (c *Client) Bind(ctx context.Context, binding Binding) (Device, error) {
 			"token": bindingToken(binding.OfflineToken, now), "key": key}
 		err := c.do(ctx, http.MethodPost, c.localURL("/v1/device/0/v2"), body, nil)
 		var api *apiError
-		if errors.As(err, &api) {
-			switch {
-			case api.ret == 28:
-				err = nil
-			case api.ret == 12:
-				return Device{}, ErrOwnedElsewhere
-			case api.ret == 90003 && attempt < 3:
-				// The cloud does not know the camera yet.
-				select {
-				case <-ctx.Done():
-					return Device{}, ctx.Err()
-				case <-time.After(c.bindRetryDelay):
-				}
-				continue
+		cloudError := errors.As(err, &api) && api.ret != 0
+		switch {
+		case cloudError && api.ret == 28:
+			err = nil
+		case cloudError && api.ret == 12:
+			return Device{}, ErrOwnedElsewhere
+		case errors.Is(err, ErrUnavailable) && !cloudError && attempt < 3:
+			// What the app calls NET_ERROR (90003): no answer, or none it reads.
+			if !c.bindWait(ctx) {
+				return Device{}, ctx.Err()
 			}
+			continue
 		}
 		if errors.As(err, &api) && api.status < http.StatusInternalServerError && !errors.Is(err, ErrForbidden) {
 			return Device{}, fmt.Errorf("%w: %w", ErrBindingRefused, err)
@@ -68,16 +66,33 @@ func (c *Client) Bind(ctx context.Context, binding Binding) (Device, error) {
 		}
 		break
 	}
-	devices, err := c.Devices(ctx)
-	if err != nil {
-		return Device{}, err
-	}
-	for _, device := range devices {
-		if device.Serial == binding.Serial {
-			return device, nil
+	for attempt := 1; ; attempt++ {
+		devices, err := c.Devices(ctx)
+		if err != nil {
+			return Device{}, err
+		}
+		for _, device := range devices {
+			if device.Serial == binding.Serial {
+				return device, nil
+			}
+		}
+		if attempt == 3 {
+			return Device{}, fmt.Errorf("%w: the camera is missing from the account after binding", ErrUnavailable)
+		}
+		if !c.bindWait(ctx) {
+			return Device{}, ctx.Err()
 		}
 	}
-	return Device{}, fmt.Errorf("%w: the camera is missing from the account after binding", ErrUnavailable)
+}
+
+// bindWait spaces the binding's attempts; false when ctx ends first.
+func (c *Client) bindWait(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(c.bindRetryDelay):
+		return true
+	}
 }
 
 // bindingToken is the app's Java token1: the hours since the epoch on six hex

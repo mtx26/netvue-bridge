@@ -13,8 +13,8 @@ import (
 )
 
 func TestWiFiQRTextFollowsTheNetvueApp(t *testing.T) {
-	text, err := wifiQRText(wifiQRRequest{SSID: "Maison", Password: "mot de passe", Language: "fr"})
-	if err != nil || text != "Maison\nmot de passe\nfr\n" {
+	text, err := wifiQRText(wifiQRRequest{SSID: "Ma maison", Password: "motdepasse", Language: "fr"})
+	if err != nil || text != "Ma maison\nmotdepasse\nfr\n" {
 		t.Fatalf("text %q, %v", text, err)
 	}
 	if text, err := wifiQRText(wifiQRRequest{SSID: "Ouvert"}); err != nil || text != "Ouvert\n\n\n" {
@@ -26,6 +26,7 @@ func TestWiFiQRTextFollowsTheNetvueApp(t *testing.T) {
 		"long password":       {SSID: "a", Password: strings.Repeat("p", 64)},
 		"line break in name":  {SSID: "a\nb"},
 		"line break password": {SSID: "a", Password: "p\rq"},
+		"space in password":   {SSID: "a", Password: "mot de passe"},
 		"invalid UTF-8":       {SSID: "a\xff"},
 		"unknown language":    {SSID: "a", Language: "nl"},
 	} {
@@ -51,8 +52,9 @@ func TestWiFiQRIsAnUncachedPNG(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Version 1 at least (21 modules) plus the 4-module border, 8 pixels each.
-	if size := image.Bounds().Dx(); size < (21+8)*8 || size != image.Bounds().Dy() {
+	// Version 1 at least (21 modules) plus the 4-module border, 12 pixels
+	// each: large enough for the camera at arm's length.
+	if size := image.Bounds().Dx(); size < (21+8)*12 || size%12 != 0 || size != image.Bounds().Dy() {
 		t.Fatalf("image %v", image.Bounds())
 	}
 	for _, body := range []string{`{"ssid":""}`, `{"ssid":"a","extra":1}`, `not json`} {
@@ -68,7 +70,7 @@ func TestWiFiQRReadsBackInUTF8(t *testing.T) {
 	api := (&Manager{}).Handler()
 	response := httptest.NewRecorder()
 	api.ServeHTTP(response, httptest.NewRequest("POST", "/api/v1/wifi-qr",
-		strings.NewReader(`{"ssid":"Café","password":"clé é","language":"fr"}`)))
+		strings.NewReader(`{"ssid":"Café","password":"clé-é","language":"fr"}`)))
 	image, err := png.Decode(bytes.NewReader(response.Body.Bytes()))
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +83,7 @@ func TestWiFiQRReadsBackInUTF8(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.GetText() != "Café\nclé é\nfr\n" ||
+	if result.GetText() != "Café\nclé-é\nfr\n" ||
 		result.GetResultMetadata()[gozxing.ResultMetadataType_SYMBOLOGY_IDENTIFIER] != "]Q2" {
 		t.Fatalf("text %q, metadata %v", result.GetText(), result.GetResultMetadata())
 	}

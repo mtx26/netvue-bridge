@@ -43,13 +43,48 @@ func TestBindingTimeZone(t *testing.T) {
 }
 
 // bindFake answers the binding as the cloud does: ret 28 when the camera is
-// already on this account, ret 12 when another account has it.
+// already on this account, ret 12 when another account has it. replies come
+// first, and the account's list leaves the camera out hidden times.
 type bindFake struct {
 	*fakeREST
 	mu      sync.Mutex
 	owner   string // "" until bound, "me" once bound to this account
 	bodies  []map[string]string
-	replies []string
+	replies []func(http.ResponseWriter)
+	hidden  int
+	lists   int
+}
+
+// bindings and listings are read under the lock: a cut connection orders
+// nothing between the handler and the test.
+func (f *bindFake) bindings() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.bodies)
+}
+
+func (f *bindFake) listings() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lists
+}
+
+// refusal is a cloud error with its ret.
+func refusal(ret int) func(http.ResponseWriter) {
+	return func(w http.ResponseWriter) {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprintf(w, `{"ret":%d,"msg":"refused"}`, ret)
+	}
+}
+
+// networkFailure cuts the connection, then fails without a ret: what the app
+// calls NET_ERROR (90003).
+var networkFailures = []func(http.ResponseWriter){
+	func(w http.ResponseWriter) {
+		connection, _, _ := w.(http.Hijacker).Hijack()
+		connection.Close()
+	},
+	func(w http.ResponseWriter) { w.WriteHeader(http.StatusBadGateway) },
 }
 
 func newBindFake(t *testing.T, owner string) *bindFake {
@@ -63,8 +98,7 @@ func newBindFake(t *testing.T, owner string) *bindFake {
 		if len(f.replies) > 0 {
 			reply := f.replies[0]
 			f.replies = f.replies[1:]
-			w.WriteHeader(http.StatusBadRequest)
-			fmt.Fprint(w, reply)
+			reply(w)
 			return
 		}
 		switch f.owner {
@@ -83,7 +117,8 @@ func newBindFake(t *testing.T, owner string) *bindFake {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		devices := []any{}
-		if f.owner == "me" {
+		f.lists++
+		if f.owner == "me" && f.lists > f.hidden {
 			devices = append(devices, deviceJSON(f.server.URL, "SERIAL9", "me"))
 		}
 		json.NewEncoder(w).Encode(map[string]any{"devices": devices})
@@ -125,24 +160,47 @@ func TestBindOwnedElsewhere(t *testing.T) {
 	}
 }
 
-// ret 90003 is retried, as the app does (3 attempts, 2 s apart).
-func TestBindRetriesUntilTheCloudKnowsTheCamera(t *testing.T) {
-	fake := newBindFake(t, "")
-	fake.replies = []string{`{"ret":90003}`, `{"ret":90003}`}
+func newTestBind(t *testing.T, fake *bindFake) *Client {
 	client := NewClient(testAccount(), fake.endpoints(), fake.server.Client())
 	client.bindRetryDelay = time.Millisecond
-	if device, err := client.Bind(context.Background(), testBinding); err != nil || device.Serial != "SERIAL9" {
+	return client
+}
+
+// A network failure is retried as the app retries its NET_ERROR (90003): 3
+// attempts, 2 s apart. A cloud error is not.
+func TestBindRetriesANetworkFailure(t *testing.T) {
+	fake := newBindFake(t, "")
+	fake.replies = networkFailures
+	if device, err := newTestBind(t, fake).Bind(context.Background(), testBinding); err != nil || device.Serial != "SERIAL9" {
 		t.Fatalf("device %+v, %v", device, err)
 	}
-	if len(fake.bodies) != 3 {
-		t.Fatalf("%d attempts", len(fake.bodies))
+	if fake.bindings() != 3 {
+		t.Fatalf("%d attempts", fake.bindings())
 	}
 	fake = newBindFake(t, "")
-	fake.replies = []string{`{"ret":90003}`, `{"ret":90003}`, `{"ret":90003}`}
-	client = NewClient(testAccount(), fake.endpoints(), fake.server.Client())
-	client.bindRetryDelay = time.Millisecond
-	if _, err := client.Bind(context.Background(), testBinding); !errors.Is(err, ErrBindingRefused) || len(fake.bodies) != 3 {
-		t.Fatalf("err %v after %d attempts", err, len(fake.bodies))
+	fake.replies = append(networkFailures, networkFailures...)
+	if _, err := newTestBind(t, fake).Bind(context.Background(), testBinding); !errors.Is(err, ErrUnavailable) || fake.bindings() != 3 {
+		t.Fatalf("err %v after %d attempts", err, fake.bindings())
+	}
+	fake = newBindFake(t, "")
+	fake.replies = []func(http.ResponseWriter){refusal(400)}
+	if _, err := newTestBind(t, fake).Bind(context.Background(), testBinding); !errors.Is(err, ErrBindingRefused) || fake.bindings() != 1 {
+		t.Fatalf("err %v after %d attempts", err, fake.bindings())
+	}
+}
+
+// The account's list is read again until it shows the camera, as the app's
+// getDeviceFromList: 3 times, 2 s apart.
+func TestBindWaitsForTheAccountList(t *testing.T) {
+	fake := newBindFake(t, "")
+	fake.hidden = 2
+	if device, err := newTestBind(t, fake).Bind(context.Background(), testBinding); err != nil || device.Serial != "SERIAL9" {
+		t.Fatalf("device %+v, %v", device, err)
+	}
+	fake = newBindFake(t, "")
+	fake.hidden = 3
+	if _, err := newTestBind(t, fake).Bind(context.Background(), testBinding); !errors.Is(err, ErrUnavailable) || fake.listings() != 3 {
+		t.Fatalf("err %v after %d lists", err, fake.listings())
 	}
 }
 

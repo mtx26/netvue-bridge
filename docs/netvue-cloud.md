@@ -77,9 +77,10 @@ Flow described by the asset `assets/ui/models/Netvue_Vigil.json`:
        of the two is a Hypothesis;
      - `key` = `MD5(SSID + "ip:port")`, registration token, not the local
        key;
-   - errors: `ret=90003` (the cloud does not know the camera yet), 3
-     attempts 2 s apart; `ret=28` (already on this account): read the list
-     again; `ret=12` (other account): give up;
+   - errors: a network failure (`NVAPIException.NET_ERROR`, 90003: no reply,
+     or one without a `ret`), 3 attempts 2 s apart; `ret=28` (already on this
+     account): read the list again (`getDeviceFromList`, 3 times 2 s apart);
+     `ret=12` (other account): give up;
    - fallback if the reply is empty: `GET {wep}/v1/device/open/v2?serialNumber=`
      every 3 s until `online`, then `POST {wep}/v1/device/0` with
      `{platform, serialNumber, key}` (reading of the decompiled code is
@@ -331,7 +332,8 @@ time zone, rename, alert settings, shadow read and write, one-shot MQTT
 commands, the catalog of settings and commands with the application's
 conditions (`Settings`, `Commands`), and the binding of a reset camera with
 the time zone written after it (`Bind`, `BindingTimeZone`: steps 6 above,
-except the fallback for an empty reply). `internal/cloud/cloudtest` is a fake
+except the fallback for an empty reply and the time zone's 3 more attempts:
+the bridge writes it once). `internal/cloud/cloudtest` is a fake
 cloud for offline tests. The manager uses them for its Netvue account
 ([bridge API](./bridge.md#http-api-serve)), and to set up a camera without
 the application: its Wi-Fi QR code, the serial read from a photo of the
@@ -339,7 +341,8 @@ label (no scanner: Home Assistant forms and the bridge's HTTP page have
 none), the search for that serial, the binding. The application takes the
 camera's announced SSID (`P[5][4]`) for the registration key when there is
 one, the typed SSID otherwise; the bridge takes the announced one, trimmed
-of surrounding spaces by its discovery (a Go choice).
+of surrounding spaces by its discovery (a Go choice), and an empty one when
+the camera announces none.
 
 ## Unknowns
 
@@ -352,7 +355,9 @@ of surrounding spaces by its discovery (a Go choice).
   has never written it for real.
 - Whether the Java `token1` the bridge computes, dated with the
   server-corrected clock, equals the native one, and whether the cloud checks
-  the registration key against the camera's SSID.
+  the registration key against the camera's SSID (and which SSID the
+  application takes for a wired camera, which announces none).
+- Whether a label holds one QR code only: the bridge reads the first it finds.
 - Whether a factory reset removes the camera from its account (the bridge
   binds it either way: ret 28 counts as bound), and whether the label's QR
   holds exactly the 16 digits (the asset's pattern, never read on a real
