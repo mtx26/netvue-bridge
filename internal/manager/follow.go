@@ -132,10 +132,9 @@ func (manager *Manager) followAccounts(ctx context.Context, quick bool) {
 		_, relayed := relaySerial(host)
 		health := session.health
 		down := manager.settings.relayAfter > 0 &&
-			(session.State == stateSupervising || session.State == stateFailed) && health != nil &&
+			(session.lifecycle == stateSupervising || session.lifecycle == stateFailed) && health != nil &&
 			!health.downSince.IsZero() && time.Since(health.downSince) >= manager.settings.relayAfter
-		live := session.State == stateSupervising && health != nil &&
-			(health.state == "connected" || health.state == "recovered")
+		live := session.lifecycle == stateSupervising && health != nil && health.state == stateLive
 		cameras[strings.ToUpper(session.Metadata.SerialNumber)] = camera{host, relayed, down,
 			relayed && session.fromLAN && !live}
 	}

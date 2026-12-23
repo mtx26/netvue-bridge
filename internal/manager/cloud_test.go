@@ -1233,7 +1233,7 @@ func cameraNow(t *testing.T, manager *Manager) Camera {
 
 func assertAsleep(t *testing.T, camera Camera) {
 	t.Helper()
-	if camera.State != stateAsleep || camera.Health == nil || camera.Health.State != stateAsleep {
+	if camera.State != stateAsleep || camera.Health == nil {
 		t.Fatalf("state %q, health %+v, want asleep", camera.State, camera.Health)
 	}
 }
@@ -1258,7 +1258,7 @@ func TestWakeRestartsAtOnce(t *testing.T) {
 	fake.AddCamera("SN1", ourCameras, "owner_a")
 	manager, counter := sleepyManager(t, fake)
 	putSetting(t, manager, "sleep", true, http.StatusOK)
-	if camera := putSetting(t, manager, "sleep", false, http.StatusOK); camera.State != stateSupervising {
+	if camera := putSetting(t, manager, "sleep", false, http.StatusOK); camera.State != stateReconnecting {
 		t.Fatalf("state %q after wake", camera.State)
 	}
 	waitForRunning(t, counter, 1)
@@ -1298,8 +1298,8 @@ func TestWakeAnswersOnceTheVideoIsBack(t *testing.T) {
 	case result := <-answered:
 		var camera Camera
 		_ = json.Unmarshal(result.Body.Bytes(), &camera)
-		if result.Code != http.StatusOK || camera.Health == nil || camera.Health.State != "connected" {
-			t.Fatalf("wake answered %d with health %+v, want connected", result.Code, camera.Health)
+		if result.Code != http.StatusOK || camera.State != stateLive {
+			t.Fatalf("wake answered %d with state %q, want live", result.Code, camera.State)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("wake still waiting after the first frame")
@@ -1399,7 +1399,7 @@ func TestUnrestoredCameraNeitherSleepsNorWakes(t *testing.T) {
 			t.Fatal(err)
 		}
 		camera, _ := manager.Camera("192.168.10.2")
-		if camera.State != stateFailed || !strings.HasPrefix(camera.Error, "not restored") {
+		if camera.State != stateUnavailable || !strings.HasPrefix(camera.Error, "not restored") {
 			t.Fatalf("sleep %v: state %q, error %q", sleep, camera.State, camera.Error)
 		}
 	}
@@ -1736,5 +1736,209 @@ func TestCloudOneAccountOutageKeepsTheOthersRead(t *testing.T) {
 	}
 	if states[guestEmail] != cloudUnreachable || states[ownerEmail] != cloudConnected {
 		t.Errorf("accounts %v", states)
+	}
+}
+
+// A sleep the bridge did not set, a schedule's or the Netvue app's, shows
+// when the camera is lost, not at the next periodic read: the loss reads the
+// cloud, a few times, once per outage (#141).
+func TestCameraLossLooksForASleepNotSetByTheBridge(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager, counter := sleepyManager(t, fake)
+	manager.asleepReads = []time.Duration{0, 100 * time.Millisecond}
+	checkEvery := func(interval time.Duration) {
+		manager.mu.Lock()
+		manager.settings.checkInterval = interval
+		manager.mu.Unlock()
+	}
+	checkEvery(0)
+	addSerialCamera(t, manager, "192.168.10.21", "back", "SN2") // no account has it
+	waitForRunning(t, counter, 2)
+	events := func(host string) (frame, lose func()) {
+		manager.mu.RLock()
+		session := manager.cameras[host]
+		done := session.done
+		manager.mu.RUnlock()
+		return func() { manager.observeSession(session, done, netvue.SessionEvent{FrameAt: time.Now()}) },
+			func() {
+				manager.observeSession(session, done, netvue.SessionEvent{Error: "Connection error", Cause: "connection_failed"})
+			}
+	}
+	assertState := func(host, want string) {
+		t.Helper()
+		if camera, _ := manager.Camera(host); camera.State != want {
+			t.Fatalf("camera %s = %+v, want %s", host, camera, want)
+		}
+	}
+	waitState := func(host, want string) {
+		t.Helper()
+		for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			if camera, _ := manager.Camera(host); camera.State == want {
+				return
+			}
+		}
+		assertState(host, want)
+	}
+	// checkEnded waits for the end of the camera's sleep check.
+	checkEnded := func(host string) {
+		t.Helper()
+		for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			manager.mu.RLock()
+			ended := manager.cameras[host].health.sleepCheck == nil
+			manager.mu.RUnlock()
+			if ended {
+				return
+			}
+		}
+		t.Fatalf("the sleep check of %s did not end", host)
+	}
+	base := fake.ShadowReads("SN1")
+	reads := func(want int) {
+		t.Helper()
+		for deadline := time.Now().Add(time.Second); fake.ShadowReads("SN1") < base+want && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
+		}
+		if got := fake.ShadowReads("SN1") - base; got != want {
+			t.Fatalf("cloud reads = %d, want %d", got, want)
+		}
+	}
+
+	// No account reads it: no read, and its first failed retry is a problem.
+	frame, lose := events("192.168.10.21")
+	frame()
+	lose()
+	checkEnded("192.168.10.21")
+	reads(0)
+	assertState("192.168.10.21", stateReconnecting)
+	lose()
+	assertState("192.168.10.21", stateUnavailable)
+
+	frame, lose = events("192.168.10.20")
+	frame()
+	lose()
+	reads(1) // at the loss
+	lose()   // a retry that fails while the cloud is read: perhaps a sleep
+	assertState("192.168.10.20", stateReconnecting)
+	reads(2)
+	waitState("192.168.10.20", stateUnavailable) // no sleep found
+	time.Sleep(150 * time.Millisecond)
+	reads(2) // none at a retry, none after the check
+
+	frame()
+	lose()
+	reads(3)
+	frame() // back before the second read
+	time.Sleep(150 * time.Millisecond)
+	reads(3)
+	assertState("192.168.10.20", stateLive)
+
+	lose() // no retry fails during the check: still reconnecting after it
+	reads(5)
+	checkEnded("192.168.10.20")
+	assertState("192.168.10.20", stateReconnecting)
+	lose()
+	assertState("192.168.10.20", stateUnavailable)
+
+	// One check per checkInterval: a camera that drops often costs no more reads.
+	checkEvery(time.Hour)
+	frame()
+	lose()
+	assertState("192.168.10.20", stateReconnecting)
+	lose()
+	assertState("192.168.10.20", stateUnavailable)
+	time.Sleep(50 * time.Millisecond)
+	reads(5)
+
+	checkEvery(0)
+	frame()
+	fake.SetReported("SN1", "sleep", true)
+	lose()
+	waitState("192.168.10.20", stateAsleep) // the read at the loss
+	waitForRunning(t, counter, 1)
+}
+
+func TestAsleepCameraWakesWhenItAnswersASearch(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager, counter := sleepyManager(t, fake)
+	manager.asleepSearch = 10 * time.Millisecond
+	var mu sync.Mutex
+	searches, answer, searchedHost := 0, "", ""
+	manager.discoverCamera = func(_ context.Context, _, host string) (netvue.DiscoveryResult, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		searches++
+		searchedHost = host
+		if answer == "" {
+			return netvue.DiscoveryResult{}, netvue.ErrDiscoveryTimeout
+		}
+		return netvue.DiscoveryResult{Host: host, ConnectionPort: 36868,
+			Metadata: &netvue.DiscoveryMetadata{SerialNumber: answer}}, nil
+	}
+	searched := func(more int) {
+		t.Helper()
+		mu.Lock()
+		want := searches + more
+		mu.Unlock()
+		for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			mu.Lock()
+			got := searches
+			mu.Unlock()
+			if got >= want {
+				return
+			}
+		}
+		t.Fatalf("fewer than %d more searches", more)
+	}
+	setAnswer := func(serial string) {
+		mu.Lock()
+		answer = serial
+		mu.Unlock()
+	}
+
+	fake.SetReported("SN1", "sleep", true)
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitForRunning(t, counter, 0)
+	searched(2)
+	assertAsleep(t, cameraNow(t, manager))
+	setAnswer("SN9") // another device now has its address
+	searched(2)
+	assertAsleep(t, cameraNow(t, manager))
+
+	// Moved while asleep: asked at its new address.
+	const moved = "192.168.10.30"
+	manager.mu.Lock()
+	manager.discovered[moved] = netvue.DiscoveryResult{Host: moved, ConnectionPort: 36868,
+		Metadata: &netvue.DiscoveryMetadata{SerialNumber: "SN1"}}
+	manager.mu.Unlock()
+	host := moved
+	if _, err := manager.UpdateCamera(context.Background(), "192.168.10.20", updateCameraRequest{Host: &host}); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	searchedHost = ""
+	mu.Unlock()
+	searched(2)
+	mu.Lock()
+	if searchedHost != moved {
+		t.Errorf("searched %q after the move, want %q", searchedHost, moved)
+	}
+	mu.Unlock()
+	setAnswer("sn1")
+	waitForRunning(t, counter, 1)
+	if camera, _ := manager.Camera(moved); camera.State != stateReconnecting {
+		t.Fatalf("camera after its answer = %+v", camera)
+	}
+	mu.Lock()
+	after := searches
+	mu.Unlock()
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if searches != after {
+		t.Fatalf("%d searches of an awake camera", searches-after)
 	}
 }

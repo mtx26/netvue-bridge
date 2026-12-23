@@ -392,37 +392,41 @@
       }
     },
     "sensor": {
-      "session": {
-        "name": "Session status",
-        "state": {
-          "supervising": "Supervising",
-          "stopping": "Stopping",
-          "stopped": "Stopped",
-          "failed": "Failed",
-          "asleep": "Asleep"
-        }
-      },
       "diagnostic": {
-        "name": "Camera diagnosis",
+        "name": "Camera state",
         "state": {
-          "healthy": "Operating normally",
-          "degraded": "Video delayed or interrupted",
-          "reconnecting": "Reconnecting",
-          "connection_unavailable": "Camera unavailable, retrying",
-          "camera_refused": "Live stream refused by the camera",
-          "recovered": "Video restored",
-          "stream_unavailable": "Video stream unavailable",
-          "bridge_unavailable": "Netvue bridge unavailable",
-          "authentication_failed": "Authentication rejected",
-          "connection_failed": "Unable to connect to camera",
-          "publication_failed": "Unable to publish RTSP stream",
-          "protocol_error": "Invalid camera data",
-          "video_interrupted": "Video stream interrupted or not ready",
-          "session_stopping": "Stopping",
-          "session_stopped": "Session stopped",
+          "live": "Live",
+          "degraded": "Frozen image",
+          "reconnecting": "Reconnecting…",
+          "no_video": "Unavailable",
           "asleep": "Asleep",
-          "session_failed": "Session failed",
-          "session_unknown": "Session status unknown"
+          "stopped": "Stopped"
+        },
+        "state_attributes": {
+          "cause": {
+            "name": "Cause",
+            "state": {
+              "authentication_failed": "Authentication rejected",
+              "camera_refused": "Live stream refused by the camera",
+              "connection_failed": "Camera does not answer",
+              "relay_unavailable": "Netvue relay unavailable",
+              "invalid_data": "Invalid camera data",
+              "video_interrupted": "Camera sends no image",
+              "publication_failed": "Unable to publish the RTSP stream",
+              "invalid_settings": "Invalid camera settings",
+              "stream_unavailable": "Home Assistant cannot read the stream",
+              "other": "Session failed"
+            }
+          },
+          "details": {
+            "name": "Details"
+          },
+          "reconnection_count": {
+            "name": "Reconnections"
+          },
+          "last_error": {
+            "name": "Last error"
+          }
         }
       },
       "frame_rate": {

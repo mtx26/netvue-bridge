@@ -40,9 +40,9 @@ const texts = {
     badStream: "Nom de flux refusé : il ne peut pas finir par « _sd », réservé au flux léger.",
     trouble: { connection: "La caméra ne répond pas. Vérifiez qu'elle est allumée et que son adresse n'a pas changé.",
       refused: "La caméra refuse la connexion du pont.", video: "La caméra n'envoie pas d'image.",
-      other: "La connexion à la caméra a échoué." },
+      other: "Le pont ne peut pas lire la caméra." },
     stateLine: (height, fps, kbps) => [height && height + "p", fps && fps.toFixed(1) + " i/s", kbps && Math.round(kbps) + " kbit/s"].filter(Boolean).join(" · "),
-    status: { ok: "En ligne", warn: "Reconnexion…", slow: "Image figée", bad: "Hors ligne", stopped: "Arrêtée", asleep: "En veille" },
+    status: { ok: "En direct", warn: "Reconnexion…", slow: "Image figée", bad: "Indisponible", stopped: "Arrêtée", asleep: "En veille" },
     offlineFor: d => "Hors ligne depuis " + d, unreachable: "Caméra injoignable",
     subLost: "Flux léger SD indisponible : la HD reste disponible.",
     watch: name => "Voir " + name + " en direct", actions: name => "Actions : " + name,
@@ -213,9 +213,9 @@ const texts = {
     badStream: "Stream name refused: it cannot end with “_sd”, kept for the light stream.",
     trouble: { connection: "The camera does not answer. Check that it is on and that its address has not changed.",
       refused: "The camera refuses the bridge's connection.", video: "The camera sends no image.",
-      other: "The connection to the camera failed." },
+      other: "The bridge cannot read the camera." },
     stateLine: (height, fps, kbps) => [height && height + "p", fps && fps.toFixed(1) + " fps", kbps && Math.round(kbps) + " kbit/s"].filter(Boolean).join(" · "),
-    status: { ok: "Online", warn: "Reconnecting…", slow: "Frozen image", bad: "Offline", stopped: "Stopped", asleep: "Asleep" },
+    status: { ok: "Live", warn: "Reconnecting…", slow: "Frozen image", bad: "Unavailable", stopped: "Stopped", asleep: "Asleep" },
     offlineFor: d => "Offline for " + d, unreachable: "Camera unreachable",
     subLost: "SD light stream unavailable: HD still works.",
     watch: name => "Watch " + name + " live", actions: name => "Actions: " + name,
@@ -451,11 +451,10 @@ async function call(method, path, body, signal) {
 
 // The bridge's last error of a camera, a technical text in English, said in
 // the page's language.
-function trouble(error) {
-  if (error.startsWith("Connection error")) return t.trouble.connection;
-  if (error.startsWith("Camera authentication rejected")) return t.trouble.refused;
-  if (error.startsWith("Video stream not ready")) return t.trouble.video;
-  return t.trouble.other;
+// What the cause of an unavailable camera means for its user.
+function trouble(cause) {
+  return t.trouble[{ connection_failed: "connection", authentication_failed: "refused", camera_refused: "refused",
+    video_interrupted: "video" }[cause] || "other"];
 }
 
 async function show() {
@@ -894,15 +893,12 @@ $("camera-dialog").addEventListener("close", () => {
   $("new-qr").removeAttribute("src");
 });
 
-// ok, warn or bad, with its label: what a glance at the card must tell.
+// ok, warn, bad or sleep, with its label: what a glance at the card must tell.
 function level(camera) {
-  const health = camera.health || {};
-  if (camera.state === "asleep") return ["sleep", t.status.asleep];
-  if (camera.state === "stopped" || camera.state === "stopping") return ["bad", t.status.stopped];
-  if (camera.state !== "supervising" || health.state === "unavailable") return ["bad", t.status.bad];
-  if (health.state === "connected" || health.state === "recovered") return ["ok", t.status.ok];
-  if (health.state === "degraded") return ["warn", t.status.slow];
-  return ["warn", t.status.warn];
+  return {
+    live: ["ok", t.status.ok], degraded: ["warn", t.status.slow], reconnecting: ["warn", t.status.warn],
+    asleep: ["sleep", t.status.asleep], stopped: ["bad", t.status.stopped],
+  }[camera.state] || ["bad", t.status.bad];
 }
 function name(camera) { return camera.name || camera.stream_name; }
 // The light stream, when it runs: offered as a second live view.
@@ -953,11 +949,9 @@ function card(camera) {
       ? element("span", t.firmwareUpdate, "accent") : element("span", t.firmwareCurrent));
     box.append(facts);
   }
-  // The last error stays in the status after a recovery: shown only while the camera is not well.
-  const error = camera.error || health.last_error;
-  if (state !== "ok" && error) {
-    const note = element("p", trouble(error), "note " + state);
-    note.title = error; // for a bug report
+  if (camera.state === "unavailable" && camera.error) {
+    const note = element("p", trouble(camera.cause), "note " + state);
+    note.title = camera.error; // for a bug report
     box.append(note);
   }
   else if (state === "ok" && camera.sub_stream && !subStream(camera)) box.append(element("p", t.subLost, "note"));
@@ -1005,7 +999,8 @@ function menuAction(action) {
 }
 $("menu-restart").onclick = menuAction(async camera => {
   try {
-    if (camera.state === "supervising") await call("POST", "/api/v1/cameras/" + camera.host + "/stop");
+    // An asleep camera wakes from its sleep setting alone: the start leaves it.
+    if (camera.state !== "stopped" && camera.state !== "asleep") await call("POST", "/api/v1/cameras/" + camera.host + "/stop");
     await call("POST", "/api/v1/cameras/" + camera.host + "/start");
   } catch (e) { $("action-error").textContent = e.message; }
   refresh();

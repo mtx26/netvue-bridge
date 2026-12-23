@@ -57,9 +57,10 @@ the **Restart bridge session** button.
 
 - Recoverable errors (network, discovery, end of stream, timeout…): new
   attempt, spaced further and further apart, with no limit on the number of
-  attempts. The session stays `supervising`.
+  attempts. The camera is `reconnecting`, then `unavailable` once a new
+  attempt fails ([camera states](./model/camera-states.md)).
 - Fatal errors (login refused, invalid protocol or frame, fatal video error):
-  the session goes to `failed`, then the bridge restarts it every minute,
+  the camera is `unavailable` at once, then the bridge restarts it every minute,
   because the cause may go away (session limit, Netvue app open). **Restart
   bridge session** restarts without waiting.
 - The `_sd` substream follows the same rule, independently of the main

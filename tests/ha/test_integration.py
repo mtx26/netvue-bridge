@@ -46,7 +46,7 @@ REMOTE_TOKEN = "0123456789abcdef-token"
 ENTITY_SUFFIXES = [("binary_sensor", "_detection"), ("binary_sensor", "_unavailable"),
                    ("button", "_restart"), ("camera", ""),
                    ("sensor", "_bitrate"), ("sensor", "_diagnostic"), ("sensor", "_frame_rate"),
-                   ("sensor", "_resolution"), ("sensor", "_session")]
+                   ("sensor", "_resolution")]
 
 
 def _jpeg(size=(160, 90)) -> bytes:
@@ -282,7 +282,7 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual(cam.entry.state, ConfigEntryState.LOADED)
         self.assertEqual(list(remote.cameras), [HOST])
         self.assertEqual(self.bridge.requests, [])
-        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
         # Removing the integration leaves the bridge its cameras.
         cam_entry = cam.entry
         diagnostics = await async_get_config_entry_diagnostics(self.hass, cam.entry)
@@ -326,7 +326,7 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual(len(self._reauth_flows()), 1)
         self.assertIsNotNone(self._reauth_issue(entry))
         self.assertNotEqual(self.state(cam, "camera").state, "unavailable")
-        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "bridge_unavailable")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "unavailable")
 
         flow_id = self._reauth_flows()[0]["flow_id"]
         result = await flow.async_configure(flow_id)
@@ -360,7 +360,7 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         self.assertEqual(list(entry.subentries), [cam.id])
         self.assertEqual(self.entity_id(cam, "camera"), before)
-        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
         self.assertEqual(list(remote.cameras), [HOST])
         self.assertEqual(self._reauth_flows(), [])
         self.assertIsNone(self._reauth_issue(entry))
@@ -398,7 +398,7 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         self.assertEqual(entry.data["api_token"], newer_token)
         self.assertEqual(list(entry.subentries), [cam.id])
-        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
 
     async def test_a_token_given_to_this_hosts_bridge_is_asked_for_and_kept(self):
         # The production setup of docs/network-and-security.md, "Token on the
@@ -419,7 +419,7 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual(dict(entry.data), {"api_token": token, "bridge_id": "bridge-1",
                                             "frigate_entry": "", "followed_streams": ["netvue_192_168_10_2"]})
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
-        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
         self.assertEqual(self._reauth_flows(), [])
         self.assertIsNone(self._reauth_issue(entry))
         # RTSP stays without credentials on the loopback, whatever the API token.
@@ -435,7 +435,7 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual(dict(entry.data), {"api_token": token, "bridge_id": "bridge-1",
                                             "frigate_entry": "", "followed_streams": ["netvue_192_168_10_2"]})
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
-        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
 
     async def test_the_streams_are_read_on_the_bridges_rtsp_port(self):
         # A bridge whose RTSP port is not 8554 (--rtsp-listen, #105).
@@ -445,7 +445,7 @@ class BridgeFlowTests(HassTestCase):
         await self.refresh()
         self.assertEqual(entry.data.get("rtsp_port"), 9554)
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
-        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
         entity = camera.get_camera_from_entity_id(self.hass, self.entity_id(cam, "camera"))
         self.assertEqual(await entity.stream_source(), f"rtsp://127.0.0.1:9554/{STREAM_NAME}")
         # The bridge restarted on another port: Home Assistant follows it.
@@ -455,14 +455,14 @@ class BridgeFlowTests(HassTestCase):
         await self.refresh()
         await self.refresh()
         self.assertEqual(entry.data.get("rtsp_port"), 7554)
-        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
         entity = camera.get_camera_from_entity_id(self.hass, self.entity_id(cam, "camera"))
         self.assertEqual(await entity.stream_source(), f"rtsp://127.0.0.1:7554/{STREAM_NAME}")
         # A port no reader could use is an invalid status: the bridge shows unavailable.
         for invalid in (0, 65536, "8554"):
             self.bridge.rtsp_port = invalid
             await self.refresh()
-            self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "bridge_unavailable")
+            self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "unavailable")
             self.assertEqual(entry.data.get("rtsp_port"), 7554)
         # The bounds of a port, then a bridge older than the field, on 8554.
         for given, stored in ((1, 1), (65535, 65535), (None, 8554)):
@@ -470,7 +470,7 @@ class BridgeFlowTests(HassTestCase):
             await self.refresh()
             await self.refresh()
             self.assertEqual(entry.data.get("rtsp_port"), stored)
-            self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+            self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
 
     async def test_another_bridge_gets_the_cameras_and_nothing_is_removed(self):
         entry = await self.setup_bridge()
@@ -694,7 +694,7 @@ class CameraFlowTests(HassTestCase):
         self.assertEqual([body["quality"] for _, body in self.bridge.updated], ["sd", "hd"])
         self.assertEqual(self.bridge.added, [])
         self.assertEqual(self.entity_id(cam, "camera"), before)
-        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
 
     async def test_removed_camera_loses_its_session_device_and_entities(self):
         cam = await self.create_entry()
@@ -706,7 +706,7 @@ class CameraFlowTests(HassTestCase):
         self.assertIsNone(self.hass.states.get(camera_entity))
         self.assertIsNone(er.async_get(self.hass).async_get(camera_entity))
         self.assertIsNone(dr.async_get(self.hass).async_get_device_by_identifier((DOMAIN, cam.id), cam.entry.entry_id))
-        self.assertEqual(self.state(other, "sensor", "session").state, "supervising")
+        self.assertEqual(self.state(other, "sensor", "diagnostic").state, "live")
 
     async def test_a_change_the_bridge_refuses_is_shown_in_the_form(self):
         cam = await self.create_entry(name="Salon")
@@ -783,7 +783,7 @@ class BridgeListTests(HassTestCase):
         self.assertNotIn(HOST, self.bridge.cameras)
         self.assertEqual(list(self.bridge_entry.subentries), [other.id])
         self.assertNotIn("deleted_streams", self.bridge_entry.data)
-        self.assertEqual(self.state(other, "sensor", "session").state, "supervising")
+        self.assertEqual(self.state(other, "sensor", "diagnostic").state, "live")
 
     async def test_a_camera_removed_during_a_deletion_is_kept_for_deletion(self):
         """A camera removed while the deletion of another one waits for the bridge is
@@ -864,7 +864,7 @@ class BridgeListTests(HassTestCase):
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         jardin = Camera(entry, next(subentry_id for subentry_id, subentry in entry.subentries.items()
                                     if subentry.unique_id == "web_camera"))
-        self.assertEqual(self.state(jardin, "sensor", "session").state, "supervising")
+        self.assertEqual(self.state(jardin, "sensor", "diagnostic").state, "live")
         device = dr.async_get(self.hass).async_get_device_by_identifier((DOMAIN, jardin.id), entry.entry_id)
         self.assertEqual(device.name, "Jardin")
         # Copied from the bridge: nothing is written back, and nothing reloads in a loop.
@@ -887,7 +887,7 @@ class BridgeListTests(HassTestCase):
             (DOMAIN, cam.id), cam.entry.entry_id))
         # Not deleted from the bridge again.
         self.assertEqual(self.changes(), [])
-        self.assertEqual(self.state(other, "sensor", "session").state, "supervising")
+        self.assertEqual(self.state(other, "sensor", "diagnostic").state, "live")
 
     async def test_a_camera_changed_in_the_bridge_is_changed_in_home_assistant(self):
         cam = await self.create_entry(name="Garage")
@@ -911,7 +911,7 @@ class BridgeListTests(HassTestCase):
         device = devices.async_get(device.id)
         self.assertEqual((device.name, device.name_by_user), ("Atelier", None))
         self.assertEqual(self.entity_id(cam, "camera"), entity_id)
-        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
         # Nothing is sent back, and the entry reloads once.
         coordinator = cam.entry.runtime_data
         await self.refresh()
@@ -1043,16 +1043,14 @@ class BridgeListTests(HassTestCase):
 
 
 class DefaultEntitiesTests(HassTestCase):
-    enable_session_sensor = False
-
     async def test_secondary_diagnostics_are_disabled_on_new_installs_only(self):
         registry = er.async_get(self.hass)
         cam = await self.create_entry()
         disabled = {e.unique_id.removeprefix(cam.id) for e in er.async_entries_for_config_entry(
             registry, cam.entry.entry_id) if e.disabled_by is er.RegistryEntryDisabler.INTEGRATION}
-        self.assertEqual(disabled, {"_bitrate", "_resolution", "_session"})
+        self.assertEqual(disabled, {"_bitrate", "_resolution"})
         self.assertIsNotNone(self.state(cam, "sensor", "frame_rate"))  # still on
-        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "healthy")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
 
     async def test_an_upgrade_keeps_the_sensors_the_user_had(self):
         # As created by 0.21, when the bitrate sensor was on by default.
@@ -1081,13 +1079,12 @@ class EntityTests(HassTestCase):
         self.assertEqual((devices[cam.id].name, devices[cam.id].manufacturer), ("Salon", "Netvue"))
         self.assertEqual(devices[cam.id].via_device_id, devices[None].id)
         self.assertEqual(self.state(cam, "binary_sensor", "unavailable").state, "off")
-        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
-        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "healthy")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
         # Restarting a supervised session stops it first, to reconnect from scratch.
         await self.hass.services.async_call("button", "press", {
             "entity_id": self.entity_id(cam, "button", "restart")}, blocking=True)
         self.assertIn(("POST", f"/api/v1/cameras/{HOST}/stop"), self.bridge.requests)
-        self.assertEqual(self.bridge.cameras[HOST]["state"], "supervising")
+        self.assertEqual(self.bridge.cameras[HOST]["state"], "reconnecting")
         entity = camera.get_camera_from_entity_id(self.hass, self.entity_id(cam, "camera"))
         self.assertEqual(await entity.stream_source(), f"rtsp://127.0.0.1:8554/{STREAM_NAME}")
         self.assertEqual(entity.stream_options["rtsp_transport"], "tcp")
@@ -1126,7 +1123,7 @@ class EntityTests(HassTestCase):
 
     async def test_the_diagnosis_is_written_only_when_it_changes(self):
         cam = await self.create_entry()
-        health = {"state": "connected", "last_frame_at": "2026-12-09T10:00:00Z",
+        health = {"last_frame_at": "2026-12-09T10:00:00Z",
                   "reconnection_count": 1, "downtime_seconds": 2.5}
         self.bridge.cameras[HOST]["health"] = health
         await self.refresh()
@@ -1157,7 +1154,7 @@ class EntityTests(HassTestCase):
 
     async def test_thumbnails_come_from_the_sub_stream(self):
         cam = await self.create_entry()
-        self.bridge.cameras[HOST]["sub_stream"] = {"state": "connected"}
+        self.bridge.cameras[HOST]["sub_stream"] = {"state": "live"}
         await self.refresh()
         entity_id = self.entity_id(cam, "camera")
         with (
@@ -1176,7 +1173,7 @@ class EntityTests(HassTestCase):
 
     async def test_a_thumbnail_falls_back_to_the_main_stream(self):
         cam = await self.create_entry()
-        self.bridge.cameras[HOST]["sub_stream"] = {"state": "connected"}
+        self.bridge.cameras[HOST]["sub_stream"] = {"state": "live"}
         await self.refresh()
         entity_id = self.entity_id(cam, "camera")
         with (
@@ -1209,11 +1206,13 @@ class EntityTests(HassTestCase):
         await self.refresh()
         self.assertEqual(self.state(cam, "camera").state, "unavailable")
         self.assertEqual(self.state(cam, "binary_sensor", "unavailable").state, "on")
-        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "stream_unavailable")
+        diagnostic = self.state(cam, "sensor", "diagnostic")
+        self.assertEqual((diagnostic.state, diagnostic.attributes["cause"]),
+                         ("no_video", "stream_unavailable"))
         self.rtsp_available = True
         await self.refresh()
         self.assertNotEqual(self.state(cam, "camera").state, "unavailable")
-        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "healthy")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
 
     async def test_a_lost_sub_stream_reports_frigate_detection_unavailable(self):
         self.bridge.sub_stream = False
@@ -1222,8 +1221,8 @@ class EntityTests(HassTestCase):
         # Without a sub-stream (older bridge or NETVUE_SUB_STREAM=0) nothing is claimed.
         self.assertEqual(self.hass.states.get(detection).state, "unknown")
         camera = self.bridge.cameras["192.168.10.2"]
-        for sub_stream, expected in (("connected", "off"), ("unavailable", "on"),
-                                     ("connecting", "off")):
+        for sub_stream, expected in (("live", "off"), ("unavailable", "on"),
+                                     ("reconnecting", "off")):
             camera["sub_stream"] = {"state": sub_stream}
             await self.refresh()
             self.assertEqual(self.hass.states.get(detection).state, expected, sub_stream)
@@ -1231,6 +1230,10 @@ class EntityTests(HassTestCase):
         camera["sub_stream"] = {"state": "unavailable", "error": "Camera refused the session"}
         await self.refresh()
         self.assertEqual(self.state(cam, "binary_sensor", "unavailable").state, "off")
+        # While the camera reconnects, so does its sub-stream: no alert yet.
+        camera["state"] = "reconnecting"
+        await self.refresh()
+        self.assertEqual(self.hass.states.get(detection).state, "off")
 
     async def test_sd_only_detection_follows_the_one_stream(self):
         cam = await self.create_entry()
@@ -1256,28 +1259,26 @@ class EntityTests(HassTestCase):
         self.assertEqual(len(logs.output), 1)
         self.assertIn("Netvue bridge unavailable", logs.output[0])
         self.assertEqual(cam.entry.state, ConfigEntryState.LOADED)
-        self.assertEqual(self.state(cam, "sensor", "session").state, "unavailable")
         self.assertEqual(self.state(cam, "button", "restart").state, "unavailable")
-        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "bridge_unavailable")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "unavailable")
         self.assertEqual(self.state(cam, "binary_sensor", "unavailable").state, "off")
         self.assertNotEqual(self.state(cam, "camera").state, "unavailable")
         await self.bridge.start()
         await self.refresh()
-        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
-        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "healthy")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
 
     async def test_failed_session_is_diagnosed_not_restarted_and_button_restarts_it(self):
         cam = await self.create_entry()
         self.bridge.cameras[HOST].update(
-            state="failed", error="Camera authentication rejected [authentication]")
+            state="unavailable", error="Camera authentication rejected [authentication]",
+            cause="authentication_failed")
         await self.refresh()
-        session = self.state(cam, "sensor", "session")
-        self.assertEqual(session.state, "failed")
-        self.assertEqual(session.attributes["error"],
-                         "Camera authentication rejected [authentication]")
         diagnostic = self.state(cam, "sensor", "diagnostic")
-        self.assertEqual(diagnostic.state, "authentication_failed")
-        self.assertIn("authentication", diagnostic.attributes["details"])
+        self.assertEqual(diagnostic.state, "no_video")
+        self.assertEqual(diagnostic.attributes["cause"], "authentication_failed")
+        self.assertEqual(diagnostic.attributes["details"],
+                         "Camera authentication rejected [authentication]")
+        self.assertEqual(self.state(cam, "binary_sensor", "unavailable").state, "on")
         self.assertNotIn(("POST", f"/api/v1/cameras/{HOST}/start"), self.bridge.requests)
         button = self.entity_id(cam, "button", "restart")
         self.assertNotEqual(self.hass.states.get(button).state, "unavailable")
@@ -1292,19 +1293,24 @@ class EntityTests(HassTestCase):
         await self.hass.services.async_call(
             "button", "press", {"entity_id": button}, blocking=True)
         await self.hass.async_block_till_done()
-        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "reconnecting")
+        # The refused press stopped at its stop; the other stopped, then started.
         self.assertEqual(self.bridge.requests.count(
-            ("POST", f"/api/v1/cameras/{HOST}/start")), 2)
+            ("POST", f"/api/v1/cameras/{HOST}/start")), 1)
+        posts = [request for request in self.bridge.requests if request[0] == "POST"]
+        self.assertEqual(posts[-2:], [
+            ("POST", f"/api/v1/cameras/{HOST}/stop"), ("POST", f"/api/v1/cameras/{HOST}/start")])
 
     async def test_restart_button_follows_session_state(self):
         cam = await self.create_entry()
         self.assertEqual(self.state(cam, "button", "restart").state, "unknown")
-        self.bridge.cameras[HOST]["state"] = "stopping"
+        self.bridge.cameras[HOST]["state"] = "asleep"
         await self.refresh()
         self.assertEqual(self.state(cam, "button", "restart").state, "unavailable")
         self.bridge.cameras[HOST]["state"] = "stopped"
         await self.refresh()
-        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "session_stopped")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "stopped")
+        self.assertEqual(self.state(cam, "binary_sensor", "unavailable").state, "off")
         self.assertEqual(self.state(cam, "button", "restart").state, "unknown")
 
     async def test_diagnostics_hide_secrets_and_addresses(self):
@@ -1318,7 +1324,7 @@ class EntityTests(HassTestCase):
             self.assertNotIn(secret, text)
         self.assertEqual(diagnostics["bridge_version"], "dev")
         self.assertEqual(diagnostics["cameras"][cam.id]["title"], "Salon")
-        self.assertEqual(diagnostics["cameras"][cam.id]["session"]["state"], "supervising")
+        self.assertEqual(diagnostics["cameras"][cam.id]["session"]["state"], "live")
 
 
 class LifecycleTests(HassTestCase):
@@ -1340,7 +1346,7 @@ class LifecycleTests(HassTestCase):
         await self.hass.config_entries.async_reload(cam.entry.entry_id)
         await self.hass.async_block_till_done()
         self.assertEqual(cam.entry.state, ConfigEntryState.LOADED)
-        self.assertEqual(self.state(cam, "sensor", "session").state, "supervising")
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
 
     async def test_a_platform_that_fails_to_unload_fails_the_unload(self):
         cam = await self.create_entry()
@@ -1359,7 +1365,7 @@ class LifecycleTests(HassTestCase):
         self.assertEqual(self.entity_id(cam, "camera"), before)
         # The camera's and the bridge connectivity.
         self.assertEqual(len(er.async_entries_for_config_entry(
-            er.async_get(self.hass), cam.entry.entry_id)), 10)
+            er.async_get(self.hass), cam.entry.entry_id)), 9)
         self.assertFalse([r for r in self.bridge.requests if "/cameras" in r[1]])
         self.assertTrue(await self.hass.config_entries.async_unload(cam.entry.entry_id))
         self.assertEqual(list(self.bridge.cameras), [HOST])
@@ -1484,16 +1490,19 @@ class LifecycleTests(HassTestCase):
         cam = await self.create_entry()
         self.bridge.cameras[HOST]["rtsp_url"] = "rtsp://127.0.0.1:8554/other_name"
         await self.refresh()
-        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "bridge_unavailable")
-        self.assertIn("inconsistent", self.state(cam, "sensor", "diagnostic")
-                      .attributes["details"])
+        # No state to give; why is in the diagnostics.
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "unavailable")
+        diagnostics = await async_get_config_entry_diagnostics(self.hass, cam.entry)
+        self.assertIn("inconsistent", diagnostics["cameras"][cam.id]["bridge_error"])
 
 
 class AddressChangeTests(HassTestCase):
     """A camera is known by its serial number, and followed when its address changes."""
 
     NEW_HOST = "192.168.10.9"
-    UNREACHABLE = {"state": "unavailable", "reconnection_count": 3, "downtime_seconds": 40}
+    UNREACHABLE = {"state": "unavailable", "cause": "connection_failed",
+                   "health": {"last_frame_at": None, "reconnection_count": 3, "downtime_seconds": 40,
+                              "last_error": "Connection error"}}
 
     def seen(self, host: str, serial: str) -> None:
         self.bridge.cameras[host]["metadata"] = {"serial_number": serial}
@@ -1516,7 +1525,7 @@ class AddressChangeTests(HassTestCase):
         self.assertEqual(cam.entry.subentries[cam.id].data["serial_number"], "SN-GARAGE")
         entity_id = self.entity_id(cam, "camera")
         # Its old address no longer answers; the LAN search finds it at another one.
-        self.bridge.cameras[HOST]["health"] = self.UNREACHABLE
+        self.bridge.cameras[HOST].update(self.UNREACHABLE)
         self.bridge.discovered = [
             {"host": OTHER_HOST, "metadata": {"serial_number": "SN-OTHER"}},
             {"host": self.NEW_HOST, "metadata": {"serial_number": "SN-GARAGE"}},
@@ -1538,7 +1547,7 @@ class AddressChangeTests(HassTestCase):
         self.seen(HOST, "SN-GARAGE")
         await self.refresh()
         self.bridge.requests.clear()
-        self.bridge.cameras[HOST]["health"] = self.UNREACHABLE
+        self.bridge.cameras[HOST].update(self.UNREACHABLE)
         await self.refresh()
         await self.refresh()
         self.assertEqual(self.searches(), 1)
@@ -1732,7 +1741,7 @@ class AddressChangeTests(HassTestCase):
 
     async def test_a_swap_is_not_cut_off_by_the_reload_a_move_causes(self):
         def move():
-            self.bridge.cameras[THIRD_HOST]["health"] = self.UNREACHABLE
+            self.bridge.cameras[THIRD_HOST].update(self.UNREACHABLE)
             self.bridge.discovered.append(
                 {"host": self.NEW_HOST, "metadata": {"serial_number": "SN-ENTREE"}})
 
@@ -2221,7 +2230,8 @@ class CloudCommandTests(HassTestCase):
 
     async def test_asleep_not_a_problem(self):
         self.bridge.accounts = [_account()]
-        asleep = {"state": "asleep", "reconnection_count": 0, "downtime_seconds": 0}
+        asleep = {"last_frame_at": None, "reconnection_count": 0, "downtime_seconds": 0,
+                  "last_error": None}
         self.bridge.add(HOST, STREAM_NAME, state="asleep", health=asleep,
                         sub_stream={"state": "unavailable"},
                         cloud=_cloud(settings={"sleep": {"kind": "switch", "value": True, "writable": True}},
@@ -2235,14 +2245,19 @@ class CloudCommandTests(HassTestCase):
             self.hass, "entity", "sensor.diagnostic.state.asleep")).values()))
         # Restarting the bridge session would not wake it.
         self.assertEqual(self.state(cam, "button", "restart").state, "unavailable")
-        # Awake again, a missing stream is a problem again.
-        self.bridge.cameras[HOST].update(state="supervising", health={**asleep, "state": "reconnecting"})
+        # Awake again: no problem while the bridge reconnects, then a missing
+        # stream is a problem again.
+        self.bridge.cameras[HOST].update(state="reconnecting", health=asleep)
+        await self.refresh()
+        self.assertEqual(self.state(cam, "binary_sensor", "unavailable").state, "off")
+        self.bridge.cameras[HOST]["state"] = "live"
         await self.refresh()
         self.assertEqual(self.state(cam, "binary_sensor", "unavailable").state, "on")
 
     async def test_asleep_camera_shows_a_sleeping_image(self):
         self.bridge.accounts = [_account()]
-        asleep = {"state": "asleep", "reconnection_count": 0, "downtime_seconds": 0}
+        asleep = {"last_frame_at": None, "reconnection_count": 0, "downtime_seconds": 0,
+                  "last_error": None}
         self.bridge.add(HOST, STREAM_NAME, state="asleep", health=asleep,
                         cloud=_cloud(settings={"sleep": {"kind": "switch", "value": True, "writable": True}},
                                      asleep=True))
@@ -2266,8 +2281,17 @@ class CloudCommandTests(HassTestCase):
             self.assertEqual((image.format, image.size), ("JPEG", (640, 360)))
         with Image.open(BytesIO(badge.content)) as image:
             self.assertEqual(image.size, (80, 80))
+        # Stopped, another image, and no problem either.
+        self.bridge.cameras[HOST].update(state="stopped")
+        await self.refresh()
+        self.assertEqual(self.state(cam, "camera").state, "idle")
+        self.assertEqual(self.state(cam, "binary_sensor", "unavailable").state, "off")
+        stopped = await camera.async_get_image(self.hass, entity_id)
+        self.assertNotIn(stopped.content, (full.content, french.content))
+        with Image.open(BytesIO(stopped.content)) as image:
+            self.assertEqual((image.format, image.size), ("JPEG", (640, 360)))
         # Awake, the live view comes back.
-        self.bridge.cameras[HOST].update(state="supervising", health={**asleep, "state": "connected"})
+        self.bridge.cameras[HOST].update(state="live", health=asleep)
         self.rtsp_available = True
         await self.refresh()
         self.assertTrue(self.state(cam, "camera").attributes["supported_features"]

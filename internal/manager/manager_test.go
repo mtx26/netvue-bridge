@@ -88,30 +88,33 @@ func TestCameraHealthTracksMediaRecoveryWithoutAffectingOtherCameras(t *testing.
 	manager.observeSession(first, firstDone, netvue.SessionEvent{FrameAt: now.Add(-15 * time.Second), FrameRate: 12.5})
 	manager.observeSession(second, secondDone, netvue.SessionEvent{FrameAt: now, FrameRate: 0.8, BitrateKbps: 950, Width: 1920, Height: 1080})
 	camera, _ := manager.Camera(first.Host)
-	if camera.Health.State != "degraded" || camera.Health.DowntimeSeconds < 15 || camera.Health.FrameRate != 0 ||
+	if camera.State != stateDegraded || camera.Health.DowntimeSeconds < 15 || camera.Health.FrameRate != 0 ||
 		camera.Health.BitrateKbps != 0 || camera.Health.Width != 0 {
-		t.Fatalf("stalled camera = %+v", camera.Health)
+		t.Fatalf("stalled camera = %+v, health %+v", camera, camera.Health)
 	}
-	for range 3 {
-		manager.observeSession(first, firstDone, netvue.SessionEvent{Error: "Connection error"})
+	for range 2 {
+		manager.observeSession(first, firstDone, netvue.SessionEvent{Error: "Connection error", Cause: "connection_failed"})
 	}
 	camera, _ = manager.Camera(first.Host)
 	other, _ := manager.Camera(second.Host)
-	if camera.Health.State != "unavailable" || camera.Health.ReconnectionCount != 3 ||
+	if camera.State != stateUnavailable || camera.Cause != "connection_failed" || camera.Error != "Connection error" ||
+		camera.Health.ReconnectionCount != 2 ||
 		camera.Health.LastError != "Connection error" || camera.Health.FrameRate != 0 ||
-		other.Health.State != "connected" ||
+		other.State != stateLive ||
 		other.Health.FrameRate != 0.8 || other.Health.BitrateKbps != 950 ||
 		other.Health.Width != 1920 || other.Health.Height != 1080 {
-		t.Fatalf("health after retries = %+v; other camera = %+v", camera.Health, other.Health)
+		t.Fatalf("camera after retries = %+v, health %+v; other camera = %+v", camera, camera.Health, other.Health)
 	}
 	manager.observeSession(first, firstDone, netvue.SessionEvent{FrameAt: time.Now()})
 	camera, _ = manager.Camera(first.Host)
-	if camera.Health.State != "recovered" || camera.Health.DowntimeSeconds < 15 || camera.Health.LastFrameAt == nil {
-		t.Fatalf("health after recovery = %+v", camera.Health)
+	if camera.State != stateLive || camera.Cause != "" || camera.Error != "" ||
+		camera.Health.DowntimeSeconds < 15 || camera.Health.LastFrameAt == nil ||
+		camera.Health.LastError != "Connection error" {
+		t.Fatalf("camera after recovery = %+v, health %+v", camera, camera.Health)
 	}
 	manager.observeSession(first, make(chan struct{}), netvue.SessionEvent{Error: "obsolete"})
 	camera, _ = manager.Camera(first.Host)
-	if camera.Health.LastError != "Connection error" || camera.Health.ReconnectionCount != 3 {
+	if camera.Health.LastError != "Connection error" || camera.Health.ReconnectionCount != 2 {
 		t.Fatalf("obsolete callback changed health: %+v", camera.Health)
 	}
 }
@@ -143,11 +146,8 @@ func startHealthTestCamera(t *testing.T) (*Manager, *cameraSession, chan struct{
 	return manager, session, session.done
 }
 
-func TestCameraHealthStateTransitions(t *testing.T) {
+func TestCameraStateTransitions(t *testing.T) {
 	const failure = "Connection error"
-	// Frames less than 10 s apart keep the recovery started by the first frame until 35 s.
-	recovery := []healthEvent{{err: failure}, {frameAt: 0}, {frameAt: 7 * time.Second},
-		{frameAt: 14 * time.Second}, {frameAt: 21 * time.Second}, {frameAt: 28 * time.Second}}
 	tests := []struct {
 		name          string
 		events        []healthEvent
@@ -155,19 +155,20 @@ func TestCameraHealthStateTransitions(t *testing.T) {
 		want          string
 		reconnections uint64
 	}{
-		{"last frame just under 10 s ago", []healthEvent{{frameAt: 0}}, 10*time.Second - time.Millisecond, "connected", 0},
-		{"last frame 10 s ago", []healthEvent{{frameAt: 0}}, 10 * time.Second, "degraded", 0},
-		{"one error", []healthEvent{{err: failure}}, 0, "reconnecting", 1},
-		{"two errors", []healthEvent{{err: failure}, {err: failure}}, 0, "reconnecting", 2},
-		{"three errors", []healthEvent{{err: failure}, {err: failure}, {err: failure}}, 0, "unavailable", 3},
+		{"starting", nil, 0, stateReconnecting, 0},
+		{"last frame just under 10 s ago", []healthEvent{{frameAt: 0}}, 10*time.Second - time.Millisecond, stateLive, 0},
+		{"last frame 10 s ago", []healthEvent{{frameAt: 0}}, 10 * time.Second, stateDegraded, 0},
+		// The first session published nothing: its path is not published.
+		{"first session without an image", []healthEvent{{err: failure}}, 0, stateUnavailable, 1},
+		// A session that published keeps its path for the next one (#96).
+		{"failure after images", []healthEvent{{frameAt: 0}, {err: failure}}, 0, stateReconnecting, 1},
+		{"retry without an image", []healthEvent{{frameAt: 0}, {err: failure}, {err: failure}}, 0, stateUnavailable, 2},
+		{"frame after an outage", []healthEvent{{err: failure}, {err: failure}, {frameAt: 0}}, 0, stateLive, 2},
 		{
-			"a frame resets the failures but not the reconnections",
-			[]healthEvent{{err: failure}, {err: failure}, {frameAt: 0}, {err: failure}, {err: failure}},
-			0, "reconnecting", 4,
+			"a frame keeps the path again",
+			[]healthEvent{{err: failure}, {frameAt: 0}, {err: failure}},
+			0, stateReconnecting, 2,
 		},
-		{"frame after an error", []healthEvent{{err: failure}, {frameAt: 0}}, 0, "recovered", 1},
-		{"just before the end of the recovery", recovery, 35*time.Second - time.Millisecond, "recovered", 1},
-		{"end of the recovery", recovery, 35 * time.Second, "connected", 1},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -175,16 +176,21 @@ func TestCameraHealthStateTransitions(t *testing.T) {
 			origin := time.Now()
 			for _, event := range test.events {
 				if event.err != "" {
-					manager.observeSession(session, done, netvue.SessionEvent{Error: event.err})
+					manager.observeSession(session, done, netvue.SessionEvent{Error: event.err, Cause: "connection_failed"})
 				} else {
 					manager.observeSession(session, done, netvue.SessionEvent{FrameAt: origin.Add(event.frameAt)})
 				}
 			}
 			manager.mu.RLock()
-			health := session.snapshot(origin.Add(test.at), defaultSettings.staleAfter).Health
+			camera := session.snapshot(origin.Add(test.at), defaultSettings.staleAfter)
 			manager.mu.RUnlock()
-			if health.State != test.want || health.ReconnectionCount != test.reconnections {
-				t.Fatalf("health = %+v, want state %q and %d reconnections", health, test.want, test.reconnections)
+			wantCause := ""
+			if test.want == stateUnavailable {
+				wantCause = "connection_failed"
+			}
+			if camera.State != test.want || camera.Cause != wantCause || camera.Health.ReconnectionCount != test.reconnections {
+				t.Fatalf("camera = %+v, health %+v; want state %q, cause %q and %d reconnections",
+					camera, camera.Health, test.want, wantCause, test.reconnections)
 			}
 		})
 	}
@@ -194,7 +200,7 @@ func TestCameraHealthFollowsConfiguredStaleAfter(t *testing.T) {
 	manager, session, done := startHealthTestCamera(t)
 	manager.settings.staleAfter = 20 * time.Second
 	origin := time.Now()
-	// 15 s between frames: an outage for the default 10 s ("recovered"), not for 20 s.
+	// 15 s between frames: an outage for the default 10 s, not for 20 s.
 	for _, at := range []time.Duration{0, 15 * time.Second} {
 		manager.observeSession(session, done, netvue.SessionEvent{FrameAt: origin.Add(at)})
 	}
@@ -203,14 +209,14 @@ func TestCameraHealthFollowsConfiguredStaleAfter(t *testing.T) {
 		at        time.Duration
 		main, sub string
 	}{
-		{35*time.Second - time.Millisecond, "connected", "connected"},
-		{35 * time.Second, "degraded", "unavailable"},
+		{35*time.Second - time.Millisecond, stateLive, stateLive},
+		{35 * time.Second, stateDegraded, stateUnavailable},
 	} {
 		manager.mu.RLock()
 		camera := session.snapshot(origin.Add(test.at), manager.settings.staleAfter)
 		manager.mu.RUnlock()
-		if camera.Health.State != test.main || camera.SubStream.State != test.sub {
-			t.Fatalf("at %v: health %+v, sub-stream %+v, want %q and %q", test.at, camera.Health, camera.SubStream, test.main, test.sub)
+		if camera.State != test.main || camera.SubStream.State != test.sub {
+			t.Fatalf("at %v: camera %+v, health %+v, sub-stream %+v, want %q and %q", test.at, camera, camera.Health, camera.SubStream, test.main, test.sub)
 		}
 	}
 }
@@ -220,8 +226,8 @@ func TestSubStreamStateAfterItsLastFrame(t *testing.T) {
 		at   time.Duration
 		want string
 	}{
-		{10*time.Second - time.Millisecond, "connected"},
-		{10 * time.Second, "unavailable"},
+		{10*time.Second - time.Millisecond, stateLive},
+		{10 * time.Second, stateUnavailable},
 	} {
 		manager, session, done := startHealthTestCamera(t)
 		origin := time.Now()
@@ -264,8 +270,8 @@ func TestCameraSubStreamRunsAndStopsWithTheCamera(t *testing.T) {
 	if url := <-started; url != camera.RTSPURL+"_sd" {
 		t.Fatalf("sub-stream URL = %q", url)
 	}
-	if current, _ := manager.Camera(camera.Host); current.State != stateSupervising ||
-		current.SubStream == nil || current.SubStream.State != "connected" || current.SubStream.Error != "" {
+	if current, _ := manager.Camera(camera.Host); current.State != stateReconnecting ||
+		current.SubStream == nil || current.SubStream.State != stateLive || current.SubStream.Error != "" {
 		t.Fatalf("after a sub-stream failure and a frame: state %q, sub-stream %+v",
 			current.State, current.SubStream)
 	}
@@ -357,12 +363,12 @@ func TestSubStreamFailureIsReported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if camera.SubStream == nil || camera.SubStream.State != "connecting" {
+	if camera.SubStream == nil || camera.SubStream.State != stateReconnecting {
 		t.Fatalf("new camera sub-stream = %+v", camera.SubStream)
 	}
 	failed <- struct{}{}
 	<-failed
-	if current, _ := manager.Camera(camera.Host); current.SubStream.State != "unavailable" ||
+	if current, _ := manager.Camera(camera.Host); current.SubStream.State != stateUnavailable ||
 		current.SubStream.Error != "Camera refused the session" {
 		t.Fatalf("failed sub-stream = %+v", current.SubStream)
 	}
@@ -384,13 +390,15 @@ func TestFailedSessionIsRetriedSlowly(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForSignal(t, retried, "retried session")
-	if camera, _ := manager.Camera("192.168.10.20"); camera.State != stateSupervising || camera.Error != "" {
+	// Supervised again, without video yet: its path is still not published.
+	if camera, _ := manager.Camera("192.168.10.20"); lifecycleOf(manager, camera.Host) != stateSupervising ||
+		camera.State != stateUnavailable || camera.Cause != "authentication_failed" {
 		t.Fatalf("retried camera = %+v", camera)
 	}
 }
 
 // The automatic retry of a failed camera is no manual restart: the outage and
-// its errors stay counted, and the first frame back reads recovered.
+// its errors stay counted, and the first frame back ends it.
 func TestRetriedFailedSessionRecoversWithItsCounters(t *testing.T) {
 	var attempts atomic.Int32
 	framed := make(chan struct{})
@@ -414,7 +422,7 @@ func TestRetriedFailedSessionRecoversWithItsCounters(t *testing.T) {
 	}
 	waitForSignal(t, framed, "frame after the retry")
 	camera, _ := manager.Camera("192.168.10.20")
-	if camera.State != stateSupervising || camera.Health.State != "recovered" ||
+	if camera.State != stateLive ||
 		camera.Health.ReconnectionCount != 2 || camera.Health.DowntimeSeconds <= 0 {
 		t.Fatalf("camera after the retry = %+v, health %+v", camera, camera.Health)
 	}
@@ -499,7 +507,7 @@ func TestStartDuringAStopStartsTheCameraOnceStopped(t *testing.T) {
 	if got := <-start; got.err != nil || !got.started {
 		t.Fatalf("StartCamera() after the stop = %+v", got)
 	}
-	if camera, _ := manager.Camera("192.168.10.20"); camera.State != stateSupervising {
+	if camera, _ := manager.Camera("192.168.10.20"); camera.State != stateReconnecting {
 		t.Fatalf("camera state = %q", camera.State)
 	}
 }
@@ -545,7 +553,7 @@ func TestCamerasAreRestoredAfterARestart(t *testing.T) {
 	restarted.restoreCameras()
 	cameras := restarted.Cameras()
 	if len(cameras) != 1 || cameras[0].Host != "192.168.10.20" || cameras[0].StreamName != "garage" ||
-		cameras[0].Quality != "sd" || cameras[0].State != stateSupervising {
+		cameras[0].Quality != "sd" || cameras[0].State != stateReconnecting {
 		t.Fatalf("restored cameras = %+v", cameras)
 	}
 
@@ -575,7 +583,7 @@ func TestNonPrivateCameraStaysListedOnceNoLongerAllowed(t *testing.T) {
 	if err := manager.restoreCameras(); err != nil {
 		t.Fatal(err)
 	}
-	if camera, ok := manager.Camera("100.64.0.10"); !ok || camera.State != stateFailed ||
+	if camera, ok := manager.Camera("100.64.0.10"); !ok || camera.State != stateUnavailable ||
 		!strings.Contains(camera.Error, "not a private or loopback IPv4 address") {
 		t.Fatalf("camera no longer allowed = %+v", camera)
 	}
@@ -610,12 +618,12 @@ func TestUnrestoredCameraStaysListedAsFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	camera, ok := manager.Camera("192.168.10.2")
-	if !ok || camera.State != stateFailed || !strings.Contains(camera.Error, "camera and source addresses must differ") ||
+	if !ok || camera.State != stateUnavailable || !strings.Contains(camera.Error, "camera and source addresses must differ") ||
 		camera.StreamName != "jardin" || camera.Quality != "sd" || camera.Name != "Jardin" ||
-		camera.Health == nil || camera.Health.State != "unavailable" || camera.Health.LastError != camera.Error {
+		camera.Health == nil || camera.Cause != causeInvalidSettings || camera.Health.LastError != camera.Error {
 		t.Fatalf("unrestored camera = %+v", camera)
 	}
-	if garage, _ := manager.Camera("192.168.10.20"); garage.State != stateSupervising {
+	if garage, _ := manager.Camera("192.168.10.20"); garage.State != stateReconnecting {
 		t.Fatalf("restored camera = %+v", garage)
 	}
 
@@ -625,14 +633,17 @@ func TestUnrestoredCameraStaysListedAsFailed(t *testing.T) {
 	if saved, _ := os.ReadFile(file); !strings.Contains(string(saved), `"jardin"`) {
 		t.Fatalf("saved cameras = %s", saved)
 	}
-	// A start gives the reason and starts nothing.
+	// A restart (Home Assistant's button stops first) keeps the reason: the
+	// start gives it and starts nothing.
+	request(t, api, http.MethodPost, "/api/v1/cameras/192.168.10.2/stop", "", http.StatusOK)
 	request(t, api, http.MethodPost, "/api/v1/cameras/192.168.10.2/start", "", http.StatusBadRequest)
-	if camera, _ := manager.Camera("192.168.10.2"); camera.State != stateFailed {
-		t.Fatalf("camera after a refused start = %+v", camera)
+	if camera, _ := manager.Camera("192.168.10.2"); camera.State != stateUnavailable ||
+		camera.Cause != causeInvalidSettings || !strings.Contains(camera.Error, "camera and source addresses must differ") {
+		t.Fatalf("camera after a refused restart = %+v", camera)
 	}
 	// A new address starts it.
 	request(t, api, http.MethodPatch, "/api/v1/cameras/192.168.10.2", `{"host":"192.168.10.21"}`, http.StatusOK)
-	if camera, ok := manager.Camera("192.168.10.21"); !ok || camera.State != stateSupervising ||
+	if camera, ok := manager.Camera("192.168.10.21"); !ok || camera.State != stateReconnecting ||
 		camera.Error != "" || camera.StreamName != "jardin" {
 		t.Fatalf("camera at its new address = %+v", camera)
 	}
@@ -670,7 +681,7 @@ func TestUnrestoredCameraStaysListedAsFailed(t *testing.T) {
 	otherAPI := other.Handler()
 	request(t, otherAPI, http.MethodPost, "/api/v1/cameras/192.168.10.3/start", "", http.StatusBadRequest)
 	request(t, otherAPI, http.MethodPatch, "/api/v1/cameras/192.168.10.3", `{"host":"192.168.10.31"}`, http.StatusBadRequest)
-	if camera, ok := other.Camera("192.168.10.3"); !ok || camera.State != stateFailed {
+	if camera, ok := other.Camera("192.168.10.3"); !ok || camera.State != stateUnavailable {
 		t.Fatalf("camera with a refused stream name = %+v", camera)
 	}
 	if _, err := other.DeleteCamera(context.Background(), "192.168.10.3"); err != nil {
@@ -863,7 +874,7 @@ func TestLifecycleOperationsRespectContextWhileWaitingForCameraOperation(t *test
 			}
 
 			camera, found := manager.Camera("192.168.10.20")
-			if !found || camera.State != stateSupervising {
+			if !found || camera.State != stateReconnecting {
 				t.Fatalf("camera after canceled operation = %+v, found %v", camera, found)
 			}
 		})
@@ -1016,12 +1027,12 @@ func TestManagerFatalSessionCanBeRestartedExplicitly(t *testing.T) {
 	}
 	start := request(t, manager.Handler(), http.MethodPost, "/api/v1/cameras/192.168.10.20/start", "", http.StatusAccepted)
 	var camera Camera
-	if err := json.Unmarshal(start.Body.Bytes(), &camera); err != nil || camera.Error != "" || camera.State != stateSupervising {
+	if err := json.Unmarshal(start.Body.Bytes(), &camera); err != nil || camera.Error != "" || camera.State != stateReconnecting {
 		t.Fatalf("restart response = %+v, error %v", camera, err)
 	}
 	waitForSignal(t, started, "explicit restart")
 	other, found := manager.Camera("192.168.10.21")
-	if !found || other.State != stateSupervising {
+	if !found || other.State != stateReconnecting {
 		t.Fatalf("other camera after restart = %+v, found %v", other, found)
 	}
 	select {
@@ -1031,24 +1042,34 @@ func TestManagerFatalSessionCanBeRestartedExplicitly(t *testing.T) {
 	}
 }
 
-func TestSessionErrorDiagnosticsDoNotExposeUnderlyingErrors(t *testing.T) {
+func TestSessionErrorDiagnosticsAndCausesDoNotExposeUnderlyingErrors(t *testing.T) {
 	tests := []struct {
-		name string
-		err  error
-		want string
+		name        string
+		err         error
+		want, cause string
 	}{
-		{"authentication", fmt.Errorf("%w: secret", netvue.ErrAuthenticationRejected), "Camera authentication rejected"},
-		{"live version", fmt.Errorf("%w: secret", netvue.ErrLiveResponseVersion), "Unsupported Netvue LIVE response version"},
-		{"protocol", fmt.Errorf("%w: secret", netvue.ErrProtocol), "Invalid Netvue protocol data"},
-		{"media frame", fmt.Errorf("%w: secret", netvue.ErrMediaFrame), "Invalid Netvue media frame"},
-		{"connection", fmt.Errorf("%w: secret", netvue.ErrConnectionClosed), "Connection error"},
-		{"video publication", fmt.Errorf("%w: secret", netvue.ErrVideoFatal), "Video publication failed"},
-		{"unknown error", errors.New("secret"), "Unexpected camera session error"},
+		{"authentication", fmt.Errorf("%w: secret", netvue.ErrAuthenticationRejected), "Camera authentication rejected", "authentication_failed"},
+		{"camera refusal", fmt.Errorf("%w: secret", netvue.ErrCameraError), "Camera reported an error", "camera_refused"},
+		{"live version", fmt.Errorf("%w: secret", netvue.ErrLiveResponseVersion), "Unsupported Netvue LIVE response version", "invalid_data"},
+		{"protocol", fmt.Errorf("%w: secret", netvue.ErrProtocol), "Invalid Netvue protocol data", "invalid_data"},
+		{"media frame", fmt.Errorf("%w: secret", netvue.ErrMediaFrame), "Invalid Netvue media frame", "invalid_data"},
+		{"audio", fmt.Errorf("%w: secret", netvue.ErrAudioFrame), "Unsupported or malformed Netvue audio", "invalid_data"},
+		{"connection", fmt.Errorf("%w: secret", netvue.ErrConnectionClosed), "Connection error", "connection_failed"},
+		{"discovery", fmt.Errorf("%w: secret", netvue.ErrDiscoveryTimeout), "Connection error", "connection_failed"},
+		{"relay outage", fmt.Errorf("%w: secret", netvue.ErrRelayUnreachable), "Connection error", "connection_failed"},
+		{"relay refusal", fmt.Errorf("%w: secret", netvue.ErrRelayUnavailable), "Netvue relay unavailable", "relay_unavailable"},
+		{"interrupted video", fmt.Errorf("%w: secret", netvue.ErrStreamInterrupted), "Video stream not ready or interrupted", "video_interrupted"},
+		{"video startup", fmt.Errorf("%w: secret", netvue.ErrVideoStartup), "Video publication startup failed", "video_interrupted"},
+		{"video publication", fmt.Errorf("%w: secret", netvue.ErrVideoFatal), "Video publication failed", "publication_failed"},
+		{"unknown error", errors.New("secret"), "Unexpected camera session error", "other"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			if got := netvue.SessionDiagnostic(test.err); got != test.want {
 				t.Errorf("SessionDiagnostic() = %q, want %q", got, test.want)
+			}
+			if got := netvue.SessionCause(test.err); got != test.cause {
+				t.Errorf("SessionCause() = %q, want %q", got, test.cause)
 			}
 		})
 	}
@@ -1906,6 +1927,10 @@ func newTestManager(t testing.TB, run func(context.Context, string, string, stri
 	) error {
 		return run(ctx, source, host, rtspURL)
 	}
+	// No search leaves a test: real cameras may share the network.
+	manager.discoverCamera = func(context.Context, string, string) (netvue.DiscoveryResult, error) {
+		return netvue.DiscoveryResult{}, netvue.ErrDiscoveryTimeout
+	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
@@ -1947,18 +1972,26 @@ func waitForStart(t *testing.T, started <-chan int32, want int32) {
 	}
 }
 
-func waitForState(t *testing.T, manager *Manager, host, state string) {
+// waitForState waits for the lifecycle of the camera's session.
+func waitForState(t *testing.T, manager *Manager, host, lifecycle string) {
 	t.Helper()
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
-		camera, found := manager.Camera(host)
-		if found && camera.State == state {
+		if lifecycleOf(manager, host) == lifecycle {
 			return
 		}
 		time.Sleep(time.Millisecond)
 	}
-	camera, _ := manager.Camera(host)
-	t.Fatalf("camera state = %q, want %q", camera.State, state)
+	t.Fatalf("camera lifecycle = %q, want %q", lifecycleOf(manager, host), lifecycle)
+}
+
+func lifecycleOf(manager *Manager, host string) string {
+	manager.mu.RLock()
+	defer manager.mu.RUnlock()
+	if session := manager.cameras[host]; session != nil {
+		return session.lifecycle
+	}
+	return ""
 }
 
 func TestUpdateCameraChangesItInPlace(t *testing.T) {
@@ -1985,7 +2018,7 @@ func TestUpdateCameraChangesItInPlace(t *testing.T) {
 	var camera Camera
 	if err := json.Unmarshal(moved.Body.Bytes(), &camera); err != nil || camera.Host != "192.168.10.30" ||
 		camera.StreamName != "camera_20" || camera.Quality != qualitySD || camera.Name != "Garage" ||
-		camera.State != stateSupervising {
+		camera.State != stateReconnecting {
 		t.Fatalf("moved camera = %+v, %v", camera, err)
 	}
 	if _, found := manager.Camera("192.168.10.20"); found {
@@ -2032,7 +2065,7 @@ func TestUpdateCameraFinishesAndKeepsAnEarlierChange(t *testing.T) {
 	moved := "192.168.10.30"
 	_, _ = manager.UpdateCamera(ctx, "192.168.10.20", updateCameraRequest{Host: &moved})
 	waitForSignal(t, wait(started, moved), "session at the new address")
-	if camera, found := manager.Camera(moved); !found || camera.State != stateSupervising {
+	if camera, found := manager.Camera(moved); !found || camera.State != stateReconnecting {
 		t.Fatalf("camera after a caller left = %+v, %v", camera, found)
 	}
 

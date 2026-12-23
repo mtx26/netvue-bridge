@@ -392,37 +392,41 @@
       }
     },
     "sensor": {
-      "session": {
-        "name": "État de la session",
-        "state": {
-          "supervising": "Supervision en cours",
-          "stopping": "Arrêt en cours",
-          "stopped": "Arrêtée",
-          "failed": "Échec",
-          "asleep": "En veille"
-        }
-      },
       "diagnostic": {
-        "name": "Diagnostic caméra",
+        "name": "État de la caméra",
         "state": {
-          "healthy": "Fonctionnement normal",
-          "degraded": "Flux vidéo ralenti ou interrompu",
-          "reconnecting": "Reconnexion en cours",
-          "connection_unavailable": "Caméra indisponible, nouvelles tentatives en cours",
-          "camera_refused": "Direct refusé par la caméra",
-          "recovered": "Flux vidéo rétabli",
-          "stream_unavailable": "Flux vidéo indisponible",
-          "bridge_unavailable": "Pont Netvue indisponible",
-          "authentication_failed": "Authentification refusée",
-          "connection_failed": "Connexion à la caméra impossible",
-          "publication_failed": "Publication RTSP impossible",
-          "protocol_error": "Données caméra invalides",
-          "video_interrupted": "Flux vidéo interrompu ou pas prêt",
-          "session_stopping": "Arrêt en cours",
-          "session_stopped": "Session arrêtée",
+          "live": "En direct",
+          "degraded": "Image figée",
+          "reconnecting": "Reconnexion…",
+          "no_video": "Indisponible",
           "asleep": "En veille",
-          "session_failed": "Échec de la session",
-          "session_unknown": "État de session inconnu"
+          "stopped": "Arrêtée"
+        },
+        "state_attributes": {
+          "cause": {
+            "name": "Cause",
+            "state": {
+              "authentication_failed": "Authentification refusée",
+              "camera_refused": "Direct refusé par la caméra",
+              "connection_failed": "La caméra ne répond pas",
+              "relay_unavailable": "Relais Netvue indisponible",
+              "invalid_data": "Données caméra invalides",
+              "video_interrupted": "La caméra n'envoie pas d'image",
+              "publication_failed": "Publication RTSP impossible",
+              "invalid_settings": "Réglages de la caméra invalides",
+              "stream_unavailable": "Home Assistant ne lit pas le flux",
+              "other": "Échec de la session"
+            }
+          },
+          "details": {
+            "name": "Détails"
+          },
+          "reconnection_count": {
+            "name": "Reconnexions"
+          },
+          "last_error": {
+            "name": "Dernière erreur"
+          }
         }
       },
       "frame_rate": {

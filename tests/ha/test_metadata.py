@@ -28,7 +28,7 @@ def camera_record(host=HOST, metadata=None):
     name = "netvue_" + host.replace(".", "_")
     record = {
         "host": host, "stream_name": name,
-        "rtsp_url": f"rtsp://127.0.0.1:8554/{name}", "state": "supervising",
+        "rtsp_url": f"rtsp://127.0.0.1:8554/{name}", "state": "live",
     }
     if metadata is not None:
         record.update(metadata=metadata, connection_port=4321)
@@ -60,7 +60,7 @@ class MetadataTests(HassTestCase):
         self.assertEqual(device.sw_version, "1.0")
         self.assertIsNone(device.model)
         self.assertEqual(device.identifiers, {(DOMAIN, entry.id)})
-        self.assertEqual(len(self.entity_ids(entry)), 9)
+        self.assertEqual(len(self.entity_ids(entry)), 8)
         attributes = self.state(entry, "sensor", "diagnostic").attributes
         self.assertEqual(attributes["wifi_ssid"], METADATA["wifi_ssid"])
         self.assertNotIn("wifi_signal_level", attributes)
@@ -85,7 +85,7 @@ class MetadataTests(HassTestCase):
                             "connection_port"):
                     self.assertNotIn(key, attributes)
                 self.assertEqual(self.entity_ids(entry), ids)
-                self.assertEqual(self.state(entry, "sensor", "diagnostic").state, "healthy")
+                self.assertEqual(self.state(entry, "sensor", "diagnostic").state, "live")
 
     async def test_refresh_updates_firmware_and_recovers_metadata_without_stream_restart(self):
         # A legacy response first; metadata can appear after the entity is already live.
@@ -184,7 +184,7 @@ class MetadataParsingTests(unittest.TestCase):
         data = camera_record()
         for url in ("rtsp://127.0.0.1:8554/{n}", "rtsp://127.0.0.1:9554/{n}", "rtsp://127.0.0.1:1/{n}"):
             data["rtsp_url"] = url.format(n=STREAM_NAME)
-            self.assertEqual(parse_camera(data, HOST, STREAM_NAME).state, "supervising")
+            self.assertEqual(parse_camera(data, HOST, STREAM_NAME).state, "live")
         for url in ("rtsp://127.0.0.1:0/{n}", "rtsp://127.0.0.1/{n}", "rtsp://127.0.0.1:x/{n}",
                     "rtsp://127.0.0.2:8554/{n}", "rtsp://u:p@127.0.0.1:8554/{n}", "rtsp://127.0.0.1:8554/{n}_sd",
                     "http://127.0.0.1:8554/{n}", "rtsp://127.0.0.1:8554/{n}?x=1", None, 8554):
@@ -195,14 +195,14 @@ class MetadataParsingTests(unittest.TestCase):
     def test_camera_health_is_parsed_and_invalid_counters_rejected(self):
         data = camera_record()
         data["health"] = {
-            "state": "reconnecting", "last_frame_at": "2026-01-01T00:00:00Z",
+            "last_frame_at": "2026-01-01T00:00:00Z",
             "reconnection_count": 2, "downtime_seconds": 12.5,
             "last_error": "Connection error", "frame_rate": 0.8,
             "bitrate_kbps": 950.5, "width": 1920, "height": 1080,
         }
         session = parse_camera(data, HOST, STREAM_NAME)
         self.assertEqual(session.health, CameraHealth(
-            "reconnecting", "2026-01-01T00:00:00Z", 2, 12.5, "Connection error", 0.8,
+            "2026-01-01T00:00:00Z", 2, 12.5, "Connection error", 0.8,
             950.5, 1920, 1080,
         ))
         for key, invalid in (("bitrate_kbps", -1), ("width", 1.5), ("height", -2)):
@@ -228,7 +228,18 @@ class MetadataParsingTests(unittest.TestCase):
     def test_legacy_response_preserves_session_status_defaults(self):
         data = camera_record()
         self.assertEqual(parse_camera(data, HOST, STREAM_NAME),
-                         SessionStatus("supervising", None))
+                         SessionStatus("live", None))
+
+    def test_state_and_cause(self):
+        data = camera_record()
+        data.update(state="unavailable", error="Connection error", cause="connection_failed")
+        session = parse_camera(data, HOST, STREAM_NAME)
+        self.assertEqual((session.state, session.error, session.cause),
+                         ("unavailable", "Connection error", "connection_failed"))
+        # A state the integration does not know, from a bridge of 1.13 or before for one.
+        for key, invalid in (("state", "supervising"), ("state", None), ("cause", 1), ("error", [])):
+            with self.subTest(key=key, invalid=invalid), self.assertRaises(BridgeError):
+                parse_camera(data | {key: invalid}, HOST, STREAM_NAME)
 
     def test_invalid_optional_values_are_unknown_not_session_errors(self):
         data = camera_record(metadata={
@@ -237,7 +248,7 @@ class MetadataParsingTests(unittest.TestCase):
         })
         data["connection_port"] = True
         session = parse_camera(data, HOST, STREAM_NAME)
-        self.assertEqual(session.state, "supervising")
+        self.assertEqual(session.state, "live")
         self.assertIsNone(session.connection_port)
         self.assertIsNone(session.metadata.serial_number)
         self.assertIsNone(session.metadata.firmware_version)

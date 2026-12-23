@@ -160,12 +160,13 @@ class MigrationTests(HassTestCase):
              "actions": [{"action": "button.press",
                           "target": {"entity_id": "button.garage_restart_session"}}]},
         ]}))
-        self.bridge.cameras["192.168.10.2"]["state"] = "failed"
+        self.bridge.cameras["192.168.10.2"]["state"] = "unavailable"
         self.hass.bus.async_fire("restart_garage")
         await self.hass.async_block_till_done()
-        self.assertEqual(self.bridge.cameras["192.168.10.2"]["state"], "supervising")
+        self.assertEqual(self.bridge.cameras["192.168.10.2"]["state"], "reconnecting")
         events = []
         self.hass.bus.async_listen("garage_down", events.append)
+        self.bridge.cameras["192.168.10.2"]["state"] = "live"
         self.rtsp_available = False
         await entry.runtime_data.async_refresh()
         await self.hass.async_block_till_done()

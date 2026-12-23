@@ -216,8 +216,8 @@ has a Netvue account: **Add camera → New or reset camera**
 ([details](./home-assistant.md#managing-cameras)).
 
 Then check the camera entity's image, the **Camera unavailable** sensor
-(`off`) and the **Camera diagnosis** (see
-[Use in Home Assistant](./home-assistant.md)).
+(`off`) and the **Camera state** (**Live**, see
+[Use in Home Assistant](./home-assistant.md#camera-states)).
 
 ## 6. Connect Frigate
 

@@ -53,6 +53,15 @@ type DiscoveryResult struct {
 	OfflineToken string `json:"-"`
 }
 
+// DiscoverCamera asks the camera at target alone, as a session does first.
+func DiscoverCamera(ctx context.Context, source, target string) (DiscoveryResult, error) {
+	device, err := discover(ctx, source, target)
+	if err != nil {
+		return DiscoveryResult{}, err
+	}
+	return device.discoveryResult(), nil
+}
+
 // DiscoverLANMetadata returns the non-sensitive metadata advertised by the
 // cameras that answer within duration.
 func DiscoverLANMetadata(ctx context.Context, source string, duration time.Duration) ([]DiscoveryResult, error) {

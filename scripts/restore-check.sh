@@ -53,7 +53,7 @@ bridge() {
 api() { docker run --rm --network "container:$n-bridge" curlimages/curl:latest -sf "$@"; }
 connected() {
   for _ in $(seq 30); do
-    [ "$(api http://127.0.0.1:8765/api/v1/status | grep -o '"health":{"state":"connected"' | wc -l)" = 2 ] && return 0
+    [ "$(api http://127.0.0.1:8765/api/v1/status | python3 -c 'import json, sys; print(sum(c["state"] == "live" for c in json.load(sys.stdin)["cameras"]))' 2>/dev/null)" = 2 ] && return 0
     sleep 1
   done
   fail "cameras not connected"

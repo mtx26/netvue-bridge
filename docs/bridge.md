@@ -156,30 +156,30 @@ Camera state:
   "rtsp_url": "rtsp://127.0.0.1:8554/netvue_192_168_1_20",
   "quality": "hd",
   "name": "Garage",
-  "state": "supervising",
-  "error": "…only when failed…",
+  "state": "live",
   "connection_port": 5555,
   "metadata": {"serial_number": "…", "firmware_version": "…",
                "wifi_ssid": "…",
                "capabilities": {"audio": true}},
-  "sub_stream": {"state": "connected", "last_frame_at": "…", "error": "…"},
-  "health": {"state": "connected", "last_frame_at": "…",
+  "sub_stream": {"state": "live", "last_frame_at": "…"},
+  "health": {"last_frame_at": "…",
              "frame_rate": 12.5, "bitrate_kbps": 900,
              "width": 1920, "height": 1080,
-             "reconnection_count": 0, "downtime_seconds": 0,
+             "reconnection_count": 1, "downtime_seconds": 0,
              "last_error": "…"}
 }
 ```
 
-`state` is `supervising`, `stopping`, `stopped`, `failed` or `asleep` (the
-Netvue account shows the camera asleep: no session runs); `health.state`
-is `connected`, `degraded`, `reconnecting`, `unavailable`, `recovered` or
-`asleep`;
-`sub_stream.state` is `connecting`, `connected` or `unavailable`
-([transitions](./model/camera-states.md)).
+`state` is `live`, `degraded` (no frame for 10 s), `reconnecting`,
+`unavailable` (with `cause` and `error`, the code and text of the failure), `asleep` (the Netvue account shows
+the camera asleep: no session runs) or `stopped`; `sub_stream.state` is
+`live`, `reconnecting`, `unavailable`, `asleep` or `stopped`
+([states, causes and transitions](./model/camera-states.md)). `health` gives
+`frame_rate` and `bitrate_kbps` (0 unless `live`), and `width` and `height`
+while `live` only.
 `sub_stream` is absent if the substream is disabled or the camera is in `sd`.
-The fields `metadata`, `health`, `sub_stream`, `connection_port`, `error`,
-`last_error` and `name` are optional.
+The fields `metadata`, `health`, `sub_stream`, `connection_port`, `cause`,
+`error`, `last_error` and `name` are optional.
 
 **Netvue accounts.** Optional: the streams never depend on them. For each
 account the bridge keeps the e-mail, the password's MD5 (equivalent to the
@@ -226,8 +226,9 @@ would have them removed from Home Assistant
 ([recovery](./troubleshooting.md#the-bridge-stops-at-startup-with-an-unreadable-data-file)).
 For the same reason, a saved camera that the bridge refuses at startup (for
 example, its address became the bridge's `NETVUE_SOURCE`) stays in the list,
-`failed` with the reason in `error`, not started: a `PATCH` that corrects the
-refused setting starts it, and a start keeps refusing it until then. A
+`unavailable` (cause `invalid_settings`, the reason in `error`), not started:
+a `PATCH` that corrects the refused setting starts it, and a stop or a start
+leaves it so until then. A
 refused stream name cannot be corrected: delete the camera and add it again.
 One without an IPv4 address, or with the address or stream of another camera,
 is dropped.
@@ -496,7 +497,7 @@ Errors distinguish protocol, media frame, H.264 processing, connection and
 publication, with a predefined step and reason. Each new recoverable attempt
 is preceded by a warning giving the delay. A fatal error (protocol, frame,
 login refused) ends the session supervisor, without the quick retries: the
-camera goes to `failed` (`health.state` = `unavailable`). In `serve`, the
+camera is `unavailable` with the error's cause. In `serve`, the
 manager restarts it once a minute (`NETVUE_FAILED_RETRY_DELAY`), with no limit, because the cause may go
 away (session limit, Netvue app open); `run` and `test` stop
 ([details](./netvue-connections-and-reconnection.md#reconnection)). Logs

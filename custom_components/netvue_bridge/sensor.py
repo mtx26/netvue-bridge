@@ -1,4 +1,4 @@
-"""Session status reported by the local Go bridge."""
+"""Camera state and stream measures reported by the local Go bridge."""
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
@@ -9,34 +9,9 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .bridge_api import CameraHealth, CloudAccount
-from .coordinator import CameraData, NetvueCoordinator, NetvueEntity
+from .coordinator import STATES, NetvueCoordinator, NetvueEntity
 
 PARALLEL_UPDATES = 0
-# Bridge diagnostic of an A=11 answer to the LIVE request, often the camera's
-# session limit (SESSIONS_LIMIT_EXCESS); the bridge retries it.
-_CAMERA_REFUSED = "camera reported an error"
-
-
-_DIAGNOSTIC_OPTIONS = [
-    "healthy",
-    "degraded",
-    "reconnecting",
-    "connection_unavailable",
-    "camera_refused",
-    "recovered",
-    "stream_unavailable",
-    "bridge_unavailable",
-    "authentication_failed",
-    "connection_failed",
-    "publication_failed",
-    "protocol_error",
-    "video_interrupted",
-    "session_stopping",
-    "session_stopped",
-    "asleep",
-    "session_failed",
-    "session_unknown",
-]
 
 
 async def async_setup_entry(
@@ -45,7 +20,6 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     for subentry_id in coordinator.cameras:
         async_add_entities([
-            NetvueSessionSensor(coordinator, subentry_id, "session"),
             NetvueDiagnosticSensor(coordinator, subentry_id, "diagnostic"),
             NetvueFrameRateSensor(coordinator, subentry_id, "frame_rate"),
             NetvueBitrateSensor(coordinator, subentry_id, "bitrate"),
@@ -72,74 +46,48 @@ async def async_setup_entry(
     entry.async_on_unload(coordinator.async_add_listener(add_accounts))
 
 
-class NetvueSessionSensor(NetvueEntity, SensorEntity):
-    # Disabled by default (#30): the Diagnostic sensor shows these states too.
-    _attr_translation_key = "session"
-    _attr_device_class = SensorDeviceClass.ENUM
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_entity_registry_enabled_default = False
-    _attr_options = ["supervising", "stopping", "stopped", "failed", "asleep"]
-
-    @property
-    def available(self) -> bool:
-        return super().available and self.data is not None and self.data.session is not None
-
-    @property
-    def native_value(self) -> str | None:
-        data = self.data
-        return data.session.state if data and data.session else None
-
-    @property
-    def extra_state_attributes(self) -> dict[str, str]:
-        data = self.data
-        if data and data.session and data.session.error:
-            return {"error": data.session.error}
-        return {}
-
-
 class NetvueDiagnosticSensor(NetvueEntity, SensorEntity):
-    """Translate bridge/session status into a concise, actionable diagnosis."""
+    """The camera's state (CameraData.state), with the cause of an outage."""
 
     _attr_translation_key = "diagnostic"
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_options = _DIAGNOSTIC_OPTIONS
+    _attr_options = list(STATES)
 
     @property
     def available(self) -> bool:
-        return super().available and self.data is not None
+        # Without the bridge, or the bridge without the camera, no state to give.
+        return super().available and self.data is not None and self.data.state is not None
 
     @property
     def native_value(self) -> str | None:
-        data = self.data
-        return _diagnostic_state(data) if data is not None else None
+        return self.data.state if self.data is not None else None
 
     @property
     def extra_state_attributes(self) -> dict[str, object]:
         data = self.data
-        if data is None:
+        if data is None or data.session is None:
             return {}
+        session = data.session
         attributes: dict[str, object] = {}
-        if data.session:
-            if (health := data.session.health) is not None:
-                # Not the last frame time or the downtime: changing at every poll,
-                # they would write the state every 30 s.
-                attributes.update({
-                    "connection_state": health.state,
-                    "reconnection_count": health.reconnection_count,
-                    "last_error": health.last_error,
-                })
-            if data.session.connection_port is not None:
-                attributes["connection_port"] = data.session.connection_port
-            if (metadata := data.session.metadata) is not None:
-                if metadata.wifi_ssid is not None:
-                    attributes["wifi_ssid"] = metadata.wifi_ssid
-                if metadata.capabilities:
-                    attributes["capabilities"] = metadata.capabilities
-        if data.manager_error:
-            attributes["details"] = data.manager_error
-        elif data.session and data.session.error:
-            attributes["details"] = data.session.error
+        if data.cause is not None:
+            attributes["cause"] = data.cause
+        if session.error:
+            attributes["details"] = session.error
+        if (health := session.health) is not None:
+            # Not the last frame time or the downtime: changing at every poll,
+            # they would write the state every 30 s.
+            attributes.update({
+                "reconnection_count": health.reconnection_count,
+                "last_error": health.last_error,
+            })
+        if session.connection_port is not None:
+            attributes["connection_port"] = session.connection_port
+        if (metadata := session.metadata) is not None:
+            if metadata.wifi_ssid is not None:
+                attributes["wifi_ssid"] = metadata.wifi_ssid
+            if metadata.capabilities:
+                attributes["capabilities"] = metadata.capabilities
         return attributes
 
 
@@ -307,47 +255,3 @@ class NetvueAccountCamerasSensor(NetvueAccountSensor):
     def extra_state_attributes(self) -> dict[str, list[str]]:
         cameras = self.coordinator.account_cameras(self.email)
         return {"owned": sorted(cameras["owner"]), "shared": sorted(cameras["shared"])}
-
-def _diagnostic_state(data: CameraData) -> str:
-    if data.manager_error:
-        return "bridge_unavailable"
-    session = data.session
-    if session is None:
-        return "session_unknown"
-    if session.state == "stopping":
-        return "session_stopping"
-    if session.state == "stopped":
-        return "session_stopped"
-    if session.state == "asleep":
-        return "asleep"
-    if session.state == "failed":
-        error = (session.error or "").casefold()
-        if "authentication rejected" in error:
-            return "authentication_failed"
-        if "connection error" in error:
-            return "connection_failed"
-        if "publication failed" in error or "video publication" in error:
-            return "publication_failed"
-        if ("invalid" in error and ("protocol" in error or "h.264" in error
-                                   or "netvue" in error)
-                or "unsupported netvue" in error):
-            return "protocol_error"
-        if "not ready" in error or "interrupted" in error:
-            return "video_interrupted"
-        if _CAMERA_REFUSED in error:
-            return "camera_refused"
-        return "session_failed"
-    if session.health is not None:
-        state = session.health.state
-        # The last error is kept after a recovery.
-        if (state in ("reconnecting", "unavailable")
-                and _CAMERA_REFUSED in (session.health.last_error or "").casefold()):
-            return "camera_refused"
-        if state in ("degraded", "reconnecting", "recovered"):
-            return state
-        if state == "unavailable":
-            return "connection_unavailable"
-    if not data.rtsp_available:
-        return "stream_unavailable"
-    return "healthy"
-

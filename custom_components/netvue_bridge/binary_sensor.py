@@ -45,16 +45,15 @@ class NetvueBridgeConnectivitySensor(CoordinatorEntity[NetvueCoordinator], Binar
 
 
 class NetvueCameraUnavailableSensor(NetvueEntity, BinarySensorEntity):
-    """A problem entity suitable for Home Assistant alert automations."""
+    """A problem entity suitable for Home Assistant alert automations: the
+    camera is unavailable (CameraData.unavailable)."""
 
     _attr_translation_key = "camera_unavailable"
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
 
     @property
     def is_on(self) -> bool | None:
-        if self.data is None:
-            return None
-        return not self.data.rtsp_available and not self.data.asleep
+        return self.data.unavailable if self.data is not None else None
 
 
 class NetvueDetectionUnavailableSensor(NetvueEntity, BinarySensorEntity):
@@ -66,15 +65,18 @@ class NetvueDetectionUnavailableSensor(NetvueEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool | None:
-        # No session while the bridge itself is unreachable.
-        session = self.data.session if self.data is not None else None
-        if self.data is not None and self.data.asleep:
+        data = self.data
+        if data is None:
+            return None
+        if data.resting:
             return False
-        if self.data is not None and (
-                self.subentry_id in self.coordinator.frigate_detects_main
+        # No session while the bridge itself is unreachable.
+        session = data.session
+        if (self.subentry_id in self.coordinator.frigate_detects_main
                 # One SD session serves the main stream and the sub-stream.
                 or (session is not None and session.quality == QUALITY_SD)):
-            return not self.data.rtsp_available
+            return data.unavailable
         if session is None or session.sub_stream is None:
             return None
-        return session.sub_stream == "unavailable"
+        # While the camera reconnects, its sub-stream does too.
+        return data.state != "reconnecting" and session.sub_stream == "unavailable"
