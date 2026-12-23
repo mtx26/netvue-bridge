@@ -345,6 +345,13 @@ func (f *Cloud) signUp(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad body", http.StatusBadRequest)
 		return
 	}
+	// A random client id got ret 35 before the e-mail was checked (Real,
+	// 2026-12-23); the fake takes the app's id as the cause (Hypothesis).
+	if r.Header.Get("x-nvs-ucid") != cloud.AppUCID {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"ret":35,"msg":"client not exists"}`)
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.findUser(body.Email) != nil {

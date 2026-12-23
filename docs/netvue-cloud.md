@@ -123,7 +123,7 @@ body, `null` fields omitted; 30 s timeout, 60 s for the list and the binding.
 
 | Header | Value |
 |---|---|
-| `x-nvs-ucid` | Application identifier (manifest metadata `UNIQUE_CLIENT_APP_ID`), the same for all installations; a random one of 10 hexadecimal characters is accepted (Real) |
+| `x-nvs-ucid` | Application identifier (manifest metadata `UNIQUE_CLIENT_APP_ID`), the same for all installations, and the one the bridge sends. Another one of 10 hexadecimal characters is accepted by the login and the signed requests (Real); a sign-up with one got `ret` 35 (Real, 2026-12-23), which the application's id probably avoids (Hypothesis) |
 | `x-nvs-udid` | Installation identifier: hexadecimal MD5 of `ucid\|android_id\|fingerprint`, stable; a random UDID of 32 hexadecimal characters is accepted (Real) |
 | `x-nvs-uuid` | Random UUID per request |
 | `x-nvs-time` | Time in ms, resynchronized with the server after `ret=84` |
@@ -168,6 +168,7 @@ checked for real.
 | 73, 113 | Invalid signature, expired token | `POST {local}/v1/auth/refreshtoken` `{"token","refreshToken"}`, signed with the old token, then replay |
 | 117, 118, 128 | Invalid refresh token | New login |
 | 12, 13, 14, 18, 28 | Camera on another account, nonexistent, not on the account, offline, already on the account | — |
+| 35 | Unknown client (`ERR_CLIENT_NOT_EXISTS`, APK). Real: a sign-up with a random `x-nvs-ucid`, locale `fr` and Go's User-Agent, refused before its e-mail was checked; the `ucid` as the cause is a Hypothesis | "40035: Unknown error" (APK) |
 
 **Operations** (signed):
 
@@ -178,9 +179,9 @@ checked for real.
 | Time zone | `GET`/`POST {wep}/v1/device/{DSN}/timezone` | `{timezoneName, timezone, summerTime}`: `timezone` is the zone's summer offset all year as hhmm (Paris 200, Kolkata 530), `summerTime` whether the zone has summer time, not whether it is in force (APK, settings screen). Real read: a camera of ours, set up by the application in a zone with summer time, holds `100` and `false`, which is commissioning's encoding (step 6): the bridge shows the zone, and writes it only after binding a camera, with commissioning's encoding. The application never uses the shadow for it |
 | Rename | `PUT {wep}/v1/device/{deviceID}` | `{"name"}` |
 | Unbinding | `DELETE {wep}/v1/device/{deviceID}?type=owned`, `?type=shared` for a camera shared with the account (it leaves the share), empty body | — |
-| Sign-up | `POST https://localweb.nvts.co/v1/users/v4`, unsigned (the login's `x-nvs-*` headers with no user id or signature), `{"email","locale","password": lowercase hex MD5,"phone":""}`; no code, captcha or region | `{"userID"}`, no token (Real). The login works at once (Real, region `eu-central-1`); Netvue then e-mails a welcome and an activation link (`…/v1/user/emailverify?key=…`, Real), whose use is unknown. `ret` 3 user name taken and 4 e-mail taken (both shown as "Email has already been taken"), 5 user name and password don't match (the application keeps the e-mail and opens its sign-in) (APK). The application checks, before sending, 8 characters with an uppercase letter, a lowercase letter and a digit (APK) |
-| Share a camera (owner) | `POST {wep}/v1/sharings` `{"deviceid": numeric deviceID, "username": the invitee's user name or e-mail}` | `{"sharingid"}` (Real). The invitee accepts nothing: the camera is in its list at once, as shared (Real). `ret` 2 no such user, 14 not the owner, 15 not shared with you, 29 already shared with this user, 30 the invitee owns the camera (APK; the application displays them as 40002, 40014…, "4" and the code on four digits) |
-| A camera's shares | `GET {local}/v1/sharings/device/{deviceID}?v=v1` | `{"sharings":[{"SID","TE","EE","IC"}]}`, absent when empty: share id (a number), invitee (text, user name or e-mail unknown), enabled (a boolean), invitee's avatar URL (APK; Real: the keys `SID`, `TE`, `EE`, a new share enabled at once, types not noted). `PUT {wep}/v1/sharing/{id}` `{"enable": boolean}` suspends or enables it, `DELETE {wep}/v1/sharing/{id}` with body `{}` removes it (APK); no permission levels (APK). A paused share probably stays listed (Hypothesis) |
+| Sign-up | `POST https://localweb.nvts.co/v1/users/v4`, unsigned (the login's `x-nvs-*` headers with no user id or signature, with the application's `x-nvs-ucid`: a random one got `ret` 35, Real), `{"email","locale","password": lowercase hex MD5,"phone":""}`; `locale` is the phone's first language as a tag such as `fr-FR` (APK), the bridge sends the language alone; no code, captcha or region | `{"userID"}`, no token (Real). The login works at once (Real, region `eu-central-1`); Netvue then e-mails a welcome and an activation link (`…/v1/user/emailverify?key=…`, Real), whose use is unknown. `ret` 3 user name taken and 4 e-mail taken (both shown as "Email has already been taken"), 5 user name and password don't match (the application keeps the e-mail and opens its sign-in) (APK). The application checks, before sending, 8 characters with an uppercase letter, a lowercase letter and a digit (APK) |
+| Share a camera (owner) | `POST {wep}/v1/sharings` `{"deviceid": numeric deviceID, "username": the invitee's user name or e-mail}` | `{"sharingid"}` (Real). The invitee accepts nothing: the camera is in its list at once, as shared (Real). `ret` 2 no such user and 29 already shared with this user (Real), 14 not the owner, 15 not shared with you, 30 the invitee owns the camera (APK; the application displays them as 40002, 40014…, "4" and the code on four digits) |
+| A camera's shares | `GET {local}/v1/sharings/device/{deviceID}?v=v1` | `{"sharings":[{"SID","TE","EE","IC"}]}`, absent when empty: share id (a number), invitee (text, user name or e-mail unknown), enabled (a boolean), invitee's avatar URL (APK; Real: the keys `SID`, `TE`, `EE`, a new share enabled at once, types not noted). `PUT {wep}/v1/sharing/{id}` `{"enable": boolean}` suspends or enables it, `DELETE {wep}/v1/sharing/{id}` with body `{}` removes it (APK); no permission levels (APK). A paused share stays listed, and the camera leaves the invitee's list until it is enabled again (Real); `ret` 43 for a share that no longer exists (Real) |
 | Cloud alert settings | `GET`/`PUT {api2}/devices/{sn}/settings` | `motion.cooldownInS` (0, 60, 120, 180, 300, 600, 1800 or 3600 s; below 300 the application asks for a subscription; PUT `{"motion":{"cooldownInS":N}}`), `push.{motion,doorbell}.{enable,useFilter,filters}`, filters among `other_motion`, `person`, `pet`, `animal`, `vehicle`, `package`, `bird` (APK; Real: 300 s, notifications on, no filter). `filters` is a whitelist read only when `useFilter` is true, and only the `motion` group has one: a category change PUTs `{"push":{"motion":{"useFilter","filters":[the whole selection]}}}`, a group switch `{"push":{group:{"enable"}}}`. Filtering with no category is refused by the application ("pick at least one", `AlertFilterSettingPresenter.showAtLeastPickOneDialog`), and by the bridge. Without the AI subscription only `other_motion` works (APK). Offered with `CN & 16384` (motion), `CN2 & 4` (doorbell), the cooldown with either (APK). The reply also holds `desiredSettings.*`, a copy of the shadow that the application never reads (Real: it differs from the shadow on two cameras), and `motion.sensitivity`, `motion.userSettingOn`, `light.{enable,mode}`, `story.sensitivityMode`, unknown to APK 5.27.0 |
 
 ## AWS IoT
@@ -404,8 +405,9 @@ Each one requires explicit authorization; no secret is logged.
    20 s of live view: the label's photo read, whether the camera stayed on
    its account after the reset.
 6. **Sign-up, sharing and leaving through the bridge**
-   ([#133](https://github.com/mtx26/netvue-bridge/issues/133)): a test account
-   created from Home Assistant, a camera shared with it by the owner's account,
-   paused, resumed and stopped, then shared again and left from the test
-   account: whether a paused share stays in the list and what the invitee
-   then sees.
+   ([#133](https://github.com/mtx26/netvue-bridge/issues/133)): sharing done
+   on 2026-12-23 with 1.11.0, one camera, the test account: shared by the
+   owner's account, paused, resumed, stopped, shared again, then left from
+   the test account. A paused share stays listed and the camera leaves the
+   invitee's list. The sign-up through the bridge got `ret` 35 (random
+   `x-nvs-ucid`): to try again with the application's.

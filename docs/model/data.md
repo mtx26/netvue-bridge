@@ -21,7 +21,6 @@ classDiagram
             <<cloud.json>>
             email: string
             password_md5: 32 hex characters
-            ucid: 10 hex characters
             udid: 32 hex characters
         }
         class BridgeIdentity {
