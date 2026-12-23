@@ -270,8 +270,12 @@ names its stream and is used to follow it when it changes address (see above).
 The bridge device, named after its entry, carries the bridge version:
 `X.Y.Z` for a stable image, the commit for `edge`, `dev` for a local build. It
 is updated when it changes; during a bridge outage, the last known one stays
-displayed. For a bridge on another host, **Visit** opens its web page. It has
-one entity:
+displayed. **Visit** opens the bridge address entered in the integration,
+as it is. With the default address (`127.0.0.1`), it opens the bridge's port at
+Home Assistant's local address (**Settings › System › Network**), from the home
+network; the page answers there only when the bridge listens on all interfaces
+(`--listen 0.0.0.0:8765`, the app's `listen_lan`, both with the token). Without a
+local address, there is no link. It has one entity:
 
 | Entity | Type | Content |
 |---|---|---|

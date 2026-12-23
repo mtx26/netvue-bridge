@@ -6,7 +6,6 @@ from datetime import timedelta
 import logging
 import time
 from typing import NamedTuple
-from urllib.parse import urlsplit
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import EntityCategory
@@ -14,7 +13,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryError, HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
+from yarl import URL
 
 from .bridge_api import (
     BRIDGE_REVISION, LOOPBACK_HOSTS, BridgeError, BridgeStatus, CameraCloud, CameraMetadata, CloudAccount,
@@ -493,6 +494,20 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                                    translation_placeholders={"title": other.title})
         self.hass.config_entries.async_update_entry(entry, unique_id=instance_id)
 
+    def _bridge_link(self) -> str | None:
+        """The bridge's web page for the user's browser: the address entered, or for
+        the loopback, Home Assistant's local address with the bridge's port, as the
+        loopback would open the user's own machine."""
+        url = URL(self.address.url)
+        if url.host not in LOOPBACK_HOSTS:
+            return self.address.url
+        try:
+            # Any local address: the page is plain HTTP, whatever Home Assistant serves.
+            host = URL(get_url(self.hass, allow_external=False, allow_ip=True)).host
+        except NoURLAvailableError:
+            return None
+        return None if host in LOOPBACK_HOSTS else str(url.with_host(host))
+
     async def _async_update_data(self) -> dict[str, CameraData]:
         sessions: dict[str, SessionStatus] = {}
         errors: dict[str, str] = {}
@@ -521,11 +536,9 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 self.hass.config_entries.async_update_entry(self.config_entry, data={
                     **self.config_entry.data, CONF_RTSP_PORT: status.rtsp_port})
             # Written only when it changes; an unreachable bridge keeps the last one.
-            # No link to a bridge on the loopback: it would open the user's own machine.
             dr.async_get(self.hass).async_update_device(
                 self.bridge_device_id, sw_version=status.version,
-                configuration_url=None if urlsplit(self.address.url).hostname in LOOPBACK_HOSTS
-                else self.address.url)
+                configuration_url=self._bridge_link())
             # Older than its list API, the bridge is only read: nothing is sent or removed.
             outdated = (status.revision or 0) < BRIDGE_REVISION or status.instance_id is None
             if outdated:

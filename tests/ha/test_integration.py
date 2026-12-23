@@ -7,6 +7,7 @@ import asyncio
 import json
 from io import BytesIO
 from pathlib import Path
+from urllib.parse import urlsplit
 from unittest.mock import AsyncMock, patch
 
 from PIL import Image
@@ -2611,9 +2612,26 @@ class SeveralBridgesTests(HassTestCase):
             (DOMAIN, f"{self.bridge_entry.entry_id}_bridge"), self.bridge_entry.entry_id)
         other = registry.async_get_device_by_identifier((DOMAIN, f"{second.entry_id}_bridge"), second.entry_id)
         self.assertEqual((local.name, local.model, local.sw_version), ("Netvue Bridge", "Netvue Bridge", "dev"))
-        # The loopback is Home Assistant's own host: no link for the user's browser.
+        # Home Assistant knows no local address here: no link.
         self.assertIsNone(local.configuration_url)
         self.assertEqual((other.name, other.configuration_url), ("127.0.0.2", remote.url))
+
+    async def test_bridge_link_on_the_loopback_is_home_assistants_host(self):
+        # The user's browser, on a phone say, reaches Home Assistant's host, not its loopback.
+        entry = await self.setup_bridge()
+        port, api = urlsplit(self.bridge.url).port, self.hass.config.api
+        for internal_url, local_ip, use_ssl, link in (
+                ("http://192.168.1.5:8123", "127.0.0.1", False, f"http://192.168.1.5:{port}"),
+                ("http://[fd00::5]:8123", "127.0.0.1", False, f"http://[fd00::5]:{port}"),
+                (None, "192.168.1.6", False, f"http://192.168.1.6:{port}"),
+                ("https://192.168.1.5:8123", "127.0.0.1", True, f"http://192.168.1.5:{port}"),
+                ("http://localhost:8123", "127.0.0.1", False, None)):
+            self.hass.config.internal_url = internal_url
+            api.local_ip, api.use_ssl = local_ip, use_ssl
+            await entry.runtime_data.async_refresh()
+            device = dr.async_get(self.hass).async_get_device_by_identifier(
+                (DOMAIN, f"{entry.entry_id}_bridge"), entry.entry_id)
+            self.assertEqual(device.configuration_url, link, (internal_url, local_ip, use_ssl))
 
     async def test_reconfigure_to_another_entrys_bridge_aborts(self):
         remote, second = await self.two_bridges()
