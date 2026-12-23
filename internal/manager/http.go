@@ -133,9 +133,13 @@ func (manager *Manager) handleDiscovery(w http.ResponseWriter, r *http.Request) 
 			found[strings.ToUpper(camera.Metadata.SerialNumber)] = true
 		}
 	}
-	// Apart from the LAN's cameras: a client that does not know the relay
-	// keeps reading those alone.
-	writeJSON(w, http.StatusOK, map[string]any{"cameras": cameras, "relay": manager.relayCandidates(ctx, found)})
+	// Apart from the LAN's cameras, and only when asked: a search that follows
+	// a camera on the LAN does not wait for the cloud.
+	reply := map[string]any{"cameras": cameras}
+	if r.URL.Query().Get("relay") == "1" {
+		reply["relay"] = manager.relayCandidates(ctx, found)
+	}
+	writeJSON(w, http.StatusOK, reply)
 }
 
 func (manager *Manager) handleStatus(w http.ResponseWriter, _ *http.Request) {

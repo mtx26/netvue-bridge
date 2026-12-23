@@ -30,10 +30,14 @@ const (
 	relayCertificateName = "nvts.co"
 )
 
-// ErrRelayUnavailable ends the supervisor: no ticket, a relay that refuses it
-// or a camera that does not join. Each try asks the Netvue cloud, so the
-// caller decides when the next one is.
+// ErrRelayUnavailable ends the supervisor: a ticket refused by the cloud or
+// the relay, a relay that is not Netvue's, a camera that does not join. Each
+// try asks the Netvue cloud, so the caller decides when the next one is.
 var ErrRelayUnavailable = errors.New("Netvue relay session unavailable")
+
+// ErrRelayUnreachable is an outage on the way to the relay, retried as a
+// lost session is.
+var ErrRelayUnreachable = errors.New("Netvue relay unreachable")
 
 // RelayTicket opens one session through a Netvue relay.
 type RelayTicket struct {
@@ -46,7 +50,9 @@ type RelayTicket struct {
 
 // Relay reaches a camera through the Netvue cloud instead of the LAN.
 type Relay struct {
-	// Ticket asks the cloud for a ticket; each session takes a new one.
+	// Ticket asks the cloud for a ticket; each session takes a new one. An
+	// error that is an ErrRelayUnavailable ends the supervisor, any other is
+	// an outage.
 	Ticket func(context.Context) (RelayTicket, error)
 	// Roots check the relay's certificate; nil for the system's.
 	Roots *x509.CertPool
@@ -75,8 +81,8 @@ func RunRelayObserved(
 	return superviseObserved(ctx, output.logger(), runSession, output.retryPolicy(), waitForRetry, observe)
 }
 
-func relayFailure(reason string, err error) error {
-	return atStage("relay", withReason(reason, fmt.Errorf("%w: %s: %w", ErrRelayUnavailable, reason, err)))
+func relayFailure(kind error, reason string, err error) error {
+	return atStage("relay", withReason(reason, fmt.Errorf("%w: %s: %w", kind, reason, err)))
 }
 
 // connect returns a connection on which the camera's session has started.
@@ -86,7 +92,10 @@ func (relay Relay) connect(ctx context.Context) (net.Conn, error) {
 		if ctxErr := contextError(ctx); ctxErr != nil {
 			return nil, ctxErr
 		}
-		return nil, relayFailure("no ticket", err)
+		if errors.Is(err, ErrRelayUnavailable) {
+			return nil, relayFailure(ErrRelayUnavailable, "no ticket", err)
+		}
+		return nil, relayFailure(ErrRelayUnreachable, "no ticket", err)
 	}
 	dialer := tls.Dialer{NetDialer: &net.Dialer{Timeout: relayTimeout}, Config: &tls.Config{
 		MinVersion: tls.VersionTLS12,
@@ -100,8 +109,10 @@ func (relay Relay) connect(ctx context.Context) (net.Conn, error) {
 			for _, certificate := range state.PeerCertificates[1:] {
 				options.Intermediates.AddCert(certificate)
 			}
-			_, err := state.PeerCertificates[0].Verify(options)
-			return err
+			if _, err := state.PeerCertificates[0].Verify(options); err != nil {
+				return &tls.CertificateVerificationError{UnverifiedCertificates: state.PeerCertificates, Err: err}
+			}
+			return nil
 		},
 	}}
 	conn, err := dialer.DialContext(ctx, "tcp", ticket.Address)
@@ -109,7 +120,11 @@ func (relay Relay) connect(ctx context.Context) (net.Conn, error) {
 		if ctxErr := contextError(ctx); ctxErr != nil {
 			return nil, ctxErr
 		}
-		return nil, relayFailure("connection failed", err)
+		var untrusted *tls.CertificateVerificationError
+		if errors.As(err, &untrusted) {
+			return nil, relayFailure(ErrRelayUnavailable, "certificate refused", err)
+		}
+		return nil, relayFailure(ErrRelayUnreachable, "connection failed", err)
 	}
 	stopCancel := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	fail := func(reason string, err error) (net.Conn, error) {
@@ -118,7 +133,7 @@ func (relay Relay) connect(ctx context.Context) (net.Conn, error) {
 		if ctxErr := contextError(ctx); ctxErr != nil {
 			return nil, ctxErr
 		}
-		return nil, relayFailure(reason, err)
+		return nil, relayFailure(ErrRelayUnavailable, reason, err)
 	}
 	login, err := json.Marshal(map[string]any{"clientID": ticket.User, "ticket": ticket.Ticket, "callType": 0})
 	if err != nil {

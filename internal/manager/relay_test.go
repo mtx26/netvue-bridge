@@ -147,7 +147,7 @@ func TestDiscoveryOffersRelayCandidates(t *testing.T) {
 	}
 	search := func() map[string]json.RawMessage {
 		var reply map[string]json.RawMessage
-		result := request(t, manager.Handler(), http.MethodPost, "/api/v1/discovery", "", http.StatusOK)
+		result := request(t, manager.Handler(), http.MethodPost, "/api/v1/discovery?relay=1", "", http.StatusOK)
 		if err := json.Unmarshal(result.Body.Bytes(), &reply); err != nil {
 			t.Fatal(err)
 		}
@@ -233,5 +233,50 @@ func TestRelayCameraFollowsSleep(t *testing.T) {
 	camera, _ := manager.Camera("relay-SN1")
 	if camera.State != stateAsleep || camera.Cloud == nil || !camera.Cloud.Asleep {
 		t.Fatalf("camera = %+v, cloud %+v", camera, camera.Cloud)
+	}
+}
+
+// A camera moved between an address and the relay keeps its stream, and its
+// serial: the cloud finds it by it.
+func TestCameraMovesBetweenTheLANAndTheRelay(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := relayManager(t, fake, untilCanceled)
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	addSerialCamera(t, manager, "192.168.10.20", "moving", "SN1")
+
+	relayHost, address := "relay-SN1", "192.168.10.21"
+	camera, err := manager.UpdateCamera(context.Background(), "192.168.10.20", updateCameraRequest{Host: &relayHost})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if camera.Connection != connectionRelay || camera.StreamName != "moving" || camera.SubStream != nil ||
+		camera.Metadata == nil || camera.Metadata.SerialNumber != "SN1" {
+		t.Fatalf("camera moved to the relay = %+v", camera)
+	}
+	if candidates := manager.relayCandidates(context.Background(), nil); len(candidates) != 0 {
+		t.Fatalf("its own camera offered again: %+v", candidates)
+	}
+	camera, err = manager.UpdateCamera(context.Background(), relayHost, updateCameraRequest{Host: &address})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if camera.Connection != "" || camera.Host != address || camera.StreamName != "moving" {
+		t.Fatalf("camera moved to the LAN = %+v", camera)
+	}
+}
+
+// Asked without relay=1, as by the search that follows a camera on the LAN,
+// the search does not ask the cloud.
+func TestDiscoveryAsksTheCloudOnlyWhenAsked(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := relayManager(t, fake, untilCanceled)
+	manager.discoverLAN = func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error) { return nil, nil }
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	fake.SetDown(true)
+	result := request(t, manager.Handler(), http.MethodPost, "/api/v1/discovery", "", http.StatusOK)
+	if result.Body.String() != "{\"cameras\":[]}\n" {
+		t.Fatalf("discovery response = %q", result.Body.String())
 	}
 }

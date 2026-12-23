@@ -3,6 +3,7 @@ package netvue
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -89,7 +90,8 @@ func TestRelayStoppedSessionReconnectsWithNewTicket(t *testing.T) {
 	var frames atomic.Int64
 	runRelayAsync(t, simulatorContext(t, 20*time.Second), relay, &frames)
 	waitFor(t, "published frames", func() bool { return frames.Load() >= 2 })
-	server.StopSessions()
+	// Its body was never observed: an empty one ends the session as well.
+	server.StopSessions(nil)
 	waitFor(t, "second login", func() bool { return len(server.Logins()) == 2 })
 	logins := server.Logins()
 	if !logins[1].Accepted || logins[1].Ticket == logins[0].Ticket {
@@ -112,8 +114,10 @@ func TestRelayFailuresEndTheSupervisor(t *testing.T) {
 			server.SetCameraAbsent(true)
 			relay.joinTimeout = 200 * time.Millisecond
 		},
-		"cloud failure": func(_ *netvuetest.Relay, relay *Relay) {
-			relay.Ticket = func(context.Context) (RelayTicket, error) { return RelayTicket{}, errors.New("cloud down") }
+		"ticket refused by the cloud": func(_ *netvuetest.Relay, relay *Relay) {
+			relay.Ticket = func(context.Context) (RelayTicket, error) {
+				return RelayTicket{}, fmt.Errorf("%w: not this account's camera", ErrRelayUnavailable)
+			}
 		},
 		"untrusted relay": func(_ *netvuetest.Relay, relay *Relay) { relay.Roots = nil },
 		// A certificate of a trusted authority for another domain.
@@ -140,4 +144,83 @@ func TestRelayFailuresEndTheSupervisor(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An outage on the way to the relay is retried as a lost session is: a cloud
+// that does not answer, then a relay that does not.
+func TestRelayOutagesAreRetried(t *testing.T) {
+	_, server, relay := startRelay(t)
+	ticket := relay.Ticket
+	var asked atomic.Int64
+	relay.Ticket = func(ctx context.Context) (RelayTicket, error) {
+		switch asked.Add(1) {
+		case 1:
+			return RelayTicket{}, errors.New("cloud down")
+		case 2:
+			return RelayTicket{Address: "127.0.0.1:1", Ticket: "x", User: "someone"}, nil
+		}
+		return ticket(ctx)
+	}
+	var frames atomic.Int64
+	runRelayAsync(t, simulatorContext(t, 30*time.Second), relay, &frames)
+	deadline := time.Now().Add(20 * time.Second)
+	for frames.Load() < 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("no video after two outages: %d tickets asked, logins %+v", asked.Load(), server.Logins())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if asked.Load() != 3 {
+		t.Fatalf("%d tickets asked, want 3", asked.Load())
+	}
+}
+
+// Another client joining the camera's relay session (a second type 246) does
+// not end ours.
+func TestRelaySessionSurvivesAnotherClientJoining(t *testing.T) {
+	_, server, relay := startRelay(t)
+	var frames atomic.Int64
+	runRelayAsync(t, simulatorContext(t, 15*time.Second), relay, &frames)
+	waitFor(t, "published frames", func() bool { return frames.Load() >= 2 })
+	server.Rejoin()
+	seen := frames.Load()
+	waitFor(t, "frames after the join", func() bool { return frames.Load() > seen+2 })
+	if logins := server.Logins(); len(logins) != 1 {
+		t.Fatalf("%d relay logins, want the same session", len(logins))
+	}
+}
+
+// The microphone goes through the relay session as through the LAN's.
+func TestRelayTalkbackReachesTheCamera(t *testing.T) {
+	camera, _, relay := startRelay(t)
+	server, _ := startTestRTSPServer(t)
+	ctx, cancel := context.WithCancel(simulatorContext(t, 15*time.Second))
+	live := NewLiveTalkback()
+	done := make(chan error, 1)
+	go func() {
+		done <- RunRelayObserved(ctx, relay, RTSPOutput{Server: server, Path: "/relay"}, live, nil, QualitySD)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	var stream *TalkStream
+	waitFor(t, "talkback", func() bool {
+		var err error
+		stream, err = live.Open(ctx)
+		return err == nil
+	})
+	for _, frame := range netvuetest.SilentADTS(8000, 1, 3) {
+		if err := stream.WriteADTS(ctx, frame); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := stream.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "talk frames", func() bool { return camera.State().TalkFrames == 3 })
+	waitFor(t, "talk then receive", func() bool {
+		directions := camera.State().Directions
+		return len(directions) >= 2 && directions[len(directions)-2] == 3 && directions[len(directions)-1] == 1
+	})
 }

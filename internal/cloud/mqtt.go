@@ -129,11 +129,10 @@ func (c *Client) RelayTicket(ctx context.Context, device Device) (RelayTicket, e
 			ticket, _ := item.(map[string]any)
 			address, _ := ticket["address"].(string)
 			secret, _ := ticket["ticket"].(string)
-			// The app takes the TLS port, the other one when it has none (APK).
+			// The TLS port alone: the app falls back to the plain one
+			// (APK), never observed, where the ticket and the video
+			// would travel in clear.
 			port, _ := ticket["sslPort"].(float64)
-			if port < 1 || port > 65535 {
-				port, _ = ticket["port"].(float64)
-			}
 			if address != "" && secret != "" && port >= 1 && port <= 65535 {
 				return RelayTicket{Address: net.JoinHostPort(address, strconv.Itoa(int(port))), Ticket: secret}, nil
 			}

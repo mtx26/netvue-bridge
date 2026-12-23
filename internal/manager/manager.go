@@ -401,9 +401,9 @@ func New(ctx context.Context, source string, rtsp *netvue.RTSPServer) (*Manager,
 				VideoSilence: settings.videoSilence, RetryMaxDelay: settings.retryMaxDelay,
 			}
 		}
-		// main is the output of a camera's main stream, its microphone and the
-		// level of its quality; the caller calls the function it returns.
-		main := func(ctx context.Context, log *slog.Logger, rtspURL, quality string, live *netvue.LiveTalkback,
+		// mainOutput is the output of a camera's main stream, its microphone and
+		// the level of its quality; the caller calls the function it returns.
+		mainOutput := func(ctx context.Context, log *slog.Logger, rtspURL, quality string, live *netvue.LiveTalkback,
 		) (netvue.RTSPOutput, int, func()) {
 			main := output(log, rtspURL)
 			talk := manager.newBackchannelTalk(ctx, live, main.Log)
@@ -421,7 +421,7 @@ func New(ctx context.Context, source string, rtsp *netvue.RTSPServer) (*Manager,
 			log *slog.Logger,
 			observe func(netvue.SessionEvent),
 		) error {
-			main, level, done := main(ctx, log, rtspURL, quality, live)
+			main, level, done := mainOutput(ctx, log, rtspURL, quality, live)
 			defer done()
 			return netvue.RunContinuousObserved(
 				ctx, source, target, main, live, manager.updateDiscoveryMetadata, observe, level,
@@ -434,7 +434,7 @@ func New(ctx context.Context, source string, rtsp *netvue.RTSPServer) (*Manager,
 			log *slog.Logger,
 			observe func(netvue.SessionEvent),
 		) error {
-			main, level, done := main(ctx, log, rtspURL, quality, live)
+			main, level, done := mainOutput(ctx, log, rtspURL, quality, live)
 			defer done()
 			relay := netvue.Relay{Roots: manager.relayRoots, CertificateName: manager.relayName, Ticket: func(ctx context.Context) (netvue.RelayTicket, error) {
 				return manager.relayTicket(ctx, serial)
@@ -614,8 +614,8 @@ func (manager *Manager) addCamera(request addCameraRequest) (Camera, bool, error
 	if discovered {
 		manager.applyDiscoveryResultLocked(session, discovery)
 	}
-	if serial, relay := relaySerial(host); relay {
-		session.Metadata = &netvue.DiscoveryMetadata{SerialNumber: serial}
+	if metadata := relayMetadata(host); metadata != nil {
+		session.Metadata = metadata
 	}
 	manager.cameras[host] = session
 	manager.startLocked(session)
@@ -702,7 +702,7 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 		manager.cameras[newHost] = session
 		if newHost != host {
 			// Learnt again from the camera at the new address.
-			session.ConnectionPort, session.Metadata = 0, nil
+			session.ConnectionPort, session.Metadata = 0, relayMetadata(newHost)
 			if discovery, discovered := manager.discovered[newHost]; discovered {
 				manager.applyDiscoveryResultLocked(session, discovery)
 			}

@@ -664,7 +664,7 @@ async function discover() {
   $("found").replaceChildren();
   $("discover").disabled = true;
   try {
-    const result = await call("POST", "/api/v1/discovery");
+    const result = await call("POST", "/api/v1/discovery?relay=1");
     const added = new Map(cameras.map(camera => [camera.host, camera.name || camera.stream_name]));
     $("found").replaceChildren(...result.cameras.map(found => {
       const choice = button(undefined, undefined, () => {
@@ -682,6 +682,7 @@ async function discover() {
       const choice = button(undefined, undefined, () => {
         $("camera-host").value = found.host;
         $("camera-host").dispatchEvent(new Event("input"));
+        if (!$("camera-name").dataset.edited) $("camera-name").value = serialStream(found.serial_number);
         $("camera-label").value = found.name;
         $("camera").elements.quality.value = "sd";
         $("camera-label").focus();

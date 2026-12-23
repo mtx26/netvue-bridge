@@ -193,7 +193,8 @@ class FakeBridge:
     async def _discovery(self, request):
         return self._forced(request) or web.json_response(
             {"cameras": [{"host": host} if isinstance(host, str) else host
-                         for host in self.discovered], "relay": self.relay})
+                         for host in self.discovered],
+             **({"relay": self.relay} if request.query.get("relay") == "1" else {})})
 
     async def _create(self, request):
         if (forced := self._forced(request)) is not None:

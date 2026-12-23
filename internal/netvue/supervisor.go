@@ -166,6 +166,7 @@ func retryableSessionError(err error) bool {
 		return false
 	}
 	if errors.Is(err, ErrDiscoveryTimeout) ||
+		errors.Is(err, ErrRelayUnreachable) ||
 		errors.Is(err, ErrConnectionClosed) ||
 		errors.Is(err, ErrCameraError) ||
 		errors.Is(err, ErrStreamInterrupted) ||

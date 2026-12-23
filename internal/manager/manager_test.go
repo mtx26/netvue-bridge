@@ -1328,7 +1328,7 @@ func TestManagerHTTPDiscovery(t *testing.T) {
 		return nil, nil
 	}
 	result = request(t, handler, http.MethodPost, "/api/v1/discovery", "", http.StatusOK)
-	if result.Body.String() != "{\"cameras\":[],\"relay\":[]}\n" {
+	if result.Body.String() != "{\"cameras\":[]}\n" {
 		t.Fatalf("empty discovery response = %q", result.Body.String())
 	}
 	manager.discoverLAN = func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error) {

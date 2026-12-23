@@ -349,9 +349,9 @@ func TestRelayTicketFailures(t *testing.T) {
 		topic, payload string
 		want           error
 	}{
-		// Without a TLS port the app dials the other one (APK).
 		"no ticket":   {"cs/user_abc/play", `{"param":[]}`, ErrUnavailable},
-		"no address":  {"cs/user_abc/play", `{"param":[{"port":6688,"ticket":"t"}]}`, ErrUnavailable},
+		"no address":  {"cs/user_abc/play", `{"param":[{"port":6688,"sslPort":6699,"ticket":"t"}]}`, ErrUnavailable},
+		"no TLS port": {"cs/user_abc/play", `{"param":[{"address":"192.0.2.7","port":6688,"ticket":"t"}]}`, ErrUnavailable},
 		"error reply": {"cs/user_abc/error", `{"message":"refused"}`, ErrForbidden},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -364,18 +364,5 @@ func TestRelayTicketFailures(t *testing.T) {
 				t.Fatalf("error = %v, want %v", err, test.want)
 			}
 		})
-	}
-}
-
-func TestRelayTicketFallsBackToThePlainPort(t *testing.T) {
-	broker := newFakeBroker(t)
-	broker.reply = func(message published) (string, []byte) {
-		return "cs/user_abc/play", []byte(`{"replyTo":"` + message.payload["messageId"].(string) +
-			`","payload":{"param":[{"address":"192.0.2.7","port":6688,"ticket":"t"}]}}`)
-	}
-	client, device := broker.client(t)
-	ticket, err := client.RelayTicket(context.Background(), device)
-	if err != nil || ticket.Address != "192.0.2.7:6688" {
-		t.Fatalf("ticket = %+v, %v", ticket, err)
 	}
 }

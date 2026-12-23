@@ -533,7 +533,7 @@ async def async_setup_bind(
 async def async_discover_cameras(hass: HomeAssistant, address: BridgeAddress) -> dict[str, str | None]:
     """Serial number (None if not given) of each camera found by a LAN discovery scan
     of the bridge, by address; no session is started."""
-    return (await async_search_cameras(hass, address))[0]
+    return (await _async_search(hass, address, "discovery"))[0]
 
 
 async def async_search_cameras(
@@ -542,7 +542,11 @@ async def async_search_cameras(
     """The cameras of async_discover_cameras, then the cameras of the bridge's Netvue
     accounts that did not answer on the LAN, which it can read through the Netvue
     cloud's relay: (name, serial number) by relay host. A bridge before 1.12 gives none."""
-    _, data = await async_request(hass, address, "POST", "discovery", timeout=DISCOVERY_TIMEOUT)
+    return await _async_search(hass, address, "discovery?relay=1")
+
+
+async def _async_search(hass: HomeAssistant, address: BridgeAddress, path: str):
+    _, data = await async_request(hass, address, "POST", path, timeout=DISCOVERY_TIMEOUT)
     if not isinstance(data, dict) or not isinstance(data.get("cameras"), list):
         raise BridgeError("Bridge returned invalid discovery results")
     found: dict[str, str | None] = {}

@@ -168,11 +168,22 @@ func (r *Relay) serve(conn net.Conn) {
 	}
 }
 
-// StopSessions makes the relay end every session as the real one does (type 247).
-func (r *Relay) StopSessions() {
+// StopSessions makes the relay end every session with the application's
+// type 247 (APK); the real one's body was never observed.
+func (r *Relay) StopSessions(body []byte) {
 	r.camera.mu.Lock()
 	defer r.camera.mu.Unlock()
 	for conn := range r.camera.conns {
-		_, _ = conn.Write(Packet(kindRelayStopped, 0, []byte("[0]")))
+		_, _ = conn.Write(Packet(kindRelayStopped, 0, body))
+	}
+}
+
+// Rejoin tells every session that another client joined the camera's (type
+// 246, Real).
+func (r *Relay) Rejoin() {
+	r.camera.mu.Lock()
+	defer r.camera.mu.Unlock()
+	for conn := range r.camera.conns {
+		_, _ = conn.Write(Packet(kindRelayStarted, 0, nil))
 	}
 }
