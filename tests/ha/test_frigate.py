@@ -15,7 +15,7 @@ from yarl import URL
 from custom_components.netvue_bridge import frigate
 from custom_components.netvue_bridge.frigate import async_add_to_frigate, async_sync_frigate
 from custom_components.netvue_bridge.rtsp import rtsp_password
-from harness import HOST, STREAM_NAME, FakeBridge, FakeFrigate, HassTestCase
+from harness import HOST, STREAM_NAME, Camera, FakeBridge, FakeFrigate, HassTestCase
 from test_integration import _fields, _translated
 
 STREAM_URL = f"rtsp://127.0.0.1:8554/{STREAM_NAME}"
@@ -251,6 +251,58 @@ class FrigateTests(HassTestCase):
                 self.assertEqual((data["frigate_offered"], data["frigate_camera"]),
                                  (True, "porch"))
                 await self.remove(cam)
+
+    def keep_changes(self):
+        """Frigate's configuration as Netvue Bridge's changes left it: the fake answers
+        them without keeping them."""
+        for method, path, body, _ in self.frigate.requests:
+            if (method, path) == ("PUT", "config/set"):
+                data = body["config_data"]
+                self.frigate.config["cameras"].update(data.get("cameras", {}))
+                self.frigate.config["go2rtc"].setdefault("streams", {}).update(
+                    data.get("go2rtc", {}).get("streams", {}))
+        self.frigate.requests.clear()
+
+    async def second_bridge_camera(self, name: str, host: str = HOST) -> Camera:
+        """A camera of a second bridge, on 127.0.0.2, offered to the same Frigate."""
+        remote = await self.add_bridge()
+        entry = await self.setup_bridge(frigate=self.frigate_entry.entry_id, bridge=remote)
+        result = await self.camera_flow({"name": name, "host": host}, entry=entry)
+        self.assertEqual(result["type"], "create_entry", result)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        return Camera(entry, next(iter(entry.subentries)))
+
+    async def test_same_title_on_two_bridges_keeps_the_first(self):
+        self.frigate_entry = await self.add_frigate_entry()
+        first = await self.create_entry(name="Jardin")
+        self.keep_changes()
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING") as logs:
+            cam = await self.second_bridge_camera("Jardin")
+        self.assertIn("already named jardin", logs.output[0])
+        self.assertEqual(self.changes(), [])
+        self.assertNotIn("frigate_offered", cam.entry.subentries[cam.id].data)
+        self.assertEqual(self.refused(cam), {
+            "camera": "Jardin", "error": "a Frigate camera or go2rtc stream is already named jardin"})
+        self.assertEqual(first.entry.subentries[first.id].data["frigate_camera"], "jardin")
+
+    async def test_same_stream_on_two_bridges_is_a_camera_of_each(self):
+        # Two homes, a camera at the same address on each: the same stream name on two
+        # bridges with the same RTSP port.
+        self.frigate_entry = await self.add_frigate_entry()
+        first = await self.create_entry(name="Jardin")
+        self.keep_changes()
+        cam = await self.second_bridge_camera("Atelier")
+        data = cam.entry.subentries[cam.id].data
+        self.assertEqual((data.get("frigate_offered"), data.get("frigate_camera")), (True, "atelier"))
+        added = self.changes()[0][2]["config_data"]["cameras"]["atelier"]
+        self.assertIn(f"@127.0.0.2:8554/{STREAM_NAME}", added["ffmpeg"]["inputs"][0]["path"])
+        self.keep_changes()
+        # Each bridge's sync finds its own camera and leaves the other's name alone.
+        for entry in (first.entry, cam.entry):
+            await async_sync_frigate(self.hass, entry)
+        self.assertEqual(self.changes(), [])
+        self.assertEqual(first.entry.subentries[first.id].data["frigate_camera"], "jardin")
+        self.assertEqual(cam.entry.subentries[cam.id].data["frigate_camera"], "atelier")
 
     async def test_name_taken_in_frigate_is_not_overwritten(self):
         await self.add_frigate_entry()
