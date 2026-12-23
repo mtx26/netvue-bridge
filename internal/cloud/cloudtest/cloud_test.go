@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/mtx26/netvue-bridge/internal/cloud"
 )
@@ -103,15 +104,20 @@ func TestFakeCloudCommands(t *testing.T) {
 		map[string]any{"sleep": true}, false); err != nil {
 		t.Fatal(err)
 	}
+	// Nothing acknowledges a command sent without a reply (QoS 0): the broker
+	// applies it after the client has left.
+	for deadline := time.Now().Add(5 * time.Second); fake.Reported("SERIAL1")["sleep"] != true; {
+		if time.Now().After(deadline) {
+			t.Fatal("sleep not applied")
+		}
+		time.Sleep(time.Millisecond)
+	}
 	reply, err := guest.Command(context.Background(), camera, shadow.Reported, "wifilist", nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if list, _ := reply["wifilist"].([]any); len(list) != 1 {
 		t.Fatalf("wifilist reply = %v", reply)
-	}
-	if fake.Reported("SERIAL1")["sleep"] != true {
-		t.Error("sleep not applied")
 	}
 	if commands := fake.Commands("SERIAL1"); len(commands) != 2 || commands[0].Topic != "dc/SERIAL1/control" {
 		t.Errorf("commands = %+v", commands)
