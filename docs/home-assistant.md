@@ -6,9 +6,15 @@ downloading diagnostics. Installation is described in [Installation](./installat
 
 ## Organization
 
-The integration has **a single config entry, Netvue Bridge** (the bridge).
-Each camera is a subentry of that entry and has its own device and entities;
-these devices are attached to the bridge's device, **Netvue Bridge**.
+The integration has **one config entry per bridge**. Each camera is a
+subentry of its bridge's entry and has its own device and entities; these
+devices are attached to the bridge's device. A bridge is added once:
+**Add hub** on the integration page adds another one (its URL and token, see
+[Installation](./installation.md)), and a bridge already added, recognised by
+its `instance_id`, is refused. The entry is titled **Netvue Bridge** for this
+host's bridge and after its host name for another; rename it in Home
+Assistant, its bridge device takes the new name at the next load. Each
+bridge's cameras, actions, buttons and repairs go to that bridge only.
 Home Assistant never speaks the Netvue protocol: it drives the bridge's local
 API, and the bridge handles discovery, authentication and video reception.
 
@@ -241,9 +247,10 @@ names its stream and is used to follow it when it changes address (see above).
 
 ## Bridge device
 
-The **Netvue Bridge** device carries the bridge version: `X.Y.Z` for a stable
-image, the commit for `edge`, `dev` for a local build. It is updated when it
-changes; during a bridge outage, the last known one stays displayed. It has
+The bridge device, named after its entry, carries the bridge version:
+`X.Y.Z` for a stable image, the commit for `edge`, `dev` for a local build. It
+is updated when it changes; during a bridge outage, the last known one stays
+displayed. For a bridge on another host, **Visit** opens its web page. It has
 one entity:
 
 | Entity | Type | Content |
