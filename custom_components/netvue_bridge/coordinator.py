@@ -588,15 +588,19 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         account = self.account(cloud.account) if cloud else None
         return account is not None and account.state == "connected"
 
+    def served_cloud(self, subentry_id: str) -> CameraCloud | None:
+        """The camera's cloud data as last read, if the account it goes through
+        connects now."""
+        data = (self.data or {}).get(subentry_id)
+        cloud = data.session.cloud if data and data.session else None
+        return cloud if self._served(cloud) else None
+
     def cloud_setting(self, subentry_id: str, key: str) -> Mapping | None:
         """The camera's setting as last read, if the account it goes through may change
         it now."""
-        data = (self.data or {}).get(subentry_id)
-        cloud = data.session.cloud if data and data.session else None
+        cloud = self.served_cloud(subentry_id)
         setting = cloud.settings.get(key) if cloud else None
-        if self._served(cloud) and setting is not None and setting.get("writable") is True:
-            return setting
-        return None
+        return setting if setting is not None and setting.get("writable") is True else None
 
     async def async_set_cloud_setting(self, subentry_id: str, key: str, value) -> None:
         """Change a camera setting through the bridge's Netvue account, then read the
@@ -621,9 +625,8 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
 
     def cloud_command_offered(self, subentry_id: str, command: str) -> bool:
         """Whether the account the camera goes through may send it the command now."""
-        data = (self.data or {}).get(subentry_id)
-        cloud = data.session.cloud if data and data.session else None
-        return self._served(cloud) and command in cloud.commands
+        cloud = self.served_cloud(subentry_id)
+        return cloud is not None and command in cloud.commands
 
     async def async_run_cloud_command(self, subentry_id: str, command: str, body: dict | None = None):
         """Send a camera command through the bridge's Netvue account, then read the

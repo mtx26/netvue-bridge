@@ -161,7 +161,9 @@
           "title": "Change the camera",
           "menu_options": {
             "camera": "Name, address and quality",
-            "wifi": "Wi-Fi network"
+            "wifi": "Wi-Fi network",
+            "sharing": "Sharing",
+            "leave": "Leave the share"
           }
         },
         "camera": {
@@ -190,6 +192,44 @@
           "data_description": {
             "password": "Empty for an open network. Sent to the camera through the bridge; neither keeps it."
           }
+        },
+        "sharing": {
+          "title": "Shares of {camera}",
+          "description": "The Netvue accounts {account} shares this camera with. Choose one to pause, resume or stop it.\n\nA guest account sees the camera in its Netvue app; it can neither share nor remove it."
+        },
+        "share_active": {
+          "title": "Share with {user}",
+          "description": "**Active**: {user} sees {camera} in their Netvue app.",
+          "menu_options": {
+            "share_pause": "Pause",
+            "share_stop": "Stop sharing"
+          }
+        },
+        "share_paused": {
+          "title": "Share with {user}",
+          "description": "**Paused**: {user} no longer sees {camera}; the share stays ready to resume.",
+          "menu_options": {
+            "share_resume": "Resume",
+            "share_stop": "Stop sharing"
+          }
+        },
+        "share_stop": {
+          "title": "Stop sharing with {user}?",
+          "description": "{user} will no longer see {camera} in their Netvue app. To show it to them again, it has to be shared again."
+        },
+        "share_add": {
+          "title": "Share {camera}",
+          "description": "The camera shows at once in this account's Netvue app, with no invitation to accept.",
+          "data": {
+            "user": "Guest Netvue account"
+          },
+          "data_description": {
+            "user": "Its e-mail or Netvue user name."
+          }
+        },
+        "leave": {
+          "title": "Leave the share of {camera}",
+          "description": "{camera} is shared with the account {account} by its owner. Leaving the share removes it from this Netvue account: its Netvue settings leave Home Assistant. The live view, read on the local network, stays; delete the camera to stop it too. Only its owner can share it again."
         }
       },
       "progress": {
@@ -214,7 +254,10 @@
         "label_needed": "Photograph the label or type its serial number.",
         "unsupported_image": "The bridge reads JPEG and PNG photos, not this one (HEIC or WebP?). Set the camera app to JPEG, or send a screenshot of the photo.",
         "photo_too_large": "This photo is too large for the bridge. Take it at the camera app's usual resolution (12 megapixels), or send a screenshot of it.",
-        "wifi_password_space": "The Netvue app refuses a space in the Wi-Fi password, and so does the bridge."
+        "wifi_password_space": "The Netvue app refuses a space in the Wi-Fi password, and so does the bridge.",
+        "no_such_user": "No Netvue account has this name or e-mail.",
+        "already_shared": "Already shared with this account.",
+        "own_account": "This is the account that owns the camera."
       },
       "abort": {
         "already_configured": "This camera is already configured.",
@@ -227,7 +270,15 @@
         "setup_failed": "The camera could not be set up: {error}",
         "bound_already_configured": "The camera is now on the Netvue account. It was already in Home Assistant.",
         "binding_refused": "Netvue refused to add the camera to the account. Reset it (Reset button), then start again.",
-        "cloud_login_failed": "Netvue refuses the password of every account of the bridge: fix it in Settings → Repairs, or add another account."
+        "cloud_login_failed": "Netvue refuses the password of every account of the bridge: fix it in Settings → Repairs, or add another account.",
+        "share_added": "{camera} is shared with {user}.",
+        "share_paused": "Share with {user} paused.",
+        "share_resumed": "Share with {user} resumed.",
+        "share_stopped": "Share with {user} stopped: {camera} is no longer in their app.",
+        "share_left": "You no longer share {camera}.",
+        "share_gone": "This share no longer exists: it was stopped meanwhile.",
+        "owner_only": "Only the account that owns the camera manages its shares.",
+        "sharing_failed": "The Netvue bridge answered with an error: {error}."
       }
     },
     "account": {
@@ -685,6 +736,13 @@
       "options": {
         "wifi": "Wi-Fi",
         "wired": "Ethernet cable"
+      }
+    },
+    "share_menu": {
+      "options": {
+        "active": "active",
+        "paused": "paused",
+        "add": "Share with a Netvue account"
       }
     }
   },

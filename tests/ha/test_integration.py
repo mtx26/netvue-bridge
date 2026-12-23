@@ -2104,7 +2104,7 @@ class CloudCommandTests(HassTestCase):
         manager = self.hass.config_entries.subentries
         result = await manager.async_init((cam.entry.entry_id, "camera"),
                                           context={"source": "reconfigure", "subentry_id": cam.id})
-        self.assertEqual((result["type"], result["menu_options"]), (FlowResultType.MENU, ["camera", "wifi"]))
+        self.assertEqual((result["type"], result["menu_options"]), (FlowResultType.MENU, ["camera", "wifi", "sharing"]))
         result = await manager.async_configure(result["flow_id"], {"next_step_id": "wifi"})
         self.assertEqual(result["step_id"], "wifi")
         self.assertEqual(self.bridge.command_runs, [(HOST, "scan_wifi", None)])
@@ -2122,12 +2122,12 @@ class CloudCommandTests(HassTestCase):
                     "abort.wifi_sent", "abort.wifi_none"):
             texts = await _translated(self.hass, "config_subentries", f"camera.{key}")
             self.assertTrue(all(texts.values()), key)
-        # Without the command, the form changes the camera directly.
+        # Without the command, no Wi-Fi line.
         self.bridge.cameras[HOST]["cloud"]["commands"] = []
         await self.refresh()
         result = await manager.async_init((cam.entry.entry_id, "camera"),
                                           context={"source": "reconfigure", "subentry_id": cam.id})
-        self.assertEqual(result["step_id"], "camera")
+        self.assertEqual(result["menu_options"], ["camera", "sharing"])
 
     async def test_change_wifi_without_networks(self):
         cam = await self.owner_camera(commands=["change_wifi", "scan_wifi"])
@@ -2136,6 +2136,143 @@ class CloudCommandTests(HassTestCase):
                                           context={"source": "reconfigure", "subentry_id": cam.id})
         result = await manager.async_configure(result["flow_id"], {"next_step_id": "wifi"})
         self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "wifi_none"))
+
+
+class SharingTests(HassTestCase):
+    """A camera's shares, managed from its menu through the account that owns it,
+    and a share left from the account it is shared with."""
+
+    async def camera(self, access: str = "owner") -> Camera:
+        self.bridge.accounts = [_account()]
+        self.bridge.add(HOST, STREAM_NAME, cloud=_cloud(access=access, commands=[]))
+        return await self.create_entry(name="Garden")
+
+    async def open_menu(self, cam: Camera, *steps: str):
+        """The camera's menu, then each step chosen in turn."""
+        manager = self.hass.config_entries.subentries
+        result = await manager.async_init((cam.entry.entry_id, "camera"),
+                                          context={"source": "reconfigure", "subentry_id": cam.id})
+        for step in steps:
+            result = await manager.async_configure(result["flow_id"], {"next_step_id": step})
+        return result
+
+    async def submit(self, result, values: dict | None = None):
+        return await self.hass.config_entries.subentries.async_configure(result["flow_id"], values or {})
+
+    async def test_owner_camera_menu_offers_sharing(self):
+        cam = await self.camera()
+        result = await self.open_menu(cam)
+        self.assertEqual((result["type"], result["menu_options"]), (FlowResultType.MENU, ["camera", "sharing"]))
+        for key in ("step.reconfigure.menu_options.sharing", "step.reconfigure.menu_options.leave"):
+            self.assertTrue(all((await _translated(self.hass, "config_subentries", f"camera.{key}")).values()), key)
+        # A refused account offers neither.
+        self.bridge.accounts = [_account(state="authentication_failed")]
+        await self.refresh()
+        self.assertEqual((await self.open_menu(cam))["step_id"], "camera")
+
+    async def test_shared_camera_menu_offers_leave(self):
+        cam = await self.camera("shared")
+        result = await self.open_menu(cam)
+        self.assertEqual(result["menu_options"], ["camera", "leave"])
+
+    async def test_sharing_menu_lists_shares(self):
+        cam = await self.camera()
+        self.bridge.shares[HOST] = [{"id": "7001", "user": "guest_b", "enabled": True},
+                                    {"id": "7002", "user": "voisin", "enabled": False}]
+        result = await self.open_menu(cam, "sharing")
+        self.assertEqual((result["type"], result["step_id"]), (FlowResultType.MENU, "sharing"))
+        options = result["menu_options"]
+        self.assertEqual(list(options), ["share_0", "share_1", "share_add"])
+        self.assertEqual(options["share_0"], "guest_b — active")
+        self.assertEqual(options["share_1"], "voisin — paused")
+        self.assertTrue(options["share_add"])
+        self.assertEqual(result["description_placeholders"], {"camera": "Garden", "account": ACCOUNT_EMAIL})
+        for key in ("title", "description"):
+            self.assertTrue(all((await _translated(self.hass, "config_subentries", f"camera.step.sharing.{key}")).values()))
+        self.assertTrue(all((await _translated(self.hass, "selector", "share_menu.options.paused")).values()))
+
+    async def test_pause_and_resume_share(self):
+        cam = await self.camera()
+        self.bridge.shares[HOST] = [{"id": "7001", "user": "guest_b", "enabled": True}]
+        result = await self.open_menu(cam, "sharing", "share_0")
+        self.assertEqual((result["step_id"], result["menu_options"]), ("share_active", ["share_pause", "share_stop"]))
+        result = await self.submit(result, {"next_step_id": "share_pause"})
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "share_paused"))
+        self.assertEqual(self.bridge.share_changes, [(HOST, "PUT", "7001", {"enabled": False})])
+        result = await self.open_menu(cam, "sharing", "share_0")
+        self.assertEqual((result["step_id"], result["menu_options"]), ("share_paused", ["share_resume", "share_stop"]))
+        result = await self.submit(result, {"next_step_id": "share_resume"})
+        self.assertEqual(result["reason"], "share_resumed")
+        self.assertTrue(self.bridge.shares[HOST][0]["enabled"])
+        for key in ("step.share_active.description", "step.share_paused.menu_options.share_resume",
+                    "abort.share_paused", "abort.share_resumed"):
+            self.assertTrue(all((await _translated(self.hass, "config_subentries", f"camera.{key}")).values()), key)
+
+    async def test_stop_share_asks_first(self):
+        cam = await self.camera()
+        self.bridge.shares[HOST] = [{"id": "7001", "user": "guest_b", "enabled": True}]
+        result = await self.open_menu(cam, "sharing", "share_0", "share_stop")
+        self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, "share_stop"))
+        self.assertEqual(self.bridge.share_changes, [])
+        result = await self.submit(result)
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "share_stopped"))
+        self.assertEqual(self.bridge.share_changes, [(HOST, "DELETE", "7001", None)])
+        self.assertEqual(self.bridge.shares[HOST], [])
+
+    async def test_add_share(self):
+        cam = await self.camera()
+        result = await self.open_menu(cam, "sharing", "share_add")
+        self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, "share_add"))
+        for user, error in (("nobody@example.com", "no_such_user"), ("owner_a", "own_account")):
+            with self.subTest(error=error):
+                self.bridge.share_refusal = {"no_such_user": (422, "netvue_no_such_user"),
+                                             "own_account": (422, "own_account")}[error]
+                result = await self.submit(result, {"user": user})
+                self.assertEqual((result["type"], result["errors"]), (FlowResultType.FORM, {"user": error}))
+                self.assertTrue(all((await _translated(
+                    self.hass, "config_subentries", f"camera.error.{error}")).values()))
+        self.bridge.share_refusal = None
+        result = await self.submit(result, {"user": " guest@example.com "})
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "share_added"))
+        self.assertEqual(result["description_placeholders"], {"camera": "Garden", "user": "guest@example.com"})
+        self.assertEqual(self.bridge.share_changes[-1], (HOST, "POST", None, {"user": "guest@example.com"}))
+        result = await self.open_menu(cam, "sharing", "share_add")
+        self.bridge.share_refusal = (409, "already_shared")
+        result = await self.submit(result, {"user": "guest@example.com"})
+        self.assertEqual(result["errors"], {"user": "already_shared"})
+
+    async def test_share_gone(self):
+        cam = await self.camera()
+        self.bridge.shares[HOST] = [{"id": "7001", "user": "guest_b", "enabled": True}]
+        result = await self.open_menu(cam, "sharing")
+        # Stopped elsewhere (the web page, the app) meanwhile.
+        self.bridge.shares[HOST] = []
+        result = await self.submit(result, {"next_step_id": "share_0"})
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "share_gone"))
+
+    async def test_sharing_refused_by_the_bridge(self):
+        cam = await self.camera()
+        self.bridge.share_refusal = (403, "owner_only")
+        result = await self.open_menu(cam, "sharing")
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "owner_only"))
+        self.bridge.share_refusal = (502, "netvue_unreachable")
+        result = await self.open_menu(cam, "sharing")
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "sharing_failed"))
+        self.assertIn("netvue_unreachable", result["description_placeholders"]["error"])
+
+    async def test_leave_share(self):
+        cam = await self.camera("shared")
+        result = await self.open_menu(cam, "leave")
+        self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, "leave"))
+        self.assertEqual(result["description_placeholders"], {"camera": "Garden", "account": ACCOUNT_EMAIL})
+        self.assertEqual(self.bridge.share_changes, [])
+        result = await self.submit(result)
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "share_left"))
+        self.assertEqual(self.bridge.share_changes, [(HOST, "LEAVE", None, None)])
+        # The camera's Netvue part is gone; its live view stays.
+        self.assertEqual((await self.open_menu(cam))["step_id"], "camera")
+        for key in ("step.leave.title", "step.leave.description", "abort.share_left"):
+            self.assertTrue(all((await _translated(self.hass, "config_subentries", f"camera.{key}")).values()), key)
 
 
 class CloudSettingTests(HassTestCase):

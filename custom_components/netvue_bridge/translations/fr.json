@@ -161,7 +161,9 @@
           "title": "Modifier la caméra",
           "menu_options": {
             "camera": "Nom, adresse et qualité",
-            "wifi": "Réseau Wi-Fi"
+            "wifi": "Réseau Wi-Fi",
+            "sharing": "Partage",
+            "leave": "Quitter le partage"
           }
         },
         "camera": {
@@ -190,6 +192,44 @@
           "data_description": {
             "password": "Vide pour un réseau ouvert. Envoyé à la caméra par le pont ; aucun des deux ne le garde."
           }
+        },
+        "sharing": {
+          "title": "Partages de {camera}",
+          "description": "Les comptes Netvue avec qui {account} partage cette caméra. Choisissez-en un pour le mettre en pause, le reprendre ou l'arrêter.\n\nUn compte invité voit la caméra dans son app Netvue ; il ne peut ni la partager ni la retirer."
+        },
+        "share_active": {
+          "title": "Partage avec {user}",
+          "description": "**Actif** : {user} voit {camera} dans son app Netvue.",
+          "menu_options": {
+            "share_pause": "Mettre en pause",
+            "share_stop": "Arrêter le partage"
+          }
+        },
+        "share_paused": {
+          "title": "Partage avec {user}",
+          "description": "**En pause** : {user} ne voit plus {camera} ; le partage reste prêt à reprendre.",
+          "menu_options": {
+            "share_resume": "Reprendre",
+            "share_stop": "Arrêter le partage"
+          }
+        },
+        "share_stop": {
+          "title": "Arrêter le partage avec {user} ?",
+          "description": "{user} ne verra plus {camera} dans son app Netvue. Pour la lui montrer de nouveau, il faudra la partager encore."
+        },
+        "share_add": {
+          "title": "Partager {camera}",
+          "description": "La caméra apparaît aussitôt dans l'app Netvue de ce compte, sans invitation à accepter.",
+          "data": {
+            "user": "Compte Netvue invité"
+          },
+          "data_description": {
+            "user": "Son e-mail ou son nom d'utilisateur Netvue."
+          }
+        },
+        "leave": {
+          "title": "Quitter le partage de {camera}",
+          "description": "{camera} est partagée avec le compte {account} par son propriétaire. Quitter ce partage la retire de ce compte Netvue : ses réglages Netvue disparaissent de Home Assistant. Le direct, lu sur le réseau local, reste ; supprimez la caméra pour l'arrêter aussi. Seul son propriétaire peut la partager de nouveau."
         }
       },
       "progress": {
@@ -214,7 +254,10 @@
         "label_needed": "Photographiez l'étiquette ou tapez son numéro de série.",
         "unsupported_image": "Le pont lit les photos JPEG et PNG, pas celle-ci (HEIC ou WebP ?). Réglez l'appareil photo en JPEG, ou envoyez une capture d'écran de la photo.",
         "photo_too_large": "Photo trop grande pour le pont. Prenez-la dans la résolution habituelle de l'appareil photo (12 mégapixels), ou envoyez-en une capture d'écran.",
-        "wifi_password_space": "L'app Netvue refuse les espaces dans le mot de passe Wi-Fi, et le pont aussi."
+        "wifi_password_space": "L'app Netvue refuse les espaces dans le mot de passe Wi-Fi, et le pont aussi.",
+        "no_such_user": "Aucun compte Netvue ne porte ce nom ou cet e-mail.",
+        "already_shared": "Déjà partagée avec ce compte.",
+        "own_account": "C'est le compte propriétaire de la caméra."
       },
       "abort": {
         "already_configured": "Cette caméra est déjà configurée.",
@@ -227,7 +270,15 @@
         "setup_failed": "La caméra n'a pas pu être mise en service : {error}",
         "bound_already_configured": "La caméra est maintenant sur le compte Netvue. Elle était déjà dans Home Assistant.",
         "binding_refused": "Netvue a refusé de rattacher la caméra au compte. Réinitialisez-la (bouton Reset), puis recommencez.",
-        "cloud_login_failed": "Netvue refuse le mot de passe de tous les comptes du pont : corrigez-le dans Paramètres → Réparations, ou ajoutez un autre compte."
+        "cloud_login_failed": "Netvue refuse le mot de passe de tous les comptes du pont : corrigez-le dans Paramètres → Réparations, ou ajoutez un autre compte.",
+        "share_added": "{camera} est partagée avec {user}.",
+        "share_paused": "Partage avec {user} mis en pause.",
+        "share_resumed": "Partage avec {user} repris.",
+        "share_stopped": "Partage avec {user} arrêté : {camera} n'est plus dans son app.",
+        "share_left": "Vous ne partagez plus {camera}.",
+        "share_gone": "Ce partage n'existe plus : il a été arrêté entre-temps.",
+        "owner_only": "Seul le compte propriétaire de la caméra gère ses partages.",
+        "sharing_failed": "Le pont Netvue a répondu par une erreur : {error}."
       }
     },
     "account": {
@@ -685,6 +736,13 @@
       "options": {
         "wifi": "Wi-Fi",
         "wired": "Câble Ethernet"
+      }
+    },
+    "share_menu": {
+      "options": {
+        "active": "actif",
+        "paused": "en pause",
+        "add": "Partager avec un compte Netvue"
       }
     }
   },
