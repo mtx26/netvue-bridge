@@ -22,7 +22,8 @@ const (
 	// maxLabelPhoto is a phone's photo at full size.
 	maxLabelPhoto = 24 << 20
 	// maxLabelPixels is a phone's 50-megapixel mode (8160 × 6144), in a
-	// baseline JPEG read on its luminance plane: about 80 MB decoded.
+	// JPEG decoded on its planes: about 80 MB for a phone's 4:2:0 photo, 155
+	// at most.
 	maxLabelPixels = 51_000_000
 	// maxLabelOtherPixels bounds any other image, a screenshot or a scan,
 	// which costs more than its header tells: a progressive JPEG keeps all its
@@ -57,7 +58,7 @@ func readLabel(data []byte) (string, error) {
 	limit := maxLabelOtherPixels
 	switch config.ColorModel {
 	case color.YCbCrModel, color.GrayModel:
-		if format == "jpeg" && baselineJPEG(data) {
+		if format == "jpeg" && planarJPEG(data) {
 			limit = maxLabelPixels
 		}
 	case color.RGBA64Model, color.NRGBA64Model, color.Gray16Model:
@@ -82,24 +83,43 @@ func readLabel(data []byte) (string, error) {
 	return strings.TrimSpace(result.GetText()), nil
 }
 
-// baselineJPEG tells a baseline JPEG (SOF0, SOF1) from a progressive one
-// (SOF2), the frames Go decodes, by its first frame header.
-func baselineJPEG(data []byte) bool {
-	for i := 2; i+4 <= len(data); {
+// planarJPEG tells whether Go decodes this JPEG on its planes, which the
+// label is read from: a baseline frame (a progressive one keeps all its
+// coefficients) and no Adobe segment (which can make the image RGB, even after
+// a scan, where DecodeConfig no longer looks). It walks the markers as Go does
+// and says no to anything else, such as a restart marker, a stuffed byte or
+// any byte out of place, which Go skips.
+func planarJPEG(data []byte) bool {
+	frame := false
+	for i := 2; i+3 < len(data); {
+		marker := data[i+1]
 		switch {
 		case data[i] != 0xff:
 			return false
-		case data[i+1] == 0xff: // fill byte
+		case marker == 0xff: // fill byte
 			i++
-		case data[i+1] == 0xc0 || data[i+1] == 0xc1:
-			return true
-		case data[i+1] == 0xc2:
-			return false
+			continue
+		case marker == 0xd9: // end of image
+			return frame
+		case marker == 0xc0 || marker == 0xc1:
+			frame = true
+		case marker == 0xda && frame, marker == 0xc4, marker == 0xdb, marker == 0xdd, marker == 0xfe,
+			0xe0 <= marker && marker <= 0xef && marker != 0xee:
 		default:
-			i += 2 + int(binary.BigEndian.Uint16(data[i+2:]))
+			return false
+		}
+		length := int(binary.BigEndian.Uint16(data[i+2:]))
+		if length < 2 {
+			return false
+		}
+		i += 2 + length
+		if marker == 0xda { // coded data, up to the next marker
+			for i+1 < len(data) && (data[i] != 0xff || data[i+1] == 0 || 0xd0 <= data[i+1] && data[i+1] <= 0xd7) {
+				i++
+			}
 		}
 	}
-	return false
+	return frame
 }
 
 // luminance is the photo's grey level: a JPEG's or a grey image's own plane,

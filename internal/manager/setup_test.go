@@ -417,20 +417,37 @@ func pngHeader(width, height uint32, depth, colorType byte) string {
 
 // jpegHeader is the start of a colour JFIF of that size, baseline (SOF0) or
 // progressive (SOF2): enough to read its size.
-func jpegHeader(width, height uint16, frame byte) string {
-	segment := []byte{0xff, 0xd8, 0xff, 0xe0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0}
-	segment = append(segment, 0xff, frame, 0, 17, 8)
+// jpegOf is a JPEG cut short: its start, then the given segments and bytes.
+func jpegOf(parts ...[]byte) string {
+	data := []byte{0xff, 0xd8}
+	for _, part := range parts {
+		data = append(data, part...)
+	}
+	return string(data)
+}
+
+func jpegFrame(kind byte, width, height uint16) []byte {
+	segment := []byte{0xff, kind, 0, 17, 8}
 	segment = binary.BigEndian.AppendUint16(segment, height)
 	segment = binary.BigEndian.AppendUint16(segment, width)
-	return string(append(segment, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1))
+	return append(segment, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1)
 }
+
+var (
+	jfif = []byte{0xff, 0xe0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0}
+	exif = []byte{0xff, 0xe1, 0, 8, 'E', 'x', 'i', 'f', 0, 0}
+	// jpegScan is a scan of the three components, then its coded data.
+	jpegScan = []byte{0xff, 0xda, 0, 12, 3, 1, 0, 2, 0x11, 3, 0x11, 0, 63, 0, 0x12, 0xff, 0, 0x34}
+	// adobeRGB says the three components are R, G and B (transform 0).
+	adobeRGB = []byte{0xff, 0xee, 0, 14, 'A', 'd', 'o', 'b', 'e', 0, 100, 0, 0, 0, 0, 0}
+)
 
 // What the bridge does not read says why: a format it does not decode (HEIC,
 // WebP), or a photo too large to decode within the stack's memory. A baseline
 // JPEG is read on its luminance plane, up to a phone's 50 megapixels; any
 // other image costs far more than its header says (a progressive JPEG keeps
-// its coefficients, a grey PNG with a transparent colour becomes NRGBA): 12
-// megapixels, 6 at 16 bits.
+// its coefficients, an Adobe one may be RGB, a grey PNG with a transparent
+// colour becomes NRGBA): 12 megapixels, 6 at 16 bits.
 func TestSetupLabelSaysWhyItCannotRead(t *testing.T) {
 	manager := newCloudManager(t, newFakeCloud(t))
 	for body, want := range map[string]struct {
@@ -438,15 +455,24 @@ func TestSetupLabelSaysWhyItCannotRead(t *testing.T) {
 		reason string
 	}{
 		"not an image": {http.StatusUnsupportedMediaType, "unsupported_image"},
-		"\x00\x00\x00\x1cftypheic\x00\x00\x00\x00": {http.StatusUnsupportedMediaType, "unsupported_image"},
-		jpegHeader(9000, 6000, 0xc0):               {http.StatusRequestEntityTooLarge, "photo_too_large"},
-		jpegHeader(5000, 4000, 0xc0):               {http.StatusUnprocessableEntity, "label_unreadable"}, // allowed, cut short
-		jpegHeader(5000, 4000, 0xc2):               {http.StatusRequestEntityTooLarge, "photo_too_large"},
-		pngHeader(4000, 3500, 8, 0):                {http.StatusRequestEntityTooLarge, "photo_too_large"},
-		pngHeader(4000, 3500, 8, 6):                {http.StatusRequestEntityTooLarge, "photo_too_large"},
-		pngHeader(3000, 2500, 16, 6):               {http.StatusRequestEntityTooLarge, "photo_too_large"},
-		pngHeader(2000, 2000, 16, 6):               {http.StatusUnprocessableEntity, "label_unreadable"},
-		strings.Repeat("x", maxLabelPhoto+1):       {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		"\x00\x00\x00\x1cftypheic\x00\x00\x00\x00":                    {http.StatusUnsupportedMediaType, "unsupported_image"},
+		jpegOf(jfif, jpegFrame(0xc0, 9000, 6000)):                     {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		jpegOf(jfif, jpegFrame(0xc0, 5000, 4000)):                     {http.StatusUnprocessableEntity, "label_unreadable"}, // allowed, cut short
+		jpegOf(exif, jpegFrame(0xc0, 5000, 4000), jpegScan, jpegScan): {http.StatusUnprocessableEntity, "label_unreadable"},
+		jpegOf(jfif, jpegFrame(0xc2, 5000, 4000)):                     {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		// Go skips a restart marker or a stuffed byte, then any byte up to
+		// the next marker: here a progressive frame, not the baseline one
+		// its two bytes would point to as a length.
+		jpegOf(jfif, []byte{0xff, 0xd0, 0, 21}, jpegFrame(0xc2, 5000, 4000), jpegFrame(0xc0, 5000, 4000)): {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		jpegOf(jfif, []byte{0xff, 0, 0, 21}, jpegFrame(0xc2, 5000, 4000), jpegFrame(0xc0, 5000, 4000)):    {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		// Without JFIF, an Adobe segment after a scan, where DecodeConfig
+		// no longer looks, turns the image into RGB.
+		jpegOf(jpegFrame(0xc0, 5000, 4000), jpegScan, adobeRGB, jpegScan): {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		pngHeader(4000, 3500, 8, 0):                                       {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		pngHeader(4000, 3500, 8, 6):                                       {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		pngHeader(3000, 2500, 16, 6):                                      {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		pngHeader(2000, 2000, 16, 6):                                      {http.StatusUnprocessableEntity, "label_unreadable"},
+		strings.Repeat("x", maxLabelPhoto+1):                              {http.StatusRequestEntityTooLarge, "photo_too_large"},
 	} {
 		result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/label", body, want.status)
 		if !strings.Contains(result.Body.String(), want.reason) {
