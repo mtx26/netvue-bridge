@@ -17,13 +17,15 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import CONF_API_TOKEN, CONF_RTSP_PORT, CONF_URL, QUALITY_HD, QUALITY_SD
-from .rtsp import DEFAULT_RTSP_PORT, rtsp_password, stream_url_from_name, validate_host
+from .rtsp import (
+    DEFAULT_RTSP_PORT, is_relay_host, rtsp_password, stream_url_from_name, validate_host,
+)
 
 # The bridge's API on this host, when the entry names no other.
 API_URL = "http://127.0.0.1:8765"
 # Revision of the bridge's code (status "revision") this integration was written
 # with: the bridge raises it with every change, and CI keeps both equal.
-BRIDGE_REVISION = 33
+BRIDGE_REVISION = 34
 REQUEST_TIMEOUT = 5
 DISCOVERY_TIMEOUT = 30
 # The bridge talks to the Netvue cloud before it answers: it logs in, or writes
@@ -107,6 +109,10 @@ class SessionStatus(NamedTuple):
     quality: str = QUALITY_HD
     # None without a Netvue account on the bridge, or before its first read.
     cloud: CameraCloud | None = None
+    # The camera's quality through the Netvue relay; HD from a bridge before 1.13.
+    relay_quality: str = QUALITY_HD
+    # Read through the Netvue relay now, not on the LAN.
+    relayed: bool = False
 
 
 class BridgeAddress(NamedTuple):
@@ -294,6 +300,8 @@ def parse_camera(data, host: str, stream_name: str) -> SessionStatus:
         _sub_stream_state(data.get("sub_stream")),
         QUALITY_SD if data.get("quality") == QUALITY_SD else QUALITY_HD,
         _camera_cloud(data.get("cloud")),
+        QUALITY_SD if data.get("relay_quality") == QUALITY_SD else QUALITY_HD,
+        data.get("connection") == "relay",
     )
 
 
@@ -531,7 +539,20 @@ async def async_setup_bind(
 async def async_discover_cameras(hass: HomeAssistant, address: BridgeAddress) -> dict[str, str | None]:
     """Serial number (None if not given) of each camera found by a LAN discovery scan
     of the bridge, by address; no session is started."""
-    _, data = await async_request(hass, address, "POST", "discovery", timeout=DISCOVERY_TIMEOUT)
+    return (await _async_search(hass, address, "discovery"))[0]
+
+
+async def async_search_cameras(
+    hass: HomeAssistant, address: BridgeAddress
+) -> tuple[dict[str, str | None], dict[str, tuple[str, str]]]:
+    """The cameras of async_discover_cameras, then the cameras of the bridge's Netvue
+    accounts that did not answer on the LAN, which it can read through the Netvue
+    cloud's relay: (name, serial number) by relay host. A bridge before 1.13 gives none."""
+    return await _async_search(hass, address, "discovery?relay=1")
+
+
+async def _async_search(hass: HomeAssistant, address: BridgeAddress, path: str):
+    _, data = await async_request(hass, address, "POST", path, timeout=DISCOVERY_TIMEOUT)
     if not isinstance(data, dict) or not isinstance(data.get("cameras"), list):
         raise BridgeError("Bridge returned invalid discovery results")
     found: dict[str, str | None] = {}
@@ -544,4 +565,11 @@ async def async_discover_cameras(hass: HomeAssistant, address: BridgeAddress) ->
             raise BridgeError("Bridge returned invalid discovery results") from exc
         metadata = _camera_metadata(camera.get("metadata"))
         found.setdefault(host, metadata.serial_number if metadata else None)
-    return found
+    relay: dict[str, tuple[str, str]] = {}
+    for camera in data.get("relay") or []:
+        if (not isinstance(camera, dict) or not is_relay_host(camera.get("host"))
+                or not isinstance(camera.get("serial_number"), str)
+                or not isinstance(camera.get("name"), str)):
+            raise BridgeError("Bridge returned invalid discovery results")
+        relay[camera["host"]] = (camera["name"], camera["serial_number"])
+    return found, relay

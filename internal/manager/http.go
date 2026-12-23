@@ -27,7 +27,7 @@ var Version = "dev"
 
 // revision rises with every change to the bridge's code (checked by CI): Home
 // Assistant flags a bridge older than the revision it was written with.
-const revision = 33
+const revision = 34
 
 type statusResponse struct {
 	Version  string `json:"version"`
@@ -45,6 +45,8 @@ type addCameraRequest struct {
 	Host       string `json:"host"`
 	StreamName string `json:"stream_name"`
 	Quality    string `json:"quality"`
+	// RelayQuality is only a new camera's.
+	RelayQuality string `json:"relay_quality"`
 	// Name, when absent, leaves an existing camera's unchanged.
 	Name *string `json:"name"`
 }
@@ -52,9 +54,10 @@ type addCameraRequest struct {
 // updateCameraRequest changes what it gives; the stream name never changes:
 // Frigate and the other players read the camera by it.
 type updateCameraRequest struct {
-	Host    *string `json:"host"`
-	Quality *string `json:"quality"`
-	Name    *string `json:"name"`
+	Host         *string `json:"host"`
+	Quality      *string `json:"quality"`
+	RelayQuality *string `json:"relay_quality"`
+	Name         *string `json:"name"`
 }
 
 func (manager *Manager) Handler() http.Handler {
@@ -127,7 +130,19 @@ func (manager *Manager) handleDiscovery(w http.ResponseWriter, r *http.Request) 
 		writeManagerError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string][]netvue.DiscoveryResult{"cameras": cameras})
+	found := map[string]bool{}
+	for _, camera := range cameras {
+		if camera.Metadata != nil {
+			found[strings.ToUpper(camera.Metadata.SerialNumber)] = true
+		}
+	}
+	// Apart from the LAN's cameras, and only when asked: a search that follows
+	// a camera on the LAN does not wait for the cloud.
+	reply := map[string]any{"cameras": cameras}
+	if r.URL.Query().Get("relay") == "1" {
+		reply["relay"] = manager.relayCandidates(ctx, found)
+	}
+	writeJSON(w, http.StatusOK, reply)
 }
 
 func (manager *Manager) handleStatus(w http.ResponseWriter, _ *http.Request) {

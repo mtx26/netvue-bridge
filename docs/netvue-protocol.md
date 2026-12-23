@@ -38,8 +38,8 @@ Levels of evidence, shared by the protocol pages:
   bounded body length, a flag field and a packet type. Commands are JSON
   units; media use a distinct type.
 - **APK**: the application has paths other than the classic LAN:
-  CameraII (another camera/session protocol), TCP relay (`TCP_TRAN_RING`) and
-  Agora (cloud media SDK). They are not covered here.
+  CameraII (another camera/session protocol), the Netvue TCP relay and Agora
+  (cloud media SDK). Only the relay is covered, [below](#netvue-relay).
 - **Real**: during earlier, explicitly authorized tests on camera 2, the
   login and the LIVE request succeeded; H.264 was received and an RTSP/TCP
   publication was decoded.
@@ -379,6 +379,51 @@ suspending the client for 15 s):
   congestion, each switches to keyframes-only and returns to 12–13 fps after
   its `Q3`, without changing resolution (camera 2,
   [phase 73](https://github.com/mtx26/netvue-bridge/blob/ba769abef7b27f3dddec4d6e3425d5553215b41e/findings/phase73-nouvelle-architecture.md)).
+
+## Netvue relay
+
+Away from the camera's network the application reaches it through the Netvue
+cloud: Agora when the camera list says `rtsaAvailable` (Real: true for our
+cameras), else a Netvue TCP relay, which it also falls back to (APK,
+`NvCameraServiceCenter`). The bridge implements the relay alone: Agora needs
+its proprietary SDK.
+
+- **Ticket** (APK, Real): asked of the cloud over MQTT
+  ([Netvue cloud](./netvue-cloud.md#live-ticket)); it gives the relay's
+  address, a plain port, a TLS port and a ticket.
+- **Connection** (APK, Real): TLS to the TLS port; the application falls back
+  to the plain port when the ticket has none (APK), the bridge does not. The certificate names Netvue's domain `nvts.co`, not
+  the address (Real, a relay in Frankfurt): the application checks the chain
+  alone (APK); the bridge also asks for that domain (a Go choice).
+- **Envelope** (APK, Real): the LAN's 16-byte header.
+- **Login** (APK, Real): type 274, `{"clientID": user name, "ticket",
+  "callType": 0}`. No local key and no `Q1`.
+- **Answers** (APK, Real): type 237 `[true,0]` (the second value is 0 success,
+  1 already logged in, 2 bad request, 3 session closed, APK), then type 246
+  with an empty body once the camera has joined, 0 to 2 s later. An asleep
+  camera never joins: 237 alone (Real, 15 s).
+- **Session** (APK, Real): the LAN's packets from there on: type 200 commands
+  (`Q3` selection, `Q5` direction) and type 201 media, video, AAC audio and
+  talkback included (Real: HD 1920×1080 at 12 frames/s and about 1.6 Mbit/s,
+  SD 640×360, AAC-LC 8 kHz mono, a 2 s talk during which the camera muted its
+  microphone on its LAN session too).
+- **One session per camera** (Real): two clients with two tickets share the
+  camera's relay session; the second one's quality replaced the first one's,
+  which received a second type 246 and a new `A3`. A LAN session of the same
+  camera stayed connected; whether its quality follows is not tested.
+- **End** (APK): type 275 `[0]` before closing; type 247 when the relay stops
+  the session, never observed: the bridge takes it with or without a body.
+
+Go choices: a new ticket for each session; the TLS port alone; a session
+that the relay ends or that loses its video, and an outage on the way to the
+cloud or the relay, are retried as on the LAN; a ticket refused, a
+certificate that is not Netvue's or a camera that does not join end the
+supervisor, and the manager tries again no sooner than it reads the cloud
+(`NETVUE_CHECK_INTERVAL`).
+
+Not verified: the length a relay session may last, a camera on another
+network than the bridge's, relays of other regions and their certificates,
+the plain port, an account that owns the camera.
 
 ## Unverified
 

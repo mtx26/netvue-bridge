@@ -122,7 +122,9 @@ func validateHeader(header []byte) (int, uint16, error) {
 	length := binary.LittleEndian.Uint32(header[0:4])
 	flag := binary.LittleEndian.Uint16(header[12:14])
 	kind := binary.LittleEndian.Uint16(header[14:16])
-	if length == 0 || length >= maxBody {
+	// The relay's session start comes without a body (Real); its session
+	// stop, never observed, may too.
+	if length == 0 && kind != packetRelayStarted && kind != packetRelayStopped || length >= maxBody {
 		return 0, 0, withReason("packet body length out of range", fmt.Errorf("%w: body length out of range", ErrProtocol))
 	}
 	if flag != 0 {

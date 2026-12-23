@@ -540,7 +540,7 @@ func TestCloudAccountReadsAtOnce(t *testing.T) {
 	fake := newFakeCloud(t)
 	fake.AddCamera("SN1", ourCameras, "owner_a")
 	manager := newCloudManager(t, fake)
-	manager.settings.cloudInterval = time.Hour
+	manager.settings.checkInterval = time.Hour
 	addSerialCamera(t, manager, "192.168.10.20", "front", "SN1")
 	manager.startCloud()
 	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
@@ -565,7 +565,7 @@ func TestCloudSecretsNeverInStatusOrLogs(t *testing.T) {
 	fake := newFakeCloud(t)
 	fake.AddCamera("SN-HIDDEN-1", ourCameras, "owner_a")
 	manager := newCloudManager(t, fake)
-	manager.settings.cloudInterval = time.Hour
+	manager.settings.checkInterval = time.Hour
 	addSerialCamera(t, manager, "192.168.10.20", "front", "SN-HIDDEN-1")
 	manager.startCloud()
 	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
@@ -1547,7 +1547,7 @@ func TestInstallFirmwareFollowsUpgradeState(t *testing.T) {
 	fake := newFakeCloud(t)
 	fake.AddCamera("SN1", ourCameras, "owner_a")
 	manager := ownerManager(t, fake)
-	manager.settings.cloudInterval = time.Hour
+	manager.settings.checkInterval = time.Hour
 	manager.cloudFollow = 20 * time.Millisecond
 	if slices.Contains(cameraNow(t, manager).Cloud.Commands, "install_firmware") {
 		t.Fatal("install offered without a newer version")

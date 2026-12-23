@@ -36,7 +36,7 @@ def stream_url_from_name(name: str, host: str = "127.0.0.1", password: str = "",
 def stream_name_for_host(host: str) -> str:
     """Stream of a camera whose serial number is not known yet."""
     address = validate_host(host)
-    return "netvue_" + address.replace(".", "_")
+    return "netvue_" + address.replace(".", "_").replace("-", "_").lower()
 
 
 def stream_name_for_serial(serial: str) -> str | None:
@@ -46,9 +46,21 @@ def stream_name_for_serial(serial: str) -> str | None:
     return name if 7 < len(name) <= 100 and not name.endswith("_sd") else None
 
 
+# A camera read through the Netvue cloud's relay has no address: the bridge
+# knows it by "relay-" and its serial number.
+_RELAY_HOST = re.compile(r"relay-[A-Za-z0-9_-]{1,64}")
+
+
+def is_relay_host(value: str) -> bool:
+    return isinstance(value, str) and _RELAY_HOST.fullmatch(value) is not None
+
+
 def validate_host(value: str) -> str:
-    """A camera's IPv4 address. The bridge decides which ones it takes: private
-    ones, or any unicast address with NETVUE_ALLOW_NONPRIVATE=1."""
+    """A camera's IPv4 address, or a relay camera's host. The bridge decides which
+    addresses it takes: private ones, or any unicast address with
+    NETVUE_ALLOW_NONPRIVATE=1."""
+    if is_relay_host(value):
+        return value
     return str(ipaddress.IPv4Address(value))
 
 

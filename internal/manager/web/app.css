@@ -178,6 +178,7 @@ legend { font-weight: 600; padding: 0; margin-bottom: .3rem; }
 .wide-dialog .dialog-head { position: sticky; top: -1.5rem; z-index: 1; margin: -1.5rem -1.5rem 0; padding: 1.5rem 1.5rem .75rem; background: var(--card); }
 .dialog-foot { position: sticky; bottom: -1.5rem; margin: 1rem -1.5rem -1.5rem; padding: 0 1.5rem 1.25rem; background: var(--card); }
 .dialog-foot:has(.error:empty) { display: none; }
+#camera h3 { font-size: 1rem; font-weight: 650; margin: 1.25rem 0 0; }
 .settings h3 { font-size: 1rem; font-weight: 650; margin: 1.5rem 0 .25rem; }
 .setting { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .55rem 0; border-top: 1px solid var(--line); }
 .setting .label { margin: 0; font-weight: 500; flex: 1 1 10rem; }

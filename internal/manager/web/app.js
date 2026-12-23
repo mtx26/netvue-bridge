@@ -23,9 +23,13 @@ const texts = {
     emptyTitle: "Aucune caméra pour l'instant",
     emptyHelp: "Le pont trouve les caméras Netvue de votre réseau. Allumez-les, puis ajoutez-les ici.",
     addTitle: "Ajouter une caméra", editTitle: "Modifier la caméra", add: "Ajouter", save: "Enregistrer", cancel: "Annuler", close: "Fermer",
-    searching: "Recherche des caméras sur votre réseau…", foundSome: "Caméras trouvées sur votre réseau : choisissez-en une.",
+    searching: "Recherche des caméras sur votre réseau…", foundSome: "Caméras trouvées : choisissez-en une.",
     foundNone: "Aucune caméra trouvée. Saisissez son adresse ci-dessous.", searchAgain: "Chercher à nouveau",
     searchFailed: "Le pont n'a pas pu chercher sur votre réseau. Saisissez l'adresse de la caméra ci-dessous.",
+    localSection: "Réseau local", onlineSection: "En ligne (compte Netvue)",
+    onlineHelp: "Quand la caméra ne répond pas sur le réseau local, le pont la lit par le nuage Netvue, dans une seule qualité.",
+    relayQuality: "Qualité par le nuage", relayHdHelp: "1080p, environ 1,6\u00a0Mbit/s par les serveurs Netvue", relaySdHelp: "360p, léger",
+    viaCloud: "par le nuage Netvue",
     isNew: "nouvelle", alreadyAdded: name => "déjà ajoutée : " + name,
     host: "Adresse IPv4 de la caméra", displayName: "Nom affiché", displayNameHelp: "Facultatif, repris dans Home Assistant.",
     quality: "Qualité", hdHelp: "1080p, plus un flux léger pour la détection", sdOnly: "SD seulement", sdHelp: "360p, pour un Wi-Fi faible",
@@ -192,9 +196,13 @@ const texts = {
     emptyTitle: "No camera yet",
     emptyHelp: "The bridge finds the Netvue cameras of your network. Turn them on, then add them here.",
     addTitle: "Add a camera", editTitle: "Edit the camera", add: "Add", save: "Save", cancel: "Cancel", close: "Close",
-    searching: "Looking for cameras on your network…", foundSome: "Cameras found on your network: pick one.",
+    searching: "Looking for cameras on your network…", foundSome: "Cameras found: pick one.",
     foundNone: "No camera found. Type its address below.", searchAgain: "Search again",
     searchFailed: "The bridge could not search your network. Type the camera's address below.",
+    localSection: "Local network", onlineSection: "Online (Netvue account)",
+    onlineHelp: "When the camera does not answer on the local network, the bridge reads it through the Netvue cloud, in one quality.",
+    relayQuality: "Quality through the cloud", relayHdHelp: "1080p, about 1.6\u00a0Mbit/s through Netvue's servers", relaySdHelp: "360p, light",
+    viaCloud: "through the Netvue cloud",
     isNew: "new", alreadyAdded: name => "already added: " + name,
     host: "Camera IPv4 address", displayName: "Display name", displayNameHelp: "Optional, used in Home Assistant.",
     quality: "Quality", hdHelp: "1080p, plus a light stream for detection", sdOnly: "SD only", sdHelp: "360p, for weak Wi-Fi",
@@ -627,15 +635,27 @@ function openCamera(camera) {
     $("camera-label").value = editing.name || "";
     $("camera-name").value = editing.stream_name;
     $("camera").elements.quality.value = editing.quality;
+    $("camera").elements.relay_quality.value = editing.relay_quality || "hd";
     const health = editing.health || {};
     $("camera-state").textContent = t.stateLine(health.height, health.frame_rate, health.bitrate_kbps);
   }
+  drawSections();
   setLanguage(lang);
   $("camera-dialog").showModal();
   if (!editing) searching = discover();
 }
 $("open-add").onclick = $("empty-add").onclick = () => openCamera();
+// The local section is a camera's on the network, the online one a camera's
+// that a Netvue account lists; a camera known both ways has both.
+function drawSections() {
+  const relay = $("camera-host").value.trim().startsWith("relay-");
+  $("camera-local").hidden = relay;
+  $("camera-online").hidden = !(relay || editing && (editing.cloud || editing.connection === "relay"));
+  // How the bridge goes from one to the other only matters with both.
+  $("camera-online-help").hidden = relay;
+}
 $("camera-host").addEventListener("input", () => {
+  drawSections();
   if (!$("camera-name").dataset.edited) $("camera-name").value = "netvue_" + $("camera-host").value.trim().replaceAll(".", "_");
   for (const choice of $("found").children) choice.setAttribute("aria-pressed", choice.dataset.host === $("camera-host").value.trim());
 });
@@ -645,6 +665,7 @@ $("camera-name").addEventListener("invalid", () => { $("camera-advanced").open =
 form("camera", async () => {
   const camera = { host: $("camera-host").value.trim(), stream_name: $("camera-name").value.trim(),
     quality: $("camera").elements.quality.value, name: $("camera-label").value.trim() };
+  if (!$("camera-online").hidden) camera.relay_quality = $("camera").elements.relay_quality.value;
   if (editing) {
     // Changed in place: the stream name, which players read, stays.
     delete camera.stream_name;
@@ -662,7 +683,7 @@ async function discover() {
   $("found").replaceChildren();
   $("discover").disabled = true;
   try {
-    const result = await call("POST", "/api/v1/discovery");
+    const result = await call("POST", "/api/v1/discovery?relay=1");
     const added = new Map(cameras.map(camera => [camera.host, camera.name || camera.stream_name]));
     $("found").replaceChildren(...result.cameras.map(found => {
       const choice = button(undefined, undefined, () => {
@@ -675,8 +696,21 @@ async function discover() {
       choice.disabled = added.has(found.host);
       choice.append(element("b", found.host), element("span", choice.disabled ? t.alreadyAdded(added.get(found.host)) : t.isNew));
       return choice;
+    }), ...(result.relay || []).map(found => {
+      // A camera of a Netvue account that did not answer on the network.
+      const choice = button(undefined, undefined, () => {
+        $("camera-host").value = found.host;
+        $("camera-host").dispatchEvent(new Event("input"));
+        if (!$("camera-name").dataset.edited) $("camera-name").value = serialStream(found.serial_number);
+        $("camera-label").value = found.name;
+        $("camera-label").focus();
+      });
+      choice.dataset.host = found.host;
+      choice.setAttribute("aria-pressed", "false");
+      choice.append(element("b", found.name || found.serial_number), element("span", t.viaCloud));
+      return choice;
     }));
-    $("found-status").textContent = result.cameras.length ? t.foundSome : t.foundNone;
+    $("found-status").textContent = $("found").children.length ? t.foundSome : t.foundNone;
   } catch (e) {
     // 409: a search already runs (another tab); its result is not ours to wait for.
     $("found-status").textContent = e.status === 409 ? t.foundNone : t.searchFailed;
@@ -893,7 +927,7 @@ function card(camera) {
     tile.setAttribute("aria-label", t.watch(name(camera)));
     const play = element("span", undefined, "play");
     play.innerHTML = playIcon;
-    tile.append(element("span", camera.quality === "sd" ? "SD" : "HD", "q"), play);
+    tile.append(element("span", (camera.connection === "relay" ? camera.relay_quality : camera.quality) === "sd" ? "SD" : "HD", "q"), play);
     const still = stills.get(camera.host);
     // The time tells a still from the live view.
     if (still && still.img) {

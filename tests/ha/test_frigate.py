@@ -959,7 +959,7 @@ class FrigateTests(HassTestCase):
         manager = self.hass.config_entries.subentries
         result = await manager.async_init((cam.entry.entry_id, "camera"),
                                           context={"source": "reconfigure", "subentry_id": cam.id})
-        await manager.async_configure(result["flow_id"], {"name": "Entrée", "host": "192.168.10.9"})
+        await manager.async_configure(result["flow_id"], {"name": "Entrée", "local": {"host": "192.168.10.9"}})
         await self.hass.async_block_till_done(wait_background_tasks=True)
         # Frigate reads the same bridge stream, now from the new address.
         self.assertEqual(self.frigate.requests, [])

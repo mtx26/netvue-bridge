@@ -555,6 +555,36 @@ class CameraFlowTests(HassTestCase):
         self.assertEqual([subentry.unique_id for subentry in self.bridge_entry.subentries.values()],
                          ["netvue_192_168_10_3"])
 
+    async def test_a_camera_of_the_netvue_account_is_offered_through_the_cloud(self):
+        await self.setup_bridge()
+        self.bridge.discovered = [HOST]
+        self.bridge.relay = [{"host": "relay-AB12CD34", "name": "Chalet", "serial_number": "AB12CD34"}]
+        result = await self.camera_flow()
+        host = next(field for field in _fields(result) if field["name"] == "host")
+        self.assertEqual(host["selector"]["select"]["options"],
+                         [{"value": HOST, "label": HOST},
+                          {"value": "relay-AB12CD34", "label": "Chalet · Netvue cloud"}])
+        result = await self.hass.config_entries.subentries.async_configure(
+            result["flow_id"], {"name": "Chalet", "host": "relay-AB12CD34", "quality": "sd"})
+        self.assertEqual(result["type"], "create_entry")
+        self.assertEqual(result["data"], {"host": "relay-AB12CD34", "stream_name": "netvue_ab12cd34",
+                                          "quality": "sd", "frigate": True, "serial_number": "AB12CD34"})
+        await self.hass.async_block_till_done()
+        self.assertEqual(self.bridge.cameras["relay-AB12CD34"]["stream_name"], "netvue_ab12cd34")
+        # Added, it is no longer offered.
+        result = await self.camera_flow()
+        host = next(field for field in _fields(result) if field["name"] == "host")
+        self.assertEqual(host["selector"]["select"]["options"], [HOST])
+
+    async def test_an_invalid_relay_camera_fails_the_search(self):
+        await self.setup_bridge()
+        for record in ({"host": "relay-a b", "name": "x", "serial_number": "a b"},
+                       {"host": "192.168.10.9", "name": "x", "serial_number": "S"},
+                       {"host": "relay-S", "name": "x"}):
+            self.bridge.relay = [record]
+            result = await self.camera_flow()
+            self.assertEqual(result["errors"], {"base": "discovery_failed"})
+
     async def test_a_discovered_camera_is_named_after_its_serial_number(self):
         await self.setup_bridge()
         self.bridge.discovered = [{"host": OTHER_HOST, "metadata": {"serial_number": "AB12CD34"}}]
@@ -618,10 +648,10 @@ class CameraFlowTests(HassTestCase):
                                           context={"source": "reconfigure", "subentry_id": cam.id})
         self.assertEqual(result["step_id"], "camera")
         result = await manager.async_configure(
-            result["flow_id"], {"name": "Salon", "host": "192.168.10.4"})
+            result["flow_id"], {"name": "Salon", "local": {"host": "192.168.10.4"}})
         self.assertEqual(result["errors"], {"base": "already_configured"})
         result = await manager.async_configure(
-            result["flow_id"], {"name": "Séjour", "host": OTHER_HOST})
+            result["flow_id"], {"name": "Séjour", "local": {"host": OTHER_HOST}})
         self.assertEqual(result["reason"], "reconfigure_successful")
         self.assertTrue(all((await _translated(
             self.hass, "config_subentries", "camera.abort.reconfigure_successful")).values()))
@@ -648,10 +678,10 @@ class CameraFlowTests(HassTestCase):
             result = await manager.async_init(
                 (cam.entry.entry_id, "camera"),
                 context={"source": "reconfigure", "subentry_id": cam.id})
-            quality_field = next(field for field in _fields(result) if field["name"] == "quality")
-            self.assertEqual(quality_field["selector"]["select"]["options"], ["hd", "sd"])
+            # On the local network only: no account lists it, so no online section.
+            self.assertEqual([field["name"] for field in _fields(result)], ["name", "local"])
             result = await manager.async_configure(
-                result["flow_id"], {"name": "Entrée", "host": HOST, "quality": quality})
+                result["flow_id"], {"name": "Entrée", "local": {"host": HOST, "quality": quality}})
             self.assertEqual(result["reason"], "reconfigure_successful")
             await self.hass.async_block_till_done()
 
@@ -686,15 +716,15 @@ class CameraFlowTests(HassTestCase):
         # Another camera took the address in the bridge since the last update.
         self.bridge.add(OTHER_HOST, "web_camera")
         result = await manager.async_configure(
-            result["flow_id"], {"name": "Salon", "host": OTHER_HOST})
+            result["flow_id"], {"name": "Salon", "local": {"host": OTHER_HOST}})
         self.assertEqual(result["errors"], {"base": "already_configured"})
         self.bridge.status_override = 503
-        result = await manager.async_configure(result["flow_id"], {"name": "Séjour", "host": HOST})
+        result = await manager.async_configure(result["flow_id"], {"name": "Séjour", "local": {"host": HOST}})
         self.assertEqual(result["errors"], {"base": "cannot_connect"})
         # The bridge's reason is shown, as for an address it refuses.
         reason = "invalid camera configuration: camera and source addresses must differ"
         self.bridge.status_override, self.bridge.error = 400, reason
-        result = await manager.async_configure(result["flow_id"], {"name": "Séjour", "host": HOST})
+        result = await manager.async_configure(result["flow_id"], {"name": "Séjour", "local": {"host": HOST}})
         self.assertEqual((result["errors"], result["description_placeholders"]), (
             {"base": "cannot_connect"}, {"error": f"Bridge returned HTTP 400: {reason}"}))
         self.assertTrue(all("{error}" in text for text in (await _translated(
@@ -894,7 +924,7 @@ class BridgeListTests(HassTestCase):
         manager = self.hass.config_entries.subentries
         result = await manager.async_init((cam.entry.entry_id, "camera"),
                                           context={"source": "reconfigure", "subentry_id": cam.id})
-        await manager.async_configure(result["flow_id"], {"name": "Atelier", "host": HOST})
+        await manager.async_configure(result["flow_id"], {"name": "Atelier", "local": {"host": HOST}})
         await self.hass.async_block_till_done()
         self.assertEqual(self.bridge.cameras[HOST]["name"], "Atelier")
         self.assertEqual(self.bridge.updated[-1], (HOST, {
@@ -924,8 +954,8 @@ class BridgeListTests(HassTestCase):
         name = next(field for field in _fields(result) if field["name"] == "name")
         self.assertEqual(name["description"]["suggested_value"], "Porte")
         # Only the quality changes.
-        await manager.async_configure(result["flow_id"], {"name": "Porte", "host": HOST,
-                                                          "quality": "sd"})
+        await manager.async_configure(result["flow_id"], {"name": "Porte", "local": {"host": HOST,
+                                                          "quality": "sd"}})
         await self.hass.async_block_till_done(wait_background_tasks=True)
         await self.refresh()
         device = devices.async_get(device.id)
@@ -1526,6 +1556,38 @@ class AddressChangeTests(HassTestCase):
         self.assertEqual(cam.entry.subentries[cam.id].data["host"], HOST)
         self.assertEqual(other.entry.subentries[other.id].data["host"], OTHER_HOST)
 
+    async def test_reconfigure_shows_a_section_for_each_way_the_camera_is_known(self):
+        manager = self.hass.config_entries.subentries
+
+        async def form(cam):
+            return await manager.async_init((cam.entry.entry_id, "camera"),
+                                            context={"source": "reconfigure", "subentry_id": cam.id})
+
+        # A relay camera has no address: only the online section, with its quality.
+        cam = await self.create_entry(name="Chalet")
+        record = self.bridge.cameras.pop(HOST)
+        self.bridge.cameras["relay-AB12"] = {**record, "host": "relay-AB12", "connection": "relay",
+                                             "relay_quality": "sd"}
+        await self.refresh()
+        result = await form(cam)
+        fields = _fields(result)
+        self.assertEqual([field["name"] for field in fields], ["name", "online"])
+        result = await manager.async_configure(
+            result["flow_id"], {"name": "Chalet", "online": {"relay_quality": "hd"}})
+        self.assertEqual(result["reason"], "reconfigure_successful")
+        self.assertEqual(self.bridge.updated[-1], ("relay-AB12", {
+            "host": "relay-AB12", "quality": "hd", "relay_quality": "hd", "name": "Chalet"}))
+        # The two sections of the camera's online part read alike but for one
+        # sentence: when the bridge goes through the cloud, said only next to
+        # the local network's section.
+        for language, sentence in (("en", "does not answer on the local network"),
+                                   ("fr", "ne répond pas sur le réseau local")):
+            texts = await async_get_translations(self.hass, language, "config_subentries", [DOMAIN])
+            prefix = f"component.{DOMAIN}.config_subentries.camera.step.camera.sections"
+            self.assertNotIn(sentence, texts[f"{prefix}.online.data_description.relay_quality"])
+            self.assertIn(sentence, texts[f"{prefix}.online_too.data_description.relay_quality"])
+            self.assertEqual(texts[f"{prefix}.online.name"], texts[f"{prefix}.online_too.name"])
+
     async def test_reconfigure_learns_the_serial_number_again(self):
         cam = await self.create_entry(name="Garage")
         self.seen(HOST, "SN-OLD")
@@ -1535,7 +1597,7 @@ class AddressChangeTests(HassTestCase):
             (cam.entry.entry_id, "camera"),
             context={"source": "reconfigure", "subentry_id": cam.id})
         await self.hass.config_entries.subentries.async_configure(
-            flow["flow_id"], {"name": "Garage", "host": self.NEW_HOST, "quality": "hd"})
+            flow["flow_id"], {"name": "Garage", "local": {"host": self.NEW_HOST, "quality": "hd"}})
         await self.hass.async_block_till_done()
         self.seen(self.NEW_HOST, "SN-NEW")
         self.bridge.discovered = [{"host": HOST, "metadata": {"serial_number": "SN-OLD"}}]

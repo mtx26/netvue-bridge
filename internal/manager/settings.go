@@ -29,14 +29,31 @@ type settings struct {
 	// discoveryDuration is how long a search of the cameras on the network
 	// listens for their answers.
 	discoveryDuration time.Duration
-	// cloudInterval is the wait between two reads of the Netvue cloud.
-	cloudInterval time.Duration
+	// checkInterval is the wait between two checks of the cameras: a read of
+	// the Netvue accounts, then the cameras to add or to move (followAccounts).
+	checkInterval time.Duration
 	// mdns announces a bridge whose API listens beyond the loopback.
 	mdns bool
 	// allowNonPrivate accepts cameras and a source outside the private
 	// ranges (netvue.AllowNonPrivateIPv4).
 	allowNonPrivate bool
+	// autoAddLAN adds by themselves the cameras that answer a search of the
+	// LAN, with or without an account; autoAddRelay those of the Netvue
+	// accounts reached through the relay:
+	// autoAddOwned for the cameras an account owns, autoAddAll for the shared
+	// ones too, "" for none (followAccounts).
+	autoAddLAN   bool
+	autoAddRelay string
+	// relayAfter without video moves a LAN camera that no longer answers a
+	// search to the relay; 0 never moves it. Above the outages of a weak
+	// Wi-Fi, of about a minute (#96).
+	relayAfter time.Duration
 }
+
+const (
+	autoAddOwned = "owner"
+	autoAddAll   = "all"
+)
 
 var defaultSettings = settings{
 	videoSilence:      30 * time.Second,
@@ -47,7 +64,10 @@ var defaultSettings = settings{
 	webSession:        7 * 24 * time.Hour,
 	webViewers:        4,
 	discoveryDuration: 2 * time.Second,
-	cloudInterval:     5 * time.Minute,
+	checkInterval:     5 * time.Minute,
+	autoAddLAN:        true,
+	autoAddRelay:      autoAddAll,
+	relayAfter:        2 * time.Minute,
 	mdns:              true,
 }
 
@@ -69,7 +89,7 @@ func readSettings() (settings, error) {
 		{"NETVUE_WEB_SESSION_TTL", &result.webSession, time.Hour, 90 * 24 * time.Hour},
 		// Home Assistant waits 30 s for a search.
 		{"NETVUE_DISCOVERY_DURATION", &result.discoveryDuration, time.Second, 20 * time.Second},
-		{"NETVUE_CLOUD_INTERVAL", &result.cloudInterval, time.Minute, time.Hour},
+		{"NETVUE_CHECK_INTERVAL", &result.checkInterval, time.Minute, time.Hour},
 	} {
 		text := os.Getenv(setting.env)
 		if text == "" {
@@ -93,6 +113,31 @@ func readSettings() (settings, error) {
 		default:
 			return settings{}, fmt.Errorf("%s=%q: want 0 or 1", setting.env, text)
 		}
+	}
+	switch text := os.Getenv("NETVUE_AUTO_ADD_LAN"); text {
+	case "", "1":
+	case "0":
+		result.autoAddLAN = false
+	default:
+		return settings{}, fmt.Errorf("NETVUE_AUTO_ADD_LAN=%q: want 0 or 1", text)
+	}
+	switch text := os.Getenv("NETVUE_AUTO_ADD_RELAY"); text {
+	case "":
+	case "0":
+		result.autoAddRelay = ""
+	case autoAddOwned, autoAddAll:
+		result.autoAddRelay = text
+	default:
+		return settings{}, fmt.Errorf("NETVUE_AUTO_ADD_RELAY=%q: want 0, %s or %s", text, autoAddOwned, autoAddAll)
+	}
+	if text := os.Getenv("NETVUE_RELAY_AFTER"); text != "" && text != "0" {
+		value, err := time.ParseDuration(text)
+		if err != nil || value < 30*time.Second || value > 24*time.Hour {
+			return settings{}, fmt.Errorf("NETVUE_RELAY_AFTER=%q: want 0 or a duration from 30s to 24h", text)
+		}
+		result.relayAfter = value
+	} else if text == "0" {
+		result.relayAfter = 0
 	}
 	if text := os.Getenv("NETVUE_WEB_MAX_VIEWERS"); text != "" {
 		value, err := strconv.Atoi(text)

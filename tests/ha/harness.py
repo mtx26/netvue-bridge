@@ -61,6 +61,7 @@ class FakeBridge:
         # Status "instance_id": a new one stands for a bridge that lost its data.
         self.instance_id = "bridge-1"
         self.discovered: list[str | dict] = []
+        self.relay: list[dict] = []  # the accounts' cameras the search did not find
         self.requests: list[tuple[str, str]] = []
         self.status_override: int | None = None
         # Status of the deletions only, as a bridge that refuses them.
@@ -192,7 +193,8 @@ class FakeBridge:
     async def _discovery(self, request):
         return self._forced(request) or web.json_response(
             {"cameras": [{"host": host} if isinstance(host, str) else host
-                         for host in self.discovered]})
+                         for host in self.discovered],
+             **({"relay": self.relay} if request.query.get("relay") == "1" else {})})
 
     async def _create(self, request):
         if (forced := self._forced(request)) is not None:
@@ -230,7 +232,7 @@ class FakeBridge:
         # Like Manager.UpdateCamera: in place, the stream kept; 409 on a taken address.
         if (camera := self.cameras.get(host)) is None:
             return web.json_response({"error": "camera not found"}, status=404)
-        if set(data) - {"host", "quality", "name"}:
+        if set(data) - {"host", "quality", "relay_quality", "name"}:
             return web.json_response({"error": "invalid camera request"}, status=400)
         new_host = data.get("host", host)
         if new_host != host and new_host in self.cameras:
@@ -242,6 +244,8 @@ class FakeBridge:
                 camera.pop(key, None)
             camera.update(host=new_host, **self._advertised.pop(new_host, {}))
         camera["quality"] = data.get("quality", camera.get("quality", "hd"))
+        if "relay_quality" in data:
+            camera["relay_quality"] = data["relay_quality"]
         if "name" in data:
             camera["name"] = data["name"]
         self.cameras[new_host] = camera

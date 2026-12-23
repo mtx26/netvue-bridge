@@ -11,9 +11,10 @@ classDiagram
     namespace bridge_data_volume {
         class SavedCamera {
             <<NETVUE_CAMERAS_FILE>>
-            host: IPv4 string #123;PK#125;
+            host: IPv4 or relay-serial string #123;PK#125;
             stream_name: string #123;unique#125;
             quality: hd | sd [0..1]
+            relay_quality: hd | sd [0..1]
             name: string [0..1]
             serial_number: string [0..1]
         }
@@ -79,6 +80,7 @@ classDiagram
 | Record | Where | Written by | Read by |
 |---|---|---|---|
 | `SavedCamera` | JSON array in `NETVUE_CAMERAS_FILE` (`/data/cameras.json` in the provided deployments) | the bridge, whole and synced, at each add, change or deletion (`saveCameras`) | the bridge at startup (`restoreCameras`) |
+| Ignored cameras | JSON array of serial numbers in `ignored.json`, next to the cameras file | the bridge, when a camera with a known serial is deleted or added again (`setIgnored`) | the bridge at startup, so that it does not add them again by itself |
 | `BridgeIdentity` | `bridge_id`, next to the cameras file | the bridge, once, at the first start (`loadInstanceID`) | the bridge, which reports it as `instance_id` in its status |
 | `AdminPassword` | `admin.json`, next to the cameras file | the bridge, when the web password is set or changed (PBKDF2-SHA256) | the bridge at each web login |
 | `NetvueAccount` | JSON array in `cloud.json`, next to the cameras file, mode 0600, in the order added (a single object written by 1.10 or before is still read) | the bridge, whole and synced, once the Netvue cloud accepts a login (`PUT /api/v1/cloud/accounts`, from the web page or the integration) and at each removal (`DELETE /api/v1/cloud/accounts/{email}`) | the bridge at startup, to read the cloud |

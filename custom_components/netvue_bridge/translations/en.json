@@ -119,7 +119,7 @@
         },
         "installed": {
           "title": "Add a Netvue camera",
-          "description": "The bridge searched the local network: pick a camera or type its IPv4 address. Its session starts right away.",
+          "description": "The bridge searched the local network: pick a camera or type its IPv4 address. Its session starts right away. A camera of the bridge's Netvue accounts that did not answer on the network is listed by its name: the bridge reads it through the Netvue cloud, in one quality at a time (SD advised).",
           "data": {
             "name": "Name",
             "host": "Camera IPv4 address",
@@ -188,15 +188,42 @@
           "description": "A new address or quality restarts the bridge session.",
           "data": {
             "name": "Name",
-            "host": "Camera IPv4 address",
-            "quality": "Video quality",
             "frigate": "Add to Frigate"
           },
           "data_description": {
             "name": "Name of the camera, the same in the bridge, Home Assistant and Frigate (64 characters at most).",
-            "host": "Private IPv4 address (192.168.x.y, 10.x.y.z or 172.16–31.x.y). A fixed DHCP lease is recommended.",
-            "quality": "HD: 1080p. SD only: 360p for every stream (live, recording, detection), about 0.3 Mbit/s instead of 2.3, for a camera whose Wi-Fi drops in HD.",
             "frigate": "Frigate detects and records this camera: Netvue Bridge adds it once to the Frigate instance chosen in the bridge settings. Unchecked, nothing is added; nothing is ever removed from Frigate."
+          },
+          "sections": {
+            "local": {
+              "name": "Local network",
+              "data": {
+                "host": "Camera IPv4 address",
+                "quality": "Video quality"
+              },
+              "data_description": {
+                "host": "Private IPv4 address (192.168.x.y, 10.x.y.z or 172.16–31.x.y). A fixed DHCP lease is recommended.",
+                "quality": "HD: 1080p. SD only: 360p for every stream (live, recording, detection), about 0.3 Mbit/s instead of 2.3, for a camera whose Wi-Fi drops in HD."
+              }
+            },
+            "online": {
+              "name": "Online (Netvue account)",
+              "data": {
+                "relay_quality": "Video quality through the Netvue cloud"
+              },
+              "data_description": {
+                "relay_quality": "HD: 1080p, about 1.6 Mbit/s through Netvue's servers. SD: 360p. One quality for every stream."
+              }
+            },
+            "online_too": {
+              "name": "Online (Netvue account)",
+              "data": {
+                "relay_quality": "Video quality through the Netvue cloud"
+              },
+              "data_description": {
+                "relay_quality": "When the camera does not answer on the local network, the bridge reads it through the Netvue cloud, in one quality for every stream. HD: 1080p, about 1.6 Mbit/s through Netvue's servers. SD: 360p."
+              }
+            }
           }
         },
         "wifi": {
@@ -767,6 +794,12 @@
         "active": "active",
         "paused": "paused",
         "add": "Share with a Netvue account"
+      }
+    },
+    "relay_quality": {
+      "options": {
+        "hd": "HD (1080p)",
+        "sd": "SD (360p)"
       }
     }
   },

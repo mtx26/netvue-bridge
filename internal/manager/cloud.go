@@ -95,6 +95,9 @@ type cloudState struct {
 	// with the most access (chooseAccounts).
 	accounts []*cloudAccount
 	cameras  map[string]*CameraCloud
+	// devices are the cameras the accounts listed at the last read, the
+	// bridge's or not, by upper-case serial.
+	devices map[string]listedDevice
 	// changeMu runs one account change at a time: cloud.json follows the list.
 	changeMu sync.Mutex
 	// wake asks the read loop for a read now.
@@ -103,6 +106,13 @@ type cloudState struct {
 	writeMu sync.Mutex
 	// follow ends, by serial, the quick reads that follow a firmware install.
 	follow map[string]time.Time
+}
+
+// listedDevice is a camera an account lists; owned when one of the accounts
+// that list it owns it.
+type listedDevice struct {
+	cloud.Device
+	owned bool
 }
 
 // cloudFollowFor is how long the bridge follows a firmware install.
@@ -208,10 +218,26 @@ func (manager *Manager) saveAccounts(accounts []*cloudAccount) error {
 	return writeFileSynced(manager.cloudFile(), data)
 }
 
-// startCloud reads the cloud every cloudInterval, and at once when the
+// startCloud reads the cloud every checkInterval, and at once when the
 // account changes.
 func (manager *Manager) startCloud() {
 	manager.loadCloud()
+	// Between two reads, a camera whose path has just failed changes path at
+	// the reconnections' pace.
+	manager.wg.Add(1)
+	go func() {
+		defer manager.wg.Done()
+		ticker := time.NewTicker(manager.settings.retryMaxDelay)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-manager.ctx.Done():
+				return
+			case <-ticker.C:
+				manager.followAccounts(manager.ctx, true)
+			}
+		}
+	}()
 	manager.wg.Add(1)
 	go func() {
 		defer manager.wg.Done()
@@ -226,6 +252,11 @@ func (manager *Manager) startCloud() {
 			} else {
 				failures = 0
 				next = time.After(manager.cloudDelay())
+			}
+			// Whatever the read gave: without the cloud, the network's cameras
+			// are still added, and a relay camera still comes back to the LAN.
+			if manager.ctx.Err() == nil {
+				manager.followAccounts(manager.ctx, false)
 			}
 			select {
 			case <-manager.ctx.Done():
@@ -244,7 +275,7 @@ func (manager *Manager) startCloud() {
 func (manager *Manager) cloudDelay() time.Duration {
 	manager.cloud.mu.Lock()
 	defer manager.cloud.mu.Unlock()
-	delay := manager.settings.cloudInterval
+	delay := manager.settings.checkInterval
 	for serial, until := range manager.cloud.follow {
 		camera := manager.cloud.cameras[serial]
 		state := (*int)(nil)
@@ -287,6 +318,10 @@ func (manager *Manager) readCloud(ctx context.Context) error {
 		if account.status.State != cloudAuthenticationFailed {
 			accounts = append(accounts, account)
 		}
+	}
+	if len(accounts) == 0 {
+		// No account lists a camera any more.
+		manager.cloud.devices = nil
 	}
 	manager.cloud.mu.Unlock()
 	if len(accounts) == 0 {
@@ -341,6 +376,17 @@ func (manager *Manager) readCloud(ctx context.Context) error {
 		}
 	}
 	manager.cloud.cameras = mergeRead(manager.cloud.cameras, read, unreachable, listed)
+	manager.cloud.devices = map[string]listedDevice{}
+	for index, account := range accounts {
+		if errs[index] != nil && lists[index] == nil || !manager.cloud.listed(account) {
+			continue
+		}
+		for _, device := range lists[index] {
+			serial := strings.ToUpper(device.Serial)
+			owned := manager.cloud.devices[serial].owned || device.OwnedBy(usernames[index])
+			manager.cloud.devices[serial] = listedDevice{device, owned}
+		}
+	}
 	// An account's outage is its own, said by its state: the other accounts'
 	// cameras keep their pace. Only a read that reached no account backs off.
 	if len(outages) < len(accounts) {

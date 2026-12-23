@@ -454,12 +454,43 @@ func (c *Camera) acceptLoop() {
 		go func() {
 			defer c.wg.Done()
 			c.serve(conn)
-			_ = conn.Close()
-			c.mu.Lock()
-			delete(c.conns, conn)
-			c.mu.Unlock()
-			c.update(func(s *Snapshot) { s.Connections-- })
+			c.forget(conn)
 		}()
+	}
+}
+
+func (c *Camera) forget(conn net.Conn) {
+	_ = conn.Close()
+	c.mu.Lock()
+	delete(c.conns, conn)
+	c.mu.Unlock()
+	c.update(func(s *Snapshot) { s.Connections-- })
+}
+
+// serveLoggedIn serves a connection a relay logged in; it reports whether the
+// client stopped the session before closing.
+func (c *Camera) serveLoggedIn(conn net.Conn) bool {
+	c.mu.Lock()
+	if c.ctx.Err() != nil {
+		c.mu.Unlock()
+		return false
+	}
+	c.conns[conn] = struct{}{}
+	c.wg.Add(1)
+	c.mu.Unlock()
+	defer c.wg.Done()
+	c.update(func(s *Snapshot) { s.Connections++ })
+	defer c.forget(conn)
+	ctx, cancel := context.WithCancel(c.ctx)
+	defer cancel()
+	s := &session{conn: conn}
+	defer c.endSession(s)
+	return c.packets(ctx, s)
+}
+
+func (c *Camera) endSession(s *session) {
+	if s.streaming.Load() {
+		c.update(func(sn *Snapshot) { sn.Streaming-- })
 	}
 }
 
@@ -482,11 +513,7 @@ func (c *Camera) serve(conn net.Conn) {
 	ctx, cancel := context.WithCancel(c.ctx)
 	defer cancel()
 	s := &session{conn: conn}
-	defer func() {
-		if s.streaming.Load() {
-			c.update(func(sn *Snapshot) { sn.Streaming-- })
-		}
-	}()
+	defer c.endSession(s)
 	// The first packet must be a login.
 	flag, kind, body, err := ReadPacket(conn)
 	if err != nil || flag != 0 || kind != kindCommand {
@@ -534,26 +561,33 @@ func (c *Camera) serve(conn net.Conn) {
 	if err := s.write(Command(map[string]any{"A": 1, "V": 1, "C": result})); err != nil || result != 0 {
 		return
 	}
+	c.packets(ctx, s)
+}
 
+// packets handles the client's packets until the connection ends; it reports
+// whether a relay session stop ended it.
+func (c *Camera) packets(ctx context.Context, s *session) bool {
 	for {
-		flag, kind, body, err := ReadPacket(conn)
+		flag, kind, body, err := ReadPacket(s.conn)
 		if err != nil {
-			return
+			return false
 		}
 		if flag != 0 {
 			c.protocolError("flagged client packet")
-			return
+			return false
 		}
 		switch kind {
 		case kindCommand:
 			if !c.command(ctx, s, body) {
-				return
+				return false
 			}
 		case kindMedia:
 			c.clientMedia(s, body)
+		case kindRelayStop:
+			return true
 		default:
 			c.protocolError("unexpected client packet kind " + strconv.Itoa(int(kind)))
-			return
+			return false
 		}
 	}
 }
