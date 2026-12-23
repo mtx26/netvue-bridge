@@ -127,8 +127,8 @@ func (manager *Manager) followAccounts(ctx context.Context) {
 	ignored := maps.Clone(manager.ignored)
 	manager.ignoredMu.Unlock()
 
-	// Through the relay, only the cameras an account owns unless asked: a
-	// share is not always asked for. On the LAN the camera is in the house.
+	// Through the relay, every camera an account lists, or only those it
+	// owns: a share is not always asked for.
 	relayed := func(device listedDevice) bool {
 		return manager.settings.autoAddRelay == autoAddAll || manager.settings.autoAddRelay == autoAddOwned && device.owned
 	}

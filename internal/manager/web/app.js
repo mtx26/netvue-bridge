@@ -26,6 +26,9 @@ const texts = {
     searching: "Recherche des caméras sur votre réseau…", foundSome: "Caméras trouvées : choisissez-en une.",
     foundNone: "Aucune caméra trouvée. Saisissez son adresse ci-dessous.", searchAgain: "Chercher à nouveau",
     searchFailed: "Le pont n'a pas pu chercher sur votre réseau. Saisissez l'adresse de la caméra ci-dessous.",
+    localSection: "Réseau local", onlineSection: "En ligne (compte Netvue)",
+    onlineHelp: "Quand la caméra ne répond pas sur le réseau local, le pont la lit par le nuage Netvue, dans une seule qualité.",
+    relayQuality: "Qualité par le nuage", relayHdHelp: "1080p, environ 1,6 Mbit/s par les serveurs Netvue", relaySdHelp: "360p, léger",
     viaCloud: "par le nuage Netvue", viaCloudNote: "Vidéo par le nuage Netvue : une seule qualité à la fois.",
     isNew: "nouvelle", alreadyAdded: name => "déjà ajoutée : " + name,
     host: "Adresse IPv4 de la caméra", displayName: "Nom affiché", displayNameHelp: "Facultatif, repris dans Home Assistant.",
@@ -196,6 +199,9 @@ const texts = {
     searching: "Looking for cameras on your network…", foundSome: "Cameras found: pick one.",
     foundNone: "No camera found. Type its address below.", searchAgain: "Search again",
     searchFailed: "The bridge could not search your network. Type the camera's address below.",
+    localSection: "Local network", onlineSection: "Online (Netvue account)",
+    onlineHelp: "When the camera does not answer on the local network, the bridge reads it through the Netvue cloud, in one quality.",
+    relayQuality: "Quality through the cloud", relayHdHelp: "1080p, about 1.6 Mbit/s through Netvue's servers", relaySdHelp: "360p, light",
     viaCloud: "through the Netvue cloud", viaCloudNote: "Video through the Netvue cloud: one quality at a time.",
     isNew: "new", alreadyAdded: name => "already added: " + name,
     host: "Camera IPv4 address", displayName: "Display name", displayNameHelp: "Optional, used in Home Assistant.",
@@ -629,15 +635,25 @@ function openCamera(camera) {
     $("camera-label").value = editing.name || "";
     $("camera-name").value = editing.stream_name;
     $("camera").elements.quality.value = editing.quality;
+    $("camera").elements.relay_quality.value = editing.relay_quality || "hd";
     const health = editing.health || {};
     $("camera-state").textContent = t.stateLine(health.height, health.frame_rate, health.bitrate_kbps);
   }
+  drawSections();
   setLanguage(lang);
   $("camera-dialog").showModal();
   if (!editing) searching = discover();
 }
 $("open-add").onclick = $("empty-add").onclick = () => openCamera();
+// The local section is a camera's on the network, the online one a camera's
+// that a Netvue account lists; a camera known both ways has both.
+function drawSections() {
+  const relay = $("camera-host").value.trim().startsWith("relay-");
+  $("camera-local").hidden = relay;
+  $("camera-online").hidden = !(relay || editing && (editing.cloud || editing.connection === "relay"));
+}
 $("camera-host").addEventListener("input", () => {
+  drawSections();
   if (!$("camera-name").dataset.edited) $("camera-name").value = "netvue_" + $("camera-host").value.trim().replaceAll(".", "_");
   for (const choice of $("found").children) choice.setAttribute("aria-pressed", choice.dataset.host === $("camera-host").value.trim());
 });
@@ -647,6 +663,7 @@ $("camera-name").addEventListener("invalid", () => { $("camera-advanced").open =
 form("camera", async () => {
   const camera = { host: $("camera-host").value.trim(), stream_name: $("camera-name").value.trim(),
     quality: $("camera").elements.quality.value, name: $("camera-label").value.trim() };
+  if (!$("camera-online").hidden) camera.relay_quality = $("camera").elements.relay_quality.value;
   if (editing) {
     // Changed in place: the stream name, which players read, stays.
     delete camera.stream_name;
@@ -684,7 +701,6 @@ async function discover() {
         $("camera-host").dispatchEvent(new Event("input"));
         if (!$("camera-name").dataset.edited) $("camera-name").value = serialStream(found.serial_number);
         $("camera-label").value = found.name;
-        $("camera").elements.quality.value = "sd";
         $("camera-label").focus();
       });
       choice.dataset.host = found.host;

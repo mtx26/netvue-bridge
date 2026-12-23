@@ -109,6 +109,10 @@ class SessionStatus(NamedTuple):
     quality: str = QUALITY_HD
     # None without a Netvue account on the bridge, or before its first read.
     cloud: CameraCloud | None = None
+    # The camera's quality through the Netvue relay; HD from a bridge before 1.12.
+    relay_quality: str = QUALITY_HD
+    # Read through the Netvue relay now, not on the LAN.
+    relayed: bool = False
 
 
 class BridgeAddress(NamedTuple):
@@ -296,6 +300,8 @@ def parse_camera(data, host: str, stream_name: str) -> SessionStatus:
         _sub_stream_state(data.get("sub_stream")),
         QUALITY_SD if data.get("quality") == QUALITY_SD else QUALITY_HD,
         _camera_cloud(data.get("cloud")),
+        QUALITY_SD if data.get("relay_quality") == QUALITY_SD else QUALITY_HD,
+        data.get("connection") == "relay",
     )
 
 

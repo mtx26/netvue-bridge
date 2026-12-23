@@ -168,18 +168,36 @@
         },
         "camera": {
           "title": "Modifier la caméra",
-          "description": "Une nouvelle adresse ou qualité redémarre la session du pont.",
+          "description": "Une nouvelle adresse ou qualité relance la session du pont. Chaque section n'apparaît que si le pont connaît la caméra de cette façon.",
           "data": {
             "name": "Nom",
-            "host": "Adresse IPv4 de la caméra",
-            "quality": "Qualité vidéo",
             "frigate": "Ajouter à Frigate"
           },
           "data_description": {
             "name": "Nom de la caméra, le même dans le pont, Home Assistant et Frigate (64 caractères au plus).",
-            "host": "Adresse IPv4 privée (192.168.x.y, 10.x.y.z ou 172.16–31.x.y). Un bail DHCP fixe est conseillé.",
-            "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ 0,3 Mbit/s au lieu de 2,3, pour une caméra dont le Wi-Fi décroche en HD.",
             "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à l'instance Frigate choisie dans les réglages du pont. Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
+          },
+          "sections": {
+            "local": {
+              "name": "Réseau local",
+              "data": {
+                "host": "Adresse IPv4 de la caméra",
+                "quality": "Qualité vidéo"
+              },
+              "data_description": {
+                "host": "Adresse IPv4 privée (192.168.x.y, 10.x.y.z ou 172.16–31.x.y). Un bail DHCP fixe est conseillé.",
+                "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ 0,3 Mbit/s au lieu de 2,3, pour une caméra dont le Wi-Fi décroche en HD."
+              }
+            },
+            "online": {
+              "name": "En ligne (compte Netvue)",
+              "data": {
+                "relay_quality": "Qualité vidéo par le nuage Netvue"
+              },
+              "data_description": {
+                "relay_quality": "Quand la caméra ne répond pas sur le réseau local, le pont la lit par le nuage Netvue, dans une seule qualité pour tous les flux. HD : 1080p, environ 1,6 Mbit/s par les serveurs Netvue. SD : 360p."
+              }
+            }
           }
         },
         "wifi": {
@@ -750,6 +768,12 @@
         "active": "actif",
         "paused": "en pause",
         "add": "Partager avec un compte Netvue"
+      }
+    },
+    "relay_quality": {
+      "options": {
+        "hd": "HD (1080p)",
+        "sd": "SD (360p)"
       }
     }
   },

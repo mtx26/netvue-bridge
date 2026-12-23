@@ -232,7 +232,7 @@ class FakeBridge:
         # Like Manager.UpdateCamera: in place, the stream kept; 409 on a taken address.
         if (camera := self.cameras.get(host)) is None:
             return web.json_response({"error": "camera not found"}, status=404)
-        if set(data) - {"host", "quality", "name"}:
+        if set(data) - {"host", "quality", "relay_quality", "name"}:
             return web.json_response({"error": "invalid camera request"}, status=400)
         new_host = data.get("host", host)
         if new_host != host and new_host in self.cameras:
@@ -244,6 +244,8 @@ class FakeBridge:
                 camera.pop(key, None)
             camera.update(host=new_host, **self._advertised.pop(new_host, {}))
         camera["quality"] = data.get("quality", camera.get("quality", "hd"))
+        if "relay_quality" in data:
+            camera["relay_quality"] = data["relay_quality"]
         if "name" in data:
             camera["name"] = data["name"]
         self.cameras[new_host] = camera

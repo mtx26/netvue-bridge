@@ -37,7 +37,7 @@ from .const import (
 )
 from .coordinator import bridge_settings, camera_name
 from .frigate import FRIGATE_DOMAIN, ISSUE_FRIGATE_CHOICE, frigate_entries
-from .rtsp import stream_name_for_host, stream_name_for_serial, validate_host
+from .rtsp import is_relay_host, stream_name_for_host, stream_name_for_serial, validate_host
 
 
 PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
@@ -251,6 +251,15 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
 
 _QUALITY = SelectSelector(SelectSelectorConfig(
     options=[QUALITY_HD, QUALITY_SD], translation_key=CONF_QUALITY,
+    mode=SelectSelectorMode.LIST))
+# A camera's settings by how the bridge knows it: on the local network, and
+# through a Netvue account, where the relay carries one quality.
+LOCAL = "local"
+ONLINE = "online"
+# Not a key of the subentry: the bridge keeps it.
+RELAY_QUALITY = "relay_quality"
+_RELAY_QUALITY = SelectSelector(SelectSelectorConfig(
+    options=[QUALITY_HD, QUALITY_SD], translation_key=RELAY_QUALITY,
     mode=SelectSelectorMode.LIST))
 # A new camera: its label's serial number, from a photo or typed (the bridge's
 # rule: letters and digits; a Vigil's label has 16 digits), how it joins the
@@ -709,39 +718,61 @@ class CameraSubentryFlow(ConfigSubentryFlow):
     async def async_step_camera(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
+        """The camera's name, then a section for each way the bridge knows it: its
+        address and quality on the local network, its quality through the Netvue
+        cloud when an account lists it."""
         subentry = self._get_reconfigure_subentry()
+        coordinator = getattr(self._get_entry(), "runtime_data", None)
+        data = (coordinator.data or {}).get(subentry.subentry_id) if coordinator is not None else None
+        session = data.session if data is not None else None
+        relay = is_relay_host(subentry.data[CONF_HOST])
+        online = relay or (coordinator is not None
+                           and coordinator.served_cloud(subentry.subentry_id) is not None)
         errors, placeholders = {}, {}
         if user_input is not None:
-            name, host, error = self._check(user_input, subentry.subentry_id)
+            local = user_input.get(LOCAL) or {}
+            host = local.get(CONF_HOST, subentry.data[CONF_HOST])
+            quality = local.get(CONF_QUALITY, subentry.data.get(CONF_QUALITY, QUALITY_HD))
+            name, host, error = self._check({CONF_NAME: user_input.get(CONF_NAME), CONF_HOST: host},
+                                            subentry.subentry_id)
             if not error:
                 # The bridge changes the camera in place: the stream, which Frigate
                 # reads, stays. The serial number is learnt again: the camera at the
                 # address may be another one.
                 data = {key: value for key, value in subentry.data.items() if key != CONF_SERIAL}
-                data.update({CONF_HOST: host, CONF_QUALITY: user_input[CONF_QUALITY],
+                data.update({CONF_HOST: host, CONF_QUALITY: quality,
                              CONF_FRIGATE: user_input.get(
                                  CONF_FRIGATE, subentry.data.get(CONF_FRIGATE, True))})
+                changes = {CONF_HOST: host, CONF_QUALITY: quality, **bridge_settings(name)}
+                if RELAY_QUALITY in (user_input.get(ONLINE) or {}):
+                    changes[RELAY_QUALITY] = user_input[ONLINE][RELAY_QUALITY]
                 error = await self._async_send(async_update_camera(
                     self.hass, self._address, subentry.data[CONF_HOST], data[CONF_STREAM_NAME],
-                    {CONF_HOST: host, CONF_QUALITY: data[CONF_QUALITY], **bridge_settings(name)}),
-                    placeholders)
+                    changes), placeholders)
             if not error:
                 return self.async_update_and_abort(
                     self._get_entry(), subentry, title=name, data=data)
             errors["base"] = error
+        schema: dict = {vol.Required(CONF_NAME): str}
+        suggested: dict[str, Any] = {
+            # Renamed on its device page, the camera keeps that name.
+            CONF_NAME: camera_name(self.hass, self._get_entry(), subentry.subentry_id, subentry.title)}
+        if not relay:
+            schema[vol.Required(LOCAL)] = section(vol.Schema({
+                vol.Required(CONF_HOST): str,
+                vol.Required(CONF_QUALITY, default=subentry.data.get(CONF_QUALITY, QUALITY_HD)): _QUALITY,
+            }), {"collapsed": False})
+            suggested[LOCAL] = {CONF_HOST: subentry.data[CONF_HOST]}
+        if online:
+            schema[vol.Required(ONLINE)] = section(vol.Schema({
+                vol.Required(RELAY_QUALITY,
+                             default=session.relay_quality if session is not None else QUALITY_HD):
+                    _RELAY_QUALITY,
+            }), {"collapsed": False})
+        schema.update(self._frigate_schema(subentry.data.get(CONF_FRIGATE, True)))
         return self.async_show_form(
             step_id="camera", errors=errors,
-            data_schema=self.add_suggested_values_to_schema(vol.Schema({
-                vol.Required(CONF_NAME): str,
-                vol.Required(CONF_HOST): str,
-                vol.Required(CONF_QUALITY, default=subentry.data.get(CONF_QUALITY, QUALITY_HD)):
-                    _QUALITY,
-                **self._frigate_schema(subentry.data.get(CONF_FRIGATE, True)),
-            }), user_input or {
-                # Renamed on its device page, the camera keeps that name.
-                CONF_NAME: camera_name(self.hass, self._get_entry(), subentry.subentry_id,
-                                       subentry.title),
-                CONF_HOST: subentry.data[CONF_HOST]}),
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(schema), user_input or suggested),
             description_placeholders=placeholders,
         )
 

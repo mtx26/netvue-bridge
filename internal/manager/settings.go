@@ -62,7 +62,7 @@ var defaultSettings = settings{
 	discoveryDuration: 2 * time.Second,
 	checkInterval:     5 * time.Minute,
 	autoAddLAN:        true,
-	autoAddRelay:      autoAddOwned,
+	autoAddRelay:      autoAddAll,
 	relayAfter:        5 * time.Minute,
 }
 

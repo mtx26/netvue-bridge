@@ -97,16 +97,28 @@
       <div class="found" id="found"></div>
       <p class="hint"><button type="button" class="link" id="discover" data-t="searchAgain"></button></p>
     </div>
-    <label for="camera-host" data-t="host"></label>
-    <input id="camera-host" inputmode="decimal" placeholder="192.168.1.20" autocomplete="off" required>
     <label for="camera-label" data-t="displayName"></label>
     <input id="camera-label" maxlength="64" autocomplete="off">
     <p class="hint" data-t="displayNameHelp"></p>
-    <fieldset class="choices">
-      <legend data-t="quality"></legend>
-      <label class="choice"><input type="radio" name="quality" value="hd" checked><b>HD</b><small data-t="hdHelp"></small></label>
-      <label class="choice"><input type="radio" name="quality" value="sd"><b data-t="sdOnly"></b><small data-t="sdHelp"></small></label>
-    </fieldset>
+    <section id="camera-local" aria-labelledby="camera-local-title">
+      <h3 id="camera-local-title" data-t="localSection"></h3>
+      <label for="camera-host" data-t="host"></label>
+      <input id="camera-host" placeholder="192.168.1.20" autocomplete="off" required>
+      <fieldset class="choices">
+        <legend data-t="quality"></legend>
+        <label class="choice"><input type="radio" name="quality" value="hd" checked><b>HD</b><small data-t="hdHelp"></small></label>
+        <label class="choice"><input type="radio" name="quality" value="sd"><b data-t="sdOnly"></b><small data-t="sdHelp"></small></label>
+      </fieldset>
+    </section>
+    <section id="camera-online" aria-labelledby="camera-online-title" hidden>
+      <h3 id="camera-online-title" data-t="onlineSection"></h3>
+      <p class="hint" data-t="onlineHelp"></p>
+      <fieldset class="choices">
+        <legend data-t="relayQuality"></legend>
+        <label class="choice"><input type="radio" name="relay_quality" value="hd" checked><b>HD</b><small data-t="relayHdHelp"></small></label>
+        <label class="choice"><input type="radio" name="relay_quality" value="sd"><b>SD</b><small data-t="relaySdHelp"></small></label>
+      </fieldset>
+    </section>
     <p class="hint" id="camera-state"></p>
     <details id="camera-advanced">
       <summary data-t="advanced"></summary>
