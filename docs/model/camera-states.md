@@ -93,12 +93,15 @@ stateDiagram-v2
   runs. A stopped camera stays stopped, and one the bridge could not restore
   keeps its failure.
 - A sleep the bridge did not set (schedule, app) is looked for when a camera
-  that streamed loses its video: the bridge reads the cloud at once, 10 s and
-  30 s later while the video stays lost, if a connected account reads the
-  camera ([#141](https://github.com/mtx26/netvue-bridge/issues/141); these
-  delays are not measured yet), at most once every `NETVUE_CHECK_INTERVAL`
+  that streamed loses its video: the bridge reads the cloud at once, 5 s and
+  10 s later while the video stays lost, if a connected account reads the
+  camera, at most once every `NETVUE_CHECK_INTERVAL`
   per camera, so that a camera that drops often does not read the cloud at
-  each loss. Otherwise it shows at the next read (5 min).
+  each loss. Otherwise it shows at the next read (5 min). Real, 2026-12-23
+  ([#141](https://github.com/mtx26/netvue-bridge/issues/141), one two-minute
+  schedule): the cloud showed the sleep within 2 s of the video loss, the
+  read at the loss found it, and the camera was `asleep` 4 s after the loss;
+  the search woke it 1 s after the end of the schedule, `live` 4 s after it.
 - An asleep camera wakes when a read shows it awake, when the cloud cannot
   tell (read failed, login refused, account removed) and when it answers a
   search: on the LAN, the bridge asks it alone every 10 s
@@ -128,7 +131,7 @@ stateDiagram-v2
 
 - A camera that streamed keeps its RTSP path while it reconnects (#96); one
   whose session ends without a frame loses it (404), and is `unavailable`.
-- While the bridge looks for a sleep (up to 30 s), a failed retry stays
+- While the bridge looks for a sleep (up to 10 s), a failed retry stays
   `reconnecting`, so that a sleep schedule raises no problem. A camera that
   no connected account reads is `unavailable` at its first failed retry.
 - A fatal error makes the camera `unavailable` at once (life cycle `failed`).
