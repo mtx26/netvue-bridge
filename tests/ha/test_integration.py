@@ -8,7 +8,6 @@ import json
 from io import BytesIO
 from ipaddress import ip_address
 from pathlib import Path
-from urllib.parse import urlsplit
 from unittest.mock import AsyncMock, patch
 from urllib.parse import urlsplit
 
