@@ -55,6 +55,16 @@ var (
 	ErrForbidden = errors.New("refused by the Netvue cloud")
 	// ErrUnavailable: the cloud did not answer, or failed.
 	ErrUnavailable = errors.New("Netvue cloud unavailable")
+	// ErrAccountExists: a sign-up whose e-mail already has an account.
+	ErrAccountExists = errors.New("a Netvue account already has this e-mail")
+	// ErrNoSuchUser: no account has the user name or e-mail shared with.
+	ErrNoSuchUser = errors.New("no such Netvue user")
+	// ErrAlreadyShared: the camera is already shared with this user.
+	ErrAlreadyShared = errors.New("the camera is already shared with this user")
+	// ErrOwnAccount: sharing a camera with its owner.
+	ErrOwnAccount = errors.New("the camera belongs to this user")
+	// ErrUnknownShare: a share that no longer exists, stopped elsewhere.
+	ErrUnknownShare = errors.New("no such Netvue share")
 )
 
 // apiError is a reply other than 200 or 204, with the cloud's {"ret","msg"}.
@@ -131,12 +141,8 @@ func (c *Client) loginLocked(ctx context.Context) error {
 		LocalEndpoint string          `json:"localEndpoint"`
 	}
 	body := map[string]string{"username": c.account.Email, "password": c.account.PasswordMD5}
-	err := c.send(ctx, http.MethodPost, c.endpoints.API2+"/users/login", body, &reply, false)
+	err := c.sendUnsigned(ctx, c.endpoints.API2+"/users/login", body, &reply)
 	var api *apiError
-	// The login is timed too: a wrong clock is fixed and the login replayed once.
-	if errors.As(err, &api) && api.ret == 84 && c.resync(api.msg) {
-		err = c.send(ctx, http.MethodPost, c.endpoints.API2+"/users/login", body, &reply, false)
-	}
 	// Too many requests says nothing of the password.
 	if errors.As(err, &api) && api.status < 500 && api.status != http.StatusTooManyRequests && api.ret != 84 {
 		return fmt.Errorf("%w (HTTP %d, ret %d)", ErrLoginRefused, api.status, api.ret)
@@ -155,6 +161,29 @@ func (c *Client) loginLocked(ctx context.Context) error {
 		c.local = strings.TrimSuffix(reply.LocalEndpoint, "/")
 	}
 	return nil
+}
+
+// SignUp creates the account on the Netvue cloud; Login works at once (Real).
+func (c *Client) SignUp(ctx context.Context, locale string) error {
+	body := map[string]string{"email": c.account.Email, "locale": locale, "password": c.account.PasswordMD5, "phone": ""}
+	err := c.sendUnsigned(ctx, c.endpoints.Local+"/v1/users/v4", body, nil)
+	var api *apiError
+	// 3 user name taken, 4 e-mail taken, 5 user name and password do not
+	// match: the app sends the user to its sign-in for all three (APK).
+	if errors.As(err, &api) && (api.ret == 3 || api.ret == 4 || api.ret == 5) {
+		return fmt.Errorf("%w (ret %d)", ErrAccountExists, api.ret)
+	}
+	return err
+}
+
+// sendUnsigned is timed too: a wrong clock is fixed and the request replayed once.
+func (c *Client) sendUnsigned(ctx context.Context, url string, body, reply any) error {
+	err := c.send(ctx, http.MethodPost, url, body, reply, false)
+	var api *apiError
+	if errors.As(err, &api) && api.ret == 84 && c.resync(api.msg) {
+		err = c.send(ctx, http.MethodPost, url, body, reply, false)
+	}
+	return err
 }
 
 func (c *Client) loggedIn() bool {

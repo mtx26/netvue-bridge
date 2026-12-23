@@ -548,10 +548,17 @@ func (manager *Manager) handlePutCloudAccount(w http.ResponseWriter, r *http.Req
 		writeAPIError(w, http.StatusBadRequest, "email and password are required")
 		return
 	}
-	added := manager.newCloudAccount(cloud.NewAccount(email, request.Password))
-	// Outside changeMu: a slow login holds back no other change.
 	ctx, cancel := context.WithTimeout(r.Context(), manager.cloudLogin)
 	defer cancel()
+	manager.addAccount(ctx, w, cloud.NewAccount(email, request.Password))
+}
+
+// addAccount logs in with saved, then adds the account or replaces the one
+// of the same e-mail, case ignored, and answers its status.
+func (manager *Manager) addAccount(ctx context.Context, w http.ResponseWriter, saved cloud.Account) {
+	email := saved.Email
+	added := manager.newCloudAccount(saved)
+	// Outside changeMu: a slow login holds back no other change.
 	switch err := added.client.Login(ctx); {
 	case errors.Is(err, cloud.ErrLoginRefused):
 		writeAPIError(w, http.StatusUnprocessableEntity, "netvue_login_refused")
@@ -795,7 +802,20 @@ func (manager *Manager) awaitFirstFrame(ctx context.Context, host string) {
 // account is checked once the operations before are done: one of them may
 // have found it refused.
 func (manager *Manager) cloudOperation(ctx context.Context, host string,
-	operate func(account *cloudAccount, device cloud.Device, owner bool, state cloud.State) error) (err error) {
+	operate func(account *cloudAccount, device cloud.Device, owner bool, state cloud.State) error) error {
+	return manager.cloudCamera(ctx, host, func(account *cloudAccount, device cloud.Device, owner bool) error {
+		state, err := readCameraState(ctx, account.client, device, owner)
+		if err != nil {
+			return err
+		}
+		return operate(account, device, owner, state)
+	})
+}
+
+// cloudCamera runs operate, under writeMu, with the account that serves the
+// camera at host and the camera as it lists it.
+func (manager *Manager) cloudCamera(ctx context.Context, host string,
+	operate func(account *cloudAccount, device cloud.Device, owner bool) error) (err error) {
 	host, err = normalizeCameraHost(host)
 	if err != nil {
 		return err
@@ -821,11 +841,7 @@ func (manager *Manager) cloudOperation(ctx context.Context, host string,
 	if err != nil {
 		return err
 	}
-	state, err := readCameraState(ctx, account.client, device, owner)
-	if err != nil {
-		return err
-	}
-	return operate(account, device, owner, state)
+	return operate(account, device, owner)
 }
 
 // cloudAccountFor is the account that serves the camera of that serial now,
@@ -1086,6 +1102,16 @@ func writeCloudError(w http.ResponseWriter, err error, kind, name string) {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, ErrInvalidCamera), errors.Is(err, ErrCameraNotFound):
 		writeManagerError(w, err)
+	case errors.Is(err, errNotShared):
+		writeAPIError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, cloud.ErrNoSuchUser):
+		writeAPIError(w, http.StatusUnprocessableEntity, "netvue_no_such_user")
+	case errors.Is(err, cloud.ErrOwnAccount):
+		writeAPIError(w, http.StatusUnprocessableEntity, "own_account")
+	case errors.Is(err, cloud.ErrAlreadyShared):
+		writeAPIError(w, http.StatusConflict, "already_shared")
+	case errors.Is(err, cloud.ErrUnknownShare):
+		writeAPIError(w, http.StatusNotFound, "unknown_share")
 	case errors.Is(err, cloud.ErrForbidden):
 		writeAPIError(w, http.StatusForbidden, "netvue_refused")
 	case errors.Is(err, cloud.ErrLoginRefused):

@@ -27,7 +27,7 @@ var Version = "dev"
 
 // revision rises with every change to the bridge's code (checked by CI): Home
 // Assistant flags a bridge older than the revision it was written with.
-const revision = 29
+const revision = 30
 
 type statusResponse struct {
 	Version  string `json:"version"`
@@ -75,7 +75,13 @@ func (manager *Manager) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/cameras/{host}/still.jpg", manager.handleStill)
 	mux.HandleFunc("PUT /api/v1/cloud/accounts", manager.handlePutCloudAccount)
 	mux.HandleFunc("DELETE /api/v1/cloud/accounts/{email}", manager.handleDeleteCloudAccount)
+	mux.HandleFunc("POST /api/v1/cloud/signup", manager.handleSignUp)
 	mux.HandleFunc("PUT /api/v1/cameras/{host}/cloud/settings/{key}", manager.handlePutCloudSetting)
+	mux.HandleFunc("GET /api/v1/cameras/{host}/cloud/shares", manager.handleGetShares)
+	mux.HandleFunc("POST /api/v1/cameras/{host}/cloud/shares", manager.handleAddShare)
+	mux.HandleFunc("PUT /api/v1/cameras/{host}/cloud/shares/{id}", manager.handleSetShare)
+	mux.HandleFunc("DELETE /api/v1/cameras/{host}/cloud/shares/{id}", manager.handleStopShare)
+	mux.HandleFunc("POST /api/v1/cameras/{host}/cloud/leave", manager.handleLeaveShare)
 	mux.HandleFunc("POST /api/v1/cameras/{host}/cloud/commands/{command}", manager.handleCloudCommand)
 	return mux
 }

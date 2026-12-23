@@ -24,6 +24,7 @@ from homeassistant.helpers.selector import (
     SelectOptionDict, SelectSelector, SelectSelectorConfig, SelectSelectorMode, TextSelector,
     TextSelectorConfig, TextSelectorType,
 )
+from homeassistant.helpers.translation import async_get_translations
 
 from . import bridge_api, migration
 from .bridge_api import (
@@ -42,6 +43,14 @@ from .rtsp import stream_name_for_host, stream_name_for_serial, validate_host
 PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 # Error keys of an account the bridge did not take, by its status.
 ACCOUNT_ERRORS = {422: "login_refused", 502: "netvue_unreachable"}
+# A sign-up's refusals, by the bridge's reason: a 400 may also be the bridge's
+# missing data volume.
+SIGNUP_ERRORS = {"password_rule": "password_rule", "netvue_account_exists": "email_taken",
+                 "netvue_login_refused": "login_refused", "netvue_unreachable": "netvue_unreachable"}
+CONFIRM = "confirm"
+# A share's refusals shown under the user field, by the bridge's reason.
+SHARE_ERRORS = {"netvue_no_such_user": "no_such_user", "already_shared": "already_shared",
+                "own_account": "own_account"}
 # Advanced: a bridge on another host or container, folded away by default.
 CONNECTION = "connection"
 # The Frigate instance the cameras go to; empty, none.
@@ -281,34 +290,69 @@ def _read_upload(hass: HomeAssistant, file_id: str) -> bytes:
 
 
 class AccountSubentryFlow(ConfigSubentryFlow):
-    """Give the bridge a Netvue account, or a new password for one it has. The
-    bridge keeps it and Home Assistant shows it as a device of the bridge: no
-    subentry is made, and only the e-mail is known here."""
+    """Give the bridge a Netvue account, a new password for one it has, or a
+    new account it creates. The bridge keeps it and Home Assistant shows it as
+    a device of the bridge: no subentry is made, and only the e-mail is known
+    here."""
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
+        return self.async_show_menu(step_id="user", menu_options=["login", "signup"],
+                                    description_placeholders={"bridge": self._get_entry().title})
+
+    async def _async_done(self, reason: str, email: str) -> SubentryFlowResult:
         entry = self._get_entry()
+        if (coordinator := getattr(entry, "runtime_data", None)) is not None:
+            await coordinator.async_refresh()
+        return self.async_abort(reason=reason, description_placeholders={"email": email, "bridge": entry.title})
+
+    async def async_step_login(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
             email = str(user_input.get(CONF_EMAIL, "")).strip()
-            address = bridge_api.bridge_address(entry.data)
+            address = bridge_api.bridge_address(self._get_entry().data)
             try:
                 known = {account.email.lower() for account in (await async_get_status(self.hass, address)).accounts}
                 await bridge_api.async_put_account(self.hass, address, email, str(user_input.get(CONF_PASSWORD, "")))
             except BridgeError as exc:
                 errors["base"] = ACCOUNT_ERRORS.get(exc.status, "cannot_connect")
             else:
-                if (coordinator := getattr(entry, "runtime_data", None)) is not None:
-                    await coordinator.async_refresh()
-                return self.async_abort(
-                    reason="account_password_updated" if email.lower() in known else "account_added",
-                    description_placeholders={"email": email, "bridge": entry.title})
+                return await self._async_done(
+                    "account_password_updated" if email.lower() in known else "account_added", email)
         return self.async_show_form(
-            step_id="user", errors=errors, description_placeholders={"bridge": entry.title},
+            step_id="login", errors=errors,
             data_schema=self.add_suggested_values_to_schema(vol.Schema({
                 vol.Required(CONF_EMAIL): str,
                 vol.Required(CONF_PASSWORD): PASSWORD,
+            }), {CONF_EMAIL: (user_input or {}).get(CONF_EMAIL)}))
+
+    async def async_step_signup(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            email = str(user_input.get(CONF_EMAIL, "")).strip()
+            password = str(user_input.get(CONF_PASSWORD, ""))
+            if password != user_input.get(CONFIRM):
+                errors["base"] = "password_mismatch"
+            else:
+                try:
+                    # Netvue's e-mails in Home Assistant's language.
+                    await bridge_api.async_sign_up(self.hass, bridge_api.bridge_address(self._get_entry().data),
+                                                   email, password, self.hass.config.language[:2].lower())
+                except BridgeError as exc:
+                    errors["base"] = SIGNUP_ERRORS.get(exc.reason or "", "cannot_connect")
+                else:
+                    return await self._async_done("account_created", email)
+        return self.async_show_form(
+            step_id="signup", errors=errors,
+            data_schema=self.add_suggested_values_to_schema(vol.Schema({
+                vol.Required(CONF_EMAIL): str,
+                vol.Required(CONF_PASSWORD): PASSWORD,
+                vol.Required(CONFIRM): PASSWORD,
             }), {CONF_EMAIL: (user_input or {}).get(CONF_EMAIL)}))
 
 
@@ -333,6 +377,9 @@ class CameraSubentryFlow(ConfigSubentryFlow):
     _host: str = ""
     _error: tuple[dict[str, str], dict[str, str]] | None = None
     _abort: tuple[str, dict[str, str]] = ("setup_failed", {})
+    # The shares the sharing menu listed, and the one opened.
+    _shares: list[bridge_api.Share] = []
+    _share: bridge_api.Share | None = None
 
     @property
     def _address(self) -> bridge_api.BridgeAddress:
@@ -631,12 +678,19 @@ class CameraSubentryFlow(ConfigSubentryFlow):
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """The camera, or its Wi-Fi network when the bridge's account may change it."""
+        """The camera; with the account the camera goes through, its Wi-Fi network
+        when it may change it, and its shares (the owner) or leaving the share."""
         coordinator = getattr(self._get_entry(), "runtime_data", None)
-        if coordinator is not None and coordinator.cloud_command_offered(
-                self._get_reconfigure_subentry().subentry_id, "change_wifi"):
-            return self.async_show_menu(step_id="reconfigure", menu_options=["camera", "wifi"])
-        return await self.async_step_camera()
+        subentry_id = self._get_reconfigure_subentry().subentry_id
+        cloud = coordinator.served_cloud(subentry_id) if coordinator is not None else None
+        options = ["camera"]
+        if cloud is not None and coordinator.cloud_command_offered(subentry_id, "change_wifi"):
+            options.append("wifi")
+        if cloud is not None and cloud.access in ("owner", "shared"):
+            options.append("sharing" if cloud.access == "owner" else "leave")
+        if len(options) == 1:
+            return await self.async_step_camera()
+        return self.async_show_menu(step_id="reconfigure", menu_options=options)
 
     async def async_step_camera(
         self, user_input: dict[str, Any] | None = None
@@ -718,3 +772,134 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                 vol.Optional(CONF_PASSWORD, default=""): PASSWORD,
             }), {"ssid": user_input["ssid"]} if user_input else {}),
         )
+
+    def _placeholders(self, **more: str) -> dict[str, str]:
+        subentry = self._get_reconfigure_subentry()
+        return {"camera": camera_name(self.hass, self._get_entry(), subentry.subentry_id, subentry.title), **more}
+
+    def _camera_host(self) -> str:
+        return self._get_reconfigure_subentry().data[CONF_HOST]
+
+    def _account_placeholder(self) -> str:
+        cloud = self._get_entry().runtime_data.served_cloud(self._get_reconfigure_subentry().subentry_id)
+        return (cloud.account if cloud else None) or ""
+
+    def _share_failed(self, exc: BridgeError) -> SubentryFlowResult:
+        if exc.reason == "owner_only":
+            return self.async_abort(reason="owner_only")
+        if exc.reason == "unknown_share":
+            return self.async_abort(reason="share_gone")
+        return self.async_abort(reason="sharing_failed", description_placeholders={"error": str(exc)})
+
+    async def async_step_sharing(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """One line per share, which opens its own menu, then a line to add one."""
+        try:
+            self._shares = await bridge_api.async_get_shares(self.hass, self._address, self._camera_host())
+        except BridgeError as exc:
+            return self._share_failed(exc)
+        # A menu of literal labels: the lines name the invitees.
+        labels = await async_get_translations(self.hass, self.hass.config.language, "selector", {DOMAIN})
+        label = {key: labels.get(f"component.{DOMAIN}.selector.share_menu.options.{key}", key)
+                 for key in ("active", "paused", "add")}
+        options = {f"share_{index}": f"{share.user} — {label['active' if share.enabled else 'paused']}"
+                   for index, share in enumerate(self._shares)}
+        options["share_add"] = label["add"]
+        return self.async_show_menu(step_id="sharing", menu_options=options,
+                                    description_placeholders=self._placeholders(account=self._account_placeholder()))
+
+    def __getattr__(self, name: str):
+        # The sharing menu's step ids share_0, share_1… open the share they name.
+        if match := re.fullmatch(r"async_step_share_(\d+)", name):
+            return lambda user_input=None: self._async_open_share(int(match[1]))
+        raise AttributeError(name)
+
+    async def _async_open_share(self, index: int) -> SubentryFlowResult:
+        """The share as the bridge lists it now: it may have been stopped meanwhile."""
+        listed = self._shares[index] if index < len(self._shares) else None
+        try:
+            shares = await bridge_api.async_get_shares(self.hass, self._address, self._camera_host())
+        except BridgeError as exc:
+            return self._share_failed(exc)
+        self._share = next((share for share in shares if listed and share.id == listed.id), None)
+        if self._share is None:
+            return self.async_abort(reason="share_gone")
+        return await self.async_step_share_item()
+
+    async def async_step_share_item(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        share = self._share
+        return self.async_show_menu(
+            step_id="share_active" if share.enabled else "share_paused",
+            menu_options=["share_pause" if share.enabled else "share_resume", "share_stop"],
+            description_placeholders=self._placeholders(user=share.user))
+
+    # Home Assistant needs a method for each step id it shows.
+    async_step_share_active = async_step_share_paused = async_step_share_item
+
+    async def _async_set_share(self, enabled: bool) -> SubentryFlowResult:
+        try:
+            await bridge_api.async_set_share(self.hass, self._address, self._camera_host(), self._share.id, enabled)
+        except BridgeError as exc:
+            return self._share_failed(exc)
+        return self.async_abort(reason="share_resumed" if enabled else "share_paused",
+                                description_placeholders=self._placeholders(user=self._share.user))
+
+    async def async_step_share_pause(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return await self._async_set_share(False)
+
+    async def async_step_share_resume(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return await self._async_set_share(True)
+
+    async def async_step_share_stop(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Asked first: the invitee loses the camera, and only a new share gives it back."""
+        if user_input is not None:
+            try:
+                await bridge_api.async_stop_share(self.hass, self._address, self._camera_host(), self._share.id)
+            except BridgeError as exc:
+                return self._share_failed(exc)
+            return self.async_abort(reason="share_stopped",
+                                    description_placeholders=self._placeholders(user=self._share.user))
+        return self.async_show_form(step_id="share_stop", data_schema=vol.Schema({}),
+                                    description_placeholders=self._placeholders(user=self._share.user))
+
+    async def async_step_share_add(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            user = str(user_input.get("user", "")).strip()
+            try:
+                await bridge_api.async_add_share(self.hass, self._address, self._camera_host(), user)
+            except BridgeError as exc:
+                if (error := SHARE_ERRORS.get(exc.reason or "")) is None:
+                    return self._share_failed(exc)
+                errors["user"] = error
+            else:
+                return self.async_abort(reason="share_added", description_placeholders=self._placeholders(user=user))
+        return self.async_show_form(
+            step_id="share_add", errors=errors, description_placeholders=self._placeholders(),
+            data_schema=self.add_suggested_values_to_schema(vol.Schema({vol.Required("user"): str}), user_input or {}))
+
+    async def async_step_leave(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Asked first: only the owner can share the camera again."""
+        placeholders = self._placeholders(account=self._account_placeholder())
+        if user_input is not None:
+            try:
+                await bridge_api.async_leave_share(self.hass, self._address, self._camera_host())
+            except BridgeError as exc:
+                return self._share_failed(exc)
+            await self._get_entry().runtime_data.async_refresh()
+            return self.async_abort(reason="share_left", description_placeholders=placeholders)
+        return self.async_show_form(step_id="leave", data_schema=vol.Schema({}),
+                                    description_placeholders=placeholders)

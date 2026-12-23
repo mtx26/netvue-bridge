@@ -84,6 +84,14 @@ class FakeBridge:
         # Bodies of the Netvue accounts sent; the status and error of a refused one.
         self.account_bodies: list[dict] = []
         self.cloud_refusal: tuple[int, str] | None = None
+        # Bodies of the sign-ups sent, refused as the accounts by cloud_refusal.
+        self.signup_bodies: list[dict] = []
+        # A camera's shares by address ({id, user, enabled}); each change asked
+        # (address, POST, PUT, DELETE or LEAVE, share id, body); the status and
+        # error of a refused one.
+        self.shares: dict[str, list[dict]] = {}
+        self.share_changes: list[tuple[str, str, str | None, dict | None]] = []
+        self.share_refusal: tuple[int, str] | None = None
         # Address, key and body of each camera setting written.
         self.setting_writes: list[tuple[str, str, dict]] = []
         # Address, command and body of each camera command sent; scan_wifi's networks.
@@ -136,8 +144,14 @@ class FakeBridge:
         app.router.add_delete(base + "/{host}", self._delete)
         app.router.add_put("/api/v1/cloud/accounts", self._put_account)
         app.router.add_delete("/api/v1/cloud/accounts/{email}", self._delete_account)
+        app.router.add_post("/api/v1/cloud/signup", self._sign_up)
         app.router.add_put(base + "/{host}/cloud/settings/{key}", self._put_setting)
         app.router.add_post(base + "/{host}/cloud/commands/{command}", self._run_command)
+        app.router.add_get(base + "/{host}/cloud/shares", self._shares)
+        app.router.add_post(base + "/{host}/cloud/shares", self._shares)
+        app.router.add_put(base + "/{host}/cloud/shares/{id}", self._shares)
+        app.router.add_delete(base + "/{host}/cloud/shares/{id}", self._shares)
+        app.router.add_post(base + "/{host}/cloud/leave", self._shares)
         app.router.add_post("/api/v1/wifi-qr", self._wifi_qr)
         app.router.add_post("/api/v1/setup/label", self._setup_label)
         app.router.add_post("/api/v1/setup/search", self._setup_search)
@@ -247,6 +261,18 @@ class FakeBridge:
                          account]
         return web.json_response(account)
 
+    async def _sign_up(self, request):
+        if (forced := self._forced(request)) is not None:
+            return forced
+        if self.cloud_refusal is not None:
+            status, error = self.cloud_refusal
+            return web.json_response({"error": error}, status=status)
+        body = await request.json()
+        self.signup_bodies.append(body)
+        account = {"email": body["email"], "state": "connected"}
+        self.accounts.append(account)
+        return web.json_response(account)
+
     async def _delete_account(self, request):
         if (forced := self._forced(request)) is not None:
             return forced
@@ -288,6 +314,34 @@ class FakeBridge:
             return web.json_response({"error": "setting not offered"}, status=404)
         result = {"networks": self.wifi_networks} if command == "scan_wifi" else None
         return web.json_response({"result": result})
+
+    async def _shares(self, request):
+        if (forced := self._forced(request)) is not None:
+            return forced
+        if self.share_refusal is not None:
+            status, error = self.share_refusal
+            return web.json_response({"error": error}, status=status)
+        host, share_id = request.match_info["host"], request.match_info.get("id")
+        shares = self.shares.setdefault(host, [])
+        if request.method == "GET":
+            return web.json_response({"shares": shares})
+        if request.method in ("PUT", "DELETE") and all(share["id"] != share_id for share in shares):
+            return web.json_response({"error": "unknown_share"}, status=404)
+        body = await request.json() if request.can_read_body else None
+        leave = request.path.endswith("/leave")
+        self.share_changes.append((host, "LEAVE" if leave else request.method, share_id, body))
+        if leave:
+            # Like the bridge: the camera's cloud data is gone once left.
+            self.cameras[host].pop("cloud", None)
+        elif request.method == "POST":
+            share = {"id": str(7000 + len(self.share_changes)), "user": body["user"], "enabled": True}
+            shares.append(share)
+            return web.json_response(share, status=201)
+        elif request.method == "PUT":
+            next(share for share in shares if share["id"] == share_id)["enabled"] = body["enabled"]
+        else:
+            shares[:] = [share for share in shares if share["id"] != share_id]
+        return web.Response(status=204)
 
     async def _wifi_qr(self, request):
         if (forced := self._forced(request)) is not None:

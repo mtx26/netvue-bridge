@@ -23,7 +23,7 @@ from .rtsp import DEFAULT_RTSP_PORT, rtsp_password, stream_url_from_name, valida
 API_URL = "http://127.0.0.1:8765"
 # Revision of the bridge's code (status "revision") this integration was written
 # with: the bridge raises it with every change, and CI keeps both equal.
-BRIDGE_REVISION = 29
+BRIDGE_REVISION = 30
 REQUEST_TIMEOUT = 5
 DISCOVERY_TIMEOUT = 30
 # The bridge talks to the Netvue cloud before it answers: it logs in, or writes
@@ -355,8 +355,66 @@ async def async_put_account(
     return _account(data) or CloudAccount(email, "connected")
 
 
+async def async_sign_up(
+    hass: HomeAssistant, address: BridgeAddress, email: str, password: str, locale: str
+) -> CloudAccount:
+    """Create a Netvue account, which the bridge then keeps as async_put_account
+    does: status 400 "password_rule", 409 "netvue_account_exists", and the
+    refusals of async_put_account."""
+    _, data = await async_request(hass, address, "POST", "cloud/signup", timeout=CLOUD_TIMEOUT,
+                                  json={"email": email, "password": password, "locale": locale})
+    return _account(data) or CloudAccount(email, "connected")
+
+
 async def async_remove_account(hass: HomeAssistant, address: BridgeAddress, email: str) -> None:
     await async_request(hass, address, "DELETE", f"cloud/accounts/{quote(email, safe='')}", ok=(204,))
+
+
+class Share(NamedTuple):
+    """One of a camera's shares, as the account that owns it lists them."""
+
+    id: str
+    user: str  # as Netvue names the invitee
+    enabled: bool
+
+
+def _shares_path(host: str) -> str:
+    return f"cameras/{quote(host, safe='.')}/cloud/shares"
+
+
+async def async_get_shares(hass: HomeAssistant, address: BridgeAddress, host: str) -> list[Share]:
+    """The camera's shares: status 403 "owner_only" when its account does not own it."""
+    _, data = await async_request(hass, address, "GET", _shares_path(host), timeout=CLOUD_TIMEOUT)
+    shares = data.get("shares") if isinstance(data, dict) else None
+    if not isinstance(shares, list):
+        raise BridgeError("Bridge returned invalid shares")
+    return [Share(str(item["id"]), str(item["user"]), item.get("enabled") is True) for item in shares
+            if isinstance(item, dict) and item.get("id") and item.get("user")]
+
+
+async def async_add_share(hass: HomeAssistant, address: BridgeAddress, host: str, user: str) -> None:
+    """Share the camera with a Netvue user name or e-mail: status 422
+    "netvue_no_such_user" or "own_account", 409 "already_shared"."""
+    await async_request(hass, address, "POST", _shares_path(host), ok=(201,), timeout=CLOUD_TIMEOUT,
+                        json={"user": user})
+
+
+async def async_set_share(
+    hass: HomeAssistant, address: BridgeAddress, host: str, share_id: str, enabled: bool
+) -> None:
+    await async_request(hass, address, "PUT", f"{_shares_path(host)}/{quote(share_id, safe='')}", ok=(204,),
+                        timeout=CLOUD_TIMEOUT, json={"enabled": enabled})
+
+
+async def async_stop_share(hass: HomeAssistant, address: BridgeAddress, host: str, share_id: str) -> None:
+    await async_request(hass, address, "DELETE", f"{_shares_path(host)}/{quote(share_id, safe='')}", ok=(204,),
+                        timeout=CLOUD_TIMEOUT)
+
+
+async def async_leave_share(hass: HomeAssistant, address: BridgeAddress, host: str) -> None:
+    """Remove the camera from the shared account that serves it."""
+    await async_request(hass, address, "POST", f"cameras/{quote(host, safe='.')}/cloud/leave", ok=(204,),
+                        timeout=CLOUD_TIMEOUT)
 
 
 async def async_set_cloud_setting(

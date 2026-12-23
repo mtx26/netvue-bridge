@@ -16,6 +16,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,21 +37,36 @@ type user struct {
 	passwordMD5, username, userID, token string
 }
 
+// share is one of a camera's shares, with the invitee's user name.
+type share struct {
+	id      int
+	user    string
+	enabled bool
+}
+
+// ShareView is a share as a test checks it.
+type ShareView struct {
+	User    string
+	Enabled bool
+}
+
 type camera struct {
 	serial, owner string
 	// offlineToken is what discovery announces; set for a camera to bind.
 	offlineToken, bindingKey string
-	shared                   []string
-	ability                  cloud.Ability
-	reported                 map[string]any
-	desired                  map[string]any
-	alerts                   map[string]any
-	timeZone                 cloud.TimeZone
-	name                     string
-	newest                   string // newestFirmware, romVersion when empty
-	writes                   []map[string]any
-	alertWrites              []map[string]any
-	commands                 []Published
+	// shared stay visible to the invitee while paused: the real behaviour is
+	// unknown and the bridge does not depend on it.
+	shared      []*share
+	ability     cloud.Ability
+	reported    map[string]any
+	desired     map[string]any
+	alerts      map[string]any
+	timeZone    cloud.TimeZone
+	name        string
+	newest      string // newestFirmware, romVersion when empty
+	writes      []map[string]any
+	alertWrites []map[string]any
+	commands    []Published
 }
 
 // Cloud is the fake; its fields are set before the requests they affect.
@@ -71,6 +87,7 @@ type Cloud struct {
 	failNext     []int
 	logins       int
 	attempts     map[string]int // login attempts by e-mail
+	lastShare    int
 }
 
 func New(t testing.TB) *Cloud {
@@ -78,6 +95,12 @@ func New(t testing.TB) *Cloud {
 		WiFiNetworks: []map[string]any{{"ssid": "home", "cryptType": 4, "hidden": false, "signalLevel": -48}}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /users/login", f.login)
+	mux.HandleFunc("POST /v1/users/v4", f.signUp)
+	mux.HandleFunc("GET /v1/sharings/device/{id}", f.signed(f.shares))
+	mux.HandleFunc("POST /v1/sharings", f.signed(f.share))
+	mux.HandleFunc("PUT /v1/sharing/{id}", f.signed(f.setShare))
+	mux.HandleFunc("DELETE /v1/sharing/{id}", f.signed(f.setShare))
+	mux.HandleFunc("DELETE /v1/device/{id}", f.signed(f.leave))
 	mux.HandleFunc("GET /v1/devices/v3", f.signed(f.devices))
 	mux.HandleFunc("POST /v1/device/0/v2", f.signed(f.bind))
 	mux.HandleFunc("GET /v1/sts/client", f.signed(f.sts))
@@ -125,15 +148,28 @@ func (f *Cloud) AddUser(email, password, username string) {
 	sum := md5.Sum([]byte(password))
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.users[email] = &user{passwordMD5: hex.EncodeToString(sum[:]), username: username,
-		userID: strconv.Itoa(1000 + len(f.users))}
+	f.addUser(email, hex.EncodeToString(sum[:]), username)
+}
+
+func (f *Cloud) addUser(email, passwordMD5, username string) *user {
+	account := &user{passwordMD5: passwordMD5, username: username, userID: strconv.Itoa(1000 + len(f.users))}
+	if account.username == "" {
+		account.username = "user_" + account.userID
+	}
+	f.users[email] = account
+	return account
 }
 
 // AddCamera adds a camera owned by the user name owner, shared with others.
 func (f *Cloud) AddCamera(serial string, ability cloud.Ability, owner string, sharedWith ...string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.cameras[serial] = &camera{serial: serial, owner: owner, shared: sharedWith, ability: ability,
+	var shared []*share
+	for _, name := range sharedWith {
+		f.lastShare++
+		shared = append(shared, &share{id: 7000 + f.lastShare, user: name, enabled: true})
+	}
+	f.cameras[serial] = &camera{serial: serial, owner: owner, shared: shared, ability: ability,
 		reported: map[string]any{
 			"localKey": "local-key-" + serial, "protocolVersion": map[string]any{"client": "104"},
 			"connected": true, "sleep": false, "romVersion": "4203411735",
@@ -200,6 +236,28 @@ func (f *Cloud) AlertWrites(serial string) []map[string]any {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]map[string]any(nil), f.cameras[serial].alertWrites...)
+}
+
+// Shares are the camera's shares, in the order made.
+func (f *Cloud) Shares(serial string) []ShareView {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var views []ShareView
+	for _, item := range f.cameras[serial].shared {
+		views = append(views, ShareView{User: item.user, Enabled: item.enabled})
+	}
+	return views
+}
+
+// PauseShare pauses the camera's share with user, as its owner would.
+func (f *Cloud) PauseShare(serial, user string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, item := range f.cameras[serial].shared {
+		if item.user == user {
+			item.enabled = false
+		}
+	}
 }
 
 // Commands are the MQTT commands published to the camera, in order.
@@ -279,6 +337,35 @@ func (f *Cloud) login(w http.ResponseWriter, r *http.Request) {
 		"localEndpoint": f.server.URL})
 }
 
+// signUp answers ret 4 for a known e-mail, as the cloud does (APK). The new
+// user's name is not its e-mail, as the real ones.
+func (f *Cloud) signUp(w http.ResponseWriter, r *http.Request) {
+	var body struct{ Email, Locale, Password, Phone string }
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Email == "" || len(body.Password) != 32 {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.findUser(body.Email) != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"ret":4,"msg":"email has been taken"}`)
+		return
+	}
+	account := f.addUser(body.Email, body.Password, "")
+	json.NewEncoder(w).Encode(map[string]any{"userID": json.Number(account.userID)})
+}
+
+// findUser finds an account by user name or e-mail, case ignored.
+func (f *Cloud) findUser(name string) *user {
+	for email, account := range f.users {
+		if strings.EqualFold(email, name) || strings.EqualFold(account.username, name) {
+			return account
+		}
+	}
+	return nil
+}
+
 // signed checks nvs1 and passes the caller's account to the handler.
 func (f *Cloud) signed(handler func(http.ResponseWriter, *http.Request, *user)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -320,12 +407,133 @@ func (c *camera) visible(account *user) bool {
 	if strings.EqualFold(c.owner, account.username) {
 		return true
 	}
-	for _, name := range c.shared {
-		if strings.EqualFold(name, account.username) {
-			return true
+	return c.shareOf(account) >= 0
+}
+
+// shareOf is the index of the account's share of the camera, -1 if none.
+func (c *camera) shareOf(account *user) int {
+	return slices.IndexFunc(c.shared, func(item *share) bool { return strings.EqualFold(item.user, account.username) })
+}
+
+// cameraByID finds a camera by the deviceID of the list.
+func (f *Cloud) cameraByID(id string) *camera {
+	for index, serial := range f.order {
+		if strconv.Itoa(500000+index) == id {
+			return f.cameras[serial]
 		}
 	}
-	return false
+	return nil
+}
+
+func refuse(w http.ResponseWriter, ret int) {
+	w.WriteHeader(http.StatusBadRequest)
+	fmt.Fprintf(w, `{"ret":%d,"msg":"refused"}`, ret)
+}
+
+// shares answers the owner only, ret 14 otherwise.
+func (f *Cloud) shares(w http.ResponseWriter, r *http.Request, account *user) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.cameraByID(r.PathValue("id"))
+	if c == nil || !strings.EqualFold(c.owner, account.username) {
+		refuse(w, 14)
+		return
+	}
+	var sharings []map[string]any
+	for _, item := range c.shared {
+		sharings = append(sharings, map[string]any{"SID": item.id, "TE": item.user, "EE": item.enabled, "IC": ""})
+	}
+	// The app reads an absent list as empty.
+	reply := map[string]any{}
+	if sharings != nil {
+		reply["sharings"] = sharings
+	}
+	json.NewEncoder(w).Encode(reply)
+}
+
+// share refuses with the app's wire codes: 14 not the owner, 2 no such user,
+// 30 the owner, 29 already shared.
+func (f *Cloud) share(w http.ResponseWriter, r *http.Request, account *user) {
+	var body struct {
+		DeviceID int    `json:"deviceid"`
+		Username string `json:"username"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.cameraByID(strconv.Itoa(body.DeviceID))
+	invitee := f.findUser(body.Username)
+	switch {
+	case c == nil || !strings.EqualFold(c.owner, account.username):
+		refuse(w, 14)
+	case invitee == nil:
+		refuse(w, 2)
+	case strings.EqualFold(c.owner, invitee.username):
+		refuse(w, 30)
+	case c.shareOf(invitee) >= 0:
+		refuse(w, 29)
+	default:
+		f.lastShare++
+		c.shared = append(c.shared, &share{id: 7000 + f.lastShare, user: invitee.username, enabled: true})
+		json.NewEncoder(w).Encode(map[string]any{"sharingid": 7000 + f.lastShare})
+	}
+}
+
+// setShare pauses or resumes (PUT) or removes (DELETE) a share of the
+// caller's camera. An unknown share answers 43, the app's "sharing not
+// exists" (a hint: the real code is unknown).
+func (f *Cloud) setShare(w http.ResponseWriter, r *http.Request, account *user) {
+	var body struct {
+		Enable *bool `json:"enable"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || (r.Method == http.MethodPut) != (body.Enable != nil) {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.cameras {
+		for index, item := range c.shared {
+			if strconv.Itoa(item.id) != r.PathValue("id") {
+				continue
+			}
+			switch {
+			case !strings.EqualFold(c.owner, account.username):
+				refuse(w, 14)
+			case body.Enable != nil:
+				item.enabled = *body.Enable
+			default:
+				c.shared = slices.Delete(c.shared, index, index+1)
+			}
+			return
+		}
+	}
+	refuse(w, 43)
+}
+
+// leave removes the caller's share of a camera, ret 15 when there is none.
+// Unbinding an owned camera is not faked: the bridge does not offer it.
+func (f *Cloud) leave(w http.ResponseWriter, r *http.Request, account *user) {
+	if r.URL.Query().Get("type") != "shared" {
+		http.Error(w, "only type=shared is faked", http.StatusBadRequest)
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.cameraByID(r.PathValue("id"))
+	if c == nil {
+		refuse(w, 13)
+		return
+	}
+	index := c.shareOf(account)
+	if index < 0 {
+		refuse(w, 15)
+		return
+	}
+	c.shared = slices.Delete(c.shared, index, index+1)
 }
 
 func (f *Cloud) devices(w http.ResponseWriter, _ *http.Request, account *user) {
@@ -387,19 +595,15 @@ func (f *Cloud) bind(w http.ResponseWriter, r *http.Request, account *user) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c := f.cameras[body.SerialNumber]
-	refuse := func(ret int) {
-		w.WriteHeader(http.StatusBadRequest)
-		fmt.Fprintf(w, `{"ret":%d,"msg":"refused"}`, ret)
-	}
 	switch {
 	case c == nil:
-		refuse(13)
+		refuse(w, 13)
 	case strings.EqualFold(c.owner, account.username):
-		refuse(28)
+		refuse(w, 28)
 	case c.owner != "":
-		refuse(12)
+		refuse(w, 12)
 	case !validBindingToken(body.Token, c.offlineToken):
-		refuse(400)
+		refuse(w, 400)
 	default:
 		c.owner, c.name, c.bindingKey = account.username, body.Name, body.Key
 	}
@@ -460,15 +664,11 @@ func (f *Cloud) rename(w http.ResponseWriter, r *http.Request, account *user) {
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for index, serial := range f.order {
-		c := f.cameras[serial]
-		if strconv.Itoa(500000+index) == r.PathValue("id") && strings.EqualFold(c.owner, account.username) {
-			c.name = body.Name
-			return
-		}
+	if c := f.cameraByID(r.PathValue("id")); c != nil && strings.EqualFold(c.owner, account.username) {
+		c.name = body.Name
+		return
 	}
-	w.WriteHeader(http.StatusBadRequest)
-	fmt.Fprint(w, `{"ret":14,"msg":"not owned"}`)
+	refuse(w, 14)
 }
 
 // shadow checks SigV4 and the real access rules: STS type 1 reads only for

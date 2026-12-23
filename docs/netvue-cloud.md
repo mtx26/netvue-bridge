@@ -177,10 +177,10 @@ checked for real.
 | AWS credentials | `GET {local}/v1/sts/client?groupId={groupId}&area={global\|cn}&type={1 owner, 2 share}` | `accessKeyId`, `secretAccessKey`, `sessionToken`, `expireTime` (duration in s, Real: 3600); renew when less than `min(20%, 10 min)` remains |
 | Time zone | `GET`/`POST {wep}/v1/device/{DSN}/timezone` | `{timezoneName, timezone, summerTime}`: `timezone` is the zone's summer offset all year as hhmm (Paris 200, Kolkata 530), `summerTime` whether the zone has summer time, not whether it is in force (APK, settings screen). Real read: a camera of ours, set up by the application in a zone with summer time, holds `100` and `false`, which is commissioning's encoding (step 6): the bridge shows the zone, and writes it only after binding a camera, with commissioning's encoding. The application never uses the shadow for it |
 | Rename | `PUT {wep}/v1/device/{deviceID}` | `{"name"}` |
-| Unbinding | `DELETE {wep}/v1/device/{deviceID}?type=owned`, `?type=shared` for a camera shared with the account | — |
-| Sign-up | `POST https://localweb.nvts.co/v1/users/v4`, unsigned (the login's `x-nvs-*` headers with no user id or signature), `{"email","locale","password": lowercase hex MD5,"phone":""}`; no code, captcha or region | `{"userID"}`, no token (Real). The login works at once (Real, region `eu-central-1`); Netvue then e-mails a welcome and an activation link (`…/v1/user/emailverify?key=…`, Real), whose use is unknown. `ret` 3 user name taken, 4 e-mail taken, 5 wrong password; the application asks for 8 characters with an uppercase letter, a lowercase letter and a digit (APK) |
-| Share a camera (owner) | `POST {wep}/v1/sharings` `{"deviceid": numeric deviceID, "username": the invitee's user name or e-mail}` | `{"sharingid"}` (Real). The invitee accepts nothing: the camera is in its list at once, as shared (Real). `ret` 40002 no such user, 40014 not the owner, 40015 not shared, 40029 already shared, 40030 shared with the owner (APK) |
-| A camera's shares | `GET {local}/v1/sharings/device/{deviceID}?v=v1` | `{"sharings":[{"SID","TE","EE"}]}`: share id, invitee, enabled (Real: a new share is enabled at once). `PUT {wep}/v1/sharing/{id}` `{"enable"}` suspends or enables it, `DELETE {wep}/v1/sharing/{id}` removes it (APK); no permission levels (APK) |
+| Unbinding | `DELETE {wep}/v1/device/{deviceID}?type=owned`, `?type=shared` for a camera shared with the account (it leaves the share), empty body | — |
+| Sign-up | `POST https://localweb.nvts.co/v1/users/v4`, unsigned (the login's `x-nvs-*` headers with no user id or signature), `{"email","locale","password": lowercase hex MD5,"phone":""}`; no code, captcha or region | `{"userID"}`, no token (Real). The login works at once (Real, region `eu-central-1`); Netvue then e-mails a welcome and an activation link (`…/v1/user/emailverify?key=…`, Real), whose use is unknown. `ret` 3 user name taken and 4 e-mail taken (both shown as "Email has already been taken"), 5 user name and password don't match (the application keeps the e-mail and opens its sign-in) (APK). The application checks, before sending, 8 characters with an uppercase letter, a lowercase letter and a digit (APK) |
+| Share a camera (owner) | `POST {wep}/v1/sharings` `{"deviceid": numeric deviceID, "username": the invitee's user name or e-mail}` | `{"sharingid"}` (Real). The invitee accepts nothing: the camera is in its list at once, as shared (Real). `ret` 2 no such user, 14 not the owner, 15 not shared with you, 29 already shared with this user, 30 the invitee owns the camera (APK; the application displays them as 40002, 40014…, "4" and the code on four digits) |
+| A camera's shares | `GET {local}/v1/sharings/device/{deviceID}?v=v1` | `{"sharings":[{"SID","TE","EE","IC"}]}`, absent when empty: share id (a number), invitee (text, user name or e-mail unknown), enabled (a boolean), invitee's avatar URL (APK; Real: the keys `SID`, `TE`, `EE`, a new share enabled at once, types not noted). `PUT {wep}/v1/sharing/{id}` `{"enable": boolean}` suspends or enables it, `DELETE {wep}/v1/sharing/{id}` with body `{}` removes it (APK); no permission levels (APK). A paused share probably stays listed (Hypothesis) |
 | Cloud alert settings | `GET`/`PUT {api2}/devices/{sn}/settings` | `motion.cooldownInS` (0, 60, 120, 180, 300, 600, 1800 or 3600 s; below 300 the application asks for a subscription; PUT `{"motion":{"cooldownInS":N}}`), `push.{motion,doorbell}.{enable,useFilter,filters}`, filters among `other_motion`, `person`, `pet`, `animal`, `vehicle`, `package`, `bird` (APK; Real: 300 s, notifications on, no filter). `filters` is a whitelist read only when `useFilter` is true, and only the `motion` group has one: a category change PUTs `{"push":{"motion":{"useFilter","filters":[the whole selection]}}}`, a group switch `{"push":{group:{"enable"}}}`. Filtering with no category is refused by the application ("pick at least one", `AlertFilterSettingPresenter.showAtLeastPickOneDialog`), and by the bridge. Without the AI subscription only `other_motion` works (APK). Offered with `CN & 16384` (motion), `CN2 & 4` (doorbell), the cooldown with either (APK). The reply also holds `desiredSettings.*`, a copy of the shadow that the application never reads (Real: it differs from the shadow on two cameras), and `motion.sensitivity`, `motion.userSettingOn`, `light.{enable,mode}`, `story.sensitivityMode`, unknown to APK 5.27.0 |
 
 ## AWS IoT
@@ -333,7 +333,8 @@ commands, the catalog of settings and commands with the application's
 conditions (`Settings`, `Commands`), and the binding of a reset camera with
 the time zone written after it (`Bind`, `BindingTimeZone`: steps 6 above,
 except the fallback for an empty reply and the time zone's 3 more attempts:
-the bridge writes it once). `internal/cloud/cloudtest` is a fake
+the bridge writes it once), sign-up, a camera's shares (list, add, pause or
+resume, stop) and leaving a share. `internal/cloud/cloudtest` is a fake
 cloud for offline tests. The manager uses them for its Netvue accounts,
 each camera through the one with the most access to it (a Go choice; the
 application has one account at a time; [bridge API](./bridge.md#http-api-serve)), and to set up a camera without
@@ -402,3 +403,9 @@ Each one requires explicit authorization; no secret is logged.
    binding to the bridge's account, time zone write, then the usual add and
    20 s of live view: the label's photo read, whether the camera stayed on
    its account after the reset.
+6. **Sign-up, sharing and leaving through the bridge**
+   ([#133](https://github.com/mtx26/netvue-bridge/issues/133)): a test account
+   created from Home Assistant, a camera shared with it by the owner's account,
+   paused, resumed and stopped, then shared again and left from the test
+   account: whether a paused share stays in the list and what the invitee
+   then sees.
