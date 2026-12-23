@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -163,5 +164,123 @@ func TestFakeCloudAlertsAndTimeZone(t *testing.T) {
 	}
 	if renamed := device(t, owner); renamed.Name != "Garden" {
 		t.Errorf("name = %q", renamed.Name)
+	}
+}
+
+func TestSignUpThenLogin(t *testing.T) {
+	fake := New(t)
+	client := cloud.NewClient(cloud.NewAccount("new@example.com", "Exemple2026"), fake.Endpoints(), fake.HTTPClient())
+	if err := client.SignUp(context.Background(), "fr"); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Login(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// As the real cloud, the user name is not the e-mail.
+	if name := client.Username(); name == "" || name == "new@example.com" {
+		t.Errorf("user name %q", name)
+	}
+}
+
+func TestSignUpExistingEmail(t *testing.T) {
+	fake, _, _ := setup(t)
+	client := cloud.NewClient(cloud.NewAccount("owner@example.com", "Other2026"), fake.Endpoints(), fake.HTTPClient())
+	if err := client.SignUp(context.Background(), "en"); !errors.Is(err, cloud.ErrAccountExists) {
+		t.Fatalf("sign-up = %v, want ErrAccountExists", err)
+	}
+}
+
+// ownCamera is a camera of owner_1 shared with nobody, with guest_2 known.
+func ownCamera(t *testing.T) (*Cloud, *cloud.Client, *cloud.Client, cloud.Device) {
+	fake := New(t)
+	fake.AddUser("owner@example.com", "owner-password", "owner_1")
+	fake.AddUser("guest@example.com", "guest-password", "guest_2")
+	fake.AddCamera("SERIAL1", ourCameras, "owner_1")
+	owner := cloud.NewClient(cloud.NewAccount("owner@example.com", "owner-password"), fake.Endpoints(), fake.HTTPClient())
+	guest := cloud.NewClient(cloud.NewAccount("guest@example.com", "guest-password"), fake.Endpoints(), fake.HTTPClient())
+	return fake, owner, guest, device(t, owner)
+}
+
+func TestShareListPauseResumeStop(t *testing.T) {
+	fake, owner, guest, camera := ownCamera(t)
+	ctx := context.Background()
+	share, err := owner.Share(ctx, camera, "guest@example.com")
+	if err != nil || share.ID == "" || !share.Enabled {
+		t.Fatalf("Share = %+v, %v", share, err)
+	}
+	// The list names the invitee by its user name.
+	want := []cloud.Share{{ID: share.ID, User: "guest_2", Enabled: true}}
+	if shares, err := owner.Shares(ctx, camera); err != nil || !slices.Equal(shares, want) {
+		t.Fatalf("Shares = %+v, %v, want %+v", shares, err, want)
+	}
+	device(t, guest)
+	if err := owner.SetShareEnabled(ctx, camera, share.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	want[0].Enabled = false
+	if shares, err := owner.Shares(ctx, camera); err != nil || !slices.Equal(shares, want) {
+		t.Fatalf("paused: Shares = %+v, %v", shares, err)
+	}
+	if views := fake.Shares("SERIAL1"); len(views) != 1 || views[0] != (ShareView{User: "guest_2", Enabled: false}) {
+		t.Fatalf("fake shares = %+v", views)
+	}
+	if err := owner.SetShareEnabled(ctx, camera, share.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if views := fake.Shares("SERIAL1"); len(views) != 1 || !views[0].Enabled {
+		t.Fatalf("resumed: fake shares = %+v", views)
+	}
+	if err := owner.StopShare(ctx, camera, share.ID); err != nil {
+		t.Fatal(err)
+	}
+	if shares, err := owner.Shares(ctx, camera); err != nil || len(shares) != 0 {
+		t.Fatalf("stopped: Shares = %+v, %v", shares, err)
+	}
+	if devices, err := guest.Devices(ctx); err != nil || len(devices) != 0 {
+		t.Fatalf("guest still sees %+v, %v", devices, err)
+	}
+}
+
+func TestShareErrors(t *testing.T) {
+	_, owner, guest, camera := ownCamera(t)
+	ctx := context.Background()
+	if _, err := owner.Share(ctx, camera, "nobody@example.com"); !errors.Is(err, cloud.ErrNoSuchUser) {
+		t.Errorf("unknown user = %v, want ErrNoSuchUser", err)
+	}
+	if _, err := owner.Share(ctx, camera, "owner_1"); !errors.Is(err, cloud.ErrOwnAccount) {
+		t.Errorf("with the owner = %v, want ErrOwnAccount", err)
+	}
+	// By user name this time, as the app allows.
+	if _, err := owner.Share(ctx, camera, "guest_2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Share(ctx, camera, "guest@example.com"); !errors.Is(err, cloud.ErrAlreadyShared) {
+		t.Errorf("twice = %v, want ErrAlreadyShared", err)
+	}
+	shared := device(t, guest)
+	if _, err := guest.Share(ctx, shared, "owner@example.com"); !errors.Is(err, cloud.ErrForbidden) {
+		t.Errorf("share by the guest = %v, want ErrForbidden", err)
+	}
+	if _, err := guest.Shares(ctx, shared); !errors.Is(err, cloud.ErrForbidden) {
+		t.Errorf("list by the guest = %v, want ErrForbidden", err)
+	}
+}
+
+func TestLeaveShare(t *testing.T) {
+	_, owner, guest := setup(t)
+	ctx := context.Background()
+	camera := device(t, guest)
+	if err := guest.LeaveShare(ctx, camera); err != nil {
+		t.Fatal(err)
+	}
+	if devices, err := guest.Devices(ctx); err != nil || len(devices) != 0 {
+		t.Fatalf("guest still sees %+v, %v", devices, err)
+	}
+	if shares, err := owner.Shares(ctx, device(t, owner)); err != nil || len(shares) != 0 {
+		t.Fatalf("owner's shares = %+v, %v", shares, err)
+	}
+	// Nothing left to leave: ret 15.
+	if err := guest.LeaveShare(ctx, camera); !errors.Is(err, cloud.ErrForbidden) {
+		t.Errorf("second leave = %v, want ErrForbidden", err)
 	}
 }
