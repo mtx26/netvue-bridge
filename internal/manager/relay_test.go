@@ -668,3 +668,39 @@ func TestQuickCheckBringsACameraBackToTheLAN(t *testing.T) {
 		t.Fatalf("camera added by a quick check: %+v", cameras)
 	}
 }
+
+// A camera the bridge moved to the relay, whose relay streams, is not looked
+// for at the reconnections' pace: it has video, the next check is enough.
+func TestQuickCheckLeavesAStreamingRelayCamera(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := followManager(t, fake, map[string]string{"192.168.10.41": "SN1"})
+	manager.runRelay = func(ctx context.Context, _, _, _ string, _ *netvue.LiveTalkback, _ *slog.Logger,
+		event func(netvue.SessionEvent)) error {
+		event(netvue.SessionEvent{FrameAt: time.Now(), FrameRate: 12, Width: 640, Height: 360})
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	follow(t, manager)
+	relayHost := "relay-SN1"
+	if _, err := manager.UpdateCamera(context.Background(), "192.168.10.41", updateCameraRequest{Host: &relayHost}); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(time.Second); ; time.Sleep(time.Millisecond) {
+		if camera, _ := manager.Camera(relayHost); camera.Health != nil && camera.Health.State == "connected" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("relay session without video")
+		}
+	}
+	var searches atomic.Int32
+	manager.discoverLAN = func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error) {
+		searches.Add(1)
+		return nil, nil
+	}
+	manager.followAccounts(context.Background(), true)
+	if searches.Load() != 0 {
+		t.Fatalf("%d searches for a relay camera that streams", searches.Load())
+	}
+}
