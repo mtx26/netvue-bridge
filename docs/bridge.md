@@ -243,9 +243,18 @@ Escape; where the browser supports `closedby`, the live view, the RTSP URLs
 and the settings also close with a click beside them. The interface lets
 you:
 
-- add a camera: the dialog searches the network by itself and lists the
-  cameras found, those already added greyed out; an address can also be
-  typed;
+- add a camera: on its **Already installed** tab, the dialog searches the
+  network by itself and lists the cameras found, those already added greyed
+  out; an address can also be typed;
+- set up a new or reset camera, with a Netvue account (**New camera** tab):
+  a photo of its label, whose QR code the bridge reads, or its serial number
+  typed; a name and the connection, and for Wi-Fi the network (suggested from
+  the cameras') and its password, made into a QR code shown to the camera
+  until it says "ding-dong". The bridge then searches for that serial, binds
+  the camera to its account in the browser's time zone and adds it, or
+  follows it at its new address if it is already there
+  ([setup API](#http-api-serve)). Closing the dialog stops it all and clears
+  the password and the code;
 - edit a camera's address, display name or quality, restart it, or delete it
   (after confirmation);
 - open its live view, above the list, in HD or SD;
@@ -267,9 +276,10 @@ you:
   H.265 asks for confirmation, as the bridge reads H.264 only. The time zone
   is shown, not changed.
 
-When adding, the proposed stream name is `netvue_` followed by the address
-(`netvue_192_168_1_20`), editable under **Advanced**; it no longer changes
-afterwards.
+When adding an installed camera, the proposed stream name is `netvue_`
+followed by the address (`netvue_192_168_1_20`), editable under
+**Advanced**; a new camera's is `netvue_` followed by its serial number, as
+in Home Assistant. It no longer changes afterwards.
 
 It requires `NETVUE_CAMERAS_FILE` (set by the stack). Without this file, `/`
 answers 404.

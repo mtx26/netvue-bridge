@@ -67,9 +67,10 @@ its serial number, which the bridge reads on the local network: `AB12CD34`
 gives `netvue_ab12cd34`, served at `rtsp://127.0.0.1:8554/netvue_ab12cd34`
 (and `…_sd` for the substream). Without a known serial number (a camera that
 the bridge's search did not find), the name comes from the address
-(`netvue_192_168_1_20`). When added in the bridge web page, it takes the name
-derived from the address by default, editable under **Advanced**; through the
-API, the client chooses the name. The name does not change afterwards, neither
+(`netvue_192_168_1_20`). When added in the bridge web page, an installed camera takes the name
+derived from the address by default, editable under **Advanced**, and a new
+camera the name derived from its serial; through the API, the client chooses
+the name. The name does not change afterwards, neither
 with the address nor with the camera's name. No URL, port or credential has to
 be entered. A given address, or a given serial number, can be configured only
 once; a name already taken gets `…_2`.

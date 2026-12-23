@@ -84,8 +84,12 @@
 </div>
 
 <dialog id="camera-dialog" aria-labelledby="camera-title">
-  <form id="camera">
-    <div class="dialog-head"><div><h2 id="camera-title"></h2><p class="subtitle" id="camera-sub"></p></div><button type="button" class="close" data-close data-label="close"></button></div>
+  <div class="dialog-head"><div><h2 id="camera-title"></h2><p class="subtitle" id="camera-sub"></p></div><button type="button" class="close" data-close data-label="close"></button></div>
+  <div class="tabs" role="tablist" id="camera-tabs" data-label="addHow">
+    <button type="button" role="tab" id="tab-installed" aria-controls="camera" data-t="installedTab"></button>
+    <button type="button" role="tab" id="tab-new" aria-controls="new-camera" data-t="newTab"></button>
+  </div>
+  <form id="camera" role="tabpanel" aria-labelledby="tab-installed">
     <div id="found-box">
       <p class="lead" id="found-status"></p>
       <div class="found" id="found"></div>
@@ -110,6 +114,56 @@
     </details>
     <p class="error" id="camera-error" role="alert"></p>
     <div class="actions"><button class="primary" id="camera-submit"></button></div>
+  </form>
+  <!-- A new or reset camera (docs/bridge.md): its label's serial, its network, the Wi-Fi code it reads, then the bridge finds it, binds it to its Netvue account and adds it. -->
+  <form id="new-camera" role="tabpanel" aria-labelledby="tab-new" hidden>
+    <section data-step="label">
+      <p class="lead" data-t="labelLead"></p>
+      <button type="button" class="wide" id="label-take" data-t="takePhoto"></button>
+      <input type="file" id="label-photo" accept="image/jpeg,image/png" hidden>
+      <label for="new-serial" data-t="serial"></label>
+      <input id="new-serial" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <p class="hint" data-t="serialHelp"></p>
+    </section>
+    <section data-step="network" hidden>
+      <label for="new-name" data-t="newName"></label>
+      <input id="new-name" maxlength="64" autocomplete="off">
+      <fieldset class="choices">
+        <legend data-t="link"></legend>
+        <label class="choice"><input type="radio" name="link" value="wifi" checked><b>Wi-Fi</b><small data-t="linkWifiHelp"></small></label>
+        <label class="choice"><input type="radio" name="link" value="wired"><b data-t="linkWired"></b><small data-t="linkWiredHelp"></small></label>
+      </fieldset>
+      <div id="new-wifi">
+        <label for="new-ssid" data-t="wifiSsid"></label>
+        <input id="new-ssid" list="new-ssids" autocomplete="off" spellcheck="false">
+        <datalist id="new-ssids"></datalist>
+        <p class="hint" id="new-ssid-hint"></p>
+        <label for="new-password" data-t="wifiPassword"></label>
+        <input id="new-password" type="password" autocomplete="off">
+        <p class="hint" data-t="wifiPasswordHelp"></p>
+      </div>
+      <fieldset class="choices">
+        <legend data-t="quality"></legend>
+        <label class="choice"><input type="radio" name="quality" value="hd" checked><b>HD</b><small data-t="hdHelp"></small></label>
+        <label class="choice"><input type="radio" name="quality" value="sd"><b data-t="sdOnly"></b><small data-t="sdHelp"></small></label>
+      </fieldset>
+      <p class="hint" id="new-account"></p>
+    </section>
+    <section data-step="code" hidden>
+      <p class="step"><b>1</b><span id="code-1" data-t="codeStep1"></span></p>
+      <p class="step"><b>2</b><span id="code-2" data-t="codeStep2"></span></p>
+      <p class="step"><b>3</b><span id="code-3" data-t="codeStep3"></span></p>
+      <img class="qr" id="new-qr" alt="">
+    </section>
+    <section data-step="account" hidden>
+      <p class="lead" data-t="setupNeedsAccount"></p>
+    </section>
+    <section data-step="add" hidden>
+      <span class="spinner large" aria-hidden="true"></span>
+      <p class="lead center" id="new-progress" role="status" tabindex="-1"></p>
+    </section>
+    <p class="error" id="new-camera-error" role="alert"></p>
+    <div class="actions"><button type="button" class="quiet" id="new-back" data-t="back"></button><button class="primary" id="new-next"></button></div>
   </form>
 </dialog>
 

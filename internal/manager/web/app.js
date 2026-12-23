@@ -110,6 +110,40 @@ const texts = {
       chime_type: { digital: "Numérique", mechanical: "Mécanique", none: "Aucun" } },
     days: { mon: "Lun", tue: "Mar", wed: "Mer", thu: "Jeu", fri: "Ven", sat: "Sam", sun: "Dim" },
     seconds: s => s === 0 ? "Aucune pause" : s < 60 ? s + " s" : s < 3600 ? s / 60 + " min" : s / 3600 + " h",
+    installedTab: "Déjà installée", newTab: "Nouvelle caméra", addHow: "Comment l'ajouter ?",
+    setupLost: "Une autre recherche a remplacé celle-ci : cherchez la caméra à nouveau.",
+    stepOf: (n, total, step) => "Étape " + n + " sur " + total + " : " + step,
+    stepNames: { label: "étiquette", network: "réseau", code: "code Wi-Fi", add: "ajout" },
+    labelLead: "Pour une caméra neuve ou réinitialisée. Photographiez l'étiquette de la caméra : le pont lit son QR code. Ou tapez le numéro de série imprimé dessus.",
+    takePhoto: "Photographier l'étiquette", serial: "Numéro de série",
+    serialHelp: "Inutile avec une photo. 16 chiffres sur une Vigil ; les espaces ne comptent pas.",
+    next: "Suivant", back: "Retour", newName: "Nom", link: "Connexion", linkWifiHelp: "Avec le code à lui montrer",
+    linkWired: "Câble Ethernet", linkWiredHelp: "Branchée sur le réseau du pont", wifiSsid: "Réseau Wi-Fi",
+    ssidFromCameras: "Le réseau de vos autres caméras.", ssidHelp: "Le Wi-Fi que la caméra rejoindra.",
+    wifiPasswordHelp: "Il passe seulement dans le code : le pont ne l'enregistre pas.",
+    boundTo: email => "Elle sera rattachée au compte Netvue du pont (" + email + ").",
+    showCode: "Afficher le code", findCamera: "Chercher la caméra",
+    codeStep1: "Appuyez sur le bouton Wi-Fi de la caméra : son voyant clignote en vert.",
+    codeStep2: "Montrez-lui ce code, face à l'objectif.", codeStep3: "Attendez qu'elle dise « ding-dong ».",
+    qrAlt: "Code Wi-Fi à montrer à la caméra", dingDong: "Elle a dit « ding-dong »",
+    setupSearching: "Le pont attend la caméra sur le réseau. Cela prend jusqu'à 2 minutes.",
+    setupBinding: "Caméra trouvée : le pont la rattache à son compte Netvue.",
+    noneFound: "La caméra n'a pas répondu en 2 minutes. Vérifiez le réseau et son mot de passe, puis montrez-lui le code à nouveau (appuyez d'abord sur son bouton Wi-Fi si elle n'a pas dit « ding-dong »). Si le numéro de série est faux, revenez à l'étiquette.",
+    noneFoundWired: "La caméra n'a pas répondu en 2 minutes. Vérifiez qu'elle est branchée sur le réseau du pont et que son numéro de série est le bon, puis réessayez.",
+    labelNeeded: "Photographiez l'étiquette ou tapez son numéro de série.",
+    serialInvalid: "Le numéro de série n'a que des lettres et des chiffres (16 chiffres sur une Vigil).",
+    nameNeeded: "Donnez un nom à la caméra.",
+    wifiInvalid: "Le nom du réseau a de 1 à 32 octets et le mot de passe 63 au plus (une lettre accentuée en compte 2), sans retour à la ligne. Comme l'app Netvue, le pont refuse les espaces dans le mot de passe.",
+    setupNeedsAccount: "Le pont rattache la nouvelle caméra à son compte Netvue : donnez-lui d'abord un compte qui se connecte, dans « Compte Netvue ».",
+    setupErrors: { label_unreadable: "Aucun QR code lisible sur cette photo. Reprenez-la de plus près et plus nette, ou tapez le numéro de série.",
+      not_a_label: "Ce QR code ne vient pas d'une étiquette de caméra Netvue (16 chiffres).",
+      unsupported_image: "Le pont lit les photos JPEG et PNG, pas celle-ci (HEIC ou WebP ?). Réglez l'appareil photo en JPEG, ou envoyez une capture d'écran de la photo.",
+      photo_too_large: "Photo trop grande pour le pont. Prenez-la dans la résolution habituelle de l'appareil photo (12 mégapixels), ou envoyez-en une capture d'écran.",
+      owned_elsewhere: "Cette caméra est sur un autre compte Netvue : son propriétaire doit d'abord la retirer dans l'app Netvue.",
+      binding_refused: "Netvue a refusé de rattacher la caméra au compte du pont. Réinitialisez-la (bouton Reset), puis recommencez.",
+      "invalid camera name": "Nom refusé : 64 caractères au plus.",
+      "invalid time zone": "Le pont ne connaît pas le fuseau horaire de ce navigateur.",
+      "discovery already in progress": "Le pont cherche déjà des caméras (depuis un autre onglet ?) : réessayez dans un moment." },
   },
   en: {
     setupTitle: "Welcome", setupHelp: "Protect your bridge's page in two steps.",
@@ -221,6 +255,40 @@ const texts = {
       chime_type: { digital: "Digital", mechanical: "Mechanical", none: "None" } },
     days: { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" },
     seconds: s => s === 0 ? "No pause" : s < 60 ? s + " s" : s < 3600 ? s / 60 + " min" : s / 3600 + " h",
+    installedTab: "Already installed", newTab: "New camera", addHow: "How to add it?",
+    setupLost: "Another search replaced this one: search for the camera again.",
+    stepOf: (n, total, step) => "Step " + n + " of " + total + ": " + step,
+    stepNames: { label: "label", network: "network", code: "Wi-Fi code", add: "adding" },
+    labelLead: "For a new or reset camera. Take a photo of the camera's label: the bridge reads its QR code. Or type the serial number printed on it.",
+    takePhoto: "Take a photo of the label", serial: "Serial number",
+    serialHelp: "Not needed with a photo. 16 digits on a Vigil; spaces do not count.",
+    next: "Next", back: "Back", newName: "Name", link: "Connection", linkWifiHelp: "With the code to show it",
+    linkWired: "Ethernet cable", linkWiredHelp: "Plugged into the bridge's network", wifiSsid: "Wi-Fi network",
+    ssidFromCameras: "The network of your other cameras.", ssidHelp: "The Wi-Fi the camera will join.",
+    wifiPasswordHelp: "It only goes into the code: the bridge does not keep it.",
+    boundTo: email => "It will be bound to the bridge's Netvue account (" + email + ").",
+    showCode: "Show the code", findCamera: "Find the camera",
+    codeStep1: "Press the camera's Wi-Fi button: its light blinks green.",
+    codeStep2: "Show it this code, facing the lens.", codeStep3: "Wait until it says “ding-dong”.",
+    qrAlt: "Wi-Fi code to show the camera", dingDong: "It said “ding-dong”",
+    setupSearching: "The bridge waits for the camera on the network. This takes up to 2 minutes.",
+    setupBinding: "Camera found: the bridge binds it to its Netvue account.",
+    noneFound: "The camera did not answer within 2 minutes. Check the network and its password, then show it the code again (press its Wi-Fi button first if it did not say “ding-dong”). If the serial number is wrong, go back to the label.",
+    noneFoundWired: "The camera did not answer within 2 minutes. Check that it is plugged into the bridge's network and that its serial number is right, then try again.",
+    labelNeeded: "Take a photo of the label or type its serial number.",
+    serialInvalid: "The serial number has only letters and digits (16 digits on a Vigil).",
+    nameNeeded: "Give the camera a name.",
+    wifiInvalid: "The network name has 1 to 32 bytes and the password 63 at most (an accented letter takes 2), with no line break. Like the Netvue app, the bridge refuses a space in the password.",
+    setupNeedsAccount: "The bridge binds the new camera to its Netvue account: first give it an account that logs in, in “Netvue account”.",
+    setupErrors: { label_unreadable: "No readable QR code in this photo. Take it again closer and sharper, or type the serial number.",
+      not_a_label: "This QR code is not from a Netvue camera label (16 digits).",
+      unsupported_image: "The bridge reads JPEG and PNG photos, not this one (HEIC or WebP?). Set the camera app to JPEG, or send a screenshot of the photo.",
+      photo_too_large: "This photo is too large for the bridge. Take it at the camera app's usual resolution (12 megapixels), or send a screenshot of it.",
+      owned_elsewhere: "This camera is on another Netvue account: its owner must first remove it in the Netvue app.",
+      binding_refused: "Netvue refused to bind the camera to the bridge's account. Reset it (Reset button), then start again.",
+      "invalid camera name": "Name refused: 64 characters at most.",
+      "invalid time zone": "The bridge does not know this browser's time zone.",
+      "discovery already in progress": "The bridge is already searching for cameras (from another tab?): try again in a moment." },
   },
 };
 const $ = id => document.getElementById(id);
@@ -233,6 +301,8 @@ let cloudState, cloudInUse; // the Netvue account's state and e-mail, from the s
 let editing = null; // the camera being edited
 let menuCamera = null; // the camera whose menu is open
 let settingsHost = null; // the camera whose Netvue settings are open
+let setup = null; // a new camera's setup in the add dialog: { step, serial, error, retry, abort, qr }
+let searching = Promise.resolve(); // the add dialog's search: the bridge runs one at a time, a setup waits for it
 let live = null; // one live view at a time: each one is an FFmpeg process in the bridge
 // Each camera's last still, kept across the renders: { asked, img, at }.
 const stills = new Map();
@@ -282,13 +352,17 @@ function button(text, className, action) {
   return node;
 }
 
-async function call(method, path, body) {
+// A File or Blob body is sent as is (a photo), any other as JSON; an image
+// answer comes back as a Blob.
+async function call(method, path, body, signal) {
+  const raw = body instanceof Blob;
   const response = await fetch(path, {
-    method, credentials: "same-origin",
-    headers: body ? { "Content-Type": "application/json" } : {},
-    body: body ? JSON.stringify(body) : undefined,
+    method, credentials: "same-origin", signal,
+    headers: body ? { "Content-Type": raw ? "application/octet-stream" : "application/json" } : {},
+    body: raw ? body : body ? JSON.stringify(body) : undefined,
   });
   if (response.status === 401 && path.startsWith("/api/")) { show(); throw new Error(t.wrongPassword); }
+  if (response.ok && response.headers.get("Content-Type") === "image/png") return response.blob();
   const data = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) {
     // The API answers in English: what the form can get wrong is said in the page's language.
@@ -301,9 +375,13 @@ async function call(method, path, body) {
         422: t.accountRefused, 502: t.cloudUnreachable }[response.status]
       || path.startsWith("/api/v1/cameras") && {
       400: message.includes("stream name") ? t.badStream : t.badHost, 409: t.conflict }[response.status]
-      || path === "/api/v1/cloud/account" && { 422: t.loginRefused, 502: t.cloudUnreachable }[response.status];
+      || path === "/api/v1/cloud/account" && { 422: t.loginRefused, 502: t.cloudUnreachable }[response.status]
+      || path.startsWith("/api/v1/setup/") && (t.setupErrors[message]
+        || { 403: t.netvueRefused, 422: t.accountRefused, 502: t.cloudUnreachable }[response.status])
+      || path === "/api/v1/wifi-qr" && response.status === 400 && t.wifiInvalid;
     const error = new Error(known || message || t.failed + " (" + response.status + ")");
     error.status = response.status;
+    error.code = message;
     throw error;
   }
   return data;
@@ -352,6 +430,10 @@ function form(id, action) {
       error.textContent = e.status === 401 ? (id === "setup" ? t.wrongToken : t.wrongPassword) : e.message;
     }
     setBusy(submit, false);
+    // Disabled while busy, the button lost the focus: it gets it back, unless
+    // the action gave it to a field still shown.
+    const focused = document.activeElement;
+    if (submit && (focused === document.body || focused.closest("[hidden]"))) submit.focus();
   });
 }
 
@@ -434,8 +516,10 @@ function openCamera(camera) {
   if (editing) $("camera-name").dataset.edited = "1"; else delete $("camera-name").dataset.edited;
   $("camera-name").readOnly = !!editing;
   $("camera-advanced").open = false;
-  $("found-box").hidden = !!editing;
+  $("found-box").hidden = $("camera-tabs").hidden = !!editing;
+  if (editing) $("camera").removeAttribute("role"); else $("camera").setAttribute("role", "tabpanel");
   $("camera-sub").textContent = editing ? name(editing) : "";
+  selectTab("installed");
   if (editing) {
     $("camera-host").value = editing.host;
     $("camera-label").value = editing.name || "";
@@ -446,7 +530,7 @@ function openCamera(camera) {
   }
   setLanguage(lang);
   $("camera-dialog").showModal();
-  if (!editing) discover();
+  if (!editing) searching = discover();
 }
 $("open-add").onclick = $("empty-add").onclick = () => openCamera();
 $("camera-host").addEventListener("input", () => {
@@ -498,7 +582,170 @@ async function discover() {
   }
   $("discover").disabled = false;
 }
-$("discover").onclick = discover;
+$("discover").onclick = () => { searching = discover(); };
+
+function selectTab(tab) {
+  for (const [id, panel] of [["tab-installed", "camera"], ["tab-new", "new-camera"]]) {
+    const selected = id === "tab-" + tab;
+    $(id).setAttribute("aria-selected", selected);
+    $(id).tabIndex = selected ? 0 : -1;
+    $(panel).hidden = !selected;
+  }
+  if (tab === "new") { if (!setup) startSetup(); else drawSetup(); } else if (!editing) $("camera-sub").textContent = "";
+}
+$("tab-installed").onclick = () => selectTab("installed");
+$("tab-new").onclick = () => selectTab("new");
+// The tabs' keyboard: the arrows move from one to the other.
+$("camera-tabs").addEventListener("keydown", event => {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  const next = $("tab-installed").getAttribute("aria-selected") === "true" ? "new" : "installed";
+  selectTab(next);
+  $("tab-" + next).focus();
+});
+
+// A new or reset camera: its label's serial, its network, the Wi-Fi code it
+// reads (not over a cable), then the bridge waits for it on the LAN, binds it
+// to its Netvue account and adds it. Closing the dialog stops it all.
+function wired() { return $("new-camera").elements.link.value === "wired"; }
+function setupSteps() { return wired() ? ["label", "network", "add"] : ["label", "network", "code", "add"]; }
+
+function startSetup() {
+  setup = { step: "label", abort: new AbortController() };
+  $("new-camera").reset();
+  // The network of the cameras already added: the new one joins it too.
+  const ssids = [...new Set(cameras.map(camera => camera.metadata && camera.metadata.wifi_ssid).filter(Boolean))];
+  $("new-ssids").replaceChildren(...ssids.map(ssid => Object.assign(document.createElement("option"), { value: ssid })));
+  $("new-ssid").value = ssids[0] || "";
+  setupStep(cloudState === "not_configured" || cloudState === "authentication_failed" ? "account" : "label");
+}
+
+function setupStep(step, error) {
+  // After an error, Next searches again from the code, or from a cable's network.
+  Object.assign(setup, { step, error: error || "", retry: !!error && (step === "code" || step === "network" && wired()) });
+  drawSetup();
+  const focus = { label: "label-take", network: "new-name", code: "new-next", add: "new-progress" }[step];
+  if (focus) $(focus).focus();
+}
+
+function drawSetup() {
+  const { step } = setup, steps = setupSteps();
+  for (const section of $("new-camera").querySelectorAll("[data-step]")) section.hidden = section.dataset.step !== step;
+  $("camera-sub").textContent = step === "account" ? "" : t.stepOf(steps.indexOf(step) + 1, steps.length, t.stepNames[step]);
+  $("new-camera-error").textContent = setup.error;
+  $("new-wifi").hidden = wired();
+  $("new-ssid-hint").textContent = $("new-ssids").children.length ? t.ssidFromCameras : t.ssidHelp;
+  $("new-account").textContent = cloudInUse ? t.boundTo(cloudInUse) : "";
+  $("new-qr").alt = t.qrAlt;
+  $("new-back").hidden = step === "label" || step === "add" || step === "account";
+  $("new-next").hidden = step === "add";
+  if (step === "code") $("new-next").setAttribute("aria-describedby", "code-1 code-2 code-3");
+  else $("new-next").removeAttribute("aria-describedby");
+  $("new-next").textContent = setup.retry ? t.searchAgain : { label: t.next, network: wired() ? t.findCamera : t.showCode,
+    code: t.dingDong, account: t.cloudAccount }[step];
+}
+$("new-camera").elements.link.forEach(choice => choice.addEventListener("change", () => { setup.retry = false; drawSetup(); }));
+$("new-back").onclick = () => setupStep(setupSteps()[setupSteps().indexOf(setup.step) - 1]);
+
+$("label-take").onclick = () => $("label-photo").click();
+$("label-photo").addEventListener("change", async () => {
+  const photo = $("label-photo").files[0], own = setup;
+  $("label-photo").value = "";
+  if (!photo || !own) return;
+  $("new-camera-error").textContent = "";
+  setBusy($("label-take"), true);
+  try {
+    const { serial } = await call("POST", "/api/v1/setup/label", photo, own.abort.signal);
+    if (setup === own && own.step === "label") { $("new-serial").value = serial; labelRead(); }
+  } catch (e) {
+    if (setup === own && own.step === "label") setupStep("label", e.message);
+  }
+  setBusy($("label-take"), false);
+});
+
+function labelRead() {
+  const serial = $("new-serial").value.replace(/\s+/g, "");
+  if (!serial) throw new Error(t.labelNeeded);
+  if (!/^[0-9A-Za-z]{1,32}$/.test(serial)) throw new Error(t.serialInvalid);
+  setup.serial = serial;
+  setupStep("network");
+}
+
+async function showCode() {
+  if (!$("new-name").value.trim()) throw new Error(t.nameNeeded);
+  if (wired()) return setUp();
+  const own = setup;
+  const image = await call("POST", "/api/v1/wifi-qr",
+    { ssid: $("new-ssid").value, password: $("new-password").value, language: lang }, own.abort.signal);
+  if (setup !== own || own.step !== "network") return;
+  if (own.qr) URL.revokeObjectURL(own.qr);
+  $("new-qr").src = own.qr = URL.createObjectURL(image);
+  setupStep("code");
+}
+
+// The camera's stream, named after its serial as Home Assistant names it.
+function serialStream(serial) {
+  const base = "netvue_" + serial.toLowerCase();
+  let stream = base;
+  for (let n = 2; cameras.some(camera => camera.stream_name === stream); n++) stream = base + "_" + n;
+  return stream;
+}
+
+async function setUp() {
+  const own = setup, signal = own.abort.signal, name = $("new-name").value.trim();
+  let found = null;
+  setupStep("add");
+  $("new-progress").textContent = t.setupSearching;
+  await searching;
+  try {
+    found = await call("POST", "/api/v1/setup/search", { serial: own.serial }, signal);
+    $("new-progress").textContent = t.setupBinding;
+    await call("POST", "/api/v1/setup/bind",
+      { serial: own.serial, name, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone }, signal);
+    // A reset camera may still be in the bridge, maybe at another address:
+    // binding it, and following it there, is all it needs.
+    const known = cameras.find(camera => camera.host === found.host
+      || String((camera.metadata || {}).serial_number || "").toLowerCase() === own.serial.toLowerCase());
+    if (!known) {
+      await call("POST", "/api/v1/cameras", { host: found.host, stream_name: serialStream(own.serial),
+        quality: $("new-camera").elements.quality.value, name }, signal);
+    } else if (known.host !== found.host) {
+      await call("PATCH", "/api/v1/cameras/" + known.host, { host: found.host }, signal);
+    }
+  } catch (e) {
+    if (setup !== own) return;
+    if (e.code === "cloud_account_needed") return setupStep("account");
+    // Not found: back to the network, which the camera may not have joined.
+    if (e.status === 404) return setupStep("network", !found ? (wired() ? t.noneFoundWired : t.noneFound) : t.setupLost);
+    return setupStep(wired() ? "network" : "code", e.message);
+  }
+  $("camera-dialog").close();
+  refresh();
+}
+
+form("new-camera", async () => {
+  const own = setup;
+  try {
+    if (own.step === "account") {
+      $("camera-dialog").close();
+      $("open-cloud").onclick();
+    } else if (own.step === "label") labelRead();
+    else if (own.step === "network") await showCode();
+    else if (own.step === "code") await setUp();
+  } catch (e) {
+    // Kept for coming back to the tab; form() shows it.
+    if (setup === own) Object.assign(own, { error: e.message, retry: false });
+    throw e;
+  }
+});
+$("camera-dialog").addEventListener("close", () => {
+  if (!setup) return;
+  setup.abort.abort();
+  if (setup.qr) URL.revokeObjectURL(setup.qr);
+  setup = null;
+  // Nothing of the Wi-Fi password stays in the page.
+  $("new-camera").reset();
+  $("new-qr").removeAttribute("src");
+});
 
 // ok, warn or bad, with its label: what a glance at the card must tell.
 function level(camera) {

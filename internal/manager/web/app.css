@@ -118,6 +118,17 @@ dialog { border: 1px solid var(--line); border-radius: .9rem; padding: 1.5rem; w
 dialog::backdrop { background: rgba(10, 12, 14, .6); }
 .actions { display: flex; gap: .5rem; flex-wrap: wrap; justify-content: flex-end; margin-top: 1.5rem; }
 .actions .danger { margin-right: auto; }
+/* The add dialog's two ways: a camera already installed, or a new one. */
+.tabs { display: flex; border: 1px solid var(--line); border-radius: .5rem; overflow: hidden; margin: .5rem 0 1rem; }
+.tabs button { flex: 1; border: 0; border-radius: 0; background: none; color: var(--muted); }
+.tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+/* Inside, as the box clips its corners. */
+.tabs button:focus-visible { outline-offset: -3px; }
+/* As large as the dialog allows: the camera reads it at arm's length. */
+.qr { display: block; width: min(100%, 24rem); height: auto; margin: 1.2rem auto .4rem; image-rendering: pixelated; background: #fff; }
+.spinner.large { width: 2.2rem; height: 2.2rem; margin: 2rem auto 1rem; }
+.center { text-align: center; }
+#new-account { margin-top: 1rem; }
 .found { display: grid; border: 1px solid var(--line); border-radius: .6rem; overflow: hidden; }
 .found:empty { display: none; }
 .found button { display: flex; gap: .75rem; align-items: center; border: 0; border-top: 1px solid var(--line); border-radius: 0; text-align: left; background: none; }
