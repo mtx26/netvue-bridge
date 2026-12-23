@@ -305,6 +305,50 @@ jobs:
             exit 1
           fi
 
+  bench:
+    # The scenario of tests/bench on the bench of scripts/bench.sh: this
+    # checkout's bridge image and integration, the simulated home and a Home
+    # Assistant, driven through the web page and Home Assistant (docs/testing.md).
+    name: Bench scenario
+    needs: changes
+    if: needs.changes.outputs.run_heavy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Start the bench with Home Assistant
+        env:
+          BENCH_HA: "1"
+          BENCH_STATE: ${{ runner.temp }}/bench
+        run: BENCH_HOME_IMAGE="$HA_IMAGE" BENCH_HA_IMAGE="$HA_IMAGE" scripts/bench.sh up
+      - name: Scenario in the web page, in Home Assistant, then in both
+        env:
+          BENCH_STATE: ${{ runner.temp }}/bench
+        run: scripts/bench.sh scenario bench-out
+      - name: Bench logs
+        if: failure()
+        env:
+          BENCH_STATE: ${{ runner.temp }}/bench
+        run: |
+          scripts/bench.sh logs || true
+          docker logs --tail 200 netvue-bench-ha || true
+      - name: Summary
+        if: always()
+        run: cat bench-out/report.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: bench-scenario
+          path: bench-out
+          if-no-files-found: ignore
+          retention-days: 14
+
   docker:
     # GitHub appends the matrix values; a skipped job reads "Image".
     name: Image
@@ -501,7 +545,7 @@ jobs:
 
   publish:
     name: Publish
-    needs: [changes, go, ha, validate, integration, e2e, docker]
+    needs: [changes, go, ha, validate, integration, e2e, bench, docker]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -620,7 +664,7 @@ jobs:
   # heavy jobs only when Changes found a documentation-only PR.
   result:
     name: CI result
-    needs: [changes, go, ha, validate, build, integration, e2e, docker, publish, release]
+    needs: [changes, go, ha, validate, build, integration, e2e, bench, docker, publish, release]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -637,5 +681,5 @@ jobs:
                 or (.value.result == "skipped"
                     and ((.key | IN("publish", "release"))
                          or ($docs_only
-                             and (.key | IN("go", "ha", "build", "integration", "e2e", "docker"))))))
+                             and (.key | IN("go", "ha", "build", "integration", "e2e", "bench", "docker"))))))
           ' <<<"$NEEDS" >/dev/null

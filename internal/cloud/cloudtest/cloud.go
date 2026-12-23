@@ -324,6 +324,13 @@ func (f *Cloud) SetReported(serial, path string, value any) {
 	setPath(f.cameras[serial].reported, path, value)
 }
 
+// SetName names the camera, as its owner does in the app.
+func (f *Cloud) SetName(serial, name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cameras[serial].name = name
+}
+
 // SetNewestFirmware sets the version the cloud offers the camera.
 func (f *Cloud) SetNewestFirmware(serial, version string) {
 	f.mu.Lock()

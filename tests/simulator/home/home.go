@@ -60,8 +60,9 @@ type Network struct{ SSID, Password string }
 type CameraOptions struct {
 	// Name is the camera's name in the control API, Serial its serial
 	// number and Host its IPv4 address: a loopback one for a camera the
-	// bridge reaches only through the relay.
-	Name, Serial, Host string
+	// bridge reaches only through the relay. Title is its name in the
+	// cloud, for a camera with an owner.
+	Name, Serial, Host, Title string
 	// Owner is the user name of the account that owns it, Shared the ones it
 	// is shared with. A camera without an owner is reset: off the network
 	// until Scan gives it a Wi-Fi network, then to bind.
@@ -188,6 +189,9 @@ func (h *Home) Add(o CameraOptions) (*Camera, error) {
 		fake.AddUnbound(o.Serial, token, Vigil)
 	} else {
 		fake.AddCamera(o.Serial, Vigil, o.Owner, o.Shared...)
+		if o.Title != "" {
+			fake.SetName(o.Serial, o.Title)
+		}
 	}
 	reported := fake.Reported(o.Serial)
 	key, _ := reported["localKey"].(string)
@@ -216,6 +220,12 @@ func (h *Home) Add(o CameraOptions) (*Camera, error) {
 	h.cameras = append(h.cameras, camera)
 	h.mu.Unlock()
 	fake.SetReported(o.Serial, "netStatus.wifiSsid", ssid)
+	// What a real camera reports of its settings (docs/netvue-cloud.md).
+	for path, value := range map[string]any{"flip": false, "nightVisionMode": 0, "statusLight": true, "startUpTone": true,
+		"speakerVolume": 80, "sleepTimer": "", "motion.on": true, "motion.sensitivity": 50, "motion.pir": true,
+		"motion.zone2": 4095, "motion.time2": "001001ff"} {
+		fake.SetReported(o.Serial, path, value)
+	}
 	fake.SetRelay(o.Serial, func() (string, string) { return relay.Address(), relay.Ticket() })
 	fake.Attach(o.Serial, camera)
 	camera.mu.Lock()

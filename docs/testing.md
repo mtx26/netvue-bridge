@@ -155,9 +155,12 @@ image on an internal Docker network, and publishes the bridge's web page on
 `BENCH_PUBLISH` (`127.0.0.1:18765`). The bridge cannot leave that network:
 `api2.nvts.co` and `localweb.nvts.co` resolve to the fake cloud, whose
 authority it trusts through `SSL_CERT_FILE`. It prints the API token, the
-accounts and the Wi-Fi networks. Five cameras: `garden` and `entry` (owned),
+accounts and the Wi-Fi networks. Six cameras: `garden` and `entry` (owned),
 `garage` (shared by a neighbour), `chalet` (owned, reached through the relay
-only) and `new`, reset, to set up. `up` starts afresh each time, and
+only), and `new` and `new2`, reset, to set up. With `BENCH_HA=1`, a Home
+Assistant with this checkout's integration (`BENCH_INTEGRATION` for another
+`custom_components`) joins the same network, published on `BENCH_HA_PUBLISH`
+(`127.0.0.1:18123`). `up` starts afresh each time, and
 `scripts/bench.sh down` deletes everything.
 
 `scripts/bench.sh status` gives the cameras' state, and
@@ -176,6 +179,57 @@ only) and `new`, reset, to set up. `up` starts afresh each time, and
 | `/cloud/down`, `/cloud/up`, `/cloud/delay/{duration}`, `/cloud/expire-tokens` | Cloud outage, slow cloud (`3s`), expired logins |
 
 A synthetic stand-in: it proves nothing about a real camera or the real cloud.
+
+### Scenario
+
+[`tests/bench/scenario.mjs`](../tests/bench/scenario.mjs)
+([#182](https://github.com/mtx26/netvue-bridge/issues/182)) plays the whole
+bench, on one just started with `BENCH_HA=1`:
+
+```sh
+BENCH_HA=1 scripts/bench.sh up && scripts/bench.sh scenario bench-out
+```
+
+It runs in Playwright's image, on the bench's network, in three parts:
+
+1. **Web page**: administrator, login and password, Netvue account (refused,
+   accepted, second account, sign-up), cameras added by themselves, every
+   kind of setting from the settings panel, sleep and its schedule, reboot,
+   firmware, SD card, Wi-Fi, faults (unplugged camera, dropped session,
+   refused session, video lost, Wi-Fi signal), cloud outage, slow cloud and
+   expired logins, sharing, setup of a reset camera, rename, quality, stop
+   and start, removal.
+2. **Home Assistant**: first start, the bridge added (wrong token refused),
+   entities, a dashboard, camera image, switches, number, list, text,
+   buttons, firmware update, sensors of an unplugged camera, a Netvue
+   account, setup of the second reset camera, removal in both directions.
+3. **Both at the same time**: the same switch from each side, two settings of
+   one camera, a sleep during a reboot, two renames, a removal during a
+   change, a cloud outage seen from both.
+
+Every step runs even after a failure. `bench-out` gets `report.md`,
+`report.json`, `ha-entities.txt`, and screenshots and camera images under
+fixed names (`web-…`, `ha-…`, `both-…`, `still-…`; `failure-…` for a failed
+step). A step of a feature the bridge's version does not have is `absent`.
+The exit code is 1 when a step failed. CI runs it in the Bench scenario job
+and keeps `bench-out` as the `bench-scenario` artifact.
+
+**A change to the web page, to the integration, to the logic behind them or
+a new feature adds or updates its steps and screenshots in the same pull
+request.**
+
+To compare versions, each with the bridge image and the integration of its
+tag (`checkout` for this checkout):
+
+```sh
+scripts/bench.sh versions bench-versions v1.12.0 v1.13.0 v1.14.1 checkout
+```
+
+`bench-versions/compare.html` then shows the steps' results and each image
+side by side, one column per version
+([`compare.mjs`](../tests/bench/compare.mjs)). The Playwright package is
+fetched once into the `netvue-bench-node` Docker volume; the scenario itself
+has no way out of the bench's network.
 
 ## Web page preview
 
@@ -293,6 +347,7 @@ wait for Changes.
 | Test binaries | The bridge, the simulator and the Go test binaries, built once for both Integration jobs |
 | Integration (Go tests) | The Go test binaries in the pinned HA image, with its FFmpeg: RTSP, FFmpeg, backchannel and audio, simulator, Go E2E; no `SKIP` tolerated |
 | Integration (end-to-end) | HA → Go → simulated cameras → RTSP → HA ([above](#end-to-end)) |
+| Bench scenario | The [scenario](#scenario) on the bench: this checkout's image and integration, the simulated home and a Home Assistant; report in the job summary, screenshots as an artifact |
 | Image, one per architecture | On a native amd64 and arm64 runner: image built and started, AAC encode, `/api/v1/status`; Home Assistant OS app built from it and started as the Supervisor does (root-owned `/data`, every option with non-default values: healthy with the token, bridge under its own user, RTSP on `0.0.0.0:9554`). Executable archive packed from the image, its bridge and FFmpeg started outside it. On amd64 only: rendering of the Portainer stack without deploying |
 
 On `main` and a `vX.Y.Z` tag, Image pushes each architecture's image by
@@ -310,7 +365,7 @@ the one check to require before a merge to `main`. It passes only if every
 job succeeded, with two exceptions:
 
 - Publish and Release may be skipped: they run on `main` and tags only.
-- Go, Home Assistant, Test binaries, Integration and Image may be skipped
+- Go, Home Assistant, Test binaries, Integration, Bench scenario and Image may be skipped
   only when Changes found a documentation-only PR (below).
 
 On a PR where every changed file is Markdown or under `docs/`, only
