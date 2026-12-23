@@ -85,10 +85,11 @@ func readLabel(data []byte) (string, error) {
 
 // planarJPEG tells whether Go decodes this JPEG on its planes, which the
 // label is read from: a baseline frame (a progressive one keeps all its
-// coefficients) and no Adobe segment (which can make the image RGB, even after
-// a scan, where DecodeConfig no longer looks). It walks the markers as Go does
-// and says no to anything else, such as a restart marker, a stuffed byte or
-// any byte out of place, which Go skips.
+// coefficients), with no Adobe segment and no components named R, G and B,
+// which make Go convert it to RGB, even when DecodeConfig did not see it
+// (after a scan, or once a later APP0 cancels the JFIF one). It walks the
+// markers as Go does and says no to anything else, such as a restart marker,
+// a stuffed byte or any byte out of place, which Go skips.
 func planarJPEG(data []byte) bool {
 	frame := false
 	for i := 2; i+3 < len(data); {
@@ -102,6 +103,9 @@ func planarJPEG(data []byte) bool {
 		case marker == 0xd9: // end of image
 			return frame
 		case marker == 0xc0 || marker == 0xc1:
+			if i+17 > len(data) || data[i+9] == 3 && data[i+10] == 'R' && data[i+13] == 'G' && data[i+16] == 'B' {
+				return false
+			}
 			frame = true
 		case marker == 0xda && frame, marker == 0xc4, marker == 0xdb, marker == 0xdd, marker == 0xfe,
 			0xe0 <= marker && marker <= 0xef && marker != 0xee:

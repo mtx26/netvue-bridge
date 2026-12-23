@@ -433,6 +433,13 @@ func jpegFrame(kind byte, width, height uint16) []byte {
 	return append(segment, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1)
 }
 
+// rgbFrame is a baseline frame whose components are named R, G and B.
+func rgbFrame(width, height uint16) []byte {
+	frame := jpegFrame(0xc0, width, height)
+	frame[10], frame[13], frame[16] = 'R', 'G', 'B'
+	return frame
+}
+
 var (
 	jfif = []byte{0xff, 0xe0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0}
 	exif = []byte{0xff, 0xe1, 0, 8, 'E', 'x', 'i', 'f', 0, 0}
@@ -468,17 +475,52 @@ func TestSetupLabelSaysWhyItCannotRead(t *testing.T) {
 		// Without JFIF, an Adobe segment after a scan, where DecodeConfig
 		// no longer looks, turns the image into RGB.
 		jpegOf(jpegFrame(0xc0, 5000, 4000), jpegScan, adobeRGB, jpegScan): {http.StatusRequestEntityTooLarge, "photo_too_large"},
-		pngHeader(4000, 3500, 8, 0):                                       {http.StatusRequestEntityTooLarge, "photo_too_large"},
-		pngHeader(4000, 3500, 8, 6):                                       {http.StatusRequestEntityTooLarge, "photo_too_large"},
-		pngHeader(3000, 2500, 16, 6):                                      {http.StatusRequestEntityTooLarge, "photo_too_large"},
-		pngHeader(2000, 2000, 16, 6):                                      {http.StatusUnprocessableEntity, "label_unreadable"},
-		strings.Repeat("x", maxLabelPhoto+1):                              {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		// Components named R, G and B are RGB once a later APP0 that is not
+		// JFIF cancels the first one.
+		jpegOf(jfif, rgbFrame(5000, 4000), jpegScan, []byte{0xff, 0xe0, 0, 7, 'J', 'F', 'X', 'X', 0}, jpegScan): {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		pngHeader(4000, 3500, 8, 0):          {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		pngHeader(4000, 3500, 8, 6):          {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		pngHeader(3000, 2500, 16, 6):         {http.StatusRequestEntityTooLarge, "photo_too_large"},
+		pngHeader(2000, 2000, 16, 6):         {http.StatusUnprocessableEntity, "label_unreadable"},
+		strings.Repeat("x", maxLabelPhoto+1): {http.StatusRequestEntityTooLarge, "photo_too_large"},
 	} {
 		result := request(t, manager.Handler(), http.MethodPost, "/api/v1/setup/label", body, want.status)
 		if !strings.Contains(result.Body.String(), want.reason) {
 			t.Errorf("reply %s, want %s", result.Body.String(), want.reason)
 		}
 	}
+}
+
+// FuzzPlanarJPEG: a JPEG given the higher limit decodes on its planes, never
+// into RGB or CMYK, whatever its markers.
+func FuzzPlanarJPEG(f *testing.F) {
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 32, 24)), nil); err != nil {
+		f.Fatal(err)
+	}
+	plain := encoded.Bytes()
+	body, end := plain[2:len(plain)-2], plain[len(plain)-2:]
+	named := bytes.Clone(body)
+	frame, scan := bytes.Index(named, []byte{0xff, 0xc0}), bytes.Index(named, []byte{0xff, 0xda})
+	named[frame+10], named[frame+13], named[frame+16] = 'R', 'G', 'B'
+	named[scan+5], named[scan+7], named[scan+9] = 'R', 'G', 'B'
+	jfxx := []byte{0xff, 0xe0, 0, 7, 'J', 'F', 'X', 'X', 0}
+	f.Add(plain)
+	f.Add([]byte(jpegOf(jfif, body, end)))
+	f.Add([]byte(jpegOf(body, adobeRGB, end)))
+	f.Add([]byte(jpegOf(jfif, named, jfxx, end)))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		config, err := jpeg.DecodeConfig(bytes.NewReader(data))
+		if err != nil || config.Width*config.Height > 1<<16 ||
+			config.ColorModel != color.YCbCrModel && config.ColorModel != color.GrayModel || !planarJPEG(data) {
+			return
+		}
+		switch photo, _ := jpeg.Decode(bytes.NewReader(data)); photo.(type) {
+		case nil, *image.YCbCr, *image.Gray:
+		default:
+			t.Errorf("decoded into %T", photo)
+		}
+	})
 }
 
 // A phone sends its photo for longer than the server's 5 s read time.
