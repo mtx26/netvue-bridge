@@ -1,7 +1,13 @@
-"""Setting up a new or reset camera from Home Assistant (#132): its Wi-Fi QR code,
-the bridge's search and binding, then the usual add."""
+"""Setting up a new or reset camera from Home Assistant (#132): the serial from a
+photo of its label, its Wi-Fi QR code, the bridge's search and binding, then the
+usual add."""
 
+import contextlib
 import json
+import tempfile
+import uuid
+from pathlib import Path
+from unittest.mock import patch
 
 import probatio
 from homeassistant.data_entry_flow import FlowResultType
@@ -11,7 +17,8 @@ from custom_components.netvue_bridge.const import SUBENTRY_CAMERA
 from harness import HOST, HassTestCase
 
 OTHER_HOST = "192.168.10.3"
-THIRD_HOST = "192.168.10.4"
+SERIAL = "1234567890123456"
+LABEL = {"serial": "1234 5678 9012 3456"}
 WIRED = {"name": "Jardin", "link": "wired", "quality": "hd"}
 WIFI = {"name": "Jardin", "link": "wifi", "wifi_ssid": "Maison", "wifi_password": "secret-pass",
         "quality": "hd"}
@@ -28,21 +35,46 @@ class CameraSetupTests(HassTestCase):
         await super().asyncSetUp()
         self.hass.config.time_zone, self.hass.config.language = "Europe/Paris", "fr"
         self.bridge.cloud = {"state": "connected", "email": "owner@example.com"}
-        self.bridge.setup_found = [{"host": OTHER_HOST, "serial": "SN1", "wifi_ssid": "Maison"}]
+        self.bridge.setup_found = [{"host": OTHER_HOST, "serial": SERIAL}]
+        self.bridge.label_photos = {b"label photo": SERIAL, b"other code": None}
+        # The photos Home Assistant's file upload holds, by file id.
+        self._uploads = tempfile.TemporaryDirectory()
+        self.addCleanup(self._uploads.cleanup)
+
+    def upload(self, data: bytes) -> str:
+        """A photo uploaded through the form's file field: its file id."""
+        file_id = uuid.uuid4().hex
+        (Path(self._uploads.name) / file_id).write_bytes(data)
+        return file_id
+
+    @contextlib.contextmanager
+    def _uploaded(self, hass, file_id: str):
+        """Home Assistant's process_uploaded_file: the file, removed afterwards."""
+        path = Path(self._uploads.name) / file_id
+        if not path.exists():
+            raise ValueError("File does not exist")
+        try:
+            yield path
+        finally:
+            path.unlink()
 
     @property
     def manager(self):
         return self.hass.config_entries.subentries
 
-    async def new(self, user_input: dict | None = None):
-        """Open the "Add camera" flow on a new camera (and submit its form if asked)."""
+    async def new(self, label: dict | None = None, network: dict | None = None):
+        """Open the "Add camera" flow on a new camera, then submit its label and
+        network forms if asked."""
         if self.bridge_entry is None:
             await self.setup_bridge()
         result = await self.manager.async_init(
             (self.bridge_entry.entry_id, SUBENTRY_CAMERA), context={"source": "user"})
         result = await self.manager.async_configure(result["flow_id"], {"next_step_id": "new"})
-        if user_input is not None:
-            result = await self.manager.async_configure(result["flow_id"], user_input)
+        with patch("custom_components.netvue_bridge.config_flow.process_uploaded_file", self._uploaded):
+            if label is not None:
+                result = await self.manager.async_configure(result["flow_id"], label)
+        if network is not None:
+            result = await self.manager.async_configure(result["flow_id"], network)
         return result
 
     async def advance(self, result):
@@ -60,26 +92,45 @@ class CameraSetupTests(HassTestCase):
         result = await self.manager.async_configure(result["flow_id"], {"next_step_id": "installed"})
         self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, "installed"))
 
+    async def test_the_label_photo_gives_the_serial(self):
+        result = await self.new()
+        self.assertEqual((result["step_id"], _field(result, "label_photo")["selector"]),
+                         ("new", {"file": {"accept": "image/jpeg,image/png"}}))
+        result = await self.new({"label_photo": self.upload(b"label photo")})
+        self.assertEqual((result["step_id"], result["description_placeholders"]["serial"]), ("network", SERIAL))
+        self.assertEqual(self.bridge.labels_read, [b"label photo"])
+        self.assertEqual(list(Path(self._uploads.name).iterdir()), [])  # not kept
+
+    async def test_the_label_is_checked(self):
+        for label, error in (({"label_photo": self.upload(b"blurred")}, {"label_photo": "label_unreadable"}),
+                             ({"label_photo": self.upload(b"other code")}, {"label_photo": "not_a_label"}),
+                             ({"label_photo": uuid.uuid4().hex}, {"label_photo": "label_unreadable"}),
+                             ({"serial": "12 34-56"}, {"serial": "serial_invalid"}),
+                             ({}, {"base": "label_needed"})):
+            with self.subTest(label=label):
+                result = await self.new(label)
+                self.assertEqual((result["step_id"], result["errors"]), ("new", error))
+
     async def test_a_wired_camera_is_bound_then_added(self):
-        result = await self.advance(await self.new(WIRED))
+        result = await self.advance(await self.new(LABEL, WIRED))
         self.assertEqual(result["type"], FlowResultType.CREATE_ENTRY, result)
         self.assertEqual((result["title"], result["data"]), ("Jardin", {
-            "host": OTHER_HOST, "stream_name": "netvue_sn1", "quality": "hd", "frigate": True,
-            "serial_number": "SN1"}))
-        self.assertEqual(self.bridge.qr_requests, [])
+            "host": OTHER_HOST, "stream_name": f"netvue_{SERIAL}", "quality": "hd", "frigate": True,
+            "serial_number": SERIAL}))
+        self.assertEqual((self.bridge.qr_requests, self.bridge.searches), ([], [{"serial": SERIAL}]))
         self.assertEqual(self.bridge.bindings, [
-            {"host": OTHER_HOST, "name": "Jardin", "time_zone": "Europe/Paris"}])
+            {"serial": SERIAL, "name": "Jardin", "time_zone": "Europe/Paris"}])
         await self.hass.async_block_till_done()
         self.assertEqual((self.bridge.cameras[OTHER_HOST]["stream_name"],
-                          self.bridge.cameras[OTHER_HOST]["name"]), ("netvue_sn1", "Jardin"))
+                          self.bridge.cameras[OTHER_HOST]["name"]), (f"netvue_{SERIAL}", "Jardin"))
 
     async def test_a_wifi_camera_reads_its_code_and_the_password_is_not_kept(self):
-        result = await self.new(WIFI)
+        result = await self.new(LABEL, WIFI)
         self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, "code"))
         self.assertTrue(result["description_placeholders"]["qr"].startswith("![QR](data:image/png;base64,"))
         self.assertEqual(self.bridge.qr_requests, [
             {"ssid": "Maison", "password": "secret-pass", "language": "fr"}])
-        self.assertEqual(self.bridge.bindings, [])  # not before the camera says "ding-dong"
+        self.assertEqual(self.bridge.searches, [])  # not before the camera says "ding-dong"
         result = await self.advance(await self.manager.async_configure(result["flow_id"], {}))
         self.assertEqual(result["type"], FlowResultType.CREATE_ENTRY, result)
         self.assertNotIn("secret-pass", json.dumps(
@@ -94,7 +145,7 @@ class CameraSetupTests(HassTestCase):
                                  ("sensor.vieux_wifi_connection", "unavailable"),
                                  ("sensor.autre_wifi_connection", "Maison")):
             self.hass.states.async_set(entity_id, state)
-        result = await self.new()
+        result = await self.new(LABEL)
         ssid = _field(result, "wifi_ssid")
         self.assertEqual(ssid["selector"]["select"]["options"], ["Maison", "Bureau"])
         self.assertTrue(ssid["selector"]["select"]["custom_value"])
@@ -108,8 +159,8 @@ class CameraSetupTests(HassTestCase):
                               ({"wifi_password": "p" * 64}, {"wifi_password": "wifi_password_long"}),
                               ({"name": "  "}, {"name": "invalid_name"})):
             with self.subTest(fields=fields):
-                result = await self.new({**WIFI, **fields})
-                self.assertEqual((result["step_id"], result["errors"]), ("new", error))
+                result = await self.new(LABEL, {**WIFI, **fields})
+                self.assertEqual((result["step_id"], result["errors"]), ("network", error))
                 suggested = {key.schema: (key.description or {}).get("suggested_value")
                              for key in result["data_schema"].schema}
                 self.assertIsNone(suggested.get("wifi_password"))  # never sent back
@@ -118,25 +169,12 @@ class CameraSetupTests(HassTestCase):
     async def test_no_camera_found_goes_back_to_the_code(self):
         self.bridge.setup_found = []
         result = await self.advance(await self.manager.async_configure(
-            (await self.new(WIFI))["flow_id"], {}))
+            (await self.new(LABEL, WIFI))["flow_id"], {}))
         self.assertEqual((result["step_id"], result["errors"]), ("code", {"base": "none_found"}))
         self.assertTrue(result["description_placeholders"]["qr"].startswith("![QR](data:image/png;base64,"))
-        result = await self.advance(await self.new(WIRED))
-        self.assertEqual((result["step_id"], result["errors"]), ("new", {"base": "none_found_wired"}))
+        result = await self.advance(await self.new(LABEL, WIRED))
+        self.assertEqual((result["step_id"], result["errors"]), ("network", {"base": "none_found_wired"}))
         self.assertEqual(self.bridge.bindings, [])
-
-    async def test_several_cameras_are_offered(self):
-        self.bridge.setup_found.append({"host": THIRD_HOST, "serial": "SN0000004071", "wifi_ssid": ""})
-        result = await self.advance(await self.new(WIRED))
-        self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, "pick"))
-        self.assertEqual(_field(result, "host")["selector"]["select"]["options"], [
-            {"value": OTHER_HOST, "label": f"{OTHER_HOST} (…SN1)"},
-            {"value": THIRD_HOST, "label": f"{THIRD_HOST} (…4071)"}])
-        result = await self.advance(await self.manager.async_configure(
-            result["flow_id"], {"host": THIRD_HOST}))
-        self.assertEqual((result["type"], result["data"]["serial_number"]),
-                         (FlowResultType.CREATE_ENTRY, "SN0000004071"))
-        self.assertEqual([binding["host"] for binding in self.bridge.bindings], [THIRD_HOST])
 
     async def test_setup_needs_the_bridge_account(self):
         self.bridge.cloud = {"state": "not_configured"}
@@ -144,22 +182,24 @@ class CameraSetupTests(HassTestCase):
         self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "cloud_account_needed"))
         # Removed while the camera reads its code.
         self.bridge.cloud = {"state": "connected"}
-        result = await self.new(WIFI)
+        result = await self.new(LABEL, WIFI)
         self.bridge.cloud = {"state": "not_configured"}
         result = await self.advance(await self.manager.async_configure(result["flow_id"], {}))
         self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "cloud_account_needed"))
 
-    async def test_a_camera_of_another_account_is_not_taken(self):
-        self.bridge.bind_refusal = (409, "owned_elsewhere")
-        result = await self.advance(await self.new(WIRED))
-        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "owned_elsewhere"))
-        self.assertNotIn(OTHER_HOST, self.bridge.cameras)
+    async def test_a_binding_refusal_ends_the_setup(self):
+        for refusal in ("owned_elsewhere", "binding_refused"):
+            with self.subTest(refusal=refusal):
+                self.bridge.bind_refusal = (409, refusal)
+                result = await self.advance(await self.new(LABEL, WIRED))
+                self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, refusal))
+                self.assertNotIn(OTHER_HOST, self.bridge.cameras)
 
     async def test_a_bound_camera_already_in_home_assistant(self):
         await self.setup_bridge()
         result = await self.camera_flow({"name": "Garage", "host": OTHER_HOST})
         self.assertEqual(result["type"], FlowResultType.CREATE_ENTRY)
-        result = await self.advance(await self.new(WIRED))
+        result = await self.advance(await self.new(LABEL, WIRED))
         self.assertEqual((result["type"], result["reason"]),
                          (FlowResultType.ABORT, "bound_already_configured"))
         self.assertEqual(len(self.bridge.bindings), 1)
@@ -167,8 +207,8 @@ class CameraSetupTests(HassTestCase):
 
     async def test_a_bridge_error_during_the_search_can_be_retried(self):
         self.bridge.search_refusal = (409, "discovery already in progress")
-        result = await self.advance(await self.new(WIRED))
-        self.assertEqual((result["step_id"], result["errors"]), ("new", {"base": "cannot_connect"}))
+        result = await self.advance(await self.new(LABEL, WIRED))
+        self.assertEqual((result["step_id"], result["errors"]), ("network", {"base": "cannot_connect"}))
         self.assertIn("discovery already in progress", result["description_placeholders"]["error"])
         self.bridge.search_refusal = None
         result = await self.advance(await self.manager.async_configure(result["flow_id"], WIRED))

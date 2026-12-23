@@ -149,8 +149,20 @@
           }
         },
         "new": {
-          "title": "Nouvelle caméra",
-          "description": "Elle sera rattachée au compte Netvue du pont ({email}). Le mot de passe Wi-Fi n'est pas enregistré.",
+          "title": "Nouvelle caméra : son étiquette",
+          "description": "Elle sera rattachée au compte Netvue du pont ({email}). Photographiez l'étiquette sous la caméra : le pont lit son QR code. Ou tapez le numéro de série imprimé dessus.",
+          "data": {
+            "label_photo": "Photo de l'étiquette",
+            "serial": "Numéro de série"
+          },
+          "data_description": {
+            "label_photo": "Sur un téléphone, ouvre l'appareil photo. De près, net, tout le QR code dans l'image.",
+            "serial": "Inutile avec une photo. 16 chiffres sur une Vigil ; les espaces ne comptent pas."
+          }
+        },
+        "network": {
+          "title": "Nouvelle caméra : son réseau",
+          "description": "Caméra {serial}. Le mot de passe Wi-Fi n'est pas enregistré.",
           "data": {
             "name": "Nom",
             "link": "Connexion",
@@ -171,16 +183,6 @@
         },
         "search": {
           "title": "Nouvelle caméra"
-        },
-        "pick": {
-          "title": "Plusieurs caméras trouvées",
-          "description": "Plusieurs caméras du réseau ne sont pas encore dans le compte Netvue du pont. Laquelle mettre en service ?",
-          "data": {
-            "host": "Caméra"
-          },
-          "data_description": {
-            "host": "Son adresse et la fin de son numéro de série, comme sur son étiquette."
-          }
         },
         "bind": {
           "title": "Nouvelle caméra"
@@ -221,7 +223,7 @@
         }
       },
       "progress": {
-        "search": "Le pont cherche la caméra sur le réseau, puis la rattache à son compte Netvue. Cela prend jusqu'à 2 minutes.",
+        "search": "Le pont attend la caméra sur le réseau. Cela prend jusqu'à 2 minutes.",
         "bind": "Le pont rattache la caméra à son compte Netvue."
       },
       "error": {
@@ -232,10 +234,14 @@
         "no_cameras": "Aucune nouvelle caméra trouvée sur le réseau : tapez son adresse.",
         "cannot_connect": "Le pont Netvue a répondu par une erreur : {error}.",
         "wifi_password_short": "Le mot de passe d'un réseau protégé a au moins 6 caractères.",
-        "none_found": "Aucune nouvelle caméra n'a répondu en 2 minutes. Vérifiez qu'elle a dit « ding-dong » et qu'elle est sur le réseau du pont, puis réessayez.",
-        "none_found_wired": "Aucune nouvelle caméra n'a répondu en 2 minutes. Vérifiez qu'elle est branchée sur le réseau du pont, puis réessayez.",
+        "none_found": "La caméra n'a pas répondu en 2 minutes. Vérifiez qu'elle a dit « ding-dong », qu'elle est sur le réseau du pont et que son numéro de série est le bon, puis réessayez.",
+        "none_found_wired": "La caméra n'a pas répondu en 2 minutes. Vérifiez qu'elle est branchée sur le réseau du pont et que son numéro de série est le bon, puis réessayez.",
         "wifi_ssid_invalid": "Entrez le nom du réseau (32 octets au plus).",
-        "wifi_password_long": "Le mot de passe a 63 caractères au plus."
+        "wifi_password_long": "Le mot de passe a 63 caractères au plus.",
+        "label_unreadable": "Aucun QR code lisible sur cette photo. Reprenez-la de plus près et plus nette, ou tapez le numéro de série.",
+        "not_a_label": "Ce QR code n'est pas celui d'une étiquette de caméra Netvue (16 chiffres).",
+        "serial_invalid": "Le numéro de série n'a que des lettres et des chiffres (16 chiffres sur une Vigil).",
+        "label_needed": "Photographiez l'étiquette ou tapez son numéro de série."
       },
       "abort": {
         "already_configured": "Cette caméra est déjà configurée.",
@@ -246,7 +252,8 @@
         "cloud_account_needed": "Donnez d'abord un compte Netvue au pont : ⋮ puis Reconfigurer sur le pont, section « Compte Netvue ».",
         "owned_elsewhere": "Cette caméra est sur un autre compte Netvue : son propriétaire doit d'abord la retirer dans l'app Netvue.",
         "setup_failed": "La caméra n'a pas pu être mise en service : {error}",
-        "bound_already_configured": "La caméra est maintenant sur le compte Netvue du pont. Elle était déjà dans Home Assistant."
+        "bound_already_configured": "La caméra est maintenant sur le compte Netvue du pont. Elle était déjà dans Home Assistant.",
+        "binding_refused": "Netvue a refusé de rattacher la caméra au compte du pont. Réinitialisez-la (bouton Reset), puis recommencez."
       }
     }
   },

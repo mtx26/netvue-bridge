@@ -149,8 +149,20 @@
           }
         },
         "new": {
-          "title": "New camera",
-          "description": "It will be added to the bridge's Netvue account ({email}). The Wi-Fi password is not saved.",
+          "title": "New camera: its label",
+          "description": "It will be added to the bridge's Netvue account ({email}). Photograph the label under the camera: the bridge reads its QR code. Or type the serial number printed on it.",
+          "data": {
+            "label_photo": "Photo of the label",
+            "serial": "Serial number"
+          },
+          "data_description": {
+            "label_photo": "On a phone, this opens the camera. Close up, sharp, the whole QR code in the picture.",
+            "serial": "Not needed with a photo. 16 digits on a Vigil; spaces do not matter."
+          }
+        },
+        "network": {
+          "title": "New camera: its network",
+          "description": "Camera {serial}. The Wi-Fi password is not saved.",
           "data": {
             "name": "Name",
             "link": "Connection",
@@ -171,16 +183,6 @@
         },
         "search": {
           "title": "New camera"
-        },
-        "pick": {
-          "title": "Several cameras found",
-          "description": "Several cameras on the network are not on the bridge's Netvue account yet. Which one to set up?",
-          "data": {
-            "host": "Camera"
-          },
-          "data_description": {
-            "host": "Its address, and the end of its serial number, as on its label."
-          }
         },
         "bind": {
           "title": "New camera"
@@ -221,7 +223,7 @@
         }
       },
       "progress": {
-        "search": "The bridge looks for the camera on the network, then adds it to its Netvue account. This takes up to 2 minutes.",
+        "search": "The bridge waits for the camera on the network. This takes up to 2 minutes.",
         "bind": "The bridge adds the camera to its Netvue account."
       },
       "error": {
@@ -232,10 +234,14 @@
         "no_cameras": "No new camera found on the network: type its address.",
         "cannot_connect": "The Netvue bridge answered with an error: {error}.",
         "wifi_password_short": "A secured network's password has at least 6 characters.",
-        "none_found": "No new camera answered in 2 minutes. Check that it said “ding-dong” and that it is on the bridge's network, then try again.",
-        "none_found_wired": "No new camera answered in 2 minutes. Check that it is plugged into the bridge's network, then try again.",
+        "none_found": "The camera did not answer in 2 minutes. Check that it said “ding-dong”, that it is on the bridge's network and that its serial number is right, then try again.",
+        "none_found_wired": "The camera did not answer in 2 minutes. Check that it is plugged into the bridge's network and that its serial number is right, then try again.",
         "wifi_ssid_invalid": "Enter the network name (32 bytes at most).",
-        "wifi_password_long": "The password has 63 characters at most."
+        "wifi_password_long": "The password has 63 characters at most.",
+        "label_unreadable": "No QR code could be read on this photo. Take it again closer and sharper, or type the serial number.",
+        "not_a_label": "This QR code is not the one of a Netvue camera label (16 digits).",
+        "serial_invalid": "The serial number has only letters and digits (16 digits on a Vigil).",
+        "label_needed": "Photograph the label or type its serial number."
       },
       "abort": {
         "already_configured": "This camera is already configured.",
@@ -246,7 +252,8 @@
         "cloud_account_needed": "Give the bridge a Netvue account first: ⋮ then Reconfigure on the bridge, section “Netvue account”.",
         "owned_elsewhere": "This camera is on another Netvue account: its owner must remove it in the Netvue app first.",
         "setup_failed": "The camera could not be set up: {error}",
-        "bound_already_configured": "The camera is now on the bridge's Netvue account. It was already in Home Assistant."
+        "bound_already_configured": "The camera is now on the bridge's Netvue account. It was already in Home Assistant.",
+        "binding_refused": "Netvue refused to add the camera to the bridge's account. Reset it (Reset button), then start again."
       }
     }
   },

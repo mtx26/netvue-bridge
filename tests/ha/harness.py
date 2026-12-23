@@ -89,11 +89,15 @@ class FakeBridge:
         # Address, command and body of each camera command sent; scan_wifi's networks.
         self.command_runs: list[tuple[str, str, dict | None]] = []
         self.wifi_networks: list[dict] = []
-        # Setting up a reset camera (#132): the Wi-Fi QR codes asked, what the setup
-        # search finds ({host, serial, wifi_ssid}), the bindings asked and the
-        # status and error of a refused one.
+        # Setting up a reset camera (#132): the serial of each label photo it reads
+        # (None: another QR code) and the photos sent, the Wi-Fi QR codes asked,
+        # the cameras on the LAN ({host, serial}) and the searches asked, the
+        # bindings asked, and the status and error of a refused search or binding.
+        self.label_photos: dict[bytes, str | None] = {}
+        self.labels_read: list[bytes] = []
         self.qr_requests: list[dict] = []
         self.setup_found: list[dict] = []
+        self.searches: list[dict] = []
         self.search_refusal: tuple[int, str] | None = None
         self.bindings: list[dict] = []
         self.bind_refusal: tuple[int, str] | None = None
@@ -134,6 +138,7 @@ class FakeBridge:
         app.router.add_put(base + "/{host}/cloud/settings/{key}", self._put_setting)
         app.router.add_post(base + "/{host}/cloud/commands/{command}", self._run_command)
         app.router.add_post("/api/v1/wifi-qr", self._wifi_qr)
+        app.router.add_post("/api/v1/setup/label", self._setup_label)
         app.router.add_post("/api/v1/setup/search", self._setup_search)
         app.router.add_post("/api/v1/setup/bind", self._setup_bind)
         self._runner = web.AppRunner(app)
@@ -281,15 +286,34 @@ class FakeBridge:
         self.qr_requests.append(await request.json())
         return web.Response(body=b"\x89PNG\r\n\x1a\nQR", content_type="image/png")
 
+    async def _setup_label(self, request):
+        if (forced := self._forced(request)) is not None:
+            return forced
+        photo = await request.read()
+        self.labels_read.append(photo)
+        if photo not in self.label_photos:
+            return web.json_response({"error": "label_unreadable"}, status=422)
+        if (serial := self.label_photos[photo]) is None:
+            return web.json_response({"error": "not_a_label"}, status=422)
+        return web.json_response({"serial": serial})
+
+    def _found(self, serial) -> dict | None:
+        return next((camera for camera in self.setup_found
+                     if isinstance(serial, str) and camera["serial"].lower() == serial.lower()), None)
+
     async def _setup_search(self, request):
         if (forced := self._forced(request)) is not None:
             return forced
+        body = await request.json()
+        self.searches.append(body)
         if self.cloud.get("state") != "connected":
             return web.json_response({"error": "cloud_account_needed"}, status=409)
         if self.search_refusal is not None:
             status, error = self.search_refusal
             return web.json_response({"error": error}, status=status)
-        return web.json_response({"cameras": self.setup_found})
+        if (camera := self._found(body.get("serial"))) is None:
+            return web.json_response({"error": "not_found"}, status=404)
+        return web.json_response(camera)
 
     async def _setup_bind(self, request):
         if (forced := self._forced(request)) is not None:
@@ -299,8 +323,7 @@ class FakeBridge:
         if self.bind_refusal is not None:
             status, error = self.bind_refusal
             return web.json_response({"error": error}, status=status)
-        camera = next((camera for camera in self.setup_found if camera["host"] == body["host"]), None)
-        if camera is None:
+        if (camera := self._found(body.get("serial"))) is None:
             return web.json_response({"error": "not_found"}, status=404)
         return web.json_response({"serial": camera["serial"]})
 

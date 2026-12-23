@@ -1,12 +1,14 @@
 """Bridge entry and its cameras, added as config subentries."""
 
 import asyncio
+import re
 from base64 import b64encode
 from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
 
+from homeassistant.components.file_upload import process_uploaded_file
 from homeassistant.config_entries import (
     ConfigEntry, ConfigEntryState, ConfigFlow, ConfigFlowResult, ConfigSubentryFlow,
     SubentryFlowResult,
@@ -17,8 +19,9 @@ from homeassistant.data_entry_flow import section
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.selector import (
-    BooleanSelector, ConfigEntrySelector, ConfigEntrySelectorConfig, SelectOptionDict, SelectSelector,
-    SelectSelectorConfig, SelectSelectorMode, TextSelector, TextSelectorConfig, TextSelectorType,
+    BooleanSelector, ConfigEntrySelector, ConfigEntrySelectorConfig, FileSelector, FileSelectorConfig,
+    SelectOptionDict, SelectSelector, SelectSelectorConfig, SelectSelectorMode, TextSelector,
+    TextSelectorConfig, TextSelectorType,
 )
 
 from . import bridge_api, migration
@@ -238,8 +241,14 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
 _QUALITY = SelectSelector(SelectSelectorConfig(
     options=[QUALITY_HD, QUALITY_SD], translation_key=CONF_QUALITY,
     mode=SelectSelectorMode.LIST))
-# A new camera: how it joins the network, and its Wi-Fi, which only the QR code
-# the camera reads holds.
+# A new camera: its label's serial number, from a photo or typed (the bridge's
+# rule: letters and digits; a Vigil's label has 16 digits), how it joins the
+# network, and its Wi-Fi, which only the QR code the camera reads holds. The
+# frontend has no QR scanner for forms; iOS sends a photo as JPEG for this filter.
+LABEL_PHOTO = "label_photo"
+SERIAL = "serial"
+_SERIAL = re.compile(r"[0-9A-Za-z]{1,32}")
+_LABEL_PHOTO = FileSelector(FileSelectorConfig(accept="image/jpeg,image/png"))
 LINK = "link"
 WIFI_SSID = "wifi_ssid"
 WIFI_PASSWORD = "wifi_password"
@@ -262,6 +271,12 @@ def _wifi_names(hass: HomeAssistant, status: bridge_api.BridgeStatus) -> list[st
     return list(dict.fromkeys(name for name in names if isinstance(name, str) and name))
 
 
+def _read_upload(hass: HomeAssistant, file_id: str) -> bytes:
+    """A file the form uploaded, removed once read (in the executor)."""
+    with process_uploaded_file(hass, file_id) as path:
+        return path.read_bytes()
+
+
 class CameraSubentryFlow(ConfigSubentryFlow):
     """Add a camera found by the bridge's LAN discovery or typed in, or change one."""
 
@@ -270,13 +285,13 @@ class CameraSubentryFlow(ConfigSubentryFlow):
     _serials: dict[str, str | None] = {}
     # The Wi-Fi networks the camera sees, as the bridge lists them.
     _networks: list[dict[str, Any]] = []
-    # A new camera: what was typed (never the Wi-Fi password), its QR code as
-    # Markdown, the bridge's search or binding running, the cameras the search
-    # found, the one chosen, and the error or abort the next step shows.
+    # A new camera: its serial number, what was typed (never the Wi-Fi password),
+    # its QR code as Markdown, the bridge's search or binding running, the address
+    # the search found, and the error or abort the next step shows.
+    _serial: str = ""
     _setup: dict[str, Any] = {}
     _qr: str = ""
     _task: asyncio.Task | None = None
-    _candidates: list[dict[str, str]] = []
     _host: str = ""
     _error: tuple[dict[str, str], dict[str, str]] | None = None
     _abort: tuple[str, dict[str, str]] = ("setup_failed", {})
@@ -394,14 +409,54 @@ class CameraSubentryFlow(ConfigSubentryFlow):
     async def async_step_new(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """A new or reset camera: its network, then the bridge finds it on the LAN and
-        binds it to its Netvue account (docs/home-assistant.md)."""
+        """A new or reset camera: its label's serial number, its network, then the
+        bridge finds it on the LAN and binds it to its Netvue account
+        (docs/home-assistant.md)."""
         try:
             status = await async_get_status(self.hass)
         except BridgeError as exc:
             return self.async_abort(reason="setup_failed", description_placeholders={"error": str(exc)})
         if status.cloud not in ("connected", "unreachable"):
             return self.async_abort(reason="cloud_account_needed")
+        errors: dict[str, str] = {}
+        placeholders = {"email": status.cloud_email or ""}
+        if user_input is not None:
+            serial = re.sub(r"\s+", "", str(user_input.get(SERIAL) or ""))
+            if file_id := user_input.get(LABEL_PHOTO):
+                try:
+                    photo = await self.hass.async_add_executor_job(_read_upload, self.hass, file_id)
+                    self._serial = await bridge_api.async_setup_label(self.hass, photo)
+                except ValueError:
+                    errors[LABEL_PHOTO] = "label_unreadable"
+                except BridgeError as exc:
+                    if exc.reason in ("label_unreadable", "not_a_label"):
+                        errors[LABEL_PHOTO] = exc.reason
+                    else:
+                        placeholders["error"], errors["base"] = str(exc), "cannot_connect"
+            elif not serial:
+                errors["base"] = "label_needed"
+            elif not _SERIAL.fullmatch(serial):
+                errors[SERIAL] = "serial_invalid"
+            else:
+                self._serial = serial
+            if not errors:
+                return await self.async_step_network()
+        return self.async_show_form(
+            step_id="new", errors=errors, last_step=False, description_placeholders=placeholders,
+            data_schema=vol.Schema({
+                vol.Optional(LABEL_PHOTO): _LABEL_PHOTO,
+                vol.Optional(SERIAL): str,
+            }),
+        )
+
+    async def async_step_network(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """The new camera's name and network, which its QR code gives it."""
+        try:
+            status = await async_get_status(self.hass)
+        except BridgeError as exc:
+            return self.async_abort(reason="setup_failed", description_placeholders={"error": str(exc)})
         errors, placeholders = self._take_error()
         names = _wifi_names(self.hass, status)
         suggested = {WIFI_SSID: names[0] if names else None, **self._setup}
@@ -430,8 +485,8 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                     self._qr = f"![QR](data:image/png;base64,{b64encode(image).decode()})"
                     return await self.async_step_code()
         return self.async_show_form(
-            step_id="new", errors=errors, last_step=False,
-            description_placeholders={"email": status.cloud_email or "", **placeholders},
+            step_id="network", errors=errors, last_step=False,
+            description_placeholders={"serial": self._serial, **placeholders},
             data_schema=self.add_suggested_values_to_schema(vol.Schema({
                 vol.Required(CONF_NAME): str,
                 vol.Required(LINK, default="wifi"): _LINK,
@@ -456,41 +511,25 @@ class CameraSubentryFlow(ConfigSubentryFlow):
     async def async_step_search(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """The bridge searches for a camera its account lacks, 2 minutes at most."""
+        """The bridge searches for the camera with the label's serial, 2 minutes at most."""
         if self._task is None:
-            self._task = self.hass.async_create_task(bridge_api.async_setup_search(self.hass))
+            self._task = self.hass.async_create_task(bridge_api.async_setup_search(self.hass, self._serial))
         if not self._task.done():
             return self.async_show_progress(step_id="search", progress_action="search", progress_task=self._task)
         task, self._task = self._task, None
-        back = "new" if self._setup[LINK] == "wired" else "code"
+        back = "network" if self._setup[LINK] == "wired" else "code"
         try:
-            self._candidates = task.result()
+            self._host = task.result()
         except BridgeError as exc:
             if exc.reason == "cloud_account_needed":
                 self._abort = ("cloud_account_needed", {})
                 return self.async_show_progress_done(next_step_id="failed")
-            self._error = ({"base": "cannot_connect"}, {"error": str(exc)})
+            if exc.reason == "not_found":
+                self._error = ({"base": "none_found_wired" if back == "network" else "none_found"}, {})
+            else:
+                self._error = ({"base": "cannot_connect"}, {"error": str(exc)})
             return self.async_show_progress_done(next_step_id=back)
-        if not self._candidates:
-            self._error = ({"base": "none_found_wired" if back == "new" else "none_found"}, {})
-            return self.async_show_progress_done(next_step_id=back)
-        if len(self._candidates) > 1:
-            return self.async_show_progress_done(next_step_id="pick")
-        self._host = self._candidates[0]["host"]
         return self.async_show_progress_done(next_step_id="bind")
-
-    async def async_step_pick(
-        self, user_input: dict[str, Any] | None = None
-    ) -> SubentryFlowResult:
-        if user_input is not None:
-            self._host = user_input[CONF_HOST]
-            return await self.async_step_bind()
-        # The end of the serial number, as on the camera's label.
-        options = [SelectOptionDict(value=camera["host"], label=f"{camera['host']} (…{camera['serial'][-4:]})")
-                   for camera in self._candidates]
-        return self.async_show_form(step_id="pick", last_step=False, data_schema=vol.Schema({
-            vol.Required(CONF_HOST): SelectSelector(SelectSelectorConfig(
-                options=options, mode=SelectSelectorMode.LIST))}))
 
     async def async_step_bind(
         self, user_input: dict[str, Any] | None = None
@@ -499,14 +538,15 @@ class CameraSubentryFlow(ConfigSubentryFlow):
         time zone."""
         if self._task is None:
             self._task = self.hass.async_create_task(bridge_api.async_setup_bind(
-                self.hass, self._host, self._setup[CONF_NAME], str(self.hass.config.time_zone)))
+                self.hass, self._serial, self._setup[CONF_NAME], str(self.hass.config.time_zone)))
         if not self._task.done():
             return self.async_show_progress(step_id="bind", progress_action="bind", progress_task=self._task)
         task, self._task = self._task, None
         try:
             self._serials = {self._host: task.result()}
         except BridgeError as exc:
-            self._abort = (exc.reason, {}) if exc.reason in ("cloud_account_needed", "owned_elsewhere") \
+            self._abort = (exc.reason, {}) if exc.reason in (
+                "cloud_account_needed", "owned_elsewhere", "binding_refused") \
                 else ("setup_failed", {"error": str(exc)})
             return self.async_show_progress_done(next_step_id="failed")
         return self.async_show_progress_done(next_step_id="add")

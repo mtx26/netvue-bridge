@@ -29,7 +29,9 @@ DISCOVERY_TIMEOUT = 30
 # The bridge talks to the Netvue cloud before it answers: it logs in, or writes
 # a setting and reads it back.
 CLOUD_TIMEOUT = 30
-# The bridge's setup search waits 120 s for a new camera; its binding retries.
+# The bridge reads one label photo at a time, searches 120 s for the camera and
+# retries its binding.
+SETUP_LABEL_TIMEOUT = 30
 SETUP_SEARCH_TIMEOUT = 130
 SETUP_BIND_TIMEOUT = 60
 
@@ -409,29 +411,32 @@ async def async_wifi_qr(hass: HomeAssistant, ssid: str, password: str, language:
     return image
 
 
-async def async_setup_search(hass: HomeAssistant) -> list[dict[str, str]]:
-    """The cameras on the LAN that the bridge's Netvue account lacks, {host, serial,
-    wifi_ssid}: the bridge searches until one answers, 120 s at most."""
-    _, data = await async_request(hass, "POST", "setup/search", timeout=SETUP_SEARCH_TIMEOUT)
-    cameras = data.get("cameras") if isinstance(data, dict) else None
-    if not isinstance(cameras, list):
-        raise BridgeError("Bridge returned invalid search results")
-    found = []
-    for camera in cameras:
-        try:
-            host = validate_host(camera["host"])
-        except (TypeError, KeyError, ValueError) as exc:
-            raise BridgeError("Bridge returned invalid search results") from exc
-        if isinstance(serial := camera.get("serial"), str) and serial:
-            found.append({"host": host, "serial": serial, "wifi_ssid": _text(camera.get("wifi_ssid")) or ""})
-    return found
+async def async_setup_label(hass: HomeAssistant, photo: bytes) -> str:
+    """The serial number the bridge reads from a photo of the camera's label."""
+    _, data = await async_request(hass, "POST", "setup/label", timeout=SETUP_LABEL_TIMEOUT, data=photo,
+                                  headers={"Content-Type": "application/octet-stream"})
+    serial = data.get("serial") if isinstance(data, dict) else None
+    if not isinstance(serial, str) or not serial:
+        raise BridgeError("Bridge returned an invalid serial number")
+    return serial
 
 
-async def async_setup_bind(hass: HomeAssistant, host: str, name: str, time_zone: str) -> str:
-    """Give a camera of the last search to the bridge's Netvue account, in the time
-    zone given; its serial number."""
+async def async_setup_search(hass: HomeAssistant, serial: str) -> str:
+    """The address of the camera with that serial: the bridge searches the LAN until
+    it answers, 120 s at most (reason "not_found" after)."""
+    _, data = await async_request(hass, "POST", "setup/search", timeout=SETUP_SEARCH_TIMEOUT,
+                                  json={"serial": serial})
+    try:
+        return validate_host(data["host"])
+    except (TypeError, KeyError, ValueError) as exc:
+        raise BridgeError("Bridge returned an invalid search result") from exc
+
+
+async def async_setup_bind(hass: HomeAssistant, serial: str, name: str, time_zone: str) -> str:
+    """Give the camera of the last search to the bridge's Netvue account, in the
+    time zone given; its serial number."""
     _, data = await async_request(hass, "POST", "setup/bind", timeout=SETUP_BIND_TIMEOUT,
-                                  json={"host": host, "name": name, "time_zone": time_zone})
+                                  json={"serial": serial, "name": name, "time_zone": time_zone})
     serial = data.get("serial") if isinstance(data, dict) else None
     if not isinstance(serial, str) or not serial:
         raise BridgeError("Bridge returned an invalid binding")
