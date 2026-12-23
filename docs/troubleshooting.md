@@ -264,7 +264,7 @@ name already taken or authenticated Frigate URL (port 8971), reported by the
 repair **_Camera_ not added to Frigate**, camera deliberately removed from
 Frigate, Frigate integration missing, or Frigate instance not chosen in
 Netvue Bridge (⋮ → **Reconfigure**, **Frigate** section; repair **Choose the
-Frigate instance of Netvue Bridge** if there are several).
+Frigate instance of _bridge_** if there are several).
 
 ### The alert only shows "person" instead of the AI's sentence
 

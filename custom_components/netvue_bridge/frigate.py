@@ -36,6 +36,7 @@ from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import slugify
+from homeassistant.util.hass_dict import HassKey
 
 from .const import (
     CONF_FRIGATE, CONF_FRIGATE_CAMERA, CONF_FRIGATE_ENTRY, CONF_FRIGATE_OFFERED, CONF_STREAM_NAME,
@@ -49,6 +50,9 @@ from .rtsp import RTSP_USER
 _LOGGER = logging.getLogger(__name__)
 
 FRIGATE_DOMAIN = "frigate"
+# The bridges' additions, one at a time: Home Assistant loads the bridges together,
+# and each addition reads Frigate's names before it takes one.
+_ADDING: HassKey[asyncio.Lock] = HassKey(f"{DOMAIN}_frigate_adding")
 REQUEST_TIMEOUT = 10
 # Frigate says it is online before its API answers (HTTP 500 meanwhile), and a
 # Raspberry Pi or a NAS takes minutes to start it: one try every 10 s, 5 minutes
@@ -209,7 +213,8 @@ async def async_add_to_frigate(
             return
         request = _requester(hass, frigate)
         # Each camera starts from Frigate's configuration as the previous one left it.
-        added = [await _async_add_camera(hass, entry, camera, request) for camera in cameras]
+        async with hass.data.setdefault(_ADDING, asyncio.Lock()):
+            added = [await _async_add_camera(hass, entry, camera, request) for camera in cameras]
     if any(added):
         # The Frigate integration creates the entities of the new cameras on reload.
         hass.config_entries.async_schedule_reload(frigate.entry_id)
@@ -561,7 +566,7 @@ def async_choose_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
         ir.async_create_issue(
             hass, DOMAIN, f"{ISSUE_FRIGATE_CHOICE}_{entry.entry_id}", config_entry_id=entry.entry_id,
             is_fixable=False, is_persistent=True, severity=ir.IssueSeverity.WARNING,
-            translation_key=ISSUE_FRIGATE_CHOICE)
+            translation_key=ISSUE_FRIGATE_CHOICE, translation_placeholders={"bridge": entry.title})
 
 
 def _reason(exc: Exception) -> str:

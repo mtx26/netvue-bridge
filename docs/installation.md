@@ -166,9 +166,9 @@ Limits:
 - The bridge's [web interface](./bridge.md#web-interface) is not offered:
   without ingress, it is reachable only from the host, or from the LAN with
   `listen_lan` (plain HTTP).
-- If a bridge already runs on another machine, do not install the app:
-  Netvue Bridge connects to a single bridge, set in **Connection to the
-  bridge** ([Network and security](./network-and-security.md#bridge-on-another-machine-than-home-assistant)).
+- If a bridge already runs on another machine, the app is not needed:
+  Netvue Bridge connects to it through **Connection to the bridge**
+  ([Network and security](./network-and-security.md#bridge-on-another-machine-than-home-assistant)).
 
 The cameras and the Netvue account (`cloud.json`) are kept in the app's
 folder: they survive restarts and updates, and an HA backup includes them,
@@ -187,8 +187,8 @@ HACS), which follows the versions published on GitHub:
 
 ## 4. Configure the integration
 
-1. **Settings → Devices & services → Add integration → Netvue Bridge**. Only
-   one **Netvue Bridge** entry can exist.
+1. **Settings → Devices & services → Add integration → Netvue Bridge**. One
+   entry per bridge: **Add hub** on the Netvue Bridge page adds another one.
 2. Submit: the integration checks that the bridge answers (otherwise: "Cannot
    reach the Netvue bridge"). The **Connection to the bridge** section is for
    a bridge on another machine, or for the token of a bridge kept on the

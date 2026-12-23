@@ -11,15 +11,19 @@ subentry of its bridge's entry and has its own device and entities; these
 devices are attached to the bridge's device. A bridge is added once:
 **Add hub** on the integration page adds another one (its URL and token, see
 [Installation](./installation.md)), and a bridge already added, recognised by
-its `instance_id`, is refused. The entry is titled **Netvue Bridge** for this
-host's bridge and after its host name for another; rename it in Home
-Assistant, its bridge device takes the new name at the next load. Each
-bridge's cameras, actions, buttons and repairs go to that bridge only.
+its `instance_id`, is refused, even before the Netvue account typed in is
+sent to it. An entry whose address later reaches another entry's bridge
+(an address given to another machine) does not load: remove it, or
+reconfigure it with its own bridge's address. The entry is titled **Netvue
+Bridge** for this host's bridge and after its host name for another; rename
+it in Home Assistant, its bridge device takes the new name at the next load.
+Each bridge's cameras, actions, buttons and repairs go to that bridge only,
+and its repairs name it.
 Home Assistant never speaks the Netvue protocol: it drives the bridge's local
 API, and the bridge handles discovery, authentication and video reception.
 
 **The bridge holds the list of cameras; Home Assistant follows and drives
-it.** A single coordinator polls the bridge every 30 s (`GET /api/v1/status`),
+it.** Each entry's coordinator polls its bridge every 30 s (`GET /api/v1/status`),
 then probes each camera's RTSP stream:
 
 - a camera added to the bridge (in its [web interface](./bridge.md#web-interface)
@@ -327,17 +331,17 @@ disappears on its own once the problem is fixed:
   **Netvue Bridge** card of the **Discovered** section, or under **Needs
   attention** on the Netvue Bridge page. Meanwhile the diagnosis shows the
   bridge unavailable, and a stream the bridge still serves stays visible.
-- **Netvue account refused**: Netvue refused the bridge's account (password
-  changed in the Netvue app); the firmware, Wi-Fi signal and setting
-  entities are unavailable, the streams are not affected. Enter the account
-  again through ⋮ → **Reconfigure** of Netvue Bridge, **Netvue account**
-  section.
-- **Netvue bridge outdated**: the bridge is older than the integration.
+- **Netvue account refused: _bridge_**: Netvue refused the bridge's account
+  (password changed in the Netvue app); the firmware, Wi-Fi signal and
+  setting entities are unavailable, the streams are not affected. Enter the
+  account again through ⋮ → **Reconfigure** of that bridge's entry,
+  **Netvue account** section.
+- **Netvue bridge outdated: _bridge_**: the bridge is older than the integration.
   Update the bridge: Portainer stack, Docker Compose or HA OS app
   (see [Installation](./installation.md#update)).
-- **Choose the Frigate instance of Netvue Bridge**: an entry from before 0.25
+- **Choose the Frigate instance of _bridge_**: an entry from before 0.25
   with several Frigate instances; choose one (or none) through ⋮ →
-  **Reconfigure** of Netvue Bridge, **Frigate** section.
+  **Reconfigure** of that bridge's entry, **Frigate** section.
 - **_Camera_ not added to Frigate**: Frigate refused the camera, see
   [Automatic camera addition](./frigate.md#automatic-camera-addition).
 - **Netvue Local entry left**: a Netvue Local entry exists beside

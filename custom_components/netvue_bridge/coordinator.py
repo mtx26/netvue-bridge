@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import ConfigEntryError, HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
@@ -224,8 +224,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 status.cameras[camera["host"]] = camera
         if sent:
             self.hass.config_entries.async_update_entry(
-                entry, data={**entry.data, CONF_BRIDGE_ID: status.instance_id},
-                unique_id=status.instance_id)
+                entry, data={**entry.data, CONF_BRIDGE_ID: status.instance_id})
 
     async def _async_delete_removed(self) -> None:
         """Delete from the bridge the cameras removed in Home Assistant, again at each
@@ -424,6 +423,18 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         return any(subentry_id not in self.cloud_offered or not keys <= self.cloud_offered[subentry_id]
                    for subentry_id, keys in offered.items())
 
+    def _check_identity(self, instance_id: str | None) -> None:
+        """One entry per bridge: the entry takes the instance id of the bridge it
+        reaches, unless another entry has it (its address now reaches that bridge)."""
+        entry = self.config_entry
+        if instance_id is None or entry.unique_id == instance_id:
+            return
+        if other := next((other for other in self.hass.config_entries.async_entries(DOMAIN)
+                          if other.unique_id == instance_id), None):
+            raise ConfigEntryError(translation_domain=DOMAIN, translation_key="bridge_in_other_entry",
+                                   translation_placeholders={"title": other.title})
+        self.hass.config_entries.async_update_entry(entry, unique_id=instance_id)
+
     async def _async_update_data(self) -> dict[str, CameraData]:
         sessions: dict[str, SessionStatus] = {}
         errors: dict[str, str] = {}
@@ -440,6 +451,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 _LOGGER.warning("Netvue bridge unavailable: %s", exc)
             self._bridge_error = str(exc)
         else:
+            self._check_identity(status.instance_id)
             if self._bridge_error is not None:
                 _LOGGER.info("Netvue bridge available again")
             self._bridge_error = None
@@ -450,7 +462,8 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 ir.async_create_issue(
                     self.hass, DOMAIN, f"{ISSUE_NETVUE_ACCOUNT_REFUSED}_{self.config_entry.entry_id}",
                     config_entry_id=self.config_entry.entry_id, is_fixable=False,
-                    severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_NETVUE_ACCOUNT_REFUSED)
+                    severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_NETVUE_ACCOUNT_REFUSED,
+                    translation_placeholders={"bridge": self.config_entry.title})
             else:
                 ir.async_delete_issue(
                     self.hass, DOMAIN, f"{ISSUE_NETVUE_ACCOUNT_REFUSED}_{self.config_entry.entry_id}")
@@ -470,7 +483,8 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 ir.async_create_issue(
                     self.hass, DOMAIN, f"{ISSUE_BRIDGE_OUTDATED}_{self.config_entry.entry_id}",
                     config_entry_id=self.config_entry.entry_id, is_fixable=False,
-                    severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_BRIDGE_OUTDATED)
+                    severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_BRIDGE_OUTDATED,
+                    translation_placeholders={"bridge": self.config_entry.title})
             else:
                 ir.async_delete_issue(
                     self.hass, DOMAIN, f"{ISSUE_BRIDGE_OUTDATED}_{self.config_entry.entry_id}")

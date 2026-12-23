@@ -260,6 +260,20 @@ class MigrationTests(HassTestCase):
         self.assertEqual(self.registries(OLD, OLD_ID), before)
         self.assertIsNotNone(ir.async_get(self.hass).async_get_issue(DOMAIN, "old_entry_left"))
 
+    async def test_add_beside_a_netvue_local_entry_left_adds_a_bridge(self):
+        await self.migrate()
+        empty = ConfigEntry(
+            data={}, domain=OLD, title="Netvue Bridge", version=2, minor_version=2,
+            source="user", options={}, unique_id=None, discovery_keys={}, subentries_data=())
+        self.hass.config_entries._entries[empty.entry_id] = empty
+        # Add hub asks for another bridge, not for this one again through the migration.
+        flow = self.hass.config_entries.flow
+        result = await flow.async_init(DOMAIN, context={"source": "user"})
+        self.assertEqual(result["step_id"], "user")
+        result = await flow.async_configure(result["flow_id"], {})
+        self.assertEqual((result["type"], result["reason"]), ("abort", "already_configured"))
+        self.assertEqual(len(self.hass.config_entries.async_entries(DOMAIN)), 1)
+
     async def test_a_netvue_local_entry_added_after_the_migration_moves_nothing(self):
         entry = await self.migrate()
         before = self.registries(DOMAIN, entry.entry_id)

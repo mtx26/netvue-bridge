@@ -392,6 +392,7 @@ class FakeFrigate:
         self.failures = 0  # next requests answered HTTP 500, as Frigate starting
         self.refusals = 0  # next changes answered HTTP 400, as a configuration Frigate refuses
         self.hold: asyncio.Event | None = None  # answers wait for it once received
+        self.keeps = False  # True: keeps what config/set sets, as Frigate does
         self.port = _free_port()
         self._runner: web.AppRunner | None = None
 
@@ -427,7 +428,16 @@ class FakeFrigate:
             if request.match_info["path"] == "config/raw_paths":
                 return web.json_response(self._raw_paths())
             return web.json_response(self._masked())
+        if self.keeps and request.match_info["path"] == "config/set":
+            self._keep(body["config_data"])
         return web.json_response({"success": True})
+
+    def _keep(self, data: dict) -> None:
+        cameras = self.config.setdefault("cameras", {})
+        for name, settings in (data.get("cameras") or {}).items():
+            cameras[name] = {**cameras.get(name, {}), **settings}
+        if streams := (data.get("go2rtc") or {}).get("streams"):
+            self.config.setdefault("go2rtc", {}).setdefault("streams", {}).update(streams)
 
     def _streams(self) -> dict:
         return (self.config.get("go2rtc") or {}).get("streams") or {}

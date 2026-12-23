@@ -3,7 +3,7 @@
 import asyncio
 import re
 from base64 import b64encode
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -86,9 +86,11 @@ def _connection(user_input: dict[str, Any], stored: Mapping[str, Any] | None = N
 
 async def _async_check_input(
     hass: HomeAssistant, user_input: dict[str, Any], stored: Mapping[str, Any] | None = None,
+    taken: Iterable[str | None] = (),
 ) -> tuple[dict[str, str], str | None, str | None]:
     """The entry data to save (the connection and the Frigate instance), the error key
-    and the bridge's instance id."""
+    and the bridge's instance id. A bridge whose instance id is `taken` (another
+    entry's) gets nothing, not even the account typed in."""
     try:
         connection = _connection(user_input, stored)
     except ValueError:
@@ -98,6 +100,8 @@ async def _async_check_input(
         status = await async_get_status(hass, address)
     except BridgeError as exc:
         return connection, "invalid_auth" if exc.status == 401 else "cannot_connect", None
+    if status.instance_id is not None and status.instance_id in taken:
+        return connection, "already_configured", status.instance_id
     if error := await _async_send_account(hass, address, user_input.get(NETVUE_ACCOUNT) or {}):
         return connection, error, status.instance_id
     return {**connection, CONF_FRIGATE_ENTRY: str(
@@ -154,11 +158,16 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
         return {SUBENTRY_CAMERA: CameraSubentryFlow}
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if migration.old_entry(self.hass) is not None:
+        entries = self._async_current_entries(include_ignore=False)
+        # Netvue Local is migrated into the first bridge only.
+        if migration.old_entry(self.hass) is not None and not entries:
             return await self.async_step_migrate()
         errors = {}
         if user_input is not None:
-            data, error, instance_id = await _async_check_input(self.hass, user_input)
+            data, error, instance_id = await _async_check_input(
+                self.hass, user_input, taken={entry.unique_id for entry in entries})
+            if error == "already_configured":
+                return self.async_abort(reason=error)
             if not error:
                 # One entry per bridge, whatever URL reaches it.
                 await self.async_set_unique_id(instance_id)
@@ -199,11 +208,12 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
         suggested = _suggested(entry.data.get(CONF_URL, ""), entry.data.get(CONF_FRIGATE_ENTRY))
         if user_input is not None:
             suggested = _typed(user_input)
-            data, error, instance_id = await _async_check_input(self.hass, user_input, entry.data)
-            if instance_id is not None and any(
-                    other.unique_id == instance_id and other.entry_id != entry.entry_id
-                    for other in self._async_current_entries(include_ignore=False)):
-                return self.async_abort(reason="already_configured")
+            data, error, _ = await _async_check_input(
+                self.hass, user_input, entry.data,
+                taken={other.unique_id for other in self._async_current_entries(include_ignore=False)
+                       if other.entry_id != entry.entry_id})
+            if error == "already_configured":
+                return self.async_abort(reason=error)
             if not error:
                 # The Frigate instance is chosen, even if none.
                 ir.async_delete_issue(self.hass, DOMAIN, f"{ISSUE_FRIGATE_CHOICE}_{entry.entry_id}")

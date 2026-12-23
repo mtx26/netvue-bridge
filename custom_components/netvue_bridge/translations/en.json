@@ -514,6 +514,9 @@
     }
   },
   "exceptions": {
+    "bridge_in_other_entry": {
+      "message": "This bridge is already in Home Assistant as {title}: remove this entry, or reconfigure it with its own bridge's address."
+    },
     "bridge_unavailable": {
       "message": "Netvue bridge unavailable: {error}"
     },
@@ -553,7 +556,7 @@
   },
   "issues": {
     "bridge_outdated": {
-      "title": "Netvue bridge outdated",
+      "title": "Netvue bridge outdated: {bridge}",
       "description": "The Netvue bridge is older than this version of its Home Assistant integration, which needs features it lacks: until then, Home Assistant shows its cameras but no longer follows its list, and changes or removes nothing there. Update the bridge: in Portainer, update the stack with **Re-pull image** enabled; with Docker Compose, pull the image and recreate the container; with the Home Assistant OS app, update it under **Settings → Apps** (Netvue Bridge English guide: Updates and rollback)."
     },
     "frigate_refused": {
@@ -565,12 +568,12 @@
       "description": "A Netvue Local entry remains beside Netvue Bridge: nothing was moved. If Netvue Bridge holds your cameras, delete the Netvue Local entry. If the Netvue Local entry holds them, Netvue Bridge was added beside it: delete the Netvue Bridge entry, then add Netvue Bridge again to migrate."
     },
     "frigate_choice": {
-      "title": "Choose the Frigate instance of Netvue Bridge",
-      "description": "Several Frigate instances are set up in Home Assistant: Netvue Bridge no longer guesses which one gets the cameras, and adds or renames nothing in Frigate until one is chosen. Open Netvue Bridge, then ⋮ > Reconfigure, and pick the instance under Frigate (or leave it empty for none)."
+      "title": "Choose the Frigate instance of {bridge}",
+      "description": "Several Frigate instances are set up in Home Assistant: Netvue Bridge no longer guesses which one gets the cameras, and adds or renames nothing in Frigate until one is chosen. Open Netvue Bridge, then ⋮ > Reconfigure on {bridge}, and pick the instance under Frigate (or leave it empty for none)."
     },
     "netvue_account_refused": {
-      "title": "Netvue account refused",
-      "description": "Netvue refused the bridge's account: its password was probably changed in the Netvue app. The bridge no longer reads the cloud, so the cameras' firmware, Wi-Fi signal and settings are unavailable; the streams are not affected. Open Netvue Bridge, then ⋮ > Reconfigure, and enter the account again under Netvue account. This repair goes away once Netvue accepts it."
+      "title": "Netvue account refused: {bridge}",
+      "description": "Netvue refused the bridge's account: its password was probably changed in the Netvue app. The bridge no longer reads the cloud, so the cameras' firmware, Wi-Fi signal and settings are unavailable; the streams are not affected. Open Netvue Bridge, then ⋮ > Reconfigure on {bridge}, and enter the account again under Netvue account. This repair goes away once Netvue accepts it."
     }
   },
   "selector": {

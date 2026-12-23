@@ -1278,8 +1278,10 @@ class LifecycleTests(HassTestCase):
                 self.bridge.version = version
                 await self.refresh()
                 issue = issues.async_get_issue(DOMAIN, f"bridge_outdated_{cam.entry.entry_id}")
-                self.assertEqual((issue.translation_key, issue.config_entry_id, issue.severity),
-                                 ("bridge_outdated", cam.entry.entry_id, ir.IssueSeverity.WARNING))
+                self.assertEqual((issue.translation_key, issue.config_entry_id, issue.severity,
+                                  issue.translation_placeholders),
+                                 ("bridge_outdated", cam.entry.entry_id, ir.IssueSeverity.WARNING,
+                                  {"bridge": "Netvue Bridge"}))
                 self.assertTrue(all((await _translated(
                     self.hass, "issues", "bridge_outdated.description")).values()))
         diagnostics = await async_get_config_entry_diagnostics(self.hass, cam.entry)
@@ -1720,8 +1722,10 @@ class CloudTests(HassTestCase):
         self.bridge.cloud = {"state": "authentication_failed", "error": "Netvue login refused"}
         await self.refresh()
         issue = issues.async_get_issue(DOMAIN, f"netvue_account_refused_{cam.entry.entry_id}")
-        self.assertEqual((issue.translation_key, issue.config_entry_id, issue.severity),
-                         ("netvue_account_refused", cam.entry.entry_id, ir.IssueSeverity.WARNING))
+        self.assertEqual((issue.translation_key, issue.config_entry_id, issue.severity,
+                          issue.translation_placeholders),
+                         ("netvue_account_refused", cam.entry.entry_id, ir.IssueSeverity.WARNING,
+                          {"bridge": "Netvue Bridge"}))
         self.assertTrue(all((await _translated(
             self.hass, "issues", "netvue_account_refused.description")).values()))
         # Unreachable: the account's state is unknown, the repair stays.
@@ -2296,11 +2300,52 @@ class SeveralBridgesTests(HassTestCase):
         self.assertEqual((result["type"], result["reason"]), ("abort", "already_configured"))
         self.assertNotIn("url", self.bridge_entry.data)
 
+    async def test_account_for_an_added_bridge_is_not_sent(self):
+        remote, second = await self.two_bridges()
+        remote.cloud = {"state": "connected"}
+        connection = {"url": remote.url, "api_token": remote.api_token}
+        flow = self.hass.config_entries.flow
+        result = await flow.async_init(DOMAIN, context={"source": "user"})
+        result = await flow.async_configure(result["flow_id"], {
+            "connection": connection,
+            "netvue_account": {"email": "owner@example.com", "password": "secret"}})
+        self.assertEqual((result["type"], result["reason"]), ("abort", "already_configured"))
+        result = await flow.async_init(
+            DOMAIN, context={"source": "reconfigure", "entry_id": self.bridge_entry.entry_id})
+        result = await flow.async_configure(result["flow_id"], {
+            "connection": connection, "netvue_account": {"remove_account": True}})
+        self.assertEqual((result["type"], result["reason"]), ("abort", "already_configured"))
+        # The other entry's bridge keeps its account.
+        self.assertEqual((remote.accounts, remote.cloud), ([], {"state": "connected"}))
+
+    async def test_bridge_of_another_entry_is_not_taken(self):
+        remote, second = await self.two_bridges()
+        await self.create_entry(HOST, "Jardin")
+        await self.remote_camera(remote, second)
+        before = {entry.entry_id: (entry.unique_id, set(entry.subentries))
+                  for entry in self.hass.config_entries.async_entries(DOMAIN)}
+        # The second entry's address now reaches the first entry's bridge (DHCP).
+        remote.instance_id = self.bridge.instance_id
+        remote.added.clear()
+        with self.assertLogs("custom_components.netvue_bridge", "ERROR") as logs:
+            await second.runtime_data.async_refresh()
+        self.assertIn("already in Home Assistant as Netvue Bridge", logs.output[0])
+        self.assertFalse(second.runtime_data.last_update_success)
+        self.assertEqual(remote.added, [])
+        # At the next load the entry does not load.
+        await self.hass.config_entries.async_reload(second.entry_id)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertIs(second.state, ConfigEntryState.SETUP_ERROR)
+        self.assertEqual({entry.entry_id: (entry.unique_id, set(entry.subentries))
+                          for entry in self.hass.config_entries.async_entries(DOMAIN)}, before)
+
     async def test_outdated_bridge_issue_is_per_bridge(self):
         remote, second = await self.two_bridges()
         remote.version = {}
         await second.runtime_data.async_refresh()
         await self.refresh()
         issues = ir.async_get(self.hass)
-        self.assertIsNotNone(issues.async_get_issue(DOMAIN, f"bridge_outdated_{second.entry_id}"))
+        # Two bridges, two repairs: each names its own.
+        self.assertEqual(issues.async_get_issue(
+            DOMAIN, f"bridge_outdated_{second.entry_id}").translation_placeholders, {"bridge": "127.0.0.2"})
         self.assertIsNone(issues.async_get_issue(DOMAIN, f"bridge_outdated_{self.bridge_entry.entry_id}"))
