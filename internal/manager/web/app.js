@@ -110,10 +110,11 @@ const texts = {
       chime_type: { digital: "Numérique", mechanical: "Mécanique", none: "Aucun" } },
     days: { mon: "Lun", tue: "Mar", wed: "Mer", thu: "Jeu", fri: "Ven", sat: "Sam", sun: "Dim" },
     seconds: s => s === 0 ? "Aucune pause" : s < 60 ? s + " s" : s < 3600 ? s / 60 + " min" : s / 3600 + " h",
-    installedTab: "Déjà installée", newTab: "Nouvelle caméra",
+    installedTab: "Déjà installée", newTab: "Nouvelle caméra", addHow: "Comment l'ajouter ?",
+    setupLost: "Une autre recherche a remplacé celle-ci : cherchez la caméra à nouveau.",
     stepOf: (n, total, step) => "Étape " + n + " sur " + total + " : " + step,
     stepNames: { label: "étiquette", network: "réseau", code: "code Wi-Fi", add: "ajout" },
-    labelLead: "Pour une caméra neuve ou réinitialisée. Photographiez l'étiquette sous la caméra : le pont lit son QR code. Ou tapez le numéro de série imprimé dessus.",
+    labelLead: "Pour une caméra neuve ou réinitialisée. Photographiez l'étiquette de la caméra : le pont lit son QR code. Ou tapez le numéro de série imprimé dessus.",
     takePhoto: "Photographier l'étiquette", serial: "Numéro de série",
     serialHelp: "Inutile avec une photo. 16 chiffres sur une Vigil ; les espaces ne comptent pas.",
     next: "Suivant", back: "Retour", newName: "Nom", link: "Connexion", linkWifiHelp: "Avec le code à lui montrer",
@@ -127,20 +128,21 @@ const texts = {
     qrAlt: "Code Wi-Fi à montrer à la caméra", dingDong: "Elle a dit « ding-dong »",
     setupSearching: "Le pont attend la caméra sur le réseau. Cela prend jusqu'à 2 minutes.",
     setupBinding: "Caméra trouvée : le pont la rattache à son compte Netvue.",
-    noneFound: "La caméra n'a pas répondu en 2 minutes. Vérifiez qu'elle a dit « ding-dong », qu'elle est sur le réseau du pont et que son numéro de série est le bon, puis réessayez.",
+    noneFound: "La caméra n'a pas répondu en 2 minutes. Vérifiez le réseau et son mot de passe, puis montrez-lui le code à nouveau (appuyez d'abord sur son bouton Wi-Fi si elle n'a pas dit « ding-dong »). Si le numéro de série est faux, revenez à l'étiquette.",
     noneFoundWired: "La caméra n'a pas répondu en 2 minutes. Vérifiez qu'elle est branchée sur le réseau du pont et que son numéro de série est le bon, puis réessayez.",
     labelNeeded: "Photographiez l'étiquette ou tapez son numéro de série.",
     serialInvalid: "Le numéro de série n'a que des lettres et des chiffres (16 chiffres sur une Vigil).",
     nameNeeded: "Donnez un nom à la caméra.",
-    wifiInvalid: "Le nom du réseau a de 1 à 32 caractères et le mot de passe 63 au plus, sans retour à la ligne. Comme l'app Netvue, le pont refuse les espaces dans le mot de passe.",
+    wifiInvalid: "Le nom du réseau a de 1 à 32 octets et le mot de passe 63 au plus (une lettre accentuée en compte 2), sans retour à la ligne. Comme l'app Netvue, le pont refuse les espaces dans le mot de passe.",
     setupNeedsAccount: "Le pont rattache la nouvelle caméra à son compte Netvue : donnez-lui d'abord un compte qui se connecte, dans « Compte Netvue ».",
     setupErrors: { label_unreadable: "Aucun QR code lisible sur cette photo. Reprenez-la de plus près et plus nette, ou tapez le numéro de série.",
-      not_a_label: "Ce QR code n'est pas celui d'une étiquette de caméra Netvue (16 chiffres).",
+      not_a_label: "Ce QR code ne vient pas d'une étiquette de caméra Netvue (16 chiffres).",
       unsupported_image: "Le pont lit les photos JPEG et PNG, pas celle-ci (HEIC ou WebP ?). Réglez l'appareil photo en JPEG, ou envoyez une capture d'écran de la photo.",
       photo_too_large: "Photo trop grande pour le pont. Prenez-la dans la résolution habituelle de l'appareil photo (12 mégapixels), ou envoyez-en une capture d'écran.",
       owned_elsewhere: "Cette caméra est sur un autre compte Netvue : son propriétaire doit d'abord la retirer dans l'app Netvue.",
       binding_refused: "Netvue a refusé de rattacher la caméra au compte du pont. Réinitialisez-la (bouton Reset), puis recommencez.",
       "invalid camera name": "Nom refusé : 64 caractères au plus.",
+      "invalid time zone": "Le pont ne connaît pas le fuseau horaire de ce navigateur.",
       "discovery already in progress": "Le pont cherche déjà des caméras (depuis un autre onglet ?) : réessayez dans un moment." },
   },
   en: {
@@ -253,10 +255,11 @@ const texts = {
       chime_type: { digital: "Digital", mechanical: "Mechanical", none: "None" } },
     days: { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" },
     seconds: s => s === 0 ? "No pause" : s < 60 ? s + " s" : s < 3600 ? s / 60 + " min" : s / 3600 + " h",
-    installedTab: "Already installed", newTab: "New camera",
+    installedTab: "Already installed", newTab: "New camera", addHow: "How to add it?",
+    setupLost: "Another search replaced this one: search for the camera again.",
     stepOf: (n, total, step) => "Step " + n + " of " + total + ": " + step,
     stepNames: { label: "label", network: "network", code: "Wi-Fi code", add: "adding" },
-    labelLead: "For a new or reset camera. Take a photo of the label under the camera: the bridge reads its QR code. Or type the serial number printed on it.",
+    labelLead: "For a new or reset camera. Take a photo of the camera's label: the bridge reads its QR code. Or type the serial number printed on it.",
     takePhoto: "Take a photo of the label", serial: "Serial number",
     serialHelp: "Not needed with a photo. 16 digits on a Vigil; spaces do not count.",
     next: "Next", back: "Back", newName: "Name", link: "Connection", linkWifiHelp: "With the code to show it",
@@ -270,20 +273,21 @@ const texts = {
     qrAlt: "Wi-Fi code to show the camera", dingDong: "It said “ding-dong”",
     setupSearching: "The bridge waits for the camera on the network. This takes up to 2 minutes.",
     setupBinding: "Camera found: the bridge binds it to its Netvue account.",
-    noneFound: "The camera did not answer within 2 minutes. Check that it said “ding-dong”, that it is on the bridge's network and that its serial number is right, then try again.",
+    noneFound: "The camera did not answer within 2 minutes. Check the network and its password, then show it the code again (press its Wi-Fi button first if it did not say “ding-dong”). If the serial number is wrong, go back to the label.",
     noneFoundWired: "The camera did not answer within 2 minutes. Check that it is plugged into the bridge's network and that its serial number is right, then try again.",
     labelNeeded: "Take a photo of the label or type its serial number.",
     serialInvalid: "The serial number has only letters and digits (16 digits on a Vigil).",
     nameNeeded: "Give the camera a name.",
-    wifiInvalid: "The network name has 1 to 32 characters and the password 63 at most, with no line break. As the Netvue app, the bridge refuses a space in the password.",
+    wifiInvalid: "The network name has 1 to 32 bytes and the password 63 at most (an accented letter takes 2), with no line break. Like the Netvue app, the bridge refuses a space in the password.",
     setupNeedsAccount: "The bridge binds the new camera to its Netvue account: first give it an account that logs in, in “Netvue account”.",
     setupErrors: { label_unreadable: "No readable QR code in this photo. Take it again closer and sharper, or type the serial number.",
-      not_a_label: "This QR code is not a Netvue camera label's (16 digits).",
+      not_a_label: "This QR code is not from a Netvue camera label (16 digits).",
       unsupported_image: "The bridge reads JPEG and PNG photos, not this one (HEIC or WebP?). Set the camera app to JPEG, or send a screenshot of the photo.",
       photo_too_large: "This photo is too large for the bridge. Take it at the camera app's usual resolution (12 megapixels), or send a screenshot of it.",
       owned_elsewhere: "This camera is on another Netvue account: its owner must first remove it in the Netvue app.",
       binding_refused: "Netvue refused to bind the camera to the bridge's account. Reset it (Reset button), then start again.",
       "invalid camera name": "Name refused: 64 characters at most.",
+      "invalid time zone": "The bridge does not know this browser's time zone.",
       "discovery already in progress": "The bridge is already searching for cameras (from another tab?): try again in a moment." },
   },
 };
@@ -316,7 +320,6 @@ function setLanguage(choice) {
   $("camera-submit").textContent = editing ? t.save : t.add;
   showCloudState();
   if (settingsHost) drawSettings();
-  if (setup) drawSetup();
 }
 
 function element(tag, text, className) {
@@ -374,7 +377,7 @@ async function call(method, path, body, signal) {
       400: message.includes("stream name") ? t.badStream : t.badHost, 409: t.conflict }[response.status]
       || path === "/api/v1/cloud/account" && { 422: t.loginRefused, 502: t.cloudUnreachable }[response.status]
       || path.startsWith("/api/v1/setup/") && (t.setupErrors[message]
-        || { 422: t.accountRefused, 502: t.cloudUnreachable }[response.status])
+        || { 403: t.netvueRefused, 422: t.accountRefused, 502: t.cloudUnreachable }[response.status])
       || path === "/api/v1/wifi-qr" && response.status === 400 && t.wifiInvalid;
     const error = new Error(known || message || t.failed + " (" + response.status + ")");
     error.status = response.status;
@@ -427,6 +430,10 @@ function form(id, action) {
       error.textContent = e.status === 401 ? (id === "setup" ? t.wrongToken : t.wrongPassword) : e.message;
     }
     setBusy(submit, false);
+    // Disabled while busy, the button lost the focus: it gets it back, unless
+    // the action gave it to a field still shown.
+    const focused = document.activeElement;
+    if (submit && (focused === document.body || focused.closest("[hidden]"))) submit.focus();
   });
 }
 
@@ -510,6 +517,7 @@ function openCamera(camera) {
   $("camera-name").readOnly = !!editing;
   $("camera-advanced").open = false;
   $("found-box").hidden = $("camera-tabs").hidden = !!editing;
+  if (editing) $("camera").removeAttribute("role"); else $("camera").setAttribute("role", "tabpanel");
   $("camera-sub").textContent = editing ? name(editing) : "";
   selectTab("installed");
   if (editing) {
@@ -612,10 +620,11 @@ function startSetup() {
 }
 
 function setupStep(step, error) {
-  Object.assign(setup, { step, error: error || "", retry: !!error && step !== "label" });
+  // After an error, Next searches again from the code, or from a cable's network.
+  Object.assign(setup, { step, error: error || "", retry: !!error && (step === "code" || step === "network" && wired()) });
   drawSetup();
-  const focus = { label: "label-take", network: "new-name" }[step];
-  if (focus && !error) $(focus).focus();
+  const focus = { label: "label-take", network: "new-name", code: "new-next", add: "new-progress" }[step];
+  if (focus) $(focus).focus();
 }
 
 function drawSetup() {
@@ -629,6 +638,8 @@ function drawSetup() {
   $("new-qr").alt = t.qrAlt;
   $("new-back").hidden = step === "label" || step === "add" || step === "account";
   $("new-next").hidden = step === "add";
+  if (step === "code") $("new-next").setAttribute("aria-describedby", "code-1 code-2 code-3");
+  else $("new-next").removeAttribute("aria-describedby");
   $("new-next").textContent = setup.retry ? t.searchAgain : { label: t.next, network: wired() ? t.findCamera : t.showCode,
     code: t.dingDong, account: t.cloudAccount }[step];
 }
@@ -643,10 +654,10 @@ $("label-photo").addEventListener("change", async () => {
   $("new-camera-error").textContent = "";
   setBusy($("label-take"), true);
   try {
-    $("new-serial").value = (await call("POST", "/api/v1/setup/label", photo, own.abort.signal)).serial;
-    if (setup === own) labelRead();
+    const { serial } = await call("POST", "/api/v1/setup/label", photo, own.abort.signal);
+    if (setup === own && own.step === "label") { $("new-serial").value = serial; labelRead(); }
   } catch (e) {
-    if (setup === own) setupStep("label", e.message);
+    if (setup === own && own.step === "label") setupStep("label", e.message);
   }
   setBusy($("label-take"), false);
 });
@@ -665,7 +676,7 @@ async function showCode() {
   const own = setup;
   const image = await call("POST", "/api/v1/wifi-qr",
     { ssid: $("new-ssid").value, password: $("new-password").value, language: lang }, own.abort.signal);
-  if (setup !== own) return;
+  if (setup !== own || own.step !== "network") return;
   if (own.qr) URL.revokeObjectURL(own.qr);
   $("new-qr").src = own.qr = URL.createObjectURL(image);
   setupStep("code");
@@ -681,24 +692,31 @@ function serialStream(serial) {
 
 async function setUp() {
   const own = setup, signal = own.abort.signal, name = $("new-name").value.trim();
-  const back = wired() ? "network" : "code";
+  let found = null;
   setupStep("add");
   $("new-progress").textContent = t.setupSearching;
   await searching;
   try {
-    const found = await call("POST", "/api/v1/setup/search", { serial: own.serial }, signal);
+    found = await call("POST", "/api/v1/setup/search", { serial: own.serial }, signal);
     $("new-progress").textContent = t.setupBinding;
     await call("POST", "/api/v1/setup/bind",
       { serial: own.serial, name, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone }, signal);
-    // A reset camera may still be in the bridge: binding it was all it needed.
-    if (!cameras.some(camera => camera.host === found.host)) {
+    // A reset camera may still be in the bridge, maybe at another address:
+    // binding it, and following it there, is all it needs.
+    const known = cameras.find(camera => camera.host === found.host
+      || String((camera.metadata || {}).serial_number || "").toLowerCase() === own.serial.toLowerCase());
+    if (!known) {
       await call("POST", "/api/v1/cameras", { host: found.host, stream_name: serialStream(own.serial),
         quality: $("new-camera").elements.quality.value, name }, signal);
+    } else if (known.host !== found.host) {
+      await call("PATCH", "/api/v1/cameras/" + known.host, { host: found.host }, signal);
     }
   } catch (e) {
     if (setup !== own) return;
     if (e.code === "cloud_account_needed") return setupStep("account");
-    return setupStep(back, e.status === 404 ? (back === "network" ? t.noneFoundWired : t.noneFound) : e.message);
+    // Not found: back to the network, which the camera may not have joined.
+    if (e.status === 404) return setupStep("network", !found ? (wired() ? t.noneFoundWired : t.noneFound) : t.setupLost);
+    return setupStep(wired() ? "network" : "code", e.message);
   }
   $("camera-dialog").close();
   refresh();
@@ -714,7 +732,7 @@ form("new-camera", async () => {
     else if (own.step === "network") await showCode();
     else if (own.step === "code") await setUp();
   } catch (e) {
-    // Kept for a change of language; form() shows it.
+    // Kept for coming back to the tab; form() shows it.
     if (setup === own) Object.assign(own, { error: e.message, retry: false });
     throw e;
   }
@@ -724,6 +742,9 @@ $("camera-dialog").addEventListener("close", () => {
   setup.abort.abort();
   if (setup.qr) URL.revokeObjectURL(setup.qr);
   setup = null;
+  // Nothing of the Wi-Fi password stays in the page.
+  $("new-camera").reset();
+  $("new-qr").removeAttribute("src");
 });
 
 // ok, warn or bad, with its label: what a glance at the card must tell.

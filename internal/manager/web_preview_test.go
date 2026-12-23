@@ -19,18 +19,17 @@ import (
 	"github.com/mtx26/netvue-bridge/internal/netvue"
 )
 
+// previewNewSerial is the reset camera's: a Vigil's label holds 16 digits.
+const previewNewSerial = "1234567890123456"
+
 // TestWebPreview serves the web page at NETVUE_TEST_WEB_PREVIEW (host:port)
 // until it is stopped, to look at the page or take screenshots without a
 // camera nor the real cloud: three cameras, two that stream and one asleep,
 // and a fake Netvue cloud whose account owner@example.com, password
 // owner-secret, owns two of them and has the third shared. A reset camera,
-// serial 1234567890123456, waits on the LAN to be set up as a new one. The
-// API token is webTestToken. Built only
-// with the webpreview tag, as CI allows no skipped test; run it in a
-// container on an internal network (docs/testing.md).
-// previewNewSerial is the reset camera's: a Vigil's label holds 16 digits.
-const previewNewSerial = "1234567890123456"
-
+// previewNewSerial, waits on the LAN to be set up as a new one. The API token
+// is webTestToken. Built only with the webpreview tag, as CI allows no skipped
+// test; run it in a container on an internal network (docs/testing.md).
 func TestWebPreview(t *testing.T) {
 	address := os.Getenv("NETVUE_TEST_WEB_PREVIEW")
 	if address == "" {

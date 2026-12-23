@@ -122,6 +122,8 @@ dialog::backdrop { background: rgba(10, 12, 14, .6); }
 .tabs { display: flex; border: 1px solid var(--line); border-radius: .5rem; overflow: hidden; margin: .5rem 0 1rem; }
 .tabs button { flex: 1; border: 0; border-radius: 0; background: none; color: var(--muted); }
 .tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+/* Inside, as the box clips its corners. */
+.tabs button:focus-visible { outline-offset: -3px; }
 /* As large as the dialog allows: the camera reads it at arm's length. */
 .qr { display: block; width: min(100%, 24rem); height: auto; margin: 1.2rem auto .4rem; image-rendering: pixelated; background: #fff; }
 .spinner.large { width: 2.2rem; height: 2.2rem; margin: 2rem auto 1rem; }
