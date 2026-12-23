@@ -1,14 +1,19 @@
 package manager
 
 import (
+	"bytes"
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/mtx26/netvue-bridge/internal/cloud/cloudtest"
-	"time"
 )
 
 func signUp(t *testing.T, manager *Manager, email, password, locale string, want int) map[string]any {
@@ -39,7 +44,9 @@ func TestSignUpAddsTheAccount(t *testing.T) {
 func TestSignUpPasswordRule(t *testing.T) {
 	fake := newFakeCloud(t)
 	manager := newCloudManager(t, fake)
-	for _, password := range []string{"short1A", "alllower1", "ALLUPPER1", "NoDigitsHere"} {
+	// The app's classes are ASCII: É, é and ٣ count for none of them.
+	for _, password := range []string{"short1A", "alllower1", "ALLUPPER1", "NoDigitsHere",
+		"éxemplÉ2026", "ÉXEMPLE2026é", "Exemple٣٣٣٣"} {
 		if reply := signUp(t, manager, "new@example.com", password, "fr", http.StatusBadRequest); reply["error"] != "password_rule" {
 			t.Errorf("%q: reply %v", password, reply)
 		}
@@ -51,6 +58,77 @@ func TestSignUpPasswordRule(t *testing.T) {
 	}
 	// The locale defaults to English.
 	signUp(t, manager, "new@example.com", "Exemple2026", "", http.StatusOK)
+	if locale := fake.SignUpLocale("new@example.com"); locale != "en" {
+		t.Errorf("default locale sent %q, want en", locale)
+	}
+	signUp(t, manager, "french@example.com", "Exemple2026", "fr", http.StatusOK)
+	if locale := fake.SignUpLocale("french@example.com"); locale != "fr" {
+		t.Errorf("locale sent %q, want fr", locale)
+	}
+}
+
+// A refusal of the cloud is not its outage: each has its own answer, and
+// neither keeps the account.
+func TestSignUpRefusedOrCloudDown(t *testing.T) {
+	fake := newFakeCloud(t)
+	manager := newCloudManager(t, fake)
+	fake.FailNext(http.StatusBadRequest)
+	if reply := signUp(t, manager, "new@example.com", "Exemple2026", "fr", http.StatusUnprocessableEntity); reply["error"] != "netvue_signup_refused" {
+		t.Errorf("refused: reply %v", reply)
+	}
+	fake.FailNext(http.StatusTooManyRequests)
+	if reply := signUp(t, manager, "new@example.com", "Exemple2026", "fr", http.StatusBadGateway); reply["error"] != "netvue_unreachable" {
+		t.Errorf("too many requests: reply %v", reply)
+	}
+	fake.SetDown(true)
+	if reply := signUp(t, manager, "new@example.com", "Exemple2026", "fr", http.StatusBadGateway); reply["error"] != "netvue_unreachable" {
+		t.Errorf("down: reply %v", reply)
+	}
+	fake.SetDown(false)
+	if status, _ := cloudStatus(t, manager); len(status.Accounts) != 0 {
+		t.Errorf("accounts %+v", status.Accounts)
+	}
+	if fake.LoginAttempts("new@example.com") != 0 {
+		t.Error("a failed sign-up logged in")
+	}
+}
+
+// The sign-up, share and leave routes log neither a password, its MD5, a
+// token nor who is invited.
+func TestSharingSecretsNeverInLogs(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	const password = "Exemple2026"
+	signUp(t, manager, "new@example.com", password, "fr", http.StatusOK)
+	signUp(t, manager, "new@example.com", password, "fr", http.StatusConflict)
+	fake.FailNext(http.StatusBadRequest)
+	signUp(t, manager, "other@example.com", password, "fr", http.StatusUnprocessableEntity)
+	fake.SetDown(true)
+	signUp(t, manager, "other@example.com", password, "fr", http.StatusBadGateway)
+	shareRequest(t, manager, http.MethodPost, sharesPath, `{"user":"guest@example.com"}`, http.StatusBadGateway)
+	shareRequest(t, manager, http.MethodGet, sharesPath, "", http.StatusBadGateway)
+	shareRequest(t, manager, http.MethodDelete, sharesPath+"/7001", "", http.StatusBadGateway)
+	shareRequest(t, manager, http.MethodPost, "/api/v1/cameras/192.168.10.20/cloud/leave", "", http.StatusBadGateway)
+	fake.SetDown(false)
+	shareRequest(t, manager, http.MethodPost, sharesPath, `{"user":"nobody@example.com"}`, http.StatusUnprocessableEntity)
+	shareRequest(t, manager, http.MethodPost, sharesPath, `{"user":"guest@example.com"}`, http.StatusCreated)
+
+	if logs.Len() == 0 {
+		t.Fatal("nothing was logged: the failures should be")
+	}
+	sum := md5.Sum([]byte(password))
+	for _, secret := range []string{password, hex.EncodeToString(sum[:]), "token-", "new@example.com",
+		"other@example.com", "guest@example.com", "nobody@example.com", "guest_b"} {
+		if strings.Contains(logs.String(), secret) {
+			t.Errorf("logs hold %q:\n%s", secret, logs.String())
+		}
+	}
 }
 
 // As the app, the bridge lets Netvue settle the new account for a second
@@ -90,7 +168,9 @@ func TestSharesThroughOwnerAccount(t *testing.T) {
 	fake := newFakeCloud(t)
 	fake.AddCamera("SN1", ourCameras, "owner_a")
 	manager := ownerManager(t, fake)
-	shareRequest(t, manager, http.MethodPost, sharesPath, `{"user":"  "}`, http.StatusBadRequest)
+	if reply := shareRequest(t, manager, http.MethodPost, sharesPath, `{"user":"  "}`, http.StatusBadRequest); reply["error"] != "user_required" {
+		t.Errorf("blank user: reply %v", reply)
+	}
 	added := shareRequest(t, manager, http.MethodPost, sharesPath, `{"user":" guest@example.com "}`, http.StatusCreated)
 	id, _ := added["id"].(string)
 	if id == "" || added["user"] != guestEmail || added["enabled"] != true {
@@ -136,6 +216,63 @@ func TestSharesRefusedThroughSharedAccount(t *testing.T) {
 		}
 	}
 	shareRequest(t, manager, http.MethodGet, "/api/v1/cameras/192.168.10.99/cloud/shares", "", http.StatusNotFound)
+}
+
+// A camera that no account of the bridge lists is said so, not as a setting
+// the camera lacks.
+func TestSharingCameraNotServed(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	addSerialCamera(t, manager, "192.168.10.21", "garden", "SN2")
+	if _, _, err := manager.AddCamera("192.168.10.22", "shed", qualityHD); err != nil { // no serial yet
+		t.Fatal(err)
+	}
+	for _, host := range []string{"192.168.10.21", "192.168.10.22"} {
+		for method, path := range map[string]string{http.MethodGet: "shares", http.MethodPost: "leave"} {
+			reply := shareRequest(t, manager, method, "/api/v1/cameras/"+host+"/cloud/"+path, "", http.StatusNotFound)
+			if reply["error"] != "camera_not_served" {
+				t.Errorf("%s %s %s: reply %v", method, host, path, reply)
+			}
+		}
+		// A setting or a command of such a camera says the same.
+		for path, body := range map[string]string{"settings/flip": `{"value":true}`, "commands/reboot": ""} {
+			method := map[bool]string{true: http.MethodPut, false: http.MethodPost}[body != ""]
+			reply := shareRequest(t, manager, method, "/api/v1/cameras/"+host+"/cloud/"+path, body, http.StatusNotFound)
+			if reply["error"] != "camera_not_served" {
+				t.Errorf("%s %s %s: reply %v", method, host, path, reply)
+			}
+		}
+	}
+	// A share id is looked at after the camera and its owner.
+	if reply := shareRequest(t, manager, http.MethodDelete, "/api/v1/cameras/192.168.10.21/cloud/shares/abc", "",
+		http.StatusNotFound); reply["error"] != "camera_not_served" {
+		t.Errorf("bad id on a camera not served: reply %v", reply)
+	}
+}
+
+// A share id that is not a number, or that is another camera's share, is
+// refused before anything is changed.
+func TestShareIDBelongsToTheCamera(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	fake.AddCamera("SN2", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	addSerialCamera(t, manager, "192.168.10.21", "garden", "SN2")
+	other := "/api/v1/cameras/192.168.10.21/cloud/shares"
+	added := shareRequest(t, manager, http.MethodPost, other, `{"user":"guest_b"}`, http.StatusCreated)
+	id, _ := added["id"].(string)
+	for _, bad := range []string{id, "abc", "12345678901234567890", "-1", "7001%20"} {
+		for method, body := range map[string]string{http.MethodPut: `{"enabled":false}`, http.MethodDelete: ""} {
+			if reply := shareRequest(t, manager, method, sharesPath+"/"+bad, body, http.StatusNotFound); reply["error"] != "unknown_share" {
+				t.Errorf("%s %q: reply %v", method, bad, reply)
+			}
+		}
+	}
+	if views := fake.Shares("SN2"); len(views) != 1 || !views[0].Enabled {
+		t.Errorf("the other camera's share changed: %+v", views)
+	}
+	shareRequest(t, manager, http.MethodPut, other+"/"+id, `{"enabled":false}`, http.StatusNoContent)
 }
 
 func TestShareErrorsMapped(t *testing.T) {

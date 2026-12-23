@@ -229,7 +229,7 @@
         },
         "leave": {
           "title": "Quitter le partage de {camera}",
-          "description": "{camera} est partagée avec le compte {account} par son propriétaire. Quitter ce partage la retire de ce compte Netvue : ses réglages Netvue disparaissent de Home Assistant. Le direct, lu sur le réseau local, reste ; supprimez la caméra pour l'arrêter aussi. Seul son propriétaire peut la partager de nouveau."
+          "description": "{camera} est partagée avec le compte {account} par son propriétaire. Quitter ce partage la retire de ce compte Netvue : sauf si un autre compte du pont a la caméra, ses réglages Netvue disparaissent de Home Assistant. Le direct, lu sur le réseau local, reste ; supprimez la caméra pour l'arrêter aussi. Seul son propriétaire peut la partager de nouveau avec ce compte."
         }
       },
       "progress": {
@@ -257,7 +257,8 @@
         "wifi_password_space": "L'app Netvue refuse les espaces dans le mot de passe Wi-Fi, et le pont aussi.",
         "no_such_user": "Aucun compte Netvue ne porte ce nom ou cet e-mail.",
         "already_shared": "Déjà partagée avec ce compte.",
-        "own_account": "C'est le compte propriétaire de la caméra."
+        "own_account": "C'est le compte propriétaire de la caméra.",
+        "user_required": "Tapez l'e-mail ou le nom d'utilisateur Netvue du compte."
       },
       "abort": {
         "already_configured": "Cette caméra est déjà configurée.",
@@ -278,7 +279,9 @@
         "share_left": "Vous ne partagez plus {camera}.",
         "share_gone": "Ce partage n'existe plus : il a été arrêté entre-temps.",
         "owner_only": "Seul le compte propriétaire de la caméra gère ses partages.",
-        "sharing_failed": "Le pont Netvue a répondu par une erreur : {error}."
+        "sharing_failed": "Le pont Netvue a répondu par une erreur : {error}.",
+        "camera_not_served": "Aucun compte Netvue connecté du pont n'a {camera} : ajoutez ou reconnectez le compte qui la possède, ou un compte avec qui elle est partagée.",
+        "not_shared": "{camera} n'est pas partagée avec le compte Netvue qui la sert : ce compte la possède."
       }
     },
     "account": {
@@ -325,7 +328,8 @@
         "password_rule": "Ce mot de passe est trop simple.",
         "password_mismatch": "Les deux mots de passe diffèrent.",
         "netvue_unreachable": "Le pont ne joint pas le cloud Netvue : vérifiez son accès à Internet, puis réessayez.",
-        "cannot_connect": "Le pont n'a pas gardé le compte : vérifiez qu'il répond et qu'il a son volume de données (NETVUE_CAMERAS_FILE), puis réessayez."
+        "cannot_connect": "Le pont n'a pas gardé le compte : vérifiez qu'il répond et qu'il a son volume de données (NETVUE_CAMERAS_FILE), puis réessayez.",
+        "signup_refused": "Netvue a refusé de créer ce compte. Vérifiez l'adresse e-mail, ou créez le compte dans l'app Netvue, puis choisissez « J'ai déjà un compte Netvue »."
       },
       "abort": {
         "account_added": "{email} est ajouté à {bridge} : il apparaît sous l'appareil du pont, avec son état et ses caméras.",
@@ -652,6 +656,9 @@
     },
     "account_not_removed": {
       "message": "Le pont n'a pas oublié le compte Netvue {email} : {error}"
+    },
+    "device_not_removable": {
+      "message": "Seul l'appareil d'un compte Netvue se supprime ici. Pour retirer une caméra, utilisez ⋮ > Supprimer sur sa ligne sous l'intégration Netvue Bridge ; le pont part avec l'intégration elle-même."
     }
   },
   "issues": {

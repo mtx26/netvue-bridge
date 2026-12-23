@@ -106,12 +106,13 @@ async def async_remove_config_entry_device(
     hass: HomeAssistant, entry: ConfigEntry, device: DeviceEntry
 ) -> bool:
     """Only the device of a Netvue account can be deleted: the bridge then forgets
-    the account. A camera goes with its subentry, the bridge with the entry."""
+    the account. A camera goes with its subentry, the bridge with the entry: Home
+    Assistant offers Delete on their devices too, so the refusal says where to go."""
     prefix = f"{entry.entry_id}_account_"
     email = next((key.removeprefix(prefix) for domain, key in device.identifiers
                   if domain == DOMAIN and key.startswith(prefix)), None)
     if email is None:
-        return False
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="device_not_removable")
     try:
         await async_remove_account(hass, bridge_address(entry.data), email)
     except BridgeError as exc:

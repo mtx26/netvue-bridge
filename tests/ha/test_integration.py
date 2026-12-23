@@ -1715,8 +1715,19 @@ class AccountDeviceTests(HassTestCase):
         await self.refresh()
         self.assertEqual(self.hass.states.get(self.account_entity(self.GUEST, "connection")).state, "connected")
 
+    async def test_account_in_an_unknown_state_keeps_its_device(self):
+        # A state a newer bridge adds: the account is still there.
+        self.bridge.accounts = [_account(), _account(self.GUEST)]
+        await self.create_entry()
+        self.bridge.accounts = [_account(), _account(self.GUEST, state="locked")]
+        await self.refresh()
+        self.assertIsNotNone(self.account_device(self.GUEST))
+        self.assertEqual(self.hass.states.get(self.account_entity(self.GUEST, "connection")).state, "unknown")
+        self.assertEqual(self.hass.states.get(self.account_entity(ACCOUNT_EMAIL, "connection")).state, "connected")
+
     async def test_delete_account_device_removes_it_from_the_bridge(self):
-        email = "owner+cam@example.test"
+        # Characters a path would take for its own: the e-mail is escaped.
+        email = "owner+cam/2%41?x#y@example.test"
         self.bridge.accounts = [_account(email)]
         cam = await self.create_entry()
         device = self.account_device(email)
@@ -1727,8 +1738,13 @@ class AccountDeviceTests(HassTestCase):
         registry = dr.async_get(self.hass)
         bridge = registry.async_get_device_by_identifier((DOMAIN, f"{cam.entry.entry_id}_bridge"), cam.entry.entry_id)
         camera = registry.async_get_device_by_identifier((DOMAIN, cam.id), cam.entry.entry_id)
+        # Home Assistant offers Delete on these too: refused, saying where to go.
         for other in (bridge, camera):
-            self.assertFalse(await integration.async_remove_config_entry_device(self.hass, cam.entry, other))
+            with self.assertRaises(HomeAssistantError) as raised:
+                await integration.async_remove_config_entry_device(self.hass, cam.entry, other)
+            self.assertEqual(raised.exception.translation_key, "device_not_removable")
+            self.assertIsNotNone(registry.async_get(other.id))
+        self.assertTrue(all((await _translated(self.hass, "exceptions", "device_not_removable.message")).values()))
         # The bridge refuses: the device stays, and says why.
         self.bridge.accounts = [_account(email)]
         self.bridge.status_override, self.bridge.error = 500, "unable to remove the account"
@@ -1826,6 +1842,7 @@ class AccountFlowTests(HassTestCase):
         new = {"email": "new@example.com", "password": "Exemple2026", "confirm": "Exemple2026"}
         for refusal, error in (((409, "netvue_account_exists"), "email_taken"),
                                ((400, "password_rule"), "password_rule"),
+                               ((422, "netvue_signup_refused"), "signup_refused"),
                                ((422, "netvue_login_refused"), "login_refused"),
                                ((502, "netvue_unreachable"), "netvue_unreachable"),
                                ((400, "a data directory is required"), "cannot_connect")):
@@ -2225,10 +2242,16 @@ class SharingTests(HassTestCase):
         cam = await self.camera()
         result = await self.open_menu(cam, "sharing", "share_add")
         self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, "share_add"))
-        for user, error in (("nobody@example.com", "no_such_user"), ("owner_a", "own_account")):
+        # Spaces only: said under the field, and nothing is sent.
+        result = await self.submit(result, {"user": "   "})
+        self.assertEqual((result["type"], result["errors"]), (FlowResultType.FORM, {"user": "user_required"}))
+        self.assertEqual(self.bridge.share_changes, [])
+        for user, error in (("nobody@example.com", "no_such_user"), ("owner_a", "own_account"),
+                            ("someone", "user_required")):
             with self.subTest(error=error):
                 self.bridge.share_refusal = {"no_such_user": (422, "netvue_no_such_user"),
-                                             "own_account": (422, "own_account")}[error]
+                                             "own_account": (422, "own_account"),
+                                             "user_required": (400, "user_required")}[error]
                 result = await self.submit(result, {"user": user})
                 self.assertEqual((result["type"], result["errors"]), (FlowResultType.FORM, {"user": error}))
                 self.assertTrue(all((await _translated(
@@ -2267,6 +2290,23 @@ class SharingTests(HassTestCase):
         result = await self.open_menu(cam, "sharing")
         self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "sharing_failed"))
         self.assertIn("netvue_unreachable", result["description_placeholders"]["error"])
+        # No account of the bridge has the camera: said in the user's language.
+        self.bridge.share_refusal = (404, "camera_not_served")
+        result = await self.open_menu(cam, "sharing")
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "camera_not_served"))
+        self.assertEqual(result["description_placeholders"], {"camera": "Garden"})
+        for reason in ("camera_not_served", "not_shared", "owner_only", "share_gone"):
+            self.assertTrue(all((await _translated(
+                self.hass, "config_subentries", f"camera.abort.{reason}")).values()), reason)
+
+    async def test_leave_refused_by_the_bridge(self):
+        cam = await self.camera("shared")
+        for refusal, reason in (((404, "camera_not_served"), "camera_not_served"), ((409, "not_shared"), "not_shared")):
+            with self.subTest(reason=reason):
+                self.bridge.share_refusal = refusal
+                refused = await self.submit(await self.open_menu(cam, "leave"))
+                self.assertEqual((refused["type"], refused["reason"]), (FlowResultType.ABORT, reason))
+        self.assertEqual(self.bridge.share_changes, [])
 
     async def test_leave_share(self):
         cam = await self.camera("shared")

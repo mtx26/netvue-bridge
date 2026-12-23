@@ -46,11 +46,15 @@ ACCOUNT_ERRORS = {422: "login_refused", 502: "netvue_unreachable"}
 # A sign-up's refusals, by the bridge's reason: a 400 may also be the bridge's
 # missing data volume.
 SIGNUP_ERRORS = {"password_rule": "password_rule", "netvue_account_exists": "email_taken",
+                 "netvue_signup_refused": "signup_refused",
                  "netvue_login_refused": "login_refused", "netvue_unreachable": "netvue_unreachable"}
 CONFIRM = "confirm"
 # A share's refusals shown under the user field, by the bridge's reason.
 SHARE_ERRORS = {"netvue_no_such_user": "no_such_user", "already_shared": "already_shared",
-                "own_account": "own_account"}
+                "own_account": "own_account", "user_required": "user_required"}
+# A sharing refusal that ends the flow with its own text, by the bridge's reason.
+SHARE_ABORTS = {"owner_only": "owner_only", "unknown_share": "share_gone",
+                "camera_not_served": "camera_not_served", "not_shared": "not_shared"}
 # Advanced: a bridge on another host or container, folded away by default.
 CONNECTION = "connection"
 # The Frigate instance the cameras go to; empty, none.
@@ -785,10 +789,8 @@ class CameraSubentryFlow(ConfigSubentryFlow):
         return (cloud.account if cloud else None) or ""
 
     def _share_failed(self, exc: BridgeError) -> SubentryFlowResult:
-        if exc.reason == "owner_only":
-            return self.async_abort(reason="owner_only")
-        if exc.reason == "unknown_share":
-            return self.async_abort(reason="share_gone")
+        if (reason := SHARE_ABORTS.get(exc.reason or "")) is not None:
+            return self.async_abort(reason=reason, description_placeholders=self._placeholders())
         return self.async_abort(reason="sharing_failed", description_placeholders={"error": str(exc)})
 
     async def async_step_sharing(
@@ -878,6 +880,8 @@ class CameraSubentryFlow(ConfigSubentryFlow):
         if user_input is not None:
             user = str(user_input.get("user", "")).strip()
             try:
+                if not user:
+                    raise BridgeError("No user", reason="user_required")
                 await bridge_api.async_add_share(self.hass, self._address, self._camera_host(), user)
             except BridgeError as exc:
                 if (error := SHARE_ERRORS.get(exc.reason or "")) is None:

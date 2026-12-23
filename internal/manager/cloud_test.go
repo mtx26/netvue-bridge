@@ -1042,6 +1042,32 @@ func TestCloudReadKeepsConcurrentWrite(t *testing.T) {
 	}
 }
 
+// An account removed while a read is under way stays removed: the read
+// brings back neither the account nor what it read through it.
+func TestCloudAccountRemovedDuringRead(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := ownerManager(t, fake)
+	gate := newGate(manager, func(r *http.Request) bool {
+		return r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/timezone")
+	})
+	read := make(chan error)
+	go func() { read <- manager.readCloud(context.Background()) }()
+	<-gate.hit
+	deleteAccount(t, manager, ownerEmail, http.StatusNoContent)
+	close(gate.release)
+	if err := <-read; err != nil {
+		t.Fatal(err)
+	}
+	status, _ := cloudStatus(t, manager)
+	if len(status.Accounts) != 0 || status.Cameras[0].Cloud != nil {
+		t.Errorf("after the read: accounts %+v, cloud %+v", status.Accounts, status.Cameras[0].Cloud)
+	}
+	if saved := savedAccounts(t, manager); len(saved) != 0 {
+		t.Errorf("saved %+v", saved)
+	}
+}
+
 // A password changed in the Netvue app, met during a write, is not tried
 // again by the next writes.
 func TestCloudWriteLoginRefused(t *testing.T) {
