@@ -109,10 +109,14 @@ func (manager *Manager) followAccounts(ctx context.Context) {
 		down    bool
 	}
 	cameras, hosts := map[string]camera{}, map[string]bool{}
+	// A camera at an address whose serial is not known yet may be any of the
+	// accounts': none is added through the relay next to it meanwhile.
+	unidentified := false
 	manager.mu.RLock()
 	for host, session := range manager.cameras {
 		hosts[host] = true
 		if session.Metadata == nil || session.Metadata.SerialNumber == "" {
+			unidentified = true
 			continue
 		}
 		_, relayed := relaySerial(host)
@@ -130,16 +134,14 @@ func (manager *Manager) followAccounts(ctx context.Context) {
 	// Through the relay, every camera an account lists, or only those it
 	// owns: a share is not always asked for.
 	relayed := func(device listedDevice) bool {
-		return manager.settings.autoAddRelay == autoAddAll || manager.settings.autoAddRelay == autoAddOwned && device.owned
+		return !unidentified &&
+			(manager.settings.autoAddRelay == autoAddAll || manager.settings.autoAddRelay == autoAddOwned && device.owned)
 	}
 	// Any camera may be on the network: its adding searches, once per
 	// checkInterval whatever asks for a check meanwhile, an added camera
 	// among them: what answers a search cannot make the bridge search on.
 	manager.ignoredMu.Lock()
 	addLAN := manager.settings.autoAddLAN && time.Since(manager.lastLANAdding) >= manager.settings.checkInterval
-	if addLAN {
-		manager.lastLANAdding = time.Now()
-	}
 	manager.ignoredMu.Unlock()
 	search := addLAN
 	for serial, device := range devices {
@@ -158,6 +160,13 @@ func (manager *Manager) followAccounts(ctx context.Context) {
 	if err != nil {
 		slog.Warn("Camera search failed; the Netvue accounts' cameras are followed at the next read", "error", err)
 		return
+	}
+	if addLAN {
+		// Counted from a search that answered: one that could not run, or that
+		// failed, leaves the adding to the next check.
+		manager.ignoredMu.Lock()
+		manager.lastLANAdding = time.Now()
+		manager.ignoredMu.Unlock()
 	}
 	// A serial is only what a device on the LAN announces: two that announce
 	// the same one move or add nothing.

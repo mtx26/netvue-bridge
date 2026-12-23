@@ -339,7 +339,9 @@ type Manager struct {
 	ignoredMu sync.Mutex
 	ignored   map[string]bool
 	// lastLANAdding is when the cameras found on the network were last added
-	// by themselves; under ignoredMu.
+	// by themselves; under ignoredMu. It starts at the bridge's start: a
+	// bridge that lost its data first lets Home Assistant give its cameras
+	// back, with their streams, names and qualities.
 	lastLANAdding time.Time
 	// relayRoots and relayName check the relay's certificate; nil and empty
 	// for the system's authorities and Netvue's domain.
@@ -514,6 +516,7 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 		liveViewers:   make(chan struct{}, defaultSettings.webViewers),
 		stills:        make(chan struct{}, 1),
 		instanceID:    randomHex(16),
+		lastLANAdding: time.Now(),
 		// The camera list takes up to 60 s (APK).
 		cloudEndpoints: cloud.ProductionEndpoints,
 		cloudHTTP:      &http.Client{Timeout: time.Minute},

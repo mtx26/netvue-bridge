@@ -264,7 +264,13 @@ LAN when it answers a search there, the Netvue relay otherwise.
   the search either, moves to the relay when an account lists it; a shorter
   outage is left to the LAN's reconnections, and `0` keeps it on the LAN. The
   stream, the name and the settings stay.
-- Two devices that announce the same serial add and move nothing.
+- Two devices that announce the same serial add and move nothing. While a
+  camera at an address has no known serial yet, none is added through the
+  relay.
+- A started bridge waits one `NETVUE_CHECK_INTERVAL` before adding from the
+  network: one that lost its data first gets its cameras back from Home
+  Assistant. When no account answers, the cameras of the network are still
+  added, and a relay camera that answers there still comes back.
 
 ### Relay cameras
 

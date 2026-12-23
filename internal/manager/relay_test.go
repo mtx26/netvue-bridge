@@ -347,7 +347,16 @@ func followManager(t *testing.T, fake *cloudtest.Cloud, found map[string]string)
 		return results, nil
 	}
 	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	lanAddingDue(manager)
 	return manager
+}
+
+// lanAddingDue lets the next check add the network's cameras, which a bridge
+// first does one check interval after its start.
+func lanAddingDue(manager *Manager) {
+	manager.ignoredMu.Lock()
+	manager.lastLANAdding = time.Time{}
+	manager.ignoredMu.Unlock()
 }
 
 func follow(t *testing.T, manager *Manager) map[string]Camera {
@@ -528,6 +537,12 @@ func TestLANCamerasAreAddedWithoutAnAccount(t *testing.T) {
 			{Host: "192.168.10.51", ConnectionPort: 5555},
 		}, nil
 	}
+	// Not right after the start: Home Assistant first gives back the cameras of
+	// a bridge that lost its data.
+	if cameras := follow(t, manager); len(cameras) != 0 {
+		t.Fatalf("cameras added right after the start: %+v", cameras)
+	}
+	lanAddingDue(manager)
 	cameras := follow(t, manager)
 	if camera := cameras["192.168.10.50"]; len(cameras) != 1 || camera.StreamName != "netvue_sn_a" || camera.Name != "" {
 		t.Fatalf("cameras = %+v", cameras)
@@ -535,12 +550,7 @@ func TestLANCamerasAreAddedWithoutAnAccount(t *testing.T) {
 	if _, err := manager.DeleteCamera(context.Background(), "192.168.10.50"); err != nil {
 		t.Fatal(err)
 	}
-	// due lets the next check add the network's cameras again.
-	due := func() {
-		manager.ignoredMu.Lock()
-		manager.lastLANAdding = time.Time{}
-		manager.ignoredMu.Unlock()
-	}
+	due := func() { lanAddingDue(manager) }
 	due()
 	if cameras := follow(t, manager); len(cameras) != 0 {
 		t.Fatalf("deleted camera added again: %+v", cameras)
@@ -559,5 +569,44 @@ func TestLANCamerasAreAddedWithoutAnAccount(t *testing.T) {
 	manager.settings.autoAddLAN = true
 	if cameras := follow(t, manager); len(cameras) != 1 {
 		t.Fatalf("camera not added once due: %+v", cameras)
+	}
+}
+
+// A camera added by its address before its serial is known (asleep, turned
+// off) may be one the accounts list: no relay camera is added next to it.
+func TestNoRelayCameraNextToAnUnidentifiedOne(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := followManager(t, fake, nil)
+	if _, _, err := manager.AddCamera("192.168.10.60", "typed", ""); err != nil {
+		t.Fatal(err)
+	}
+	if cameras := follow(t, manager); len(cameras) != 1 {
+		t.Fatalf("cameras = %+v, want the typed one alone", cameras)
+	}
+	// Known by its serial, it is the account's camera: still one.
+	manager.updateDiscoveryMetadata(netvue.DiscoveryResult{Host: "192.168.10.60", ConnectionPort: 5555,
+		Metadata: &netvue.DiscoveryMetadata{SerialNumber: "SN1"}})
+	if cameras := follow(t, manager); len(cameras) != 1 || cameras["192.168.10.60"].Cloud == nil {
+		t.Fatalf("cameras = %+v, want the typed one, read in the cloud", cameras)
+	}
+}
+
+// A search that could not run, a client's being in progress, leaves the
+// network's adding to the next check instead of a whole interval later.
+func TestLANAddingWaitsForASearchThatRan(t *testing.T) {
+	manager := relayManager(t, newFakeCloud(t), untilCanceled)
+	manager.discoverLAN = func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error) {
+		return []netvue.DiscoveryResult{{Host: "192.168.10.50", ConnectionPort: 5555,
+			Metadata: &netvue.DiscoveryMetadata{SerialNumber: "SN-A"}}}, nil
+	}
+	lanAddingDue(manager)
+	manager.discoveryMu.Lock()
+	if cameras := follow(t, manager); len(cameras) != 0 {
+		t.Fatalf("cameras added during a client's search: %+v", cameras)
+	}
+	manager.discoveryMu.Unlock()
+	if cameras := follow(t, manager); len(cameras) != 1 {
+		t.Fatalf("cameras = %+v, want the network's camera at the next check", cameras)
 	}
 }

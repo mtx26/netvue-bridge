@@ -37,8 +37,9 @@ type settings struct {
 	// allowNonPrivate accepts cameras and a source outside the private
 	// ranges (netvue.AllowNonPrivateIPv4).
 	allowNonPrivate bool
-	// autoAddLAN adds by themselves the cameras of the Netvue accounts that
-	// answer on the LAN; autoAddRelay those reached through the relay:
+	// autoAddLAN adds by themselves the cameras that answer a search of the
+	// LAN, with or without an account; autoAddRelay those of the Netvue
+	// accounts reached through the relay:
 	// autoAddOwned for the cameras an account owns, autoAddAll for the shared
 	// ones too, "" for none (followAccounts).
 	autoAddLAN   bool

@@ -809,8 +809,9 @@ class CameraSubentryFlow(ConfigSubentryFlow):
         data = (coordinator.data or {}).get(subentry.subentry_id) if coordinator is not None else None
         session = data.session if data is not None else None
         relay = is_relay_host(subentry.data[CONF_HOST])
-        online = relay or (coordinator is not None
-                           and coordinator.served_cloud(subentry.subentry_id) is not None)
+        # Without the bridge's own value, the form would write HD over it.
+        online = session is not None and (
+            relay or coordinator.served_cloud(subentry.subentry_id) is not None)
         errors, placeholders = {}, {}
         if user_input is not None:
             local = user_input.get(LOCAL) or {}
@@ -850,7 +851,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
         if online:
             schema[vol.Required(ONLINE if relay else ONLINE_TOO)] = section(vol.Schema({
                 vol.Required(RELAY_QUALITY,
-                             default=session.relay_quality if session is not None else QUALITY_HD):
+                             default=session.relay_quality):
                     _RELAY_QUALITY,
             }), {"collapsed": False})
         schema.update(self._frigate_schema(subentry.data.get(CONF_FRIGATE, True)))

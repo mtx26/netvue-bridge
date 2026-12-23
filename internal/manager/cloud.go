@@ -235,8 +235,12 @@ func (manager *Manager) startCloud() {
 				slog.Warn("Netvue cloud read failed", "retry_in", delay, "error", err)
 			} else {
 				failures = 0
-				manager.followAccounts(manager.ctx)
 				next = time.After(manager.cloudDelay())
+			}
+			// Whatever the read gave: without the cloud, the network's cameras
+			// are still added, and a relay camera still comes back to the LAN.
+			if manager.ctx.Err() == nil {
+				manager.followAccounts(manager.ctx)
 			}
 			select {
 			case <-manager.ctx.Done():
