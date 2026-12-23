@@ -787,6 +787,8 @@ class CameraSubentryFlow(ConfigSubentryFlow):
     def _share_failed(self, exc: BridgeError) -> SubentryFlowResult:
         if exc.reason == "owner_only":
             return self.async_abort(reason="owner_only")
+        if exc.reason == "unknown_share":
+            return self.async_abort(reason="share_gone")
         return self.async_abort(reason="sharing_failed", description_placeholders={"error": str(exc)})
 
     async def async_step_sharing(

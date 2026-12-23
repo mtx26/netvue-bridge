@@ -63,6 +63,8 @@ var (
 	ErrAlreadyShared = errors.New("the camera is already shared with this user")
 	// ErrOwnAccount: sharing a camera with its owner.
 	ErrOwnAccount = errors.New("the camera belongs to this user")
+	// ErrUnknownShare: a share that no longer exists, stopped elsewhere.
+	ErrUnknownShare = errors.New("no such Netvue share")
 )
 
 // apiError is a reply other than 200 or 204, with the cloud's {"ret","msg"}.

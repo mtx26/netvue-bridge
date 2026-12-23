@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/mtx26/netvue-bridge/internal/cloud"
@@ -71,6 +72,11 @@ func (manager *Manager) handleSignUp(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("Netvue sign-up failed", "error", err)
 		writeAPIError(w, http.StatusBadGateway, "netvue_unreachable")
 		return
+	}
+	// As the app, which waits a second before its first login.
+	select {
+	case <-time.After(manager.signUpSettle):
+	case <-ctx.Done():
 	}
 	manager.addAccount(ctx, w, saved)
 }

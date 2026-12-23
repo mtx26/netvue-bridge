@@ -1110,6 +1110,8 @@ func writeCloudError(w http.ResponseWriter, err error, kind, name string) {
 		writeAPIError(w, http.StatusUnprocessableEntity, "own_account")
 	case errors.Is(err, cloud.ErrAlreadyShared):
 		writeAPIError(w, http.StatusConflict, "already_shared")
+	case errors.Is(err, cloud.ErrUnknownShare):
+		writeAPIError(w, http.StatusNotFound, "unknown_share")
 	case errors.Is(err, cloud.ErrForbidden):
 		writeAPIError(w, http.StatusForbidden, "netvue_refused")
 	case errors.Is(err, cloud.ErrLoginRefused):

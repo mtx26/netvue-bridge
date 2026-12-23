@@ -548,7 +548,7 @@ func TestWebServesCloudPanel(t *testing.T) {
 		"password_rule", "netvue_account_exists", "sharing", "sharingHelp", "noShares", "shareStates", "pauseShare",
 		"resumeShare", "stopShare", "shareWith", "shareUser", "share", "shareHint", "stopShareTitle", "stopShareText",
 		"stopShareOk", "leaveShare", "leaveShareTitle", "leaveShareText", "shareErrors", "netvue_no_such_user",
-		"own_account", "already_shared", "owner_only", "not_shared"} {
+		"own_account", "already_shared", "owner_only", "not_shared", "unknown_share"} {
 		if count := len(regexp.MustCompile(`(?m)(^\s+|, |\{ )`+key+`: `).FindAllString(script, -1)); count != 2 {
 			t.Errorf("text %s found %d times, want French and English", key, count)
 		}

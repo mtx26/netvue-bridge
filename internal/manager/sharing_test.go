@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/mtx26/netvue-bridge/internal/cloud/cloudtest"
+	"time"
 )
 
 func signUp(t *testing.T, manager *Manager, email, password, locale string, want int) map[string]any {
@@ -50,6 +51,18 @@ func TestSignUpPasswordRule(t *testing.T) {
 	}
 	// The locale defaults to English.
 	signUp(t, manager, "new@example.com", "Exemple2026", "", http.StatusOK)
+}
+
+// As the app, the bridge lets Netvue settle the new account for a second
+// before it logs in with it.
+func TestSignUpWaitsBeforeTheLogin(t *testing.T) {
+	manager := newCloudManager(t, newFakeCloud(t))
+	manager.signUpSettle = 300 * time.Millisecond
+	start := time.Now()
+	signUp(t, manager, "new@example.com", "Exemple2026", "fr", http.StatusOK)
+	if elapsed := time.Since(start); elapsed < manager.signUpSettle {
+		t.Errorf("logged in %v after the sign-up, want at least %v", elapsed, manager.signUpSettle)
+	}
 }
 
 func TestSignUpExistingEmail(t *testing.T) {
@@ -140,6 +153,13 @@ func TestShareErrorsMapped(t *testing.T) {
 	shareRequest(t, manager, http.MethodPost, sharesPath, `{"user":"guest_b"}`, http.StatusCreated)
 	if reply := shareRequest(t, manager, http.MethodPost, sharesPath, `{"user":"guest_b"}`, http.StatusConflict); reply["error"] != "already_shared" {
 		t.Errorf("twice: reply %v", reply)
+	}
+	// Stopped elsewhere meanwhile: gone, not the cloud unreachable.
+	if reply := shareRequest(t, manager, http.MethodPut, sharesPath+"/9999", `{"enabled":false}`, http.StatusNotFound); reply["error"] != "unknown_share" {
+		t.Errorf("pause an unknown share: reply %v", reply)
+	}
+	if reply := shareRequest(t, manager, http.MethodDelete, sharesPath+"/9999", "", http.StatusNotFound); reply["error"] != "unknown_share" {
+		t.Errorf("stop an unknown share: reply %v", reply)
 	}
 }
 

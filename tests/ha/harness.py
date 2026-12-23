@@ -325,6 +325,8 @@ class FakeBridge:
         shares = self.shares.setdefault(host, [])
         if request.method == "GET":
             return web.json_response({"shares": shares})
+        if request.method in ("PUT", "DELETE") and all(share["id"] != share_id for share in shares):
+            return web.json_response({"error": "unknown_share"}, status=404)
         body = await request.json() if request.can_read_body else None
         leave = request.path.endswith("/leave")
         self.share_changes.append((host, "LEAVE" if leave else request.method, share_id, body))

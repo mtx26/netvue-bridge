@@ -354,6 +354,9 @@ type Manager struct {
 	// cloudLogin bounds the check of a new account below Home Assistant's 30 s,
 	// so that a slow cloud is not taken for an unreachable bridge.
 	cloudLogin time.Duration
+	// signUpSettle is the app's wait between a sign-up and the first login
+	// (APK, Register2Presenter).
+	signUpSettle time.Duration
 	// cloudReadBack are the waits between the reads that follow a setting
 	// write, until the camera shows the value.
 	cloudReadBack []time.Duration
@@ -466,6 +469,7 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 		cloudEndpoints: cloud.ProductionEndpoints,
 		cloudHTTP:      &http.Client{Timeout: time.Minute},
 		cloudLogin:     25 * time.Second,
+		signUpSettle:   time.Second,
 		cloudReadBack:  []time.Duration{time.Second, 2 * time.Second, 3 * time.Second},
 		wakeWait:       10 * time.Second,
 		cloudFollow:    10 * time.Second,

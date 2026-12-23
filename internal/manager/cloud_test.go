@@ -45,6 +45,7 @@ func newCloudManager(t *testing.T, fake *cloudtest.Cloud) *Manager {
 	})
 	manager.camerasFile = filepath.Join(t.TempDir(), "cameras.json")
 	manager.cloudEndpoints, manager.cloudHTTP = fake.Endpoints(), fake.HTTPClient()
+	manager.signUpSettle = 0
 	return manager
 }
 

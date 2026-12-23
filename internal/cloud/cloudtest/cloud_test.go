@@ -264,6 +264,13 @@ func TestShareErrors(t *testing.T) {
 	if _, err := guest.Shares(ctx, shared); !errors.Is(err, cloud.ErrForbidden) {
 		t.Errorf("list by the guest = %v, want ErrForbidden", err)
 	}
+	// A share stopped elsewhere meanwhile: ret 43, the app's "sharing not exists".
+	if err := owner.SetShareEnabled(ctx, camera, "9999", false); !errors.Is(err, cloud.ErrUnknownShare) {
+		t.Errorf("pause an unknown share = %v, want ErrUnknownShare", err)
+	}
+	if err := owner.StopShare(ctx, camera, "9999"); !errors.Is(err, cloud.ErrUnknownShare) {
+		t.Errorf("stop an unknown share = %v, want ErrUnknownShare", err)
+	}
 }
 
 func TestLeaveShare(t *testing.T) {

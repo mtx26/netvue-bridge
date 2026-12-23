@@ -92,7 +92,7 @@ func (c *Client) SetShareEnabled(ctx context.Context, device Device, id string, 
 	if err := c.ensureLogin(ctx); err != nil {
 		return err
 	}
-	return c.do(ctx, http.MethodPut, c.webURL(device, "/v1/sharing/"+url.PathEscape(id)), map[string]bool{"enable": enabled}, nil)
+	return unknownShare(c.do(ctx, http.MethodPut, c.webURL(device, "/v1/sharing/"+url.PathEscape(id)), map[string]bool{"enable": enabled}, nil))
 }
 
 // StopShare removes a share.
@@ -100,7 +100,17 @@ func (c *Client) StopShare(ctx context.Context, device Device, id string) error 
 	if err := c.ensureLogin(ctx); err != nil {
 		return err
 	}
-	return c.do(ctx, http.MethodDelete, c.webURL(device, "/v1/sharing/"+url.PathEscape(id)), map[string]any{}, nil)
+	return unknownShare(c.do(ctx, http.MethodDelete, c.webURL(device, "/v1/sharing/"+url.PathEscape(id)), map[string]any{}, nil))
+}
+
+// unknownShare names the app's "sharing not exists" (ret 43): a share
+// stopped elsewhere meanwhile.
+func unknownShare(err error) error {
+	var api *apiError
+	if errors.As(err, &api) && api.ret == 43 {
+		return fmt.Errorf("%w (ret 43)", ErrUnknownShare)
+	}
+	return err
 }
 
 // LeaveShare removes a camera shared with the account from it.

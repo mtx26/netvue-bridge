@@ -2251,6 +2251,12 @@ class SharingTests(HassTestCase):
         self.bridge.shares[HOST] = []
         result = await self.submit(result, {"next_step_id": "share_0"})
         self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "share_gone"))
+        # Or once its own screen is open: the bridge answers it is gone.
+        self.bridge.shares[HOST] = [{"id": "7001", "user": "guest_b", "enabled": True}]
+        result = await self.open_menu(cam, "sharing", "share_0")
+        self.bridge.shares[HOST] = []
+        result = await self.submit(result, {"next_step_id": "share_pause"})
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "share_gone"))
 
     async def test_sharing_refused_by_the_bridge(self):
         cam = await self.camera()
