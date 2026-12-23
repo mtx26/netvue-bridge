@@ -1,0 +1,177 @@
+package manager
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mtx26/netvue-bridge/internal/cloud"
+	"github.com/mtx26/netvue-bridge/internal/netvue"
+)
+
+// Setting up a new or reset camera without the Netvue app (docs/bridge.md):
+// once the camera has read its Wi-Fi QR code, the search waits for its serial
+// number on the LAN, as the app does, and the binding gives it to the
+// bridge's Netvue account. Adding it to the bridge is then the usual
+// POST /api/v1/cameras.
+
+// setupCamera is the camera that the search found.
+type setupCamera struct {
+	Host   string `json:"host"`
+	Serial string `json:"serial"`
+}
+
+type setupSearchRequest struct {
+	Serial string `json:"serial"`
+}
+
+type setupBindRequest struct {
+	Serial   string `json:"serial"`
+	Name     string `json:"name"`
+	TimeZone string `json:"time_zone"`
+}
+
+// setupSerial is a serial number to wait for: the label's 16 digits for a
+// Vigil, letters and digits for another model.
+var setupSerial = regexp.MustCompile(`^[0-9A-Za-z]{1,32}$`)
+
+// setupClient is the account's client, nil without an account that logs in.
+func (manager *Manager) setupClient(w http.ResponseWriter) *cloud.Client {
+	manager.cloud.mu.Lock()
+	client := manager.cloud.client
+	if manager.cloud.status.State == cloudAuthenticationFailed {
+		client = nil
+	}
+	manager.cloud.mu.Unlock()
+	if client == nil {
+		writeAPIError(w, http.StatusConflict, "cloud_account_needed")
+	}
+	return client
+}
+
+// handleSetupSearch searches the LAN until the camera with the label's serial
+// answers, for setupWait at most. The account is needed only to bind, but
+// checked first: the search would be for nothing.
+func (manager *Manager) handleSetupSearch(w http.ResponseWriter, r *http.Request) {
+	var request setupSearchRequest
+	if !decodeJSONRequest(w, r, &request, "invalid setup request") {
+		return
+	}
+	if !setupSerial.MatchString(request.Serial) {
+		writeAPIError(w, http.StatusBadRequest, "invalid serial number")
+		return
+	}
+	if manager.setupClient(w) == nil {
+		return
+	}
+	ctx, done := manager.startDiscovery(w, r)
+	if ctx == nil {
+		return
+	}
+	defer done()
+	manager.mu.Lock()
+	manager.setupFound = netvue.DiscoveryResult{}
+	manager.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, manager.setupWait)
+	defer cancel()
+	for ctx.Err() == nil {
+		results, err := manager.discoverLAN(ctx, manager.source, manager.settings.discoveryDuration)
+		if ctx.Err() != nil {
+			break
+		}
+		if err != nil {
+			writeManagerError(w, err)
+			return
+		}
+		index := slices.IndexFunc(results, func(result netvue.DiscoveryResult) bool {
+			return result.Metadata != nil && strings.EqualFold(result.Metadata.SerialNumber, request.Serial)
+		})
+		if index < 0 {
+			continue
+		}
+		// Also for the add that follows the binding: it takes the serial.
+		if _, err := manager.cacheDiscoveryResults(results); err != nil {
+			writeManagerError(w, err)
+			return
+		}
+		found := results[index]
+		manager.mu.Lock()
+		manager.setupFound = found
+		manager.mu.Unlock()
+		writeJSON(w, http.StatusOK, setupCamera{Host: found.Host, Serial: found.Metadata.SerialNumber})
+		return
+	}
+	switch {
+	case r.Context().Err() != nil:
+	case manager.ctx.Err() != nil:
+		writeManagerError(w, ErrManagerClosed)
+	default:
+		writeAPIError(w, http.StatusNotFound, "not_found")
+	}
+}
+
+// handleSetupBind gives the last search's camera to the account, then writes
+// the time zone as the app does; that write failing is not fatal.
+func (manager *Manager) handleSetupBind(w http.ResponseWriter, r *http.Request) {
+	var request setupBindRequest
+	if !decodeJSONRequest(w, r, &request, "invalid setup request") {
+		return
+	}
+	client := manager.setupClient(w)
+	if client == nil {
+		return
+	}
+	name := strings.TrimSpace(request.Name)
+	if name == "" || !validCameraName(name) {
+		writeAPIError(w, http.StatusBadRequest, "invalid camera name")
+		return
+	}
+	zone, err := cloud.BindingTimeZone(request.TimeZone, time.Now())
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid time zone")
+		return
+	}
+	manager.mu.RLock()
+	result := manager.setupFound
+	manager.mu.RUnlock()
+	if result.Metadata == nil || !strings.EqualFold(result.Metadata.SerialNumber, request.Serial) {
+		writeAPIError(w, http.StatusNotFound, "not_found")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), manager.setupBindWait)
+	defer cancel()
+	device, err := client.Bind(ctx, cloud.Binding{
+		Serial: result.Metadata.SerialNumber, Name: name, OfflineToken: result.OfflineToken,
+		SSID: result.Metadata.WiFiSSID, Address: net.JoinHostPort(result.Host, strconv.Itoa(result.ConnectionPort)),
+	})
+	switch {
+	case errors.Is(err, cloud.ErrOwnedElsewhere):
+		writeAPIError(w, http.StatusConflict, "owned_elsewhere")
+		return
+	case errors.Is(err, cloud.ErrBindingRefused):
+		slog.Warn("Netvue binding refused", "error", err)
+		writeAPIError(w, http.StatusConflict, "binding_refused")
+		return
+	case err != nil:
+		manager.noteLoginRefused(client, err)
+		writeCloudError(w, err, "binding", "setup")
+		return
+	}
+	if err := client.SetTimeZone(ctx, device, zone); err != nil {
+		slog.Warn("Netvue time zone not written after binding", "error", err)
+	}
+	manager.mu.Lock()
+	if manager.setupFound.Host == result.Host {
+		manager.setupFound = netvue.DiscoveryResult{}
+	}
+	manager.mu.Unlock()
+	manager.wakeCloud()
+	writeJSON(w, http.StatusOK, map[string]string{"serial": device.Serial})
+}

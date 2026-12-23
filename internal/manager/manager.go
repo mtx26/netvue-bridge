@@ -325,8 +325,18 @@ type Manager struct {
 	stills       chan struct{} // the web page's still images, taken one at a time
 	discoverLAN  func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error)
 	discovered   map[string]netvue.DiscoveryResult
-	cameras      map[string]*cameraSession
-	camerasFile  string
+	// setupFound is the camera of the last setup search; one search runs at a
+	// time (discoveryMu).
+	setupFound netvue.DiscoveryResult
+	// setupWait bounds a setup search: 120 s, as the app on Wi-Fi.
+	setupWait time.Duration
+	// setupBindWait bounds a binding, its retries and its time zone: 50 s,
+	// under Home Assistant's 60 s.
+	setupBindWait time.Duration
+	// labelMu reads one label photo at a time, its body included.
+	labelMu     sync.Mutex
+	cameras     map[string]*cameraSession
+	camerasFile string
 	// rtspPort is where readers find the streams on the loopback.
 	rtspPort int
 	settings settings
@@ -459,6 +469,8 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 		cloudReadBack:  []time.Duration{time.Second, 2 * time.Second, 3 * time.Second},
 		wakeWait:       10 * time.Second,
 		cloudFollow:    10 * time.Second,
+		setupWait:      120 * time.Second,
+		setupBindWait:  50 * time.Second,
 		cloud:          cloudState{status: CloudStatus{State: cloudNotConfigured}, wake: make(chan struct{}, 1)},
 	}
 	return manager, nil

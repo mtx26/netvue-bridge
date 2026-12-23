@@ -94,7 +94,9 @@ The discovery fields exposed by the bridge API (`connection_port`,
 `metadata`) are described in [bridge.md](./bridge.md); they come from the UDP
 response already needed for the connection, with no additional request and no
 cloud access. The local key, `offlineToken`, `ability` and `clientVersion` are
-never exposed or logged; the SSID is never logged. The Wi-Fi level (`wifiSL`)
+never exposed or logged; the SSID is never logged. `offlineToken` stays in
+memory, to bind a reset camera to the Netvue account
+([commissioning](./netvue-cloud.md#commissioning-a-vigil)). The Wi-Fi level (`wifiSL`)
 has no longer been read since phase 75 (**Real**: always 0 on the three
 cameras).
 

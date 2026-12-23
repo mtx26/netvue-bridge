@@ -175,7 +175,9 @@ parser. The finder (`NvCameraFinder.java:136`)
 copies these fields into the application's node; their name is not enough to
 establish their full semantics on the firmware side. The fields that Go
 publishes in its API are described in [bridge.md](./bridge.md); the key
-`P[4]`, `offlineToken`, `ability` and `clientVersion` are not exposed.
+`P[4]`, `offlineToken`, `ability` and `clientVersion` are not exposed. Go keeps
+`offlineToken` in memory to bind a reset camera
+([commissioning](./netvue-cloud.md#commissioning-a-vigil)).
 
 Go accepts an absent result `C` in discovery; if present, it must be a zero
 integer. The response, its address and its length must be validated before any

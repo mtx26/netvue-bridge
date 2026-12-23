@@ -96,11 +96,13 @@ type Client struct {
 	credentials  map[credentialsKey]Credentials
 	// now dates the credentials' expiry; tests move it.
 	now func() time.Time
+	// bindRetryDelay spaces the binding's attempts, 2 s as in the app.
+	bindRetryDelay time.Duration
 }
 
 func NewClient(account Account, endpoints Endpoints, httpClient *http.Client) *Client {
 	return &Client{account: account, endpoints: endpoints, http: httpClient, local: endpoints.Local,
-		credentials: make(map[credentialsKey]Credentials), now: time.Now}
+		credentials: make(map[credentialsKey]Credentials), now: time.Now, bindRetryDelay: 2 * time.Second}
 }
 
 // Email is the account's e-mail, set once at creation.

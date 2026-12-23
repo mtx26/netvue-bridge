@@ -38,17 +38,19 @@ type user struct {
 
 type camera struct {
 	serial, owner string
-	shared        []string
-	ability       cloud.Ability
-	reported      map[string]any
-	desired       map[string]any
-	alerts        map[string]any
-	timeZone      cloud.TimeZone
-	name          string
-	newest        string // newestFirmware, romVersion when empty
-	writes        []map[string]any
-	alertWrites   []map[string]any
-	commands      []Published
+	// offlineToken is what discovery announces; set for a camera to bind.
+	offlineToken, bindingKey string
+	shared                   []string
+	ability                  cloud.Ability
+	reported                 map[string]any
+	desired                  map[string]any
+	alerts                   map[string]any
+	timeZone                 cloud.TimeZone
+	name                     string
+	newest                   string // newestFirmware, romVersion when empty
+	writes                   []map[string]any
+	alertWrites              []map[string]any
+	commands                 []Published
 }
 
 // Cloud is the fake; its fields are set before the requests they affect.
@@ -76,6 +78,7 @@ func New(t testing.TB) *Cloud {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /users/login", f.login)
 	mux.HandleFunc("GET /v1/devices/v3", f.signed(f.devices))
+	mux.HandleFunc("POST /v1/device/0/v2", f.signed(f.bind))
 	mux.HandleFunc("GET /v1/sts/client", f.signed(f.sts))
 	mux.HandleFunc("GET /devices/{serial}/settings", f.signed(f.getAlerts))
 	mux.HandleFunc("PUT /devices/{serial}/settings", f.signed(f.putAlerts))
@@ -142,6 +145,25 @@ func (f *Cloud) AddCamera(serial string, ability cloud.Ability, owner string, sh
 		name:     "Camera " + serial,
 	}
 	f.order = append(f.order, serial)
+}
+
+// AddUnbound adds a reset camera, on no account until a client binds it with
+// a token derived from offlineToken.
+func (f *Cloud) AddUnbound(serial, offlineToken string, ability cloud.Ability) {
+	f.AddCamera(serial, ability, "")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.cameras[serial]
+	c.offlineToken, c.timeZone = offlineToken, cloud.TimeZone{}
+}
+
+// Binding is the owner a camera was bound to, the registration key sent and
+// the time zone the camera holds.
+func (f *Cloud) Binding(serial string) (owner, key string, zone cloud.TimeZone) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.cameras[serial]
+	return c.owner, c.bindingKey, c.timeZone
 }
 
 // SetReported sets a reported value at a dotted path, as the camera would.
@@ -342,6 +364,45 @@ func (f *Cloud) cameraFor(w http.ResponseWriter, serial string, account *user) *
 		return nil
 	}
 	return c
+}
+
+// bind answers as the cloud does: 28 when the camera is already the caller's,
+// 12 when it is someone else's. For a serial it does not know, the cloud's
+// reply is unknown: the fake answers ret 13, the app's ERR_DEVICE_NOT_EXISTS.
+func (f *Cloud) bind(w http.ResponseWriter, r *http.Request, account *user) {
+	var body struct{ SerialNumber, Name, Token, Key string }
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.cameras[body.SerialNumber]
+	refuse := func(ret int) {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprintf(w, `{"ret":%d,"msg":"refused"}`, ret)
+	}
+	switch {
+	case c == nil:
+		refuse(13)
+	case strings.EqualFold(c.owner, account.username):
+		refuse(28)
+	case c.owner != "":
+		refuse(12)
+	case !validBindingToken(body.Token, c.offlineToken):
+		refuse(400)
+	default:
+		c.owner, c.name, c.bindingKey = account.username, body.Name, body.Key
+	}
+}
+
+// validBindingToken accepts the app's token1 of this hour or the last one.
+func validBindingToken(token, offlineToken string) bool {
+	hours := time.Now().UnixMilli() / 3600000
+	for _, h := range []int64{hours, hours - 1} {
+		prefix := fmt.Sprintf("%06x", h)
+		if len(offlineToken) == 8 && token == prefix+offlineToken[:4]+hmacHex(offlineToken, prefix)[:4] {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *Cloud) getAlerts(w http.ResponseWriter, r *http.Request, account *user) {

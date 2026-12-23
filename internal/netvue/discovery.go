@@ -48,6 +48,9 @@ type DiscoveryResult struct {
 	Host           string             `json:"host"`
 	ConnectionPort int                `json:"connection_port"`
 	Metadata       *DiscoveryMetadata `json:"metadata,omitempty"`
+	// OfflineToken (P[8]) derives the token that binds the camera to an
+	// account (docs/netvue-cloud.md); the bridge keeps it out of its API.
+	OfflineToken string `json:"-"`
 }
 
 // DiscoverLANMetadata returns the non-sensitive metadata advertised by the
@@ -240,6 +243,8 @@ type camera struct {
 	key      string
 	audio    bool
 	metadata *DiscoveryMetadata
+	// offlineToken is P[8], empty when the camera does not announce it.
+	offlineToken string
 }
 
 func discover(ctx context.Context, source, target string) (camera, error) {
@@ -381,12 +386,17 @@ func parseDiscovery(data []byte, source, expected string) (camera, error) {
 			metadata.WiFiSSID == "" {
 			metadata = nil
 		}
+		offlineToken := ""
+		if len(params) > 8 {
+			offlineToken = optionalDiscoveryString(params[8])
+		}
 		return camera{
-			host:     expectedIP.String(),
-			port:     port,
-			key:      key,
-			audio:    audio,
-			metadata: metadata,
+			host:         expectedIP.String(),
+			port:         port,
+			key:          key,
+			audio:        audio,
+			metadata:     metadata,
+			offlineToken: offlineToken,
 		}, nil
 	}
 	return camera{}, withReason("no supported discovery response", fmt.Errorf("%w: no supported discovery response", ErrProtocol))
@@ -458,5 +468,6 @@ func (c camera) discoveryResult() DiscoveryResult {
 		Host:           c.host,
 		ConnectionPort: c.port,
 		Metadata:       c.metadata,
+		OfflineToken:   c.offlineToken,
 	}
 }

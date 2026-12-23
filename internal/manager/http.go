@@ -27,7 +27,7 @@ var Version = "dev"
 
 // revision rises with every change to the bridge's code (checked by CI): Home
 // Assistant flags a bridge older than the revision it was written with.
-const revision = 27
+const revision = 28
 
 type statusResponse struct {
 	Version  string `json:"version"`
@@ -61,6 +61,10 @@ func (manager *Manager) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/status", manager.handleStatus)
 	mux.HandleFunc("POST /api/v1/discovery", manager.handleDiscovery)
+	mux.HandleFunc("POST /api/v1/wifi-qr", handleWiFiQR)
+	mux.HandleFunc("POST /api/v1/setup/label", manager.handleSetupLabel)
+	mux.HandleFunc("POST /api/v1/setup/search", manager.handleSetupSearch)
+	mux.HandleFunc("POST /api/v1/setup/bind", manager.handleSetupBind)
 	mux.HandleFunc("POST /api/v1/cameras", manager.handleAddCamera)
 	mux.HandleFunc("GET /api/v1/cameras/{host}", manager.handleGetCamera)
 	mux.HandleFunc("POST /api/v1/cameras/{host}/start", manager.handleStartCamera)
@@ -76,23 +80,37 @@ func (manager *Manager) Handler() http.Handler {
 	return mux
 }
 
-func (manager *Manager) handleDiscovery(w http.ResponseWriter, r *http.Request) {
+// startDiscovery takes the discovery lock for one search, which ends with the
+// request or the manager; done releases it. A nil context means the error is
+// written.
+func (manager *Manager) startDiscovery(w http.ResponseWriter, r *http.Request) (context.Context, func()) {
 	if !manager.discoveryMu.TryLock() {
 		writeAPIError(w, http.StatusConflict, "discovery already in progress")
-		return
+		return nil, nil
 	}
-	defer manager.discoveryMu.Unlock()
 	manager.mu.RLock()
 	closed := manager.closed || manager.ctx.Err() != nil
 	manager.mu.RUnlock()
 	if closed {
+		manager.discoveryMu.Unlock()
 		writeManagerError(w, ErrManagerClosed)
-		return
+		return nil, nil
 	}
 	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
 	stop := context.AfterFunc(manager.ctx, cancel)
-	defer stop()
+	return ctx, func() {
+		stop()
+		cancel()
+		manager.discoveryMu.Unlock()
+	}
+}
+
+func (manager *Manager) handleDiscovery(w http.ResponseWriter, r *http.Request) {
+	ctx, done := manager.startDiscovery(w, r)
+	if ctx == nil {
+		return
+	}
+	defer done()
 	discovered, err := manager.discoverLAN(ctx, manager.source, manager.settings.discoveryDuration)
 	if err != nil {
 		writeManagerError(w, err)
