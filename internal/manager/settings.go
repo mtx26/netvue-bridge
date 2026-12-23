@@ -34,11 +34,12 @@ type settings struct {
 	// allowNonPrivate accepts cameras and a source outside the private
 	// ranges (netvue.AllowNonPrivateIPv4).
 	allowNonPrivate bool
-	// autoAddLAN and autoAddRelay add by themselves the cameras of the Netvue
-	// accounts that answer on the LAN, and those reached through the relay
-	// (followAccounts): autoAddOwned for the cameras an account owns,
-	// autoAddAll for the shared ones too, "" for none.
-	autoAddLAN, autoAddRelay string
+	// autoAddLAN adds by themselves the cameras of the Netvue accounts that
+	// answer on the LAN; autoAddRelay those reached through the relay:
+	// autoAddOwned for the cameras an account owns, autoAddAll for the shared
+	// ones too, "" for none (followAccounts).
+	autoAddLAN   bool
+	autoAddRelay string
 	// relayAfter without video moves a LAN camera that no longer answers a
 	// search to the relay; 0 never moves it.
 	relayAfter time.Duration
@@ -59,7 +60,7 @@ var defaultSettings = settings{
 	webViewers:        4,
 	discoveryDuration: 2 * time.Second,
 	cloudInterval:     5 * time.Minute,
-	autoAddLAN:        autoAddOwned,
+	autoAddLAN:        true,
 	autoAddRelay:      autoAddOwned,
 	relayAfter:        5 * time.Minute,
 }
@@ -102,17 +103,21 @@ func readSettings() (settings, error) {
 	default:
 		return settings{}, fmt.Errorf("NETVUE_ALLOW_NONPRIVATE=%q: want 0 or 1", text)
 	}
-	for env, value := range map[string]*string{"NETVUE_AUTO_ADD_LAN": &result.autoAddLAN,
-		"NETVUE_AUTO_ADD_RELAY": &result.autoAddRelay} {
-		switch text := os.Getenv(env); text {
-		case "":
-		case "0":
-			*value = ""
-		case autoAddOwned, autoAddAll:
-			*value = text
-		default:
-			return settings{}, fmt.Errorf("%s=%q: want 0, %s or %s", env, text, autoAddOwned, autoAddAll)
-		}
+	switch text := os.Getenv("NETVUE_AUTO_ADD_LAN"); text {
+	case "", "1":
+	case "0":
+		result.autoAddLAN = false
+	default:
+		return settings{}, fmt.Errorf("NETVUE_AUTO_ADD_LAN=%q: want 0 or 1", text)
+	}
+	switch text := os.Getenv("NETVUE_AUTO_ADD_RELAY"); text {
+	case "":
+	case "0":
+		result.autoAddRelay = ""
+	case autoAddOwned, autoAddAll:
+		result.autoAddRelay = text
+	default:
+		return settings{}, fmt.Errorf("NETVUE_AUTO_ADD_RELAY=%q: want 0, %s or %s", text, autoAddOwned, autoAddAll)
 	}
 	if text := os.Getenv("NETVUE_RELAY_AFTER"); text != "" && text != "0" {
 		value, err := time.ParseDuration(text)

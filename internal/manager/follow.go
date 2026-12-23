@@ -81,8 +81,8 @@ func serialStreamName(serial string) string {
 // followAccounts makes the cameras that the Netvue accounts listed at the
 // last read the bridge's, each on the path that reaches it: the LAN when it
 // answers a search there, the relay otherwise.
-//   - A camera the bridge does not have is added (autoAddLAN, autoAddRelay:
-//     the owned ones, or all), unless it was deleted from the bridge.
+//   - A camera the bridge does not have is added (autoAddLAN; autoAddRelay,
+//     for the owned ones or all), unless it was deleted from the bridge.
 //   - A relay camera that answers on the LAN moves there.
 //   - A LAN camera without video for relayAfter, which does not answer the
 //     search either, moves to the relay: a shorter outage is the LAN's to
@@ -120,15 +120,16 @@ func (manager *Manager) followAccounts(ctx context.Context) {
 	ignored := maps.Clone(manager.ignored)
 	manager.ignoredMu.Unlock()
 
-	// offered tells whether a setting of the automatic adding takes the camera.
-	offered := func(setting string, device listedDevice) bool {
-		return setting == autoAddAll || setting == autoAddOwned && device.owned
+	// Through the relay, only the cameras an account owns unless asked: a
+	// share is not always asked for. On the LAN the camera is in the house.
+	relayed := func(device listedDevice) bool {
+		return manager.settings.autoAddRelay == autoAddAll || manager.settings.autoAddRelay == autoAddOwned && device.owned
 	}
 	search := false
 	for serial, device := range devices {
 		known, added := cameras[serial]
-		search = search || known.relayed || known.down || !added && !ignored[serial] &&
-			(offered(manager.settings.autoAddLAN, device) || offered(manager.settings.autoAddRelay, device))
+		search = search || known.relayed || known.down ||
+			!added && !ignored[serial] && (manager.settings.autoAddLAN || relayed(device))
 	}
 	// A search already runs for a client: the next read follows.
 	if !search || !manager.discoveryMu.TryLock() {
@@ -170,9 +171,9 @@ func (manager *Manager) followAccounts(ctx context.Context) {
 		}
 		target := ""
 		switch {
-		case !added && !ignored[serial] && onLAN && offered(manager.settings.autoAddLAN, device):
+		case !added && !ignored[serial] && onLAN && manager.settings.autoAddLAN:
 			target = host
-		case !added && !ignored[serial] && !onLAN && offered(manager.settings.autoAddRelay, device):
+		case !added && !ignored[serial] && !onLAN && relayed(device):
 			target = relayHost
 		case added && known.relayed && onLAN, added && !known.relayed && known.down && !onLAN:
 			if target = host; !onLAN {

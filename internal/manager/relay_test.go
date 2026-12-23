@@ -385,14 +385,16 @@ func TestAccountCamerasAreAddedOnThePathThatReachesThem(t *testing.T) {
 
 func TestAutomaticAddingFollowsItsTwoSettings(t *testing.T) {
 	for name, test := range map[string]struct {
-		lan, relay string
-		want       []string
+		lan   bool
+		relay string
+		want  []string
 	}{
-		"both off":   {"", "", nil},
-		"LAN only":   {autoAddAll, "", []string{"192.168.10.40", "192.168.10.41"}},
-		"relay only": {"", autoAddAll, []string{"relay-SN-AWAY", "relay-SN-SHARED-AWAY"}},
-		// By default only the cameras an account owns: a share is not asked for.
-		"owned": {autoAddOwned, autoAddOwned, []string{"192.168.10.40", "relay-SN-AWAY"}},
+		"both off": {false, "", nil},
+		// On the LAN, owned or shared alike.
+		"LAN only":   {true, "", []string{"192.168.10.40", "192.168.10.41"}},
+		"relay, all": {false, autoAddAll, []string{"relay-SN-AWAY", "relay-SN-SHARED-AWAY"}},
+		// By default, through the relay, only the cameras an account owns.
+		"default": {true, autoAddOwned, []string{"192.168.10.40", "192.168.10.41", "relay-SN-AWAY"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fake := newFakeCloud(t)
