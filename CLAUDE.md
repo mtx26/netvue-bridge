@@ -11,6 +11,7 @@ specific to Claude Code.
 |---|---|
 | Locate code and its relations | `graphify query/path/explain`, then the gopls LSP for Go (`findReferences`, `goToDefinition`, `incomingCalls`) |
 | Verify a change | `/verify` (CI checks chosen according to the modified files), `/verify full` before a risky change |
+| Try a change against fake cameras and the fake cloud | `scripts/bench.sh up` (simulated home and the bridge image on an isolated Docker network; `docs/testing.md`) |
 | Protocol/media question or change | `netvue-protocol` agent (read-only, graded evidence) |
 | Independent review | `netvue-reviewer` agent; `/code-review` for an additional bug hunt |
 | Home Assistant integration change or review | `ha-integration-knowledge` skill (Home Assistant's own guidance and quality scale rules, adapted) |
@@ -19,7 +20,8 @@ specific to Claude Code.
 ## Workflows
 
 - **Debugging**: `superpowers:systematic-debugging`. Reproduce first with a
-  test (`netvuetest` simulator, fault injection, fuzz, `-race`), locate the
+  test (`netvuetest` simulator, the bench of `scripts/bench.sh`, fault
+  injection, fuzz, `-race`), locate the
   first step where the behavior diverges, hand protocol/video hypotheses to
   `netvue-protocol`. Fix the cause, keep the regression test, `/verify`.
 - **Implementation**: look for what exists (graphify, LSP, dependencies,
@@ -27,7 +29,10 @@ specific to Claude Code.
   `superpowers:test-driven-development` when the behavior is testable.
   `superpowers:brainstorming` and `superpowers:writing-plans` only if the
   design is open or the task is multi-step, not for a localized fix. Then
-  `/verify`, `netvue-reviewer`, docs and roadmap.
+  `/verify`, `netvue-reviewer`, docs and roadmap. A change to sessions, the
+  Netvue account, settings, commands or setup is tried on the bench before
+  any real-camera test is asked for; the bench proves nothing about real
+  cameras.
 - **Refactoring**: characterize the behavior with tests before changing it;
   find all callers with LSP `findReferences`; small verified steps; delete
   the old code; `/simplify` on the diff; `/verify full`.
