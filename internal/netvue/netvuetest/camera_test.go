@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net"
 	"os/exec"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -381,5 +382,153 @@ func TestToneADTSDecodesWithFFmpeg(t *testing.T) {
 	}
 	if peak < 1000 {
 		t.Fatalf("decoded tone is silent (peak %d)", peak)
+	}
+}
+
+// discovered is whether the camera answers a discovery request sent to
+// address within a short wait.
+func discovered(t *testing.T, address string) bool {
+	t.Helper()
+	udp, err := net.Dial("udp4", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udp.Close()
+	if _, err := udp.Write(Command(map[string]any{"Q": 8, "V": 2, "P": []any{}})); err != nil {
+		t.Fatal(err)
+	}
+	_ = udp.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	_, err = udp.Read(make([]byte, 2048))
+	return err == nil
+}
+
+func TestOfflineCameraAnswersNothing(t *testing.T) {
+	c := Start(t, Options{Host: AllocHost(testGroup), FrameInterval: 10 * time.Millisecond})
+	address := net.JoinHostPort(c.Host(), "36868")
+	conn := dial(t, c)
+	login(t, conn, DefaultKey)
+
+	c.SetOffline(true)
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, _, _, err := ReadPacket(conn); err == nil {
+		t.Fatal("the session of a camera gone offline is still open")
+	}
+	if discovered(t, address) {
+		t.Fatal("an offline camera answers discovery")
+	}
+	refused := dial(t, c)
+	_ = refused.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := refused.Read(make([]byte, 1)); err == nil {
+		t.Fatal("an offline camera accepts a connection")
+	}
+
+	c.SetOffline(false)
+	if !discovered(t, address) {
+		t.Fatal("the camera does not answer discovery once back")
+	}
+	if ack := login(t, dial(t, c), DefaultKey); code(ack) != 0 {
+		t.Fatalf("login once back: %+v", ack)
+	}
+}
+
+func TestOwnKeySubVideoAndAnnouncedChanges(t *testing.T) {
+	main, sub := SolidH264(64, 64, 255, 0, 0, 3), SolidH264(64, 64, 0, 255, 0, 3)
+	c := Start(t, Options{Host: AllocHost(testGroup), Key: "own-key", Video: main, SubVideo: sub,
+		FrameInterval: 10 * time.Millisecond})
+	if ack := login(t, dial(t, c), DefaultKey); code(ack) != 5 {
+		t.Fatalf("login with the default key: %+v, want the refusal", ack)
+	}
+	first := func(quality int, want []Frame) {
+		t.Helper()
+		conn := dial(t, c)
+		if ack := login(t, conn, "own-key"); code(ack) != 0 {
+			t.Fatalf("login: %+v", ack)
+		}
+		send(t, conn, map[string]any{"Q": 3, "V": 2, "P": []any{1, [][]int{{1, quality}}, []int64{1, 2}}})
+		readUnit(t, conn)
+		_, _, body, err := ReadPacket(conn)
+		if err != nil || !bytes.Equal(body[5:], want[0].Data) {
+			t.Fatalf("quality %d: first frame is not the expected sequence's (%v)", quality, err)
+		}
+	}
+	first(1, main)
+	first(3, sub)
+	c.SetSubVideo(main)
+	first(3, main)
+
+	// A broadcast request passed on is answered from the camera's socket,
+	// with the firmware and network it has now.
+	c.SetFirmware("2.0")
+	c.SetWiFi("guests")
+	socket, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socket.Close()
+	if !c.Discover(Command(map[string]any{"Q": 8, "V": 2, "P": []any{}}), socket.LocalAddr()) {
+		t.Fatal("Discover reports a closed socket")
+	}
+	_ = socket.SetReadDeadline(time.Now().Add(5 * time.Second))
+	buffer := make([]byte, 2048)
+	n, remote, err := socket.ReadFrom(buffer)
+	if err != nil || remote.(*net.UDPAddr).IP.String() != c.Host() ||
+		!bytes.Contains(buffer[:n], []byte(`"2.0"`)) || !bytes.Contains(buffer[:n], []byte(`"guests"`)) {
+		t.Fatalf("discovery answer %q from %v: %v", buffer[:n], remote, err)
+	}
+}
+
+func TestSplitH264(t *testing.T) {
+	aud := []byte{0, 0, 0, 1, 0x09, 0xf0}
+	stream := slices.Concat(
+		aud, []byte{0, 0, 0, 1, 0x67, 1, 2}, []byte{0, 0, 1, 0x68, 3}, []byte{0, 0, 0, 1, 0x65, 4, 5},
+		aud, []byte{0, 0, 0, 1, 0x41, 6},
+		aud, []byte{0, 0, 1, 0x41, 7, 0},
+	)
+	frames := SplitH264(stream)
+	want := []Frame{
+		{Data: []byte{0, 0, 0, 1, 0x67, 1, 2, 0, 0, 0, 1, 0x68, 3, 0, 0, 0, 1, 0x65, 4, 5}, Key: true},
+		{Data: []byte{0, 0, 0, 1, 0x41, 6}},
+		{Data: []byte{0, 0, 0, 1, 0x41, 7, 0}},
+	}
+	if len(frames) != len(want) {
+		t.Fatalf("%d access units, want %d", len(frames), len(want))
+	}
+	for index := range want {
+		if !bytes.Equal(frames[index].Data, want[index].Data) || frames[index].Key != want[index].Key {
+			t.Errorf("access unit %d = %v key %v, want %v key %v", index, frames[index].Data, frames[index].Key,
+				want[index].Data, want[index].Key)
+		}
+	}
+	if frames := SplitH264([]byte{1, 2, 3}); len(frames) != 0 {
+		t.Fatalf("no start code: %d access units", len(frames))
+	}
+}
+
+func TestEncodeH264GivesACameraLikeLoop(t *testing.T) {
+	ffmpeg := Executable(t, "NETVUE_TEST_FFMPEG_FULL", "ffmpeg")
+	frames, err := EncodeH264(ffmpeg, "", "hflip,vflip", 320, 180, 10, 200, 4*time.Second)
+	if err != nil {
+		RequireIntegration(t, "FFmpeg with libx264: %v", err)
+	}
+	keys := 0
+	for _, frame := range frames {
+		if frame.Key {
+			keys++
+		}
+	}
+	// 4 s at 10 images per second, a key frame every 2 s.
+	if len(frames) != 40 || keys != 2 || !frames[0].Key || !frames[20].Key {
+		t.Fatalf("%d access units, %d key frames", len(frames), keys)
+	}
+	var stream bytes.Buffer
+	for _, frame := range frames {
+		stream.Write(frame.Data)
+	}
+	command := exec.CommandContext(within(t), ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "h264", "-i", "pipe:0",
+		"-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1")
+	command.Stdin = &stream
+	output, err := command.Output()
+	if err != nil || len(output) != 40*320*180*3 {
+		t.Fatalf("decoded %d bytes, want 40 images of 320x180: %v", len(output), err)
 	}
 }

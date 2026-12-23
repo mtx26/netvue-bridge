@@ -37,6 +37,7 @@ type Relay struct {
 	tickets map[string]bool
 	next    int
 	absent  bool
+	done    chan struct{}
 	logins  []RelayLogin
 	stops   int
 }
@@ -48,36 +49,33 @@ type RelayLogin struct {
 	Accepted         bool
 }
 
-// StartRelay runs a relay for the lifetime of the test.
+// StartRelay runs a relay for the lifetime of the test, with a certificate of
+// its own.
 func StartRelay(t TB, camera *Camera) *Relay {
 	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatalf("relay key: %v", err)
-	}
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "relay.test"}, DNSNames: []string{"relay.test"},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
-		KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, IsCA: true, BasicConstraintsValid: true,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	certificate, roots, err := Certificate("relay.test")
 	if err != nil {
 		t.Fatalf("relay certificate: %v", err)
 	}
-	certificate, _ := x509.ParseCertificate(der)
-	roots := x509.NewCertPool()
-	roots.AddCert(certificate)
-	listener, err := tls.Listen("tcp4", "127.0.0.1:0", &tls.Config{
-		Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}})
+	relay, err := ListenRelay(camera, "127.0.0.1:0", certificate)
 	if err != nil {
 		RequireIntegration(t, "start simulated relay: %v", err)
 		return nil
 	}
-	relay := &Relay{camera: camera, listener: listener, Roots: roots, tickets: map[string]bool{}}
-	done := make(chan struct{})
+	relay.Roots = roots
+	t.Cleanup(relay.Close)
+	return relay
+}
+
+// ListenRelay runs a relay at address until Close.
+func ListenRelay(camera *Camera, address string, certificate tls.Certificate) (*Relay, error) {
+	listener, err := tls.Listen("tcp4", address, &tls.Config{Certificates: []tls.Certificate{certificate}})
+	if err != nil {
+		return nil, err
+	}
+	relay := &Relay{camera: camera, listener: listener, tickets: map[string]bool{}, done: make(chan struct{})}
 	go func() {
-		defer close(done)
+		defer close(relay.done)
 		for {
 			conn, err := listener.Accept()
 			if err != nil {
@@ -86,11 +84,39 @@ func StartRelay(t TB, camera *Camera) *Relay {
 			go relay.serve(conn)
 		}
 	}()
-	t.Cleanup(func() {
-		_ = listener.Close()
-		<-done
-	})
-	return relay
+	return relay, nil
+}
+
+// Close stops the relay's listener.
+func (r *Relay) Close() {
+	_ = r.listener.Close()
+	<-r.done
+}
+
+// Certificate makes a self-signed authority that is also a server
+// certificate for names, and the pool that trusts it.
+func Certificate(names ...string) (tls.Certificate, *x509.CertPool, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return tls.Certificate{}, nil, err
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: names[0]}, DNSNames: names,
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(365 * 24 * time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, IsCA: true, BasicConstraintsValid: true,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		return tls.Certificate{}, nil, err
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		return tls.Certificate{}, nil, err
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(leaf)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, roots, nil
 }
 
 // Address is the relay's TLS address.

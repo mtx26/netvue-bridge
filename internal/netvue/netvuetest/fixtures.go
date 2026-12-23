@@ -272,3 +272,79 @@ func SilentADTS(rate, channels, n int) [][]byte {
 	}
 	return frames
 }
+
+// EncodeH264 encodes a looping sequence with FFmpeg and libx264, at a camera's
+// main profile without B-frames and one key frame every two seconds: FFmpeg's
+// test pattern with its running timer, or the start of the video file source
+// when it is not empty. filters, when not empty, are applied after the scaling.
+func EncodeH264(ffmpeg, source, filters string, width, height, rate, kbps int, duration time.Duration) ([]Frame, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	args := []string{"-hide_banner", "-loglevel", "error"}
+	if source == "" {
+		args = append(args, "-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=%dx%d:rate=%d", width, height, rate))
+	} else {
+		args = append(args, "-stream_loop", "-1", "-i", source)
+	}
+	chain := fmt.Sprintf("scale=%d:%d,fps=%d", width, height, rate)
+	if filters != "" {
+		chain += "," + filters
+	}
+	args = append(args, "-t", fmt.Sprintf("%.3f", duration.Seconds()), "-an", "-vf", chain,
+		"-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-profile:v", "main", "-bf", "0",
+		"-g", fmt.Sprint(2*rate), "-keyint_min", fmt.Sprint(2*rate), "-sc_threshold", "0",
+		"-b:v", fmt.Sprintf("%dk", kbps), "-maxrate", fmt.Sprintf("%dk", kbps), "-bufsize", fmt.Sprintf("%dk", 2*kbps),
+		"-bsf:v", "h264_metadata=aud=insert", "-f", "h264", "pipe:1")
+	command := exec.CommandContext(ctx, ffmpeg, args...)
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	output, err := command.Output()
+	if err != nil {
+		return nil, fmt.Errorf("encode H.264 video: %w: %s", err, stderr.String())
+	}
+	frames := SplitH264(output)
+	if len(frames) == 0 || !frames[0].Key {
+		return nil, errors.New("encode H.264 video: no key frame first")
+	}
+	return frames, nil
+}
+
+// SplitH264 splits an Annex B stream into access units at its access unit
+// delimiters, which it leaves out.
+func SplitH264(data []byte) []Frame {
+	var frames []Frame
+	var unit []byte
+	key := false
+	flush := func() {
+		if len(unit) > 0 {
+			frames = append(frames, Frame{Data: unit, Key: key})
+		}
+		unit, key = nil, false
+	}
+	for len(data) > 0 {
+		start := bytes.Index(data, []byte{0, 0, 1})
+		if start < 0 {
+			break
+		}
+		data = data[start+3:]
+		end := bytes.Index(data, []byte{0, 0, 1})
+		if end < 0 {
+			end = len(data)
+		} else if end > 0 && data[end-1] == 0 {
+			end-- // the next start code has four bytes
+		}
+		if end == 0 {
+			continue
+		}
+		switch kind := data[0] & 0x1f; kind {
+		case 9:
+			flush()
+		default:
+			key = key || kind == 5
+			unit = append(append(unit, 0, 0, 0, 1), data[:end]...)
+		}
+		data = data[end:]
+	}
+	flush()
+	return frames
+}
