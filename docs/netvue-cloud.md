@@ -123,7 +123,7 @@ body, `null` fields omitted; 30 s timeout, 60 s for the list and the binding.
 
 | Header | Value |
 |---|---|
-| `x-nvs-ucid` | Application identifier (manifest metadata `UNIQUE_CLIENT_APP_ID`), the same for all installations, and the one the bridge sends. Another one of 10 hexadecimal characters is accepted by the login and the signed requests (Real); a sign-up with one got `ret` 35 (Real, 2026-12-23), which the application's id probably avoids (Hypothesis) |
+| `x-nvs-ucid` | Application identifier (manifest metadata `UNIQUE_CLIENT_APP_ID`), the same for all installations, and the one the bridge sends. Another one of 10 hexadecimal characters is accepted by the login and the signed requests (Real); a sign-up with one got `ret` 35, and the same sign-up with the application's id worked (Real, 2026-12-23) |
 | `x-nvs-udid` | Installation identifier: hexadecimal MD5 of `ucid\|android_id\|fingerprint`, stable; a random UDID of 32 hexadecimal characters is accepted (Real) |
 | `x-nvs-uuid` | Random UUID per request |
 | `x-nvs-time` | Time in ms, resynchronized with the server after `ret=84` |
@@ -168,7 +168,7 @@ checked for real.
 | 73, 113 | Invalid signature, expired token | `POST {local}/v1/auth/refreshtoken` `{"token","refreshToken"}`, signed with the old token, then replay |
 | 117, 118, 128 | Invalid refresh token | New login |
 | 12, 13, 14, 18, 28 | Camera on another account, nonexistent, not on the account, offline, already on the account | — |
-| 35 | Unknown client (`ERR_CLIENT_NOT_EXISTS`, APK). Real: a sign-up with a random `x-nvs-ucid`, locale `fr` and Go's User-Agent, refused before its e-mail was checked; the `ucid` as the cause is a Hypothesis | "40035: Unknown error" (APK) |
+| 35 | Unknown client (`ERR_CLIENT_NOT_EXISTS`, APK). Real: a sign-up with a random `x-nvs-ucid`, refused before its e-mail was checked; the same request with the application's `ucid` worked | "40035: Unknown error" (APK) |
 
 **Operations** (signed):
 
@@ -409,5 +409,6 @@ Each one requires explicit authorization; no secret is logged.
    on 2026-12-23 with 1.11.0, one camera, the test account: shared by the
    owner's account, paused, resumed, stopped, shared again, then left from
    the test account. A paused share stays listed and the camera leaves the
-   invitee's list. The sign-up through the bridge got `ret` 35 (random
-   `x-nvs-ucid`): to try again with the application's.
+   invitee's list. The sign-up through the bridge got `ret` 35 with a
+   random `x-nvs-ucid` (1.11.0), then worked with the application's
+   (1.11.1), the account `connected` at once.
