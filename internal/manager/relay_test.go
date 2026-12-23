@@ -64,12 +64,13 @@ func TestRelayCameraStreamsThroughTheRelay(t *testing.T) {
 	putAccount(t, manager, guestEmail, guestPassword, http.StatusOK)
 
 	added := request(t, manager.Handler(), http.MethodPost, "/api/v1/cameras",
-		`{"host":"relay-SN1","stream_name":"away"}`, http.StatusAccepted)
+		`{"host":"relay-SN1","stream_name":"away","relay_quality":"sd"}`, http.StatusAccepted)
 	var status Camera
 	if err := json.Unmarshal(added.Body.Bytes(), &status); err != nil {
 		t.Fatal(err)
 	}
-	if status.Connection != connectionRelay || status.Quality != qualitySD || status.SubStream != nil ||
+	if status.Connection != connectionRelay || status.Quality != qualityHD || status.RelayQuality != qualitySD ||
+		status.SubStream != nil ||
 		status.Metadata == nil || status.Metadata.SerialNumber != "SN1" {
 		t.Fatalf("added camera = %+v", status)
 	}
@@ -98,18 +99,34 @@ func TestRelayCameraAddedSavedAndRestored(t *testing.T) {
 		serials.Store(serial + " " + quality)
 		return untilCanceled(ctx, serial, quality)
 	})
-	if _, added, err := manager.AddCamera("relay-SN9", "away", qualityHD); err != nil || !added {
-		t.Fatalf("AddCamera: added %v, error %v", added, err)
+	// The relay's quality is its own: the LAN's does not apply there.
+	if _, added, err := manager.addAndSaveCamera(addCameraRequest{Host: "relay-SN9", StreamName: "away",
+		Quality: qualityHD, RelayQuality: qualitySD}); err != nil || !added {
+		t.Fatalf("add: added %v, error %v", added, err)
+	}
+	for deadline := time.Now().Add(time.Second); serials.Load() != "SN9 sd"; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("relay session = %v, want SN9 in SD", serials.Load())
+		}
+	}
+	camera, _ := manager.Camera("relay-SN9")
+	// One relay session for the camera: no sub-stream.
+	if camera.Connection != connectionRelay || camera.SubStream != nil || camera.State != stateSupervising {
+		t.Fatalf("camera = %+v", camera)
+	}
+	// Changing it restarts the relay session with the new one.
+	hd := qualityHD
+	if _, err := manager.UpdateCamera(context.Background(), "relay-SN9", updateCameraRequest{RelayQuality: &hd}); err != nil {
+		t.Fatal(err)
 	}
 	for deadline := time.Now().Add(time.Second); serials.Load() != "SN9 hd"; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("relay session = %v, want SN9 in HD", serials.Load())
 		}
 	}
-	camera, _ := manager.Camera("relay-SN9")
-	// One relay session for the camera: no sub-stream, even in HD.
-	if camera.Connection != connectionRelay || camera.SubStream != nil || camera.State != stateSupervising {
-		t.Fatalf("camera = %+v", camera)
+	sd := qualitySD
+	if _, err := manager.UpdateCamera(context.Background(), "relay-SN9", updateCameraRequest{RelayQuality: &sd}); err != nil {
+		t.Fatal(err)
 	}
 
 	restored := relayManager(t, fake, untilCanceled)
@@ -118,9 +135,43 @@ func TestRelayCameraAddedSavedAndRestored(t *testing.T) {
 		t.Fatal(err)
 	}
 	again, found := restored.Camera("relay-SN9")
-	if !found || again.Connection != connectionRelay || again.Quality != qualityHD || again.StreamName != "away" ||
-		again.Metadata == nil || again.Metadata.SerialNumber != "SN9" {
+	if !found || again.Connection != connectionRelay || again.Quality != qualityHD || again.RelayQuality != qualitySD ||
+		again.StreamName != "away" || again.Metadata == nil || again.Metadata.SerialNumber != "SN9" {
 		t.Fatalf("restored camera = %+v (found %v)", again, found)
+	}
+}
+
+// On the LAN the relay's quality is only kept: the session goes on.
+func TestRelayQualityDoesNotRestartALANSession(t *testing.T) {
+	var starts atomic.Int32
+	manager := newTestManager(t, func(ctx context.Context, _, _, _ string) error {
+		starts.Add(1)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	if _, _, err := manager.AddCamera("192.168.10.20", "garage", ""); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(time.Second); starts.Load() != 1; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("session not started")
+		}
+	}
+	for _, value := range []string{"sd", "bad"} {
+		camera, err := manager.UpdateCamera(context.Background(), "192.168.10.20", updateCameraRequest{RelayQuality: &value})
+		if value == "bad" {
+			if !errors.Is(err, ErrInvalidCamera) {
+				t.Fatalf("relay quality %q: error = %v", value, err)
+			}
+			continue
+		}
+		if err != nil || camera.RelayQuality != qualitySD || camera.Quality != qualityHD {
+			t.Fatalf("camera = %+v, error %v", camera, err)
+		}
+	}
+	time.Sleep(20 * time.Millisecond)
+	if starts.Load() != 1 {
+		t.Fatalf("%d session starts, want 1", starts.Load())
 	}
 }
 
@@ -278,5 +329,174 @@ func TestDiscoveryAsksTheCloudOnlyWhenAsked(t *testing.T) {
 	result := request(t, manager.Handler(), http.MethodPost, "/api/v1/discovery", "", http.StatusOK)
 	if result.Body.String() != "{\"cameras\":[]}\n" {
 		t.Fatalf("discovery response = %q", result.Body.String())
+	}
+}
+
+// followManager is a relay test manager with two accounts' worth of fake
+// cloud, read once, whose LAN search answers found (serial by address).
+func followManager(t *testing.T, fake *cloudtest.Cloud, found map[string]string) *Manager {
+	t.Helper()
+	manager := relayManager(t, fake, untilCanceled)
+	manager.discoverLAN = func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error) {
+		var results []netvue.DiscoveryResult
+		for host, serial := range found {
+			results = append(results, netvue.DiscoveryResult{Host: host, ConnectionPort: 5555,
+				Metadata: &netvue.DiscoveryMetadata{SerialNumber: serial}})
+		}
+		return results, nil
+	}
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	return manager
+}
+
+func follow(t *testing.T, manager *Manager) map[string]Camera {
+	t.Helper()
+	if err := manager.readCloud(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	manager.followAccounts(context.Background())
+	cameras := map[string]Camera{}
+	for _, camera := range manager.Cameras() {
+		cameras[camera.Host] = camera
+	}
+	return cameras
+}
+
+// The accounts' cameras become the bridge's: on the LAN when they answer
+// there, through the relay otherwise, named as in the account.
+func TestAccountCamerasAreAddedOnThePathThatReachesThem(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN-HOME", ourCameras, "owner_a")
+	fake.AddCamera("SN-AWAY", ourCameras, "owner_a")
+	manager := followManager(t, fake, map[string]string{"192.168.10.40": "SN-HOME"})
+	cameras := follow(t, manager)
+	home, away := cameras["192.168.10.40"], cameras["relay-SN-AWAY"]
+	if len(cameras) != 2 || home.StreamName != "netvue_sn_home" || home.Name != "Camera SN-HOME" || home.Connection != "" ||
+		away.StreamName != "netvue_sn_away" || away.Name != "Camera SN-AWAY" || away.Connection != connectionRelay ||
+		home.Quality != qualityHD || away.RelayQuality != qualityHD {
+		t.Fatalf("cameras = %+v", cameras)
+	}
+	// Followed again, nothing is added twice.
+	if again := follow(t, manager); len(again) != 2 {
+		t.Fatalf("cameras after a second read = %+v", again)
+	}
+}
+
+func TestAutomaticAddingFollowsItsTwoSettings(t *testing.T) {
+	for name, test := range map[string]struct {
+		lan, relay bool
+		want       []string
+	}{
+		"both off":   {false, false, nil},
+		"LAN only":   {true, false, []string{"192.168.10.40"}},
+		"relay only": {false, true, []string{"relay-SN-AWAY"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := newFakeCloud(t)
+			fake.AddCamera("SN-HOME", ourCameras, "owner_a")
+			fake.AddCamera("SN-AWAY", ourCameras, "owner_a")
+			manager := followManager(t, fake, map[string]string{"192.168.10.40": "SN-HOME"})
+			manager.settings.autoAddLAN, manager.settings.autoAddRelay = test.lan, test.relay
+			var hosts []string
+			for host := range follow(t, manager) {
+				hosts = append(hosts, host)
+			}
+			if !reflect.DeepEqual(hosts, test.want) {
+				t.Fatalf("cameras = %v, want %v", hosts, test.want)
+			}
+		})
+	}
+}
+
+// A camera deleted from the bridge does not come back by itself, across a
+// restart too; added by hand, it is the bridge's again.
+func TestDeletedCameraIsNotAddedAgain(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN-AWAY", ourCameras, "owner_a")
+	manager := followManager(t, fake, nil)
+	if cameras := follow(t, manager); len(cameras) != 1 {
+		t.Fatalf("cameras = %+v", cameras)
+	}
+	if deleted, err := manager.DeleteCamera(context.Background(), "relay-SN-AWAY"); err != nil || !deleted {
+		t.Fatalf("delete: %v, %v", deleted, err)
+	}
+	if cameras := follow(t, manager); len(cameras) != 0 {
+		t.Fatalf("deleted camera added again: %+v", cameras)
+	}
+	restarted := followManager(t, fake, nil)
+	restarted.camerasFile = manager.camerasFile
+	if err := restarted.restoreCameras(); err != nil {
+		t.Fatal(err)
+	}
+	if cameras := follow(t, restarted); len(cameras) != 0 {
+		t.Fatalf("deleted camera added again after a restart: %+v", cameras)
+	}
+	if _, _, err := restarted.AddCamera("relay-SN-AWAY", "away", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restarted.DeleteCamera(context.Background(), "relay-SN-AWAY"); err != nil {
+		t.Fatal(err)
+	}
+	restarted.setIgnored("SN-AWAY", false)
+	if cameras := follow(t, restarted); len(cameras) != 1 {
+		t.Fatalf("camera no longer ignored not added: %+v", cameras)
+	}
+}
+
+// A relay camera that answers on the LAN moves there; a LAN camera without
+// video for a whole cloud interval, which does not answer either, moves to
+// the relay; a shorter outage stays the LAN's.
+func TestCamerasMoveToThePathThatReachesThem(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	found := map[string]string{}
+	manager := followManager(t, fake, found)
+	if cameras := follow(t, manager); cameras["relay-SN1"].Connection != connectionRelay {
+		t.Fatalf("cameras = %+v", cameras)
+	}
+	found["192.168.10.41"] = "SN1"
+	cameras := follow(t, manager)
+	if home := cameras["192.168.10.41"]; len(cameras) != 1 || home.StreamName != "netvue_sn1" || home.Connection != "" {
+		t.Fatalf("cameras after it answered on the LAN = %+v", cameras)
+	}
+
+	delete(found, "192.168.10.41")
+	down := func(since time.Duration) {
+		manager.mu.Lock()
+		manager.cameras["192.168.10.41"].health.downSince = time.Now().Add(-since)
+		manager.mu.Unlock()
+	}
+	down(manager.settings.cloudInterval - time.Second)
+	if cameras := follow(t, manager); cameras["192.168.10.41"].StreamName == "" {
+		t.Fatalf("camera moved after a short outage: %+v", cameras)
+	}
+	down(manager.settings.cloudInterval + time.Second)
+	cameras = follow(t, manager)
+	if away := cameras["relay-SN1"]; len(cameras) != 1 || away.StreamName != "netvue_sn1" || away.Connection != connectionRelay {
+		t.Fatalf("cameras after a long LAN outage = %+v", cameras)
+	}
+}
+
+// Without an account that lists it, a LAN camera never leaves the LAN, and
+// no search runs for nothing.
+func TestCamerasOutsideTheAccountsStayAsTheyAre(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	manager := followManager(t, fake, nil)
+	var searches atomic.Int32
+	manager.discoverLAN = func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error) {
+		searches.Add(1)
+		return nil, nil
+	}
+	addSerialCamera(t, manager, "192.168.10.20", "known", "SN1")
+	addSerialCamera(t, manager, "192.168.10.21", "other", "SN-NOT-LISTED")
+	manager.mu.Lock()
+	manager.cameras["192.168.10.21"].health.downSince = time.Now().Add(-time.Hour)
+	manager.mu.Unlock()
+	if cameras := follow(t, manager); len(cameras) != 2 || cameras["192.168.10.21"].StreamName != "other" {
+		t.Fatalf("cameras = %+v", cameras)
+	}
+	if searches.Load() != 0 {
+		t.Fatalf("%d searches, want none", searches.Load())
 	}
 }

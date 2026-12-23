@@ -95,6 +95,9 @@ type cloudState struct {
 	// with the most access (chooseAccounts).
 	accounts []*cloudAccount
 	cameras  map[string]*CameraCloud
+	// devices are the cameras the accounts listed at the last read, the
+	// bridge's or not, by upper-case serial.
+	devices map[string]cloud.Device
 	// changeMu runs one account change at a time: cloud.json follows the list.
 	changeMu sync.Mutex
 	// wake asks the read loop for a read now.
@@ -225,6 +228,7 @@ func (manager *Manager) startCloud() {
 				slog.Warn("Netvue cloud read failed", "retry_in", delay, "error", err)
 			} else {
 				failures = 0
+				manager.followAccounts(manager.ctx)
 				next = time.After(manager.cloudDelay())
 			}
 			select {
@@ -341,6 +345,15 @@ func (manager *Manager) readCloud(ctx context.Context) error {
 		}
 	}
 	manager.cloud.cameras = mergeRead(manager.cloud.cameras, read, unreachable, listed)
+	manager.cloud.devices = map[string]cloud.Device{}
+	for index, account := range accounts {
+		if errs[index] != nil && lists[index] == nil || !manager.cloud.listed(account) {
+			continue
+		}
+		for _, device := range lists[index] {
+			manager.cloud.devices[strings.ToUpper(device.Serial)] = device
+		}
+	}
 	// An account's outage is its own, said by its state: the other accounts'
 	// cameras keep their pace. Only a read that reached no account backs off.
 	if len(outages) < len(accounts) {

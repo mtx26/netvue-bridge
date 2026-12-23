@@ -45,6 +45,8 @@ type addCameraRequest struct {
 	Host       string `json:"host"`
 	StreamName string `json:"stream_name"`
 	Quality    string `json:"quality"`
+	// RelayQuality is only a new camera's.
+	RelayQuality string `json:"relay_quality"`
 	// Name, when absent, leaves an existing camera's unchanged.
 	Name *string `json:"name"`
 }
@@ -52,9 +54,10 @@ type addCameraRequest struct {
 // updateCameraRequest changes what it gives; the stream name never changes:
 // Frigate and the other players read the camera by it.
 type updateCameraRequest struct {
-	Host    *string `json:"host"`
-	Quality *string `json:"quality"`
-	Name    *string `json:"name"`
+	Host         *string `json:"host"`
+	Quality      *string `json:"quality"`
+	RelayQuality *string `json:"relay_quality"`
+	Name         *string `json:"name"`
 }
 
 func (manager *Manager) Handler() http.Handler {

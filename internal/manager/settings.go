@@ -34,6 +34,10 @@ type settings struct {
 	// allowNonPrivate accepts cameras and a source outside the private
 	// ranges (netvue.AllowNonPrivateIPv4).
 	allowNonPrivate bool
+	// autoAddLAN and autoAddRelay add by themselves the cameras of the Netvue
+	// accounts that answer on the LAN, and those reached through the relay
+	// (followAccounts).
+	autoAddLAN, autoAddRelay bool
 }
 
 var defaultSettings = settings{
@@ -46,6 +50,8 @@ var defaultSettings = settings{
 	webViewers:        4,
 	discoveryDuration: 2 * time.Second,
 	cloudInterval:     5 * time.Minute,
+	autoAddLAN:        true,
+	autoAddRelay:      true,
 }
 
 func readSettings() (settings, error) {
@@ -85,6 +91,16 @@ func readSettings() (settings, error) {
 		result.allowNonPrivate = true
 	default:
 		return settings{}, fmt.Errorf("NETVUE_ALLOW_NONPRIVATE=%q: want 0 or 1", text)
+	}
+	for env, value := range map[string]*bool{"NETVUE_AUTO_ADD_LAN": &result.autoAddLAN,
+		"NETVUE_AUTO_ADD_RELAY": &result.autoAddRelay} {
+		switch text := os.Getenv(env); text {
+		case "", "1":
+		case "0":
+			*value = false
+		default:
+			return settings{}, fmt.Errorf("%s=%q: want 0 or 1", env, text)
+		}
 	}
 	if text := os.Getenv("NETVUE_WEB_MAX_VIEWERS"); text != "" {
 		value, err := strconv.Atoi(text)

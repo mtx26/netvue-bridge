@@ -79,6 +79,9 @@ type Camera struct {
 	// Connection is "relay" for a camera reached through the Netvue cloud's
 	// relay, absent for one on the LAN.
 	Connection string `json:"connection,omitempty"`
+	// RelayQuality is qualityHD or qualitySD: the one quality of the camera's
+	// streams while it goes through the relay.
+	RelayQuality string `json:"relay_quality"`
 	// Cloud is what the Netvue account last read; absent without an account
 	// or when the account does not have the camera.
 	Cloud *CameraCloud `json:"cloud,omitempty"`
@@ -331,6 +334,10 @@ type Manager struct {
 	runRelay func(
 		context.Context, string, string, string, *netvue.LiveTalkback, *slog.Logger, func(netvue.SessionEvent),
 	) error
+	// ignored are the upper-case serials of the cameras deleted from the
+	// bridge (ignoredFile).
+	ignoredMu sync.Mutex
+	ignored   map[string]bool
 	// relayRoots and relayName check the relay's certificate; nil and empty
 	// for the system's authorities and Netvue's domain.
 	relayRoots  *x509.CertPool
@@ -436,6 +443,9 @@ func New(ctx context.Context, source string, rtsp *netvue.RTSPServer) (*Manager,
 		) error {
 			main, level, done := mainOutput(ctx, log, rtspURL, quality, live)
 			defer done()
+			// One relay session for the camera (Real): it serves the SD
+			// stream's path too, whatever its quality.
+			main.Alias = main.Path + subStreamSuffix
 			relay := netvue.Relay{Roots: manager.relayRoots, CertificateName: manager.relayName, Ticket: func(ctx context.Context) (netvue.RelayTicket, error) {
 				return manager.relayTicket(ctx, serial)
 			}}
@@ -524,6 +534,7 @@ func (manager *Manager) addAndSaveCamera(request addCameraRequest) (Camera, bool
 	}
 	// Added after a search, it has its serial: read the cloud for it at once.
 	if added && camera.Metadata != nil && camera.Metadata.SerialNumber != "" {
+		manager.setIgnored(camera.Metadata.SerialNumber, false)
 		manager.wakeCloud()
 	}
 	return camera, added, err
@@ -545,21 +556,24 @@ func (manager *Manager) validCameraSettings(host, quality string, name *string) 
 	if name != nil && !validCameraName(*name) {
 		return "", "", fmt.Errorf("%w: invalid camera name", ErrInvalidCamera)
 	}
-	if quality == "" {
-		// The relay carries one quality for all its viewers, and the video
-		// goes through Netvue's servers: the light one unless asked.
-		quality = qualityHD
-		if relay {
-			quality = qualitySD
-		}
-	}
-	if quality != qualityHD && quality != qualitySD {
-		return "", "", fmt.Errorf("%w: quality must be %s or %s", ErrInvalidCamera, qualityHD, qualitySD)
+	if quality, err = validQuality(quality); err != nil {
+		return "", "", err
 	}
 	if host == manager.source {
 		return "", "", fmt.Errorf("%w: camera and source addresses must differ", ErrInvalidCamera)
 	}
 	return host, quality, nil
+}
+
+// validQuality is quality, qualityHD when empty.
+func validQuality(quality string) (string, error) {
+	if quality == "" {
+		quality = qualityHD
+	}
+	if quality != qualityHD && quality != qualitySD {
+		return "", fmt.Errorf("%w: quality must be %s or %s", ErrInvalidCamera, qualityHD, qualitySD)
+	}
+	return quality, nil
 }
 
 func checkStreamName(name string) error {
@@ -573,6 +587,10 @@ func checkStreamName(name string) error {
 // stream and quality, a camera only takes the name the request gives.
 func (manager *Manager) addCamera(request addCameraRequest) (Camera, bool, error) {
 	host, quality, err := manager.validCameraSettings(request.Host, request.Quality, request.Name)
+	if err != nil {
+		return Camera{}, false, err
+	}
+	relayQuality, err := validQuality(request.RelayQuality)
 	if err != nil {
 		return Camera{}, false, err
 	}
@@ -603,7 +621,8 @@ func (manager *Manager) addCamera(request addCameraRequest) (Camera, bool, error
 	}
 
 	session := &cameraSession{Camera: Camera{
-		Host: host, StreamName: streamName, RTSPURL: rtspURL, Quality: quality, State: stateSupervising,
+		Host: host, StreamName: streamName, RTSPURL: rtspURL, Quality: quality, RelayQuality: relayQuality,
+		State: stateSupervising,
 	}, operation: make(chan struct{}, 1), talkback: netvue.NewLiveTalkback()}
 	var name string
 	if request.Name != nil {
@@ -652,6 +671,12 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 	if newHost, quality, err = manager.validCameraSettings(newHost, quality, request.Name); err != nil {
 		return Camera{}, err
 	}
+	var relayQuality string
+	if request.RelayQuality != nil {
+		if relayQuality, err = validQuality(*request.RelayQuality); err != nil {
+			return Camera{}, err
+		}
+	}
 	if err := checkStreamName(session.StreamName); err != nil {
 		return Camera{}, err // kept unrestored: deleted and added again under a valid one
 	}
@@ -672,7 +697,11 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 	if request.Name != nil {
 		session.setName(*request.Name)
 	}
-	if newHost == host && quality == session.Quality {
+	// The relay's quality restarts only a session that goes through it.
+	relayQuality = cmp.Or(relayQuality, session.RelayQuality)
+	_, relayed := relaySerial(host)
+	if newHost == host && quality == session.Quality && (!relayed || relayQuality == session.RelayQuality) {
+		session.RelayQuality = relayQuality
 		camera := session.snapshot(time.Now(), manager.settings.staleAfter)
 		manager.mu.Unlock()
 		return camera, manager.saveCameras()
@@ -698,7 +727,7 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 		err = ErrCameraConflict
 	} else {
 		delete(manager.cameras, host)
-		session.Host, session.Quality = newHost, quality
+		session.Host, session.Quality, session.RelayQuality = newHost, quality, relayQuality
 		manager.cameras[newHost] = session
 		if newHost != host {
 			// Learnt again from the camera at the new address.
@@ -782,12 +811,15 @@ func (manager *Manager) StopCamera(ctx context.Context, host string) (Camera, er
 // DeleteCamera stops and removes a camera. Deleting an absent camera succeeds
 // with deleted false.
 func (manager *Manager) DeleteCamera(ctx context.Context, host string) (bool, error) {
-	_, deleted, err := manager.stopSession(ctx, host, true)
+	camera, deleted, err := manager.stopSession(ctx, host, true)
 	if errors.Is(err, ErrCameraNotFound) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
+	}
+	if deleted && camera.Metadata != nil {
+		manager.setIgnored(camera.Metadata.SerialNumber, true)
 	}
 	return deleted, manager.saveCameras()
 }
@@ -796,7 +828,9 @@ type savedCamera struct {
 	Host       string `json:"host"`
 	StreamName string `json:"stream_name"`
 	Quality    string `json:"quality,omitempty"`
-	Name       string `json:"name,omitempty"`
+	// RelayQuality is absent from a file of 1.11 or before: HD then.
+	RelayQuality string `json:"relay_quality,omitempty"`
+	Name         string `json:"name,omitempty"`
 	// SerialNumber, from discovery, matches the camera in the Netvue cloud
 	// while it sleeps and does not answer discovery.
 	SerialNumber string `json:"serial_number,omitempty"`
@@ -815,6 +849,10 @@ func (manager *Manager) saveCameras() error {
 	for _, session := range manager.cameras {
 		camera := savedCamera{Host: session.Host, StreamName: session.StreamName,
 			Quality: session.Quality, Name: session.Name}
+		// As a file of 1.11: HD is the absent value.
+		if session.RelayQuality != qualityHD {
+			camera.RelayQuality = session.RelayQuality
+		}
 		if session.Metadata != nil {
 			camera.SerialNumber = session.Metadata.SerialNumber
 		}
@@ -867,6 +905,7 @@ func (manager *Manager) restoreCameras() error {
 	if manager.camerasFile == "" {
 		return nil
 	}
+	manager.loadIgnored()
 	data, err := os.ReadFile(manager.camerasFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -880,7 +919,7 @@ func (manager *Manager) restoreCameras() error {
 	}
 	for _, camera := range saved {
 		request := addCameraRequest{Host: camera.Host, StreamName: camera.StreamName, Quality: camera.Quality,
-			Name: &camera.Name}
+			RelayQuality: camera.RelayQuality, Name: &camera.Name}
 		if _, _, err := manager.addCamera(request); err != nil {
 			slog.Warn("Unable to restore a saved camera", "camera", cmp.Or(camera.Name, camera.StreamName),
 				"host", camera.Host, "error", err)
@@ -930,7 +969,8 @@ func (manager *Manager) keepUnrestored(saved savedCamera, reason error) {
 	close(done)
 	session := &cameraSession{Camera: Camera{
 		Host: host, StreamName: saved.StreamName, RTSPURL: manager.streamURL(saved.StreamName),
-		Quality: cmp.Or(saved.Quality, qualityHD), State: stateFailed, Error: diagnostic,
+		Quality: cmp.Or(saved.Quality, qualityHD), RelayQuality: cmp.Or(saved.RelayQuality, qualityHD),
+		State: stateFailed, Error: diagnostic,
 	}, operation: make(chan struct{}, 1), talkback: netvue.NewLiveTalkback(),
 		cancel: func() {}, done: done, health: &cameraHealth{state: "unavailable", lastError: diagnostic}}
 	session.setName(saved.Name)
@@ -1238,7 +1278,7 @@ func (manager *Manager) run(ctx context.Context, session *cameraSession, done ch
 	observe := func(event netvue.SessionEvent) { manager.observeSession(session, done, event) }
 	var err error
 	if serial, relay := relaySerial(session.Host); relay {
-		err = manager.runRelay(ctx, serial, session.RTSPURL, session.Quality, session.talkback, log, observe)
+		err = manager.runRelay(ctx, serial, session.RTSPURL, session.RelayQuality, session.talkback, log, observe)
 	} else {
 		err = manager.runSession(ctx, manager.source, session.Host, session.RTSPURL, session.Quality, session.talkback,
 			log, observe)
