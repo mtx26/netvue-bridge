@@ -1,5 +1,6 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
       "user": {
         "title": "Netvue Bridge",
@@ -70,6 +71,20 @@
         "data_description": {
           "api_token": "Contenu du fichier de jeton du pont (NETVUE_API_TOKEN_FILE). Enregistré dans Home Assistant, jamais affiché."
         }
+      },
+      "hassio_confirm": {
+        "title": "App Netvue Bridge trouvée",
+        "description": "L'app {name} de ce Home Assistant fait tourner un pont Netvue. L'ajouter à Home Assistant ? Ses caméras s'ajoutent ensuite depuis l'intégration (Ajouter une caméra)."
+      },
+      "zeroconf_confirm": {
+        "title": "Pont Netvue trouvé",
+        "description": "Un pont Netvue s'annonce sur votre réseau à l'adresse {url}. Pour l'ajouter à Home Assistant, saisissez son jeton d'API.",
+        "data": {
+          "api_token": "Jeton d'API du pont"
+        },
+        "data_description": {
+          "api_token": "Contenu du fichier de jeton du pont (NETVUE_API_TOKEN_FILE). Conservé dans Home Assistant, jamais affiché."
+        }
       }
     },
     "error": {
@@ -81,7 +96,8 @@
       "already_configured": "Ce pont est déjà dans Home Assistant : chaque pont s'ajoute une seule fois. Ses caméras et ses comptes Netvue se trouvent dans sa carte.",
       "reconfigure_successful": "La reconfiguration a réussi",
       "migration_done": "Netvue Local est déjà migré.",
-      "migration_too_old": "Cette entrée Netvue Local est antérieure à 0.6 : mettez d'abord Netvue Local à jour en 0.21.0, puis ajoutez Netvue Bridge."
+      "migration_too_old": "Cette entrée Netvue Local est antérieure à 0.6 : mettez d'abord Netvue Local à jour en 0.21.0, puis ajoutez Netvue Bridge.",
+      "cannot_connect": "Le pont Netvue annoncé ne répond pas, ou refuse le jeton annoncé."
     }
   },
   "config_subentries": {

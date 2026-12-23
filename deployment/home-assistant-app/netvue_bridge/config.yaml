@@ -14,6 +14,10 @@ boot: auto
 # Camera discovery is a UDP broadcast; Home Assistant, also on the host
 # network, reaches the API and RTSP on 127.0.0.1.
 host_network: true
+# run.sh announces the bridge to the Supervisor: Home Assistant then offers
+# the integration by itself (docs/home-assistant.md).
+discovery:
+  - netvue_bridge
 options:
   source: ""
   rtsp_port: 8554
@@ -30,3 +34,5 @@ schema:
   api_token: password?
 environment:
   NETVUE_CAMERAS_FILE: /data/cameras.json
+  # The Supervisor's discovery already offers the bridge, token included.
+  NETVUE_MDNS: "0"

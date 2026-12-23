@@ -19,6 +19,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.helpers.service_info.hassio import HassioServiceInfo
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from homeassistant.helpers.selector import (
     BooleanSelector, ConfigEntrySelector, ConfigEntrySelectorConfig, FileSelector, FileSelectorConfig,
     SelectOptionDict, SelectSelector, SelectSelectorConfig, SelectSelectorMode, TextSelector,
@@ -135,6 +137,9 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
     # migration.py): 2.2 since 0.18, with the camera stream names stored.
     VERSION = 2
     MINOR_VERSION = 2
+    # Entry data of the bridge that announced itself: the Home Assistant OS app's,
+    # or one on the LAN, whose token is still to ask.
+    _discovered: dict[str, str] = {}
 
     @classmethod
     @callback
@@ -170,6 +175,72 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="user", errors=errors,
             data_schema=self.add_suggested_values_to_schema(_SCHEMA, suggested),
         )
+
+    async def async_step_hassio(self, discovery_info: HassioServiceInfo) -> ConfigFlowResult:
+        """The Home Assistant OS app announced its bridge (the Supervisor's
+        discovery): offered once it answers. A bridge already added is not
+        offered again; it takes the token the app now has."""
+        if migration.old_entry(self.hass) is not None and not self._async_current_entries(include_ignore=False):
+            return await self.async_step_migrate()
+        config = discovery_info.config
+        url = f"http://{config.get('host')}:{config.get('port')}"
+        data, error, instance_id = await _async_check_input(self.hass, {CONNECTION: {
+            # This host's bridge is stored without its URL, as when added by hand.
+            CONF_URL: "" if url == bridge_api.API_URL else url,
+            CONF_API_TOKEN: str(config.get("api_token") or "")}})
+        if error or instance_id is None:
+            return self.async_abort(reason="cannot_connect")
+        await self.async_set_unique_id(instance_id)
+        self._abort_if_unique_id_configured(
+            updates={key: data[key] for key in (CONF_URL, CONF_API_TOKEN) if key in data})
+        # The Frigate instance is chosen at setup, as for an entry from before the choice.
+        self._discovered = {key: value for key, value in data.items() if key != CONF_FRIGATE_ENTRY}
+        self.context["title_placeholders"] = {"name": discovery_info.name}
+        return await self.async_step_hassio_confirm()
+
+    async def async_step_hassio_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(title=BRIDGE_TITLE, data=self._discovered)
+        self._set_confirm_only()
+        return self.async_show_form(step_id="hassio_confirm",
+                                    description_placeholders=self.context["title_placeholders"])
+
+    async def async_step_zeroconf(self, discovery_info: ZeroconfServiceInfo) -> ConfigFlowResult:
+        """A bridge announced itself on the LAN (mDNS, NETVUE_MDNS): offered, its
+        token still to type. A bridge already added is not offered again, and
+        keeps its address: anything on the LAN can announce a bridge's identity,
+        and following it would send the stored token there."""
+        instance_id = discovery_info.properties.get("instance_id")
+        if not isinstance(instance_id, str) or not instance_id or discovery_info.port is None:
+            return self.async_abort(reason="cannot_connect")
+        await self.async_set_unique_id(instance_id)
+        self._abort_if_unique_id_configured()
+        host = discovery_info.host
+        self._discovered = {CONF_URL: f"http://{f'[{host}]' if ':' in host else host}:{discovery_info.port}"}
+        self.context["title_placeholders"] = {"name": f"{BRIDGE_TITLE} ({host})"}
+        return await self.async_step_zeroconf_confirm()
+
+    async def async_step_zeroconf_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        errors = {}
+        if user_input is not None:
+            data, error, instance_id = await _async_check_input(self.hass, {CONNECTION: {
+                **self._discovered, CONF_API_TOKEN: user_input.get(CONF_API_TOKEN, "")}})
+            if not error and instance_id != self.unique_id:
+                # Another bridge answers at that address.
+                error = "cannot_connect"
+            if not error:
+                return self.async_create_entry(
+                    title=bridge_title(data[CONF_URL]),
+                    data={key: value for key, value in data.items() if key != CONF_FRIGATE_ENTRY})
+            errors["base"] = error
+        return self.async_show_form(
+            step_id="zeroconf_confirm", errors=errors,
+            data_schema=vol.Schema({vol.Required(CONF_API_TOKEN): PASSWORD}),
+            description_placeholders={"url": self._discovered[CONF_URL]})
 
     async def async_step_migrate(
         self, user_input: dict[str, Any] | None = None

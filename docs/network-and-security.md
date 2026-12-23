@@ -92,6 +92,15 @@ Keep a copy of the token readable by its owner only: the bridge's status
    Cameras, entities and stream names are kept: the new bridge receives HA's
    cameras; the old one keeps its own.
 
+Once its API listens on the LAN, the bridge announces itself there by mDNS
+(`_netvue-bridge._tcp`: its API port and its `instance_id`, never the
+token), and a Home Assistant that does not have it yet offers it
+([details](./home-assistant.md#bridge-found-by-itself)); `NETVUE_MDNS=0`
+stops the announcement. Anything on the LAN can announce a bridge: Home
+Assistant sends the token only to the address shown when the bridge is
+added, after the user typed it, and never moves a bridge it already has to
+an announced address.
+
 HA then reads the streams on the bridge's host and RTSP port, which its
 status gives (`rtsp://<bridge host>:8554` by default), with the
 credentials derived from the token, which it computes by itself. When the

@@ -1,5 +1,6 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
       "user": {
         "title": "Netvue Bridge",
@@ -70,6 +71,20 @@
         "data_description": {
           "api_token": "Content of the bridge's token file (NETVUE_API_TOKEN_FILE). Stored in Home Assistant, never shown."
         }
+      },
+      "hassio_confirm": {
+        "title": "Netvue Bridge app found",
+        "description": "The {name} app of this Home Assistant runs a Netvue bridge. Add it to Home Assistant? Its cameras are then added from the integration (Add camera)."
+      },
+      "zeroconf_confirm": {
+        "title": "Netvue bridge found",
+        "description": "A Netvue bridge announces itself on your network at {url}. To add it to Home Assistant, enter its API token.",
+        "data": {
+          "api_token": "Bridge API token"
+        },
+        "data_description": {
+          "api_token": "Content of the bridge's token file (NETVUE_API_TOKEN_FILE). Stored in Home Assistant, never shown."
+        }
       }
     },
     "error": {
@@ -81,7 +96,8 @@
       "already_configured": "This bridge is already in Home Assistant: each bridge is added once. Its cameras and Netvue accounts are in its card.",
       "reconfigure_successful": "Reconfiguration was successful",
       "migration_done": "Netvue Local is already migrated.",
-      "migration_too_old": "This Netvue Local entry predates 0.6: update Netvue Local to 0.21.0 first, then add Netvue Bridge."
+      "migration_too_old": "This Netvue Local entry predates 0.6: update Netvue Local to 0.21.0 first, then add Netvue Bridge.",
+      "cannot_connect": "The announced Netvue bridge does not answer, or refuses the announced token."
     }
   },
   "config_subentries": {

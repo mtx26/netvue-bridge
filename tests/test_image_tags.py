@@ -188,7 +188,18 @@ class HomeAssistantAppTest(unittest.TestCase):
         self.assertEqual(config["version"], manifest["version"])
         self.assertIn("FROM ghcr.io/mtx26/netvue-bridge-go:${BUILD_VERSION}", (app / "Dockerfile").read_text())
         self.assertTrue(config["host_network"])
-        self.assertEqual(config["environment"], {"NETVUE_CAMERAS_FILE": "/data/cameras.json"})
+        self.assertEqual(config["environment"], {"NETVUE_CAMERAS_FILE": "/data/cameras.json", "NETVUE_MDNS": "0"})
+
+    def test_the_app_announces_the_bridge_to_the_integration(self):
+        # The Supervisor refuses a service missing from `discovery`, and Home
+        # Assistant starts the flow of the integration of that name (#154).
+        app = ROOT / "deployment/home-assistant-app/netvue_bridge"
+        config = yaml.safe_load((app / "config.yaml").read_text())
+        manifest = json.loads((ROOT / "custom_components/netvue_bridge/manifest.json").read_text())
+        self.assertEqual(config["discovery"], [manifest["domain"]])
+        self.assertIn(f'"service": "{manifest["domain"]}"',
+                      (ROOT / "cmd/netvue-bridge/main.go").read_text())
+        self.assertIn("/netvue-bridge announce &", (app / "run.sh").read_text())
 
     def test_each_option_is_read_and_named_in_both_languages(self):
         # The app's UI stays bilingual; run.sh reads every option (#105).
