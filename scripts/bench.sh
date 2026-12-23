@@ -5,7 +5,8 @@
 # resolve to the fake, whose authority it trusts through SSL_CERT_FILE. Only
 # its web page is published, through a forwarder. See docs/testing.md.
 #
-# Usage: scripts/bench.sh up [bridge image]   start (builds the image of this checkout by default)
+# Usage: scripts/bench.sh up [bridge image]   start afresh, earlier bench data deleted (builds the
+#                                             image of this checkout by default)
 #        scripts/bench.sh down                stop and delete everything, data included
 #        scripts/bench.sh status              state of the cameras
 #        scripts/bench.sh ctl PATH [BODY]     POST to the control API, e.g. ctl /cameras/garden/power/off
@@ -13,7 +14,8 @@
 # Settings: BENCH_PUBLISH (127.0.0.1:18765), BENCH_SUBNET (172.31.251),
 #   BENCH_HOME_IMAGE (an image with sh, ip, curl and an FFmpeg with libx264),
 #   BENCH_SIZE (1920x1080), BENCH_VIDEO (a video file shown by the cameras),
-#   BENCH_STATE (~/.local/state/netvue-bench), BENCH_ENV (a file of bridge settings).
+#   BENCH_STATE (~/.local/state/netvue-bench), BENCH_ENV (a file of bridge settings),
+#   TZ (UTC) for the bridge and the cameras' clock.
 # Needs Go and Docker. Run from the repository root.
 set -euo pipefail
 n=netvue-bench
@@ -54,7 +56,7 @@ up)
     --entrypoint sh "$home_image" -c "
       for i in 21 22 23 24; do ip addr add $p.\$i/24 dev eth0; done
       exec /netvue-home -lan $p.21,$p.22,$p.23,$p.24 -relay-host $p.2 -broadcast $p.255:36868 \
-        -certs /certs -ffmpeg \$(command -v ffmpeg) -size ${BENCH_SIZE:-1920x1080} ${BENCH_VIDEO:+-video /video}" >/dev/null
+        -certs /certs -ffmpeg \"\$(command -v ffmpeg)\" -size ${BENCH_SIZE:-1920x1080} ${BENCH_VIDEO:+-video /video}" >/dev/null
   for _ in $(seq 60); do
     docker exec "$n-home" curl -fsS -o /dev/null http://127.0.0.1:5556/status 2>/dev/null && break
     sleep 1
@@ -70,7 +72,7 @@ up)
     -e NETVUE_LISTEN=0.0.0.0:8765 -e NETVUE_RTSP_LISTEN=0.0.0.0:8554 "${env_file[@]}" \
     "$image" serve --source "$p.10" >/dev/null
   docker run -d --name "$n-web" --network "$n-web" -p "$publish:8765" --cap-drop ALL --user 65534:65534 \
-    -v "$state/netvue-home:/netvue-home:ro" busybox /netvue-home forward 0.0.0.0:8765 "$p.10:8765" >/dev/null
+    -v "$state/netvue-home:/netvue-home:ro" busybox:1.37 /netvue-home forward 0.0.0.0:8765 "$p.10:8765" >/dev/null
   docker network connect "$n" "$n-web"
   cat <<TEXT
 Bench ready.

@@ -2,6 +2,7 @@ package home
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -67,7 +68,11 @@ func (h *Home) ControlHandler() http.Handler {
 	}
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) { reply(w, http.StatusOK, h.status()) })
 	mux.HandleFunc("POST /cameras/{name}/power/{state}", camera(func(c *Camera, r *http.Request) error {
-		c.SetPower(r.PathValue("state") == "on")
+		state := r.PathValue("state")
+		if state != "on" && state != "off" {
+			return errors.New("power is on or off")
+		}
+		c.SetPower(state == "on")
 		return nil
 	}))
 	mux.HandleFunc("POST /cameras/{name}/scan", camera(func(c *Camera, r *http.Request) error {
@@ -76,7 +81,9 @@ func (h *Home) ControlHandler() http.Handler {
 	}))
 	mux.HandleFunc("POST /cameras/{name}/signal/{dbm}", camera(func(c *Camera, r *http.Request) error {
 		dbm, err := strconv.Atoi(r.PathValue("dbm"))
-		fake.SetReported(c.Serial, "netStatus.wifiSignalStrength", dbm)
+		if err == nil {
+			fake.SetReported(c.Serial, "netStatus.wifiSignalStrength", dbm)
+		}
 		return err
 	}))
 	mux.HandleFunc("POST /cameras/{name}/firmware/{version}", camera(func(c *Camera, r *http.Request) error {
@@ -85,8 +92,11 @@ func (h *Home) ControlHandler() http.Handler {
 	}))
 	mux.HandleFunc("POST /cameras/{name}/card/{status}", camera(func(c *Camera, r *http.Request) error {
 		status, err := strconv.Atoi(r.PathValue("status"))
-		fake.SetReported(c.Serial, "extStorage.status", status)
+		if err == nil {
+			fake.SetReported(c.Serial, "extStorage.status", status)
+		}
 		return err
+
 	}))
 	mux.HandleFunc("POST /cameras/{name}/drop", camera(func(c *Camera, _ *http.Request) error {
 		c.sim.Drop()

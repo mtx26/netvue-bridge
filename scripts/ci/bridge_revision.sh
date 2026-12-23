@@ -49,7 +49,7 @@ previous=$(git show "$base:$go_file" 2>/dev/null | revision_in "$go_line" || tru
 changed=$({
   git diff --name-only "$base" -- cmd internal
   git ls-files --others --exclude-standard -- cmd internal
-} | grep -E '\.go$' | grep -Ev '_test\.go$|/netvuetest/' || true)
+} | grep -E '\.go$' | grep -Ev '_test\.go$|/netvuetest/|/cloudtest/' || true)
 if [[ -n $changed ]] && ((bridge <= ${previous:-0})); then
   if ((fix)); then
     next=$((${previous:-0} + 1))

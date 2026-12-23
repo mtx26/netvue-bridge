@@ -135,7 +135,7 @@ follows what the cloud is told, as a real one follows AWS IoT.
 
 | Sent through the cloud | What the simulated camera does | Evidence for the real behaviour |
 |---|---|---|
-| `sleep` (command or sleep schedule) | Ends its sessions, answers neither a connection, discovery nor the relay; stays `connected`; wakes the same way | Real |
+| `sleep` (command or sleep schedule, read in the camera's cloud time zone) | Answers neither a session, discovery nor the relay; stays `connected`; wakes the same way | Real; closing the sessions and connections at once, where a real camera goes silent, is a choice |
 | `reboot` | Leaves the network after 1/12 of the reboot time, back after it (24 s); `connected` follows | Real (2 s, 24 s) |
 | `sysupgrade` | `upgradeState` 1, 3, then 6 and a reboot; announces the offered version, `upgradeState` 0 | APK for the states; the order, the timings and the final 0 are choices |
 | `extformat` | `extStorage.status` 3, then 1 | APK; timings are choices |
@@ -145,7 +145,8 @@ follows what the cloud is told, as a real one follows AWS IoT.
 
 The image is FFmpeg's test pattern with its running timer, or a video file,
 encoded once as a 10 s loop: 1080p at 15 images per second for the main
-stream, 640×360 for a LIVE request of quality 3. Without FFmpeg, one solid
+stream (HD quality), 640×360 for a LIVE request of another quality, as the
+real cameras. Without FFmpeg, one solid
 colour. One relay per camera answers the cloud's tickets.
 
 **Bench**: `scripts/bench.sh up [bridge image]` starts
@@ -156,7 +157,8 @@ image on an internal Docker network, and publishes the bridge's web page on
 authority it trusts through `SSL_CERT_FILE`. It prints the API token, the
 accounts and the Wi-Fi networks. Five cameras: `garden` and `entry` (owned),
 `garage` (shared by a neighbour), `chalet` (owned, reached through the relay
-only) and `new`, reset, to set up. `scripts/bench.sh down` deletes everything.
+only) and `new`, reset, to set up. `up` starts afresh each time, and
+`scripts/bench.sh down` deletes everything.
 
 `scripts/bench.sh status` gives the cameras' state, and
 `scripts/bench.sh ctl PATH [BODY]` posts to the control API:

@@ -7,6 +7,7 @@
 package home
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -113,15 +114,10 @@ func New(opts Options) *Home {
 	if len(opts.WiFi) == 0 {
 		opts.WiFi = []Network{{"home", "home-password"}}
 	}
-	for _, d := range []struct {
-		value *time.Duration
-		real  time.Duration
-	}{{&opts.RebootTime, 24 * time.Second}, {&opts.StepTime, 5 * time.Second}, {&opts.JoinTime, 5 * time.Second},
-		{&opts.ScheduleTick, 20 * time.Second}} {
-		if *d.value == 0 {
-			*d.value = d.real
-		}
-	}
+	opts.RebootTime = cmp.Or(opts.RebootTime, 24*time.Second)
+	opts.StepTime = cmp.Or(opts.StepTime, 5*time.Second)
+	opts.JoinTime = cmp.Or(opts.JoinTime, 5*time.Second)
+	opts.ScheduleTick = cmp.Or(opts.ScheduleTick, 20*time.Second)
 	if opts.Logf == nil {
 		opts.Logf = func(string, ...any) {}
 	}
@@ -187,7 +183,7 @@ func (h *Home) after(delay time.Duration, action func()) {
 // Add starts a camera and puts it in the cloud.
 func (h *Home) Add(o CameraOptions) (*Camera, error) {
 	fake := h.opts.Cloud
-	token := (&Camera{Serial: o.Serial}).offlineToken()
+	token := offlineToken(o.Serial)
 	if o.Owner == "" {
 		fake.AddUnbound(o.Serial, token, Vigil)
 	} else {
@@ -352,21 +348,26 @@ func (c *Camera) SetPower(on bool) {
 	c.apply()
 }
 
-// followSchedule sets the sleep the camera's schedule asks for when a period
-// starts or ends (Real: the camera then reports sleep itself).
+// followSchedule reports the sleep the camera's schedule asks for when a
+// period starts or ends (Real: the camera then reports sleep itself), in the
+// time zone the cloud holds for the camera. The camera then follows that
+// report as any other, in order with the cloud's changes.
 func (c *Camera) followSchedule(now time.Time) {
+	fake := c.home.opts.Cloud
+	if _, _, zone := fake.Binding(c.Serial); zone.Name != "" {
+		if location, err := time.LoadLocation(zone.Name); err == nil {
+			now = now.In(location)
+		}
+	}
 	c.mu.Lock()
 	slots, _ := cloud.DecodeSchedule(c.sleepTimer)
 	scheduled := slices.ContainsFunc(slots, func(slot cloud.Slot) bool { return inSlot(slot, now) })
 	changed := scheduled != c.scheduled
 	c.scheduled = scheduled
-	if changed {
-		c.asleep = scheduled
-		c.apply()
-	}
 	c.mu.Unlock()
 	if changed {
-		c.home.opts.Cloud.SetReported(c.Serial, "sleep", scheduled)
+		fake.SetReported(c.Serial, "sleep", scheduled)
+		fake.Tell(c.Serial)
 	}
 }
 
@@ -449,7 +450,7 @@ func (c *Camera) show() {
 	}()
 }
 
-// offlineToken is the token the camera announces for its binding.
-func (c *Camera) offlineToken() string {
-	return fmt.Sprintf("%08x", crc32.ChecksumIEEE([]byte(c.Serial)))
+// offlineToken is the token a camera announces for its binding.
+func offlineToken(serial string) string {
+	return fmt.Sprintf("%08x", crc32.ChecksumIEEE([]byte(serial)))
 }

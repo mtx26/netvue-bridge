@@ -362,6 +362,9 @@ func TestDelayAndNewestFirmware(t *testing.T) {
 	if newest := fake.NewestFirmware("SERIAL1"); newest != "4203411801" {
 		t.Fatalf("newest firmware %q", newest)
 	}
+	if listed := device(t, owner); listed.NewestFirmware != "4203411801" || listed.CurrentFirmware != "4203411735" {
+		t.Fatalf("listed firmware %q, newest %q", listed.CurrentFirmware, listed.NewestFirmware)
+	}
 	fake.SetDelay(150 * time.Millisecond)
 	start := time.Now()
 	if err := owner.Login(context.Background()); err != nil || time.Since(start) < 150*time.Millisecond {
@@ -373,5 +376,34 @@ func TestNewHandlerAnnouncesItsAddress(t *testing.T) {
 	fake, _ := NewHandler("https://api2.example")
 	if endpoints := fake.Endpoints(); endpoints.API2 != "https://api2.example" || fake.host() != "api2.example" {
 		t.Fatalf("endpoints %+v, host %q", endpoints, fake.host())
+	}
+}
+
+// slow is a device that calls the cloud back, as a simulated camera does.
+type slow struct {
+	fake *Cloud
+	seen chan struct{}
+}
+
+func (s slow) Reported(map[string]any) {
+	s.fake.SetReported("SERIAL1", "connected", true)
+	s.seen <- struct{}{}
+}
+func (slow) Command(string, map[string]any) {}
+
+func TestManyChangesNeverBlockTheCloud(t *testing.T) {
+	fake, _, _ := setup(t)
+	const changes = 3000
+	device := slow{fake, make(chan struct{}, changes)}
+	fake.Attach("SERIAL1", device)
+	for range changes {
+		fake.Tell("SERIAL1")
+	}
+	for range changes {
+		select {
+		case <-device.seen:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the cloud and its device wait for each other")
+		}
 	}
 }

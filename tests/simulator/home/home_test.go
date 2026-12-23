@@ -192,7 +192,7 @@ func TestResetCameraJoinsTheWiFiThenBinds(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	device, err := w.client.Bind(ctx, cloud.Binding{Serial: camera.Serial, Name: "New", OfflineToken: camera.offlineToken(),
+	device, err := w.client.Bind(ctx, cloud.Binding{Serial: camera.Serial, Name: "New", OfflineToken: offlineToken(camera.Serial),
 		SSID: "home", Address: net.JoinHostPort(camera.sim.Host(), "5555")})
 	if err != nil {
 		t.Fatal(err)
@@ -244,15 +244,17 @@ func TestSleepScheduleSetsTheSleep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The schedule is read in the camera's time zone: 23:30 in Paris.
+	paris := monday.Add(-time.Hour)
 	camera.Reported(map[string]any{"sleepTimer": record})
-	camera.followSchedule(monday)
-	if answers(camera) || w.fake.Reported("SN-GARDEN")["sleep"] != true {
-		t.Fatal("the camera is awake in its sleep period")
-	}
-	camera.followSchedule(monday.Add(12 * time.Hour))
-	if !answers(camera) || w.fake.Reported("SN-GARDEN")["sleep"] != false {
-		t.Fatal("the camera sleeps after its sleep period")
-	}
+	camera.followSchedule(paris)
+	eventually(t, "the scheduled sleep", func() bool {
+		return !answers(camera) && w.fake.Reported("SN-GARDEN")["sleep"] == true
+	})
+	camera.followSchedule(paris.Add(12 * time.Hour))
+	eventually(t, "the end of the scheduled sleep", func() bool {
+		return answers(camera) && w.fake.Reported("SN-GARDEN")["sleep"] == false
+	})
 }
 
 func TestControlAPI(t *testing.T) {
@@ -290,6 +292,12 @@ func TestControlAPI(t *testing.T) {
 	post("/cameras/attic/power/off", "", http.StatusNotFound)
 	post("/cameras/garden/scan", "home\nhome-password\n\n", http.StatusBadRequest)
 	post("/cameras/garden/fault/login/nope", "", http.StatusBadRequest)
+	post("/cameras/garden/power/of", "", http.StatusBadRequest)
+	post("/cameras/garden/signal/weak", "", http.StatusBadRequest)
+	if signal := w.fake.Reported("SN-GARDEN")["netStatus"].(map[string]any)["wifiSignalStrength"]; signal != -80 {
+		t.Fatalf("a refused signal was written: %v", signal)
+	}
+
 	post("/cloud/delay/soon", "", http.StatusBadRequest)
 	post("/cloud/down", "", http.StatusOK)
 	if _, err := w.client.Devices(context.Background()); err == nil {

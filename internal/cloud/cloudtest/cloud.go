@@ -92,9 +92,13 @@ type Cloud struct {
 	url    string
 	client *http.Client
 	mu     sync.Mutex
-	// events are the calls to the devices, made in order by one goroutine.
-	events chan func()
-	users  map[string]*user // by e-mail
+	// events are the calls to the devices, made in order by one goroutine;
+	// the queue has no bound, so that queuing under mu never waits for a
+	// device that calls the cloud back.
+	events     []func()
+	eventsMu   sync.Mutex
+	eventsMore *sync.Cond
+	users      map[string]*user // by e-mail
 	// cameras by serial, in the order added.
 	cameras map[string]*camera
 	order   []string
@@ -170,22 +174,49 @@ func NewHandler(url string) (*Cloud, http.Handler) {
 func (f *Cloud) Attach(serial string, device Device) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.events == nil {
-		f.events = make(chan func(), 1024)
+	if f.eventsMore == nil {
+		f.eventsMore = sync.NewCond(&f.eventsMu)
+		// Lives as long as the fake: a test's or a bench process's.
 		go func() {
-			for call := range f.events {
-				call()
+			for {
+				f.eventsMu.Lock()
+				for len(f.events) == 0 {
+					f.eventsMore.Wait()
+				}
+				calls := f.events
+				f.events = nil
+				f.eventsMu.Unlock()
+				for _, call := range calls {
+					call()
+				}
 			}
 		}()
 	}
 	f.cameras[serial].device = device
 }
 
+// queue adds a call to a device.
+func (f *Cloud) queue(call func()) {
+	f.eventsMu.Lock()
+	f.events = append(f.events, call)
+	f.eventsMu.Unlock()
+	f.eventsMore.Signal()
+}
+
+// Tell sends the camera's device its reported state, in order with the
+// cloud's own changes: for a value the camera reported aside, with
+// SetReported, that it must follow too.
+func (f *Cloud) Tell(serial string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.changed(f.cameras[serial])
+}
+
 // changed tells the camera's device its reported state; called with mu held.
 func (f *Cloud) changed(c *camera) {
 	if device := c.device; device != nil {
 		state := clone(c.reported)
-		f.events <- func() { device.Reported(state) }
+		f.queue(func() { device.Reported(state) })
 	}
 }
 
@@ -958,7 +989,8 @@ func (f *Cloud) command(body []byte, account *user) []byte {
 	if device := c.device; device != nil {
 		defer func() {
 			f.changed(c)
-			f.events <- func() { device.Command(parts[2], envelope.Payload) }
+			f.queue(func() { device.Command(parts[2], envelope.Payload) })
+
 		}()
 	}
 

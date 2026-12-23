@@ -44,8 +44,9 @@ type Options struct {
 	// Video is the looping H.264 sequence; a supplied sequence must be non-empty
 	// and is retained without copying.
 	Video []Frame
-	// SubVideo is the sequence a LIVE request of quality 3 (SD) gets; empty
-	// means Video.
+	// SubVideo is the sequence a LIVE request of another quality than HD
+	// (1) gets; empty means Video.
+
 	SubVideo []Frame
 	// Key is the local key announced by discovery and expected at login;
 	// empty means DefaultKey.
@@ -533,7 +534,7 @@ func (c *Camera) forget(conn net.Conn) {
 // client stopped the session before closing.
 func (c *Camera) serveLoggedIn(conn net.Conn) bool {
 	c.mu.Lock()
-	if c.ctx.Err() != nil {
+	if c.ctx.Err() != nil || c.offline {
 		c.mu.Unlock()
 		return false
 	}
@@ -690,7 +691,8 @@ func (c *Camera) live(ctx context.Context, s *session, u unit) bool {
 		wantAudio = wantAudio || (len(channel) > 0 && channel[0] == 2)
 		if len(channel) == 2 && channel[0] == 1 {
 			c.update(func(sn *Snapshot) { sn.Qualities = append(sn.Qualities, channel[1]) })
-			s.sd.Store(channel[1] == 3)
+			// Real: only the HD quality gives the main stream.
+			s.sd.Store(channel[1] != 1)
 		}
 	}
 	switch c.takeFault("live") {
