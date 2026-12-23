@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -166,6 +167,46 @@ func TestCloudAccountReplacedBySameEmail(t *testing.T) {
 	}
 	if saved := savedAccounts(t, manager); len(saved) != 1 || saved[0].Email != upper {
 		t.Errorf("saved %+v", saved)
+	}
+}
+
+// An e-mail is one account whatever its case, and its "+" and "@" may come
+// escaped in the path.
+func TestCloudAccountEmailCaseAndEscaping(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddUser("Owner+Cam@Example.com", ownerPassword, "owner_a")
+	fake.AddUser("owner+cam@example.com", ownerPassword, "owner_a")
+	manager := newCloudManager(t, fake)
+	putAccount(t, manager, "Owner+Cam@Example.com", ownerPassword, http.StatusOK)
+	putAccount(t, manager, "owner+cam@example.com", ownerPassword, http.StatusOK)
+	if status, _ := cloudStatus(t, manager); len(status.Accounts) != 1 {
+		t.Fatalf("accounts %+v", status.Accounts)
+	}
+	request(t, manager.Handler(), http.MethodDelete, "/api/v1/cloud/accounts/OWNER%2Bcam%40example.com", "",
+		http.StatusNoContent)
+	if status, _ := cloudStatus(t, manager); len(status.Accounts) != 0 {
+		t.Errorf("accounts %+v", status.Accounts)
+	}
+}
+
+func TestCloudAccountWithoutEmailRefused(t *testing.T) {
+	manager := newCloudManager(t, newFakeCloud(t))
+	if reply := putAccount(t, manager, " ", ownerPassword, http.StatusBadRequest); reply["error"] == nil {
+		t.Errorf("reply %v", reply)
+	}
+}
+
+// A new password the cloud refuses leaves the account as it was.
+func TestCloudAccountFailedReplacementKeepsOld(t *testing.T) {
+	manager := newCloudManager(t, newFakeCloud(t))
+	putAccount(t, manager, ownerEmail, ownerPassword, http.StatusOK)
+	before := savedAccounts(t, manager)
+	putAccount(t, manager, ownerEmail, "wrong", http.StatusUnprocessableEntity)
+	if saved := savedAccounts(t, manager); !reflect.DeepEqual(saved, before) {
+		t.Errorf("saved %+v, want %+v", saved, before)
+	}
+	if status, _ := cloudStatus(t, manager); accountState(status, ownerEmail) != cloudConnected {
+		t.Errorf("accounts %+v", status.Accounts)
 	}
 }
 

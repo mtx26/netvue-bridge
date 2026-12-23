@@ -54,8 +54,8 @@ stateDiagram-v2
   asleep one: it stays so, and its next start uses the new settings. An
   asleep camera moved to an address whose serial the bridge does not know
   yet wakes at the next cloud read, as it may be another camera.
-- `asleep`: the last read of the bridge's Netvue account shows the camera
-  asleep (its sleep setting, from the bridge, the app or a sleep schedule;
+- `asleep`: the last read of the Netvue account it goes through shows the
+  camera asleep (its sleep setting, from the bridge, the app or a sleep schedule;
   the bridge sees a schedule or the app only at its next read,
   [#141](https://github.com/mtx26/netvue-bridge/issues/141)). A
   sleeping camera neither streams nor answers, so no supervisor runs. It

@@ -334,8 +334,9 @@ conditions (`Settings`, `Commands`), and the binding of a reset camera with
 the time zone written after it (`Bind`, `BindingTimeZone`: steps 6 above,
 except the fallback for an empty reply and the time zone's 3 more attempts:
 the bridge writes it once). `internal/cloud/cloudtest` is a fake
-cloud for offline tests. The manager uses them for its Netvue account
-([bridge API](./bridge.md#http-api-serve)), and to set up a camera without
+cloud for offline tests. The manager uses them for its Netvue accounts,
+each camera through the one with the most access to it (a Go choice; the
+application has one account at a time; [bridge API](./bridge.md#http-api-serve)), and to set up a camera without
 the application: its Wi-Fi QR code, the serial read from a photo of the
 label (no scanner: Home Assistant forms and the bridge's HTTP page have
 none), the search for that serial, the binding. The application takes the
