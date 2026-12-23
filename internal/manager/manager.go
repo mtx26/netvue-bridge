@@ -435,7 +435,9 @@ type Manager struct {
 	// cloudFollow is the wait between reads while a firmware update runs.
 	cloudFollow time.Duration
 	// asleepReads are the times, from a camera's loss, of the cloud reads
-	// that look for a sleep the bridge did not set (checkAsleep).
+	// that look for a sleep the bridge did not set (checkAsleep). Real,
+	// 2026-12-23: the cloud showed a scheduled sleep within 2 s of the loss,
+	// and the read at the loss found it (#141); the later reads are a margin.
 	asleepReads []time.Duration
 	// asleepSearch is the wait between the searches of an asleep camera
 	// (searchWhileAsleep).
@@ -574,7 +576,7 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 		cloudReadBack:  []time.Duration{time.Second, 2 * time.Second, 3 * time.Second},
 		wakeWait:       10 * time.Second,
 		cloudFollow:    10 * time.Second,
-		asleepReads:    []time.Duration{0, 10 * time.Second, 30 * time.Second},
+		asleepReads:    []time.Duration{0, 5 * time.Second, 10 * time.Second},
 		asleepSearch:   10 * time.Second,
 		setupWait:      120 * time.Second,
 		setupBindWait:  50 * time.Second,
