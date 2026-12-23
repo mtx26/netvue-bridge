@@ -1,6 +1,7 @@
 package netvuetest
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -43,6 +44,12 @@ type Options struct {
 	// Video is the looping H.264 sequence; a supplied sequence must be non-empty
 	// and is retained without copying.
 	Video []Frame
+	// SubVideo is the sequence a LIVE request of quality 3 (SD) gets; empty
+	// means Video.
+	SubVideo []Frame
+	// Key is the local key announced by discovery and expected at login;
+	// empty means DefaultKey.
+	Key string
 	// FrameInterval is the video cadence; defaults to 100ms.
 	FrameInterval time.Duration
 	// Audio advertises an audio channel and streams AudioFrames (ADTS).
@@ -116,7 +123,11 @@ type Camera struct {
 	conns         map[net.Conn]struct{}
 	pending       map[string]string
 	video         []Frame
+	subVideo      []Frame
 	videoVer      int
+	offline       bool
+	firmware      string
+	ssid          string
 	degraded      string
 	degradeSticky bool
 	talk          []TalkFrame
@@ -166,10 +177,10 @@ func Listen(opts Options) (*Camera, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &Camera{
-		opts: opts, key: DefaultKey, tcp: tcp, udp: udp, start: time.Now(),
+		opts: opts, key: cmp.Or(opts.Key, DefaultKey), tcp: tcp, udp: udp, start: time.Now(),
 		ctx: ctx, cancel: cancel, changed: make(chan struct{}),
 		conns: map[net.Conn]struct{}{}, pending: map[string]string{},
-		video: opts.Video,
+		video: opts.Video, subVideo: opts.SubVideo, firmware: opts.FirmwareVersion, ssid: opts.WiFiSSID,
 	}
 	c.snapshot.LastFault = map[string]string{}
 	c.wg.Add(2)
@@ -327,6 +338,41 @@ func (c *Camera) SetVideo(frames []Frame) {
 	c.mu.Unlock()
 }
 
+// SetSubVideo replaces the sequence of the SD LIVE requests, as SetVideo does
+// for the others.
+func (c *Camera) SetSubVideo(frames []Frame) {
+	c.mu.Lock()
+	c.subVideo = frames
+	c.videoVer++
+	c.mu.Unlock()
+}
+
+// SetOffline takes the camera off the network, as one that sleeps, reboots or
+// has no power: its sessions end, and it answers neither a connection nor
+// discovery until it is back.
+func (c *Camera) SetOffline(offline bool) {
+	c.mu.Lock()
+	c.offline = offline
+	c.mu.Unlock()
+	if offline {
+		c.Drop()
+	}
+}
+
+// SetFirmware changes the version discovery announces, as an update does.
+func (c *Camera) SetFirmware(version string) {
+	c.mu.Lock()
+	c.firmware = version
+	c.mu.Unlock()
+}
+
+// SetWiFi changes the SSID discovery announces.
+func (c *Camera) SetWiFi(ssid string) {
+	c.mu.Lock()
+	c.ssid = ssid
+	c.mu.Unlock()
+}
+
 // Degrade imitates a camera after Wi-Fi congestion (phase 71) on every LIVE
 // session: "keyframes" sends only key frames, "no-video" replaces video with a
 // burst of Q15 heartbeats and "" is normal. The next LIVE request restores
@@ -381,38 +427,49 @@ func (c *Camera) discoveryLoop() {
 	buffer := make([]byte, 65535)
 	for {
 		n, remote, err := c.udp.ReadFrom(buffer)
-		if err != nil {
-			return
-		}
-		if n < headerSize || binary.LittleEndian.Uint16(buffer[14:]) != kindCommand ||
-			int(binary.LittleEndian.Uint32(buffer))+headerSize != n {
-			c.protocolError("malformed discovery request")
-			continue
-		}
-		unit, ok := firstUnit(buffer[headerSize:n])
-		if !ok || unit.Q != 8 || unit.V != 2 {
-			c.protocolError("unexpected discovery request")
-			continue
-		}
-		if c.dropDiscovery.Load() {
-			continue
-		}
-		capabilities := []any{c.opts.Audio, c.opts.Flip, c.opts.Light, c.opts.SDCard}
-		if c.opts.WiFiSSID != "" {
-			capabilities = append(capabilities, c.opts.WiFiSSID)
-		}
-		params := []any{
-			c.opts.SerialNumber, c.opts.FirmwareVersion, c.opts.Host, c.Port(),
-			c.key, capabilities,
-		}
-		if c.opts.OfflineToken != "" {
-			params = append(params, map[string]any{}, 100, c.opts.OfflineToken)
-		}
-		reply := Command(map[string]any{"A": 8, "V": 2, "C": 0, "P": params})
-		if _, err := c.udp.WriteTo(reply, remote); err != nil {
+		if err != nil || !c.Discover(buffer[:n], remote) {
 			return
 		}
 	}
+}
+
+// Discover answers a discovery request from the camera's own socket; it is
+// false once that socket is closed. A camera's socket on its own address does
+// not get the broadcasts: a caller that listens to them passes them on here.
+func (c *Camera) Discover(request []byte, remote net.Addr) bool {
+	n := len(request)
+	if n < headerSize || binary.LittleEndian.Uint16(request[14:]) != kindCommand ||
+		int(binary.LittleEndian.Uint32(request))+headerSize != n {
+		c.protocolError("malformed discovery request")
+		return true
+	}
+	unit, ok := firstUnit(request[headerSize:n])
+	if !ok || unit.Q != 8 || unit.V != 2 {
+		c.protocolError("unexpected discovery request")
+		return true
+	}
+	c.mu.Lock()
+	offline, firmware, ssid := c.offline, c.firmware, c.ssid
+	c.mu.Unlock()
+	if offline || c.dropDiscovery.Load() {
+		return true
+	}
+	capabilities := []any{c.opts.Audio, c.opts.Flip, c.opts.Light, c.opts.SDCard}
+	if ssid != "" {
+		capabilities = append(capabilities, ssid)
+	}
+	params := []any{
+		c.opts.SerialNumber, firmware, c.opts.Host, c.Port(),
+		c.key, capabilities,
+	}
+	if c.opts.OfflineToken != "" {
+		params = append(params, map[string]any{}, 100, c.opts.OfflineToken)
+	}
+	reply := Command(map[string]any{"A": 8, "V": 2, "C": 0, "P": params})
+	if _, err := c.udp.WriteTo(reply, remote); err != nil {
+		return false
+	}
+	return true
 }
 
 type unit struct {
@@ -446,6 +503,11 @@ func (c *Camera) acceptLoop() {
 			c.mu.Unlock()
 			_ = conn.Close()
 			return
+		}
+		if c.offline {
+			c.mu.Unlock()
+			_ = conn.Close()
+			continue
 		}
 		c.conns[conn] = struct{}{}
 		c.mu.Unlock()
@@ -499,6 +561,7 @@ type session struct {
 	writeMu   sync.Mutex
 	direction atomic.Int32
 	audio     atomic.Bool // audio channel selected
+	sd        atomic.Bool // SD quality selected
 	streaming atomic.Bool
 }
 
@@ -627,6 +690,7 @@ func (c *Camera) live(ctx context.Context, s *session, u unit) bool {
 		wantAudio = wantAudio || (len(channel) > 0 && channel[0] == 2)
 		if len(channel) == 2 && channel[0] == 1 {
 			c.update(func(sn *Snapshot) { sn.Qualities = append(sn.Qualities, channel[1]) })
+			s.sd.Store(channel[1] == 3)
 		}
 	}
 	switch c.takeFault("live") {
@@ -717,6 +781,9 @@ func (c *Camera) pump(ctx context.Context, s *session) {
 	sendVideo := func() bool {
 		c.mu.Lock()
 		frames, version, degraded := c.video, c.videoVer, c.degraded
+		if s.sd.Load() && len(c.subVideo) > 0 {
+			frames = c.subVideo
+		}
 		c.mu.Unlock()
 		if version != lastVersion {
 			lastVersion, videoIndex = version, 0

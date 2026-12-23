@@ -108,9 +108,9 @@ entries older than 0.6.0, Frigate, diagnostics.
 ## Netvue simulator
 
 Go package [`internal/netvue/netvuetest`](../internal/netvue/netvuetest):
-UDP discovery, key authentication, TCP, LIVE selection, H.264 video,
-AAC audio, talkback, malformed packets, outages (`Drop`), resolution changes,
-several independent instances. Deterministic fixtures. In a
+UDP discovery, key authentication, TCP, LIVE selection, H.264 video
+(HD and SD sequences), AAC audio, talkback, malformed packets, outages
+(`Drop`, `SetOffline`), resolution changes, several independent instances. Deterministic fixtures. In a
 Go test, import it directly; outside Go (HA E2E), use the binary:
 
 ```sh
@@ -121,10 +121,59 @@ go build -o netvue-sim ./tests/simulator/netvue-sim
 
 Go package [`internal/cloud/cloudtest`](../internal/cloud/cloudtest): the
 REST API, the shadow and MQTT on one TLS server, with accounts, owned and
-shared cameras and fault switches (down, refused logins, next request
+shared cameras and fault switches (down, slow, refused logins, next request
 failed). It checks the nvs1 signature, SigV4 and the MQTT presign, and
 applies the owner rules seen in real use: a synthetic stand-in, not proof of
 what the real cloud accepts.
+
+## Simulated home and test bench
+
+Go package [`tests/simulator/home`](../tests/simulator/home) ties the
+simulator, the fake relay and the fake cloud together
+([#177](https://github.com/mtx26/netvue-bridge/issues/177)): each camera
+follows what the cloud is told, as a real one follows AWS IoT.
+
+| Sent through the cloud | What the simulated camera does | Evidence for the real behaviour |
+|---|---|---|
+| `sleep` (command or sleep schedule) | Ends its sessions, answers neither a connection, discovery nor the relay; stays `connected`; wakes the same way | Real |
+| `reboot` | Leaves the network after 1/12 of the reboot time, back after it (24 s); `connected` follows | Real (2 s, 24 s) |
+| `sysupgrade` | `upgradeState` 1, 3, then 6 and a reboot; announces the offered version, `upgradeState` 0 | APK for the states; the order, the timings and the final 0 are choices |
+| `extformat` | `extStorage.status` 3, then 1 | APK; timings are choices |
+| `control` `wifi` | Away while it joins, then announces the new SSID; stays on its network for an unknown network or a wrong password | The wrong-password case is a choice (unknown) |
+| `flip`, `nightVisionMode` 1 | Image turned 180°, image in grey | Real for the flip; grey is only a visible mark |
+| Wi-Fi QR code text given to a reset camera | Joins that network, then answers discovery with its offline token and can be bound | APK + Real for the flow; a wrong password leaves it waiting (choice) |
+
+The image is FFmpeg's test pattern with its running timer, or a video file,
+encoded once as a 10 s loop: 1080p at 15 images per second for the main
+stream, 640×360 for a LIVE request of quality 3. Without FFmpeg, one solid
+colour. One relay per camera answers the cloud's tickets.
+
+**Bench**: `scripts/bench.sh up [bridge image]` starts
+[`netvue-home`](../tests/simulator/netvue-home) and the unmodified bridge
+image on an internal Docker network, and publishes the bridge's web page on
+`BENCH_PUBLISH` (`127.0.0.1:18765`). The bridge cannot leave that network:
+`api2.nvts.co` and `localweb.nvts.co` resolve to the fake cloud, whose
+authority it trusts through `SSL_CERT_FILE`. It prints the API token, the
+accounts and the Wi-Fi networks. Five cameras: `garden` and `entry` (owned),
+`garage` (shared by a neighbour), `chalet` (owned, reached through the relay
+only) and `new`, reset, to set up. `scripts/bench.sh down` deletes everything.
+
+`scripts/bench.sh status` gives the cameras' state, and
+`scripts/bench.sh ctl PATH [BODY]` posts to the control API:
+
+| Path | Effect |
+|---|---|
+| `/cameras/{name}/power/off`, `…/on` | Unplugs the camera, plugs it back |
+| `/cameras/{name}/scan` | Shows a reset camera a Wi-Fi QR code, the body being its text `SSID\nPASSWORD\nLANGUAGE\n` |
+| `/cameras/{name}/drop` | Cuts its sessions, like a pulled cable |
+| `/cameras/{name}/degrade/keyframes`, `…/no-video`, `…/normal` | Video after a Wi-Fi congestion: key frames only, heartbeats only, back to normal |
+| `/cameras/{name}/fault/{login\|live\|media}/{fault}` | Next session fails at that stage (the simulator's faults, `sessions-limit` among them) |
+| `/cameras/{name}/signal/{dBm}` | Wi-Fi signal the camera reports |
+| `/cameras/{name}/firmware/{version}` | Version the cloud offers the camera |
+| `/cameras/{name}/card/{status}` | SD card state (`extStorage.status`: 0 absent, 1 normal) |
+| `/cloud/down`, `/cloud/up`, `/cloud/delay/{duration}`, `/cloud/expire-tokens` | Cloud outage, slow cloud (`3s`), expired logins |
+
+A synthetic stand-in: it proves nothing about a real camera or the real cloud.
 
 ## Web page preview
 

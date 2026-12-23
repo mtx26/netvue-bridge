@@ -72,13 +72,28 @@ type camera struct {
 	commands    []Published
 	// relay gives the relay's host:port and a ticket for a live session.
 	relay func() (address, ticket string)
+	// device is the simulated camera behind this entry, if any.
+	device Device
+}
+
+// Device is a simulated camera behind a cloud entry: the cloud tells it what
+// a real camera learns from AWS IoT, in order and outside the cloud's lock.
+type Device interface {
+	// Reported gets a copy of the camera's whole reported state each time
+	// the cloud changes it: an applied shadow write, a control command.
+	Reported(state map[string]any)
+	// Command gets an MQTT command the cloud accepted: its action (control,
+	// reboot, sysupgrade, extformat) and its payload.
+	Command(action string, payload map[string]any)
 }
 
 // Cloud is the fake; its fields are set before the requests they affect.
 type Cloud struct {
-	t      testing.TB
-	server *httptest.Server
+	url    string
+	client *http.Client
 	mu     sync.Mutex
+	// events are the calls to the devices, made in order by one goroutine.
+	events chan func()
 	users  map[string]*user // by e-mail
 	// cameras by serial, in the order added.
 	cameras map[string]*camera
@@ -88,6 +103,7 @@ type Cloud struct {
 	// WiFiNetworks answer wifilist.
 	WiFiNetworks []map[string]any
 	down         bool
+	delay        time.Duration
 	refuseLogins bool
 	failNext     []int
 	logins       int
@@ -97,7 +113,18 @@ type Cloud struct {
 }
 
 func New(t testing.TB) *Cloud {
-	f := &Cloud{t: t, users: map[string]*user{}, cameras: map[string]*camera{},
+	f, handler := NewHandler("")
+	server := httptest.NewTLSServer(handler)
+	f.url, f.client = server.URL, server.Client()
+	t.Cleanup(server.Close)
+	return f
+}
+
+// NewHandler makes a fake to serve outside a test, over TLS; url is the
+// https address its clients reach it at, which it announces as the cameras'
+// endpoints.
+func NewHandler(url string) (*Cloud, http.Handler) {
+	f := &Cloud{url: url, users: map[string]*user{}, cameras: map[string]*camera{},
 		WiFiNetworks: []map[string]any{{"ssid": "home", "cryptType": 4, "hidden": false, "signalLevel": -48}}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /users/login", f.login)
@@ -118,14 +145,15 @@ func New(t testing.TB) *Cloud {
 	mux.HandleFunc("GET /things/{serial}/shadow", f.shadow)
 	mux.HandleFunc("POST /things/{serial}/shadow", f.shadow)
 	mux.HandleFunc("GET /mqtt", f.mqtt)
-	f.server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return f, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
-		down := f.down
+		down, delay := f.down, f.delay
 		var status int
 		if len(f.failNext) > 0 {
 			status, f.failNext = f.failNext[0], f.failNext[1:]
 		}
 		f.mu.Unlock()
+		time.Sleep(delay)
 		switch {
 		case down:
 			http.Error(w, "down", http.StatusServiceUnavailable)
@@ -135,19 +163,60 @@ func New(t testing.TB) *Cloud {
 		default:
 			mux.ServeHTTP(w, r)
 		}
-	}))
-	t.Cleanup(f.server.Close)
-	return f
+	})
+}
+
+// Attach puts a simulated camera behind an entry.
+func (f *Cloud) Attach(serial string, device Device) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.events == nil {
+		f.events = make(chan func(), 1024)
+		go func() {
+			for call := range f.events {
+				call()
+			}
+		}()
+	}
+	f.cameras[serial].device = device
+}
+
+// changed tells the camera's device its reported state; called with mu held.
+func (f *Cloud) changed(c *camera) {
+	if device := c.device; device != nil {
+		state := clone(c.reported)
+		f.events <- func() { device.Reported(state) }
+	}
+}
+
+// NewestFirmware is the version the cloud offers the camera.
+func (f *Cloud) NewestFirmware(serial string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.cameras[serial].newestFirmware()
+}
+
+// newestFirmware is the offered version, the installed one when none is set.
+func (c *camera) newestFirmware() string {
+	installed, _ := c.reported["romVersion"].(string)
+	return cmp.Or(c.newest, installed)
+}
+
+// SetDelay makes every request wait before its answer, as a slow cloud.
+func (f *Cloud) SetDelay(delay time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.delay = delay
 }
 
 func (f *Cloud) Endpoints() cloud.Endpoints {
-	return cloud.Endpoints{API2: f.server.URL, Local: f.server.URL}
+	return cloud.Endpoints{API2: f.url, Local: f.url}
 }
 
 // HTTPClient trusts the fake's certificate.
-func (f *Cloud) HTTPClient() *http.Client { return f.server.Client() }
+func (f *Cloud) HTTPClient() *http.Client { return f.client }
 
-func (f *Cloud) host() string { return strings.TrimPrefix(f.server.URL, "https://") }
+func (f *Cloud) host() string { return strings.TrimPrefix(f.url, "https://") }
 
 // AddUser adds an account; username is the login reply's, not the e-mail.
 func (f *Cloud) AddUser(email, password, username string) {
@@ -365,7 +434,7 @@ func (f *Cloud) login(w http.ResponseWriter, r *http.Request) {
 	account.token = fmt.Sprintf("token-%s-%d", account.userID, f.logins)
 	json.NewEncoder(w).Encode(map[string]any{"userId": json.Number(account.userID), "token": account.token,
 		"refreshToken": "refresh-" + account.token, "username": account.username, "region": "eu-central-1",
-		"localEndpoint": f.server.URL})
+		"localEndpoint": f.url})
 }
 
 // signUp answers ret 4 for a known e-mail, as the cloud does (APK). The new
@@ -586,8 +655,8 @@ func (f *Cloud) devices(w http.ResponseWriter, _ *http.Request, account *user) {
 		}
 		devices = append(devices, map[string]any{
 			"serialNumber": serial, "deviceID": 500000 + index, "deviceName": c.name, "groupId": "group-" + serial,
-			"iotRegion": "eu-central-1", "iotEndpoint": f.host(), "ownerName": c.owner, "webEndpoint": f.server.URL,
-			"currentFirmware": c.reported["romVersion"], "newestFirmware": cmp.Or[any](c.newest, c.reported["romVersion"]),
+			"iotRegion": "eu-central-1", "iotEndpoint": f.host(), "ownerName": c.owner, "webEndpoint": f.url,
+			"currentFirmware": c.reported["romVersion"], "newestFirmware": c.newestFirmware(),
 			"ability": fmt.Sprintf(`{"CN":%d,"CN2":%d,"VI":%d}`, c.ability.CN, c.ability.CN2, c.ability.VI),
 		})
 	}
@@ -746,15 +815,16 @@ func (f *Cloud) shadow(w http.ResponseWriter, r *http.Request) {
 		c.writes = append(c.writes, update.State.Desired)
 		merge(c.desired, update.State.Desired)
 		desired := clone(update.State.Desired)
-		apply := func() {
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			merge(c.reported, desired)
-		}
 		if f.ApplyDelay > 0 {
-			time.AfterFunc(f.ApplyDelay, apply)
+			time.AfterFunc(f.ApplyDelay, func() {
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				merge(c.reported, desired)
+				f.changed(c)
+			})
 		} else {
 			merge(c.reported, desired)
+			f.changed(c)
 		}
 	}
 	state := map[string]any{"reported": c.reported}
@@ -885,6 +955,13 @@ func (f *Cloud) command(body []byte, account *user) []byte {
 		return nil
 	}
 	c.commands = append(c.commands, Published{Topic: topic, Payload: envelope.Payload})
+	if device := c.device; device != nil {
+		defer func() {
+			f.changed(c)
+			f.events <- func() { device.Command(parts[2], envelope.Payload) }
+		}()
+	}
+
 	var reply map[string]any
 	switch parts[2] {
 	case "control":

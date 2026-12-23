@@ -291,3 +291,87 @@ func TestLeaveShare(t *testing.T) {
 		t.Errorf("second leave = %v, want ErrForbidden", err)
 	}
 }
+
+// recorder is a device that keeps what the cloud tells it.
+type recorder struct {
+	reported chan map[string]any
+	commands chan string
+}
+
+func (r recorder) Reported(state map[string]any)           { r.reported <- state }
+func (r recorder) Command(action string, _ map[string]any) { r.commands <- action }
+
+func TestAttachedDeviceFollowsTheCloud(t *testing.T) {
+	fake, owner, _ := setup(t)
+	attached := recorder{make(chan map[string]any, 8), make(chan string, 8)}
+	fake.Attach("SERIAL1", attached)
+	camera := device(t, owner)
+	next := func() map[string]any {
+		t.Helper()
+		select {
+		case state := <-attached.reported:
+			return state
+		case <-time.After(5 * time.Second):
+			t.Fatal("the device was not told")
+			return nil
+		}
+	}
+
+	if err := owner.UpdateShadow(context.Background(), camera, map[string]any{"flip": true}); err != nil {
+		t.Fatal(err)
+	}
+	if state := next(); state["flip"] != true {
+		t.Fatalf("after the shadow write, the device got %v", state)
+	}
+	// What the camera reports itself is not sent back to it.
+	fake.SetReported("SERIAL1", "connected", false)
+
+	if _, err := owner.Command(context.Background(), camera, fake.Reported("SERIAL1"), "control",
+		map[string]any{"sleep": true}, false); err != nil {
+		t.Fatal(err)
+	}
+	if state := next(); state["sleep"] != true || state["connected"] != false {
+		t.Fatalf("after the sleep command, the device got %v", state)
+	}
+	if action := <-attached.commands; action != "control" {
+		t.Fatalf("command %q, want control", action)
+	}
+	// A command the cloud refuses, with a wrong local key, does not reach it.
+	wrong := fake.Reported("SERIAL1")
+	wrong["localKey"] = "wrong"
+	if _, err := owner.Command(context.Background(), camera, wrong, "reboot",
+		map[string]any{"username": "owner_1"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Command(context.Background(), camera, fake.Reported("SERIAL1"), "reboot",
+		map[string]any{"username": "owner_1"}, false); err != nil {
+		t.Fatal(err)
+	}
+	next()
+	if action := <-attached.commands; action != "reboot" || len(attached.commands) != 0 {
+		t.Fatalf("command %q and %d more, want reboot alone", action, len(attached.commands))
+	}
+}
+
+func TestDelayAndNewestFirmware(t *testing.T) {
+	fake, owner, _ := setup(t)
+	if newest := fake.NewestFirmware("SERIAL1"); newest != "4203411735" {
+		t.Fatalf("newest firmware %q, want the installed one", newest)
+	}
+	fake.SetNewestFirmware("SERIAL1", "4203411801")
+	if newest := fake.NewestFirmware("SERIAL1"); newest != "4203411801" {
+		t.Fatalf("newest firmware %q", newest)
+	}
+	fake.SetDelay(150 * time.Millisecond)
+	start := time.Now()
+	if err := owner.Login(context.Background()); err != nil || time.Since(start) < 150*time.Millisecond {
+		t.Fatalf("login in %v, %v: want the delay", time.Since(start), err)
+	}
+}
+
+func TestNewHandlerAnnouncesItsAddress(t *testing.T) {
+	fake, _ := NewHandler("https://api2.example")
+	if endpoints := fake.Endpoints(); endpoints.API2 != "https://api2.example" || fake.host() != "api2.example" {
+		t.Fatalf("endpoints %+v, host %q", endpoints, fake.host())
+	}
+}
