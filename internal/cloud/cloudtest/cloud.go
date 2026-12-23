@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -69,6 +70,8 @@ type camera struct {
 	writes      []map[string]any
 	alertWrites []map[string]any
 	commands    []Published
+	// relay gives the relay's host:port and a ticket for a live session.
+	relay func() (address, ticket string)
 }
 
 // Cloud is the fake; its fields are set before the requests they affect.
@@ -184,6 +187,14 @@ func (f *Cloud) AddCamera(serial string, ability cloud.Ability, owner string, sh
 		name:     "Camera " + serial,
 	}
 	f.order = append(f.order, serial)
+}
+
+// SetRelay makes the cloud answer the camera's play requests with what relay
+// gives: the relay's TLS host:port and a ticket.
+func (f *Cloud) SetRelay(serial string, relay func() (address, ticket string)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cameras[serial].relay = relay
 }
 
 // AddUnbound adds a reset camera, on no account until a client binds it with
@@ -847,11 +858,14 @@ func (f *Cloud) command(body []byte, account *user) []byte {
 		return nil
 	}
 	parts := strings.Split(topic, "/")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(parts) == 3 && parts[0] == "sc" && parts[2] == "play" {
+		return f.play(parts[1], envelope.MessageID, envelope.Payload, account)
+	}
 	if len(parts) != 3 || parts[0] != "dc" {
 		return nil
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
 	c := f.cameras[parts[1]]
 	if c == nil || !c.visible(account) || envelope.Payload["token"] != c.reported["localKey"] {
 		return nil
@@ -877,10 +891,35 @@ func (f *Cloud) command(body []byte, account *user) []byte {
 	if reply == nil {
 		return nil
 	}
-	data, _ := json.Marshal(map[string]any{"replyTo": envelope.MessageID, "payload": reply})
-	replyTopic := "cd/" + strings.ToLower(account.username) + "/" + parts[2]
-	packet := binary.BigEndian.AppendUint16(nil, uint16(len(replyTopic)))
-	packet = append(append(packet, replyTopic...), data...)
+	return publish("cd/"+strings.ToLower(account.username)+"/"+parts[2], envelope.MessageID, reply)
+}
+
+// play answers a live ticket request as the cloud does (Real, 2026-12-23);
+// called with mu held.
+func (f *Cloud) play(target, messageID string, payload map[string]any, account *user) []byte {
+	username := strings.ToLower(account.username)
+	serial, _ := payload["serialNumber"].(string)
+	c := f.cameras[serial]
+	if c == nil || !c.visible(account) || target != username+"_"+serial || payload["username"] != username ||
+		payload["provider"] != "NV_RELAY" {
+		return nil
+	}
+	tickets := []any{}
+	if c.relay != nil {
+		address, ticket := c.relay()
+		host, port, _ := net.SplitHostPort(address)
+		number, _ := strconv.Atoi(port)
+		tickets = append(tickets, map[string]any{"address": host, "port": number - 1, "sslPort": number, "ticket": ticket, "type": 3})
+	}
+	return publish("cs/"+username+"/play", messageID,
+		map[string]any{"callType": 0, "serialNumber": serial, "param": tickets, "provider": "NV_RELAY"})
+}
+
+// publish is the PUBLISH packet of a reply.
+func publish(topic, replyTo string, payload map[string]any) []byte {
+	data, _ := json.Marshal(map[string]any{"replyTo": replyTo, "payload": payload})
+	packet := binary.BigEndian.AppendUint16(nil, uint16(len(topic)))
+	packet = append(append(packet, topic...), data...)
 	return append(append([]byte{0x30}, remaining(len(packet))...), packet...)
 }
 

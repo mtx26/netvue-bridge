@@ -104,6 +104,23 @@ func runSessionWithCachedCamera(
 	if err != nil {
 		return err
 	}
+	return runSession(sessionCtx, publisher, live, observe, quality,
+		func(ctx context.Context) (net.Conn, bool, error) {
+			conn, device, err := connectCamera(ctx, sourceIP.String(), targetIP.String(), cached, onDiscovery)
+			return conn, device.audio && !videoOnly, err
+		})
+}
+
+// runSession runs one LIVE session on the connection that connect opens, on
+// the LAN or through the relay; connect also tells whether to ask for audio.
+func runSession(
+	sessionCtx context.Context,
+	publisher *videoPublisher,
+	live *LiveTalkback,
+	observe func(SessionEvent),
+	quality int,
+	connect func(context.Context) (net.Conn, bool, error),
+) error {
 	publisher.resume()
 	defer func() {
 		// A session without an image closes the path kept from the previous
@@ -114,7 +131,7 @@ func runSessionWithCachedCamera(
 		}
 	}()
 
-	conn, device, err := connectCamera(sessionCtx, sourceIP.String(), targetIP.String(), cached, onDiscovery)
+	conn, requestAudio, err := connect(sessionCtx)
 	if err != nil {
 		return err
 	}
@@ -122,7 +139,6 @@ func runSessionWithCachedCamera(
 	if err := contextError(sessionCtx); err != nil {
 		return err
 	}
-	requestAudio := device.audio && !videoOnly
 	if err := sendLiveRequestChannels(sessionCtx, conn, requestAudio, quality); err != nil {
 		return atStage("LIVE request", err)
 	}
@@ -320,6 +336,11 @@ func receiveLiveObserved(
 				return err
 			}
 
+		case packetRelayStarted:
+			// Another client joined the camera's relay session.
+		case packetRelayStopped:
+			return atStage("relay", withReason("session stopped by the relay",
+				fmt.Errorf("%w: relay session stopped", ErrConnectionClosed)))
 		default:
 			return atStage("LIVE packet", withReason("unexpected packet type", fmt.Errorf("%w: unexpected packet type during LIVE", ErrProtocol)))
 		}

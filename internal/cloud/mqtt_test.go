@@ -304,9 +304,78 @@ func TestMatchingReplyAsTheApp(t *testing.T) {
 		{"error for it", "cd/u/error", "m1", "sysupgrade", nil, true},
 		{"error for another", "cd/u/error", "m2", "sysupgrade", nil, false},
 	} {
-		reply, err := matchingReply(body(test.topic, test.replyTo, networks), "m1", test.action)
+		reply, err := matchingReply(body(test.topic, test.replyTo, networks), "m1", "cd", test.action)
 		if (err != nil) != test.fails || !reflect.DeepEqual(reply, test.want) {
 			t.Errorf("%s: reply %v, error %v", test.name, reply, err)
 		}
+	}
+}
+
+// The request and the answer of the real test of 2026-12-23, identifiers
+// replaced: the relay's TLS port is the one dialed.
+func TestRelayTicketAsksPlayAndTakesTheTLSPort(t *testing.T) {
+	broker := newFakeBroker(t)
+	broker.reply = func(message published) (string, []byte) {
+		return "cs/user_abc/play", []byte(`{"clientId":"server","version":"2","messageId":"x","replyTo":"` +
+			message.payload["messageId"].(string) + `","payload":{"callType":0,"serialNumber":"SERIAL1","sensorId":0,` +
+			`"param":[{"address":"192.0.2.7","port":6688,"sslPort":6699,"ticket":"secret-ticket","type":3}],` +
+			`"provider":"NV_RELAY"}}`)
+	}
+	client, device := broker.client(t)
+	ticket, err := client.RelayTicket(context.Background(), device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ticket != (RelayTicket{Address: "192.0.2.7:6699", Ticket: "secret-ticket"}) {
+		t.Fatalf("ticket = %+v", ticket)
+	}
+	if got := <-broker.subscribed; got != "cs/user_abc/#" {
+		t.Errorf("subscribed to %q", got)
+	}
+	message := <-broker.published
+	if message.topic != "sc/user_abc_SERIAL1/play" {
+		t.Errorf("topic = %q", message.topic)
+	}
+	want := map[string]any{"callType": 0.0, "provider": "NV_RELAY", "serialNumber": "SERIAL1",
+		"uname": AppUCID + "/" + client.account.UDID, "username": "user_abc"}
+	if payload, _ := message.payload["payload"].(map[string]any); !reflect.DeepEqual(payload, want) ||
+		message.payload["version"] != "2" || message.payload["replyTo"] != "" {
+		t.Errorf("message = %v", message.payload)
+	}
+}
+
+func TestRelayTicketFailures(t *testing.T) {
+	for name, test := range map[string]struct {
+		topic, payload string
+		want           error
+	}{
+		// Without a TLS port the app dials the other one (APK).
+		"no ticket":   {"cs/user_abc/play", `{"param":[]}`, ErrUnavailable},
+		"no address":  {"cs/user_abc/play", `{"param":[{"port":6688,"ticket":"t"}]}`, ErrUnavailable},
+		"error reply": {"cs/user_abc/error", `{"message":"refused"}`, ErrForbidden},
+	} {
+		t.Run(name, func(t *testing.T) {
+			broker := newFakeBroker(t)
+			broker.reply = func(message published) (string, []byte) {
+				return test.topic, []byte(`{"replyTo":"` + message.payload["messageId"].(string) + `","payload":` + test.payload + `}`)
+			}
+			client, device := broker.client(t)
+			if _, err := client.RelayTicket(context.Background(), device); !errors.Is(err, test.want) {
+				t.Fatalf("error = %v, want %v", err, test.want)
+			}
+		})
+	}
+}
+
+func TestRelayTicketFallsBackToThePlainPort(t *testing.T) {
+	broker := newFakeBroker(t)
+	broker.reply = func(message published) (string, []byte) {
+		return "cs/user_abc/play", []byte(`{"replyTo":"` + message.payload["messageId"].(string) +
+			`","payload":{"param":[{"address":"192.0.2.7","port":6688,"ticket":"t"}]}}`)
+	}
+	client, device := broker.client(t)
+	ticket, err := client.RelayTicket(context.Background(), device)
+	if err != nil || ticket.Address != "192.0.2.7:6688" {
+		t.Fatalf("ticket = %+v, %v", ticket, err)
 	}
 }

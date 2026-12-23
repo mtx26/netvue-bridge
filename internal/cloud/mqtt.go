@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -34,62 +35,20 @@ func (c *Client) Command(ctx context.Context, device Device, reported map[string
 	if clientVersion(reported) < 102 {
 		return nil, errors.New("unsupported camera protocol: commands need version 102 or later")
 	}
-	// MQTT always uses the owner's STS type, whatever the account (APK, Real).
-	credentials, err := c.Credentials(ctx, device.GroupID, true)
-	if err != nil {
+	// The topics carry the user name, which the login gives.
+	if err := c.ensureLogin(ctx); err != nil {
 		return nil, err
 	}
 	username := strings.ToLower(c.Username())
-
-	dialer := websocket.Dialer{Subprotocols: []string{"mqtt"}, HandshakeTimeout: 10 * time.Second}
-	if transport, ok := c.http.Transport.(*http.Transport); ok {
-		dialer.TLSClientConfig = transport.TLSClientConfig
-	}
-	conn, response, err := dialer.DialContext(ctx, presignURL(device.IoTEndpoint, credentials, device.IoTRegion, c.now()), nil)
-	if err != nil {
-		if response != nil && response.StatusCode == http.StatusForbidden {
-			return nil, fmt.Errorf("%w: MQTT connection", ErrForbidden)
-		}
-		return nil, unavailable("MQTT connection", err)
-	}
-	defer conn.Close()
-	// A canceled context ends a wait for the broker.
-	defer context.AfterFunc(ctx, func() { conn.Close() })()
-	deadline := time.Now().Add(replyTimeout)
-	if limit, ok := ctx.Deadline(); ok && limit.Before(deadline) {
-		deadline = limit
-	}
-	_ = conn.SetReadDeadline(deadline)
-	_ = conn.SetWriteDeadline(deadline)
-	session := mqttSession{conn: conn}
-	fail := func(step string, err error) (map[string]any, error) {
-		if errors.Is(err, ErrForbidden) {
-			return nil, err
-		}
-		return nil, unavailable("MQTT "+step, err)
-	}
-
-	clientID := username + ":" + randomDigits(8)
-	if err := session.write(connectPacket(clientID)); err != nil {
-		return fail("connect", err)
-	}
-	if body, err := session.expect(0x20); err != nil {
-		return fail("connect", err)
-	} else if len(body) < 2 {
-		return fail("connect", errors.New("short acknowledgement"))
-	} else if body[1] != 0 {
-		return fail("connect", fmt.Errorf("%w: connection refused (code %d)", ErrForbidden, body[1]))
-	}
+	var filters []string
 	if waitReply {
-		if err := session.write(subscribePacket(1, "cd/"+username+"/#")); err != nil {
-			return fail("subscribe", err)
-		}
-		if body, err := session.expect(0x90); err != nil {
-			return fail("subscribe", err)
-		} else if len(body) < 3 || body[2] == 0x80 {
-			return fail("subscribe", fmt.Errorf("%w: subscription refused", ErrForbidden))
-		}
+		filters = []string{"cd/" + username + "/#"}
 	}
+	session, clientID, err := c.openMQTT(ctx, device, filters...)
+	if err != nil {
+		return nil, err
+	}
+	defer session.close()
 
 	message := map[string]any{"token": localKey}
 	for key, value := range payload {
@@ -107,27 +66,151 @@ func (c *Client) Command(ctx context.Context, device Device, reported map[string
 		return nil, err
 	}
 	if err := session.write(publishPacket("dc/"+device.Serial+"/"+topic, envelope)); err != nil {
-		return fail("publish", err)
+		return nil, mqttFailure("publish", err)
 	}
 	var reply map[string]any
 	for waitReply && reply == nil {
 		body, err := session.expect(0x30)
 		if err != nil {
-			return fail("reply to "+topic, err)
+			return nil, mqttFailure("reply to "+topic, err)
 		}
-		if reply, err = matchingReply(body, messageID, topic); err != nil {
+		if reply, err = matchingReply(body, messageID, "cd", topic); err != nil {
 			return nil, err
 		}
 	}
-	_ = session.write([]byte{0xe0, 0x00}) // DISCONNECT
 	return reply, nil
+}
+
+// RelayTicket opens one live session through a Netvue relay.
+type RelayTicket struct {
+	// Address is the relay's TLS host:port.
+	Address string
+	Ticket  string
+}
+
+// RelayTicket asks the cloud for a ticket to the camera's live session
+// through the Netvue relay, as the app does away from the camera's network
+// (APK; Real with a shared account, 2026-12-23). Only the request of
+// protocol 103 and later is sent.
+func (c *Client) RelayTicket(ctx context.Context, device Device) (RelayTicket, error) {
+	if err := c.ensureLogin(ctx); err != nil {
+		return RelayTicket{}, err
+	}
+	username := strings.ToLower(c.Username())
+	session, clientID, err := c.openMQTT(ctx, device, "cs/"+username+"/#")
+	if err != nil {
+		return RelayTicket{}, err
+	}
+	defer session.close()
+	messageID := randomUUID()
+	envelope, err := json.Marshal(map[string]any{"clientId": clientID, "messageId": messageID, "replyTo": "",
+		"version": "2", "payload": map[string]any{"callType": 0, "provider": "NV_RELAY", "serialNumber": device.Serial,
+			"uname": AppUCID + "/" + c.account.UDID, "username": username}})
+	if err != nil {
+		return RelayTicket{}, err
+	}
+	if err := session.write(publishPacket("sc/"+username+"_"+device.Serial+"/play", envelope)); err != nil {
+		return RelayTicket{}, mqttFailure("publish", err)
+	}
+	for {
+		body, err := session.expect(0x30)
+		if err != nil {
+			return RelayTicket{}, mqttFailure("reply to play", err)
+		}
+		reply, err := matchingReply(body, messageID, "cs", "play")
+		if err != nil {
+			return RelayTicket{}, err
+		}
+		if reply == nil {
+			continue
+		}
+		tickets, _ := reply["param"].([]any)
+		for _, item := range tickets {
+			ticket, _ := item.(map[string]any)
+			address, _ := ticket["address"].(string)
+			secret, _ := ticket["ticket"].(string)
+			// The app takes the TLS port, the other one when it has none (APK).
+			port, _ := ticket["sslPort"].(float64)
+			if port < 1 || port > 65535 {
+				port, _ = ticket["port"].(float64)
+			}
+			if address != "" && secret != "" && port >= 1 && port <= 65535 {
+				return RelayTicket{Address: net.JoinHostPort(address, strconv.Itoa(int(port))), Ticket: secret}, nil
+			}
+		}
+		return RelayTicket{}, fmt.Errorf("%w: no relay ticket in the reply to play", ErrUnavailable)
+	}
+}
+
+func mqttFailure(step string, err error) error {
+	if errors.Is(err, ErrForbidden) {
+		return err
+	}
+	return unavailable("MQTT "+step, err)
+}
+
+// openMQTT connects to the camera's broker as the account and subscribes to
+// filters; the caller closes the session. It returns the client id, which
+// the messages carry. No permanent connection is kept.
+func (c *Client) openMQTT(ctx context.Context, device Device, filters ...string) (*mqttSession, string, error) {
+	// MQTT always uses the owner's STS type, whatever the account (APK, Real).
+	credentials, err := c.Credentials(ctx, device.GroupID, true)
+	if err != nil {
+		return nil, "", err
+	}
+	dialer := websocket.Dialer{Subprotocols: []string{"mqtt"}, HandshakeTimeout: 10 * time.Second}
+	if transport, ok := c.http.Transport.(*http.Transport); ok {
+		dialer.TLSClientConfig = transport.TLSClientConfig
+	}
+	conn, response, err := dialer.DialContext(ctx, presignURL(device.IoTEndpoint, credentials, device.IoTRegion, c.now()), nil)
+	if err != nil {
+		if response != nil && response.StatusCode == http.StatusForbidden {
+			return nil, "", fmt.Errorf("%w: MQTT connection", ErrForbidden)
+		}
+		return nil, "", unavailable("MQTT connection", err)
+	}
+	// A canceled context ends a wait for the broker.
+	session := &mqttSession{conn: conn, stop: context.AfterFunc(ctx, func() { conn.Close() })}
+	fail := func(step string, err error) (*mqttSession, string, error) {
+		session.close()
+		return nil, "", mqttFailure(step, err)
+	}
+	deadline := time.Now().Add(replyTimeout)
+	if limit, ok := ctx.Deadline(); ok && limit.Before(deadline) {
+		deadline = limit
+	}
+	_ = conn.SetReadDeadline(deadline)
+	_ = conn.SetWriteDeadline(deadline)
+
+	clientID := strings.ToLower(c.Username()) + ":" + randomDigits(8)
+	if err := session.write(connectPacket(clientID)); err != nil {
+		return fail("connect", err)
+	}
+	if body, err := session.expect(0x20); err != nil {
+		return fail("connect", err)
+	} else if len(body) < 2 {
+		return fail("connect", errors.New("short acknowledgement"))
+	} else if body[1] != 0 {
+		return fail("connect", fmt.Errorf("%w: connection refused (code %d)", ErrForbidden, body[1]))
+	}
+	for index, filter := range filters {
+		if err := session.write(subscribePacket(uint16(index+1), filter)); err != nil {
+			return fail("subscribe", err)
+		}
+		if body, err := session.expect(0x90); err != nil {
+			return fail("subscribe", err)
+		} else if len(body) < 3 || body[2] == 0x80 {
+			return fail("subscribe", fmt.Errorf("%w: subscription refused", ErrForbidden))
+		}
+	}
+	return session, clientID, nil
 }
 
 // matchingReply is the payload of a PUBLISH body answering messageID on
 // action, nil if it answers something else. As the app, it takes a replyTo
-// that is empty or messageID, on cd/{user}/{action}..., and an error reply as
-// a failure (APK).
-func matchingReply(body []byte, messageID, action string) (map[string]any, error) {
+// that is empty or messageID, on {direction}/{user}/{action}..., and an error
+// reply as a failure (APK). The camera answers on cd, the cloud on cs.
+func matchingReply(body []byte, messageID, direction, action string) (map[string]any, error) {
 	if len(body) < 2 {
 		return nil, nil
 	}
@@ -140,7 +223,7 @@ func matchingReply(body []byte, messageID, action string) (map[string]any, error
 		ReplyTo string         `json:"replyTo"`
 		Payload map[string]any `json:"payload"`
 	}
-	if len(parts) < 3 || parts[0] != "cd" || json.Unmarshal(body[2+length:], &envelope) != nil ||
+	if len(parts) < 3 || parts[0] != direction || json.Unmarshal(body[2+length:], &envelope) != nil ||
 		envelope.ReplyTo != "" && envelope.ReplyTo != messageID {
 		return nil, nil
 	}
@@ -174,6 +257,14 @@ func clientVersion(reported map[string]any) int {
 type mqttSession struct {
 	conn   *websocket.Conn
 	buffer []byte
+	stop   func() bool
+}
+
+// close says goodbye and closes the connection.
+func (s *mqttSession) close() {
+	s.stop()
+	_ = s.write([]byte{0xe0, 0x00}) // DISCONNECT
+	s.conn.Close()
 }
 
 func (s *mqttSession) write(packet []byte) error {

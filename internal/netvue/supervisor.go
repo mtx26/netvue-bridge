@@ -155,6 +155,7 @@ func superviseObserved(
 
 func retryableSessionError(err error) bool {
 	if errors.Is(err, ErrAuthenticationRejected) ||
+		errors.Is(err, ErrRelayUnavailable) ||
 		errors.Is(err, ErrProtocol) ||
 		errors.Is(err, ErrMediaFrame) ||
 		errors.Is(err, ErrVideoFatal) {
