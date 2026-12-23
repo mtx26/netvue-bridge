@@ -29,6 +29,9 @@ then probes each camera's RTSP stream:
   or through the API) becomes an HA subentry, named as in the bridge
   (otherwise from its stream name), with its entities; it is also offered to
   Frigate, as if **Add to Frigate** were checked;
+- with a Netvue account, the bridge adds the account's cameras by itself
+  ([cameras of the accounts](./bridge.md#cameras-of-the-netvue-accounts)):
+  they arrive in HA the same way;
 - a camera removed from the bridge disappears from HA, with its device and
   entities;
 - a new address, quality or name in the bridge is copied into HA, without

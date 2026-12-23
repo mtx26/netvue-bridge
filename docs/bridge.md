@@ -61,7 +61,7 @@ netvue-bridge run --source 192.168.1.10 --camera 192.168.1.20 \
 |---|---|---|
 | `NETVUE_LISTEN` | `127.0.0.1:8765` | Default of `--listen`, also read by the health check: set the API port here in a container |
 | `NETVUE_RTSP_LISTEN` | `127.0.0.1:8554` | Default of `--rtsp-listen` |
-| `NETVUE_CAMERAS_FILE` | none: cameras forgotten at restart, no web page | Camera list (`/data/cameras.json` in the stack, volume `netvue-bridge-data`); `admin.json`, `bridge_id` and the Netvue accounts `cloud.json` sit next to it |
+| `NETVUE_CAMERAS_FILE` | none: cameras forgotten at restart, no web page | Camera list (`/data/cameras.json` in the stack, volume `netvue-bridge-data`); `admin.json`, `bridge_id`, the Netvue accounts `cloud.json` and the deleted cameras `ignored.json` sit next to it |
 | `NETVUE_API_TOKEN_FILE` | none: loopback only | API token file, at least 16 characters; required to listen outside loopback ([Network and security](./network-and-security.md)) |
 | `NETVUE_SUB_STREAM` | substream enabled | `0` disables the `_sd` substream: one session per camera (CI E2E scenario) |
 | `NETVUE_VIDEO_SILENCE_TIMEOUT` | `30s` | `15s` to `2m`. A session without video for this long ends and reconnects; raise it for a camera on a link that stalls longer |
@@ -73,6 +73,8 @@ netvue-bridge run --source 192.168.1.10 --camera 192.168.1.20 \
 | `NETVUE_WEB_MAX_VIEWERS` | `4` | `1` to `32`. Simultaneous live views of the web page, each an FFmpeg process |
 | `NETVUE_ALLOW_NONPRIVATE` | `0` | `1` lets `serve` also accept cameras and a `--source` outside the private ranges (any unicast IPv4 but link-local `169.254.x.y`): a camera whose own address is not private, `100.64.x.y` on a VPN for example, routed without NAT from `--source` (the camera must announce the address it is reached at). The search on the network covers only the `--source` subnet; such a camera is added by its address. The protocol is not encrypted: only through an encrypted VPN or a routed private link, never for a camera exposed to the Internet ([Network and security](./network-and-security.md#cameras-and-container)) |
 | `NETVUE_CLOUD_INTERVAL` | `5m` | `1m` to `1h`. Wait between two reads of the Netvue cloud, once an account is set; when no account answers, the bridge retries after 1 min, doubling up to 1 h (one account's outage only marks it unreachable) |
+| `NETVUE_AUTO_ADD_LAN` | `1` | `0` stops the bridge from adding by itself the cameras of its Netvue accounts that answer on the network ([cameras of the accounts](#cameras-of-the-netvue-accounts)) |
+| `NETVUE_AUTO_ADD_RELAY` | `1` | `0` stops the bridge from adding by itself the cameras of its Netvue accounts that do not answer on the network, read through the Netvue relay |
 | `NETVUE_DISCOVERY_DURATION` | `2s` | `1s` to `20s`. How long a search of the cameras on the network (web page, Home Assistant) waits for their answers; raise it if a camera answers late, through a Wi-Fi repeater for example |
 | `TZ` | UTC | Time zone of the log times, for example `Europe/Brussels`; the image includes the zones |
 
@@ -118,7 +120,7 @@ request carries `Authorization: Bearer <token>`.
 | `POST /api/v1/cameras/{host}/cloud/leave` | Removes the camera from the shared account that serves it, then reads the cloud: another of the bridge's accounts may serve it. 204; 409 `not_shared` when the serving account owns it (the bridge does not unbind a camera from its owner); 404 `camera_not_served` as the shares; the other errors as a setting write |
 | `PUT /api/v1/cameras/{host}/cloud/settings/{key}` | Changes one setting `{value}` (the form of `settings.{key}.value`; `null` clears the sleep or floodlight schedule): 200 `Camera`. The bridge reads the camera afresh, sends that key alone, then reads it back after 1, 3 and 6 s until the camera shows it; the camera returned holds what was then read: a value the camera has not applied yet (asleep, for instance) is the former one, or the value asked with `pending: true` for a setting of the camera's shadow. A wake (`sleep` false) answers once the camera's first frame arrives, 10 s at most, so that a client reading the stream right after it finds it. 404 for an unknown camera, one that no account of the bridge has (`camera_not_served`), a setting it lacks or a read-only one (`writable: false`); 403 `owner_only` for a shared account, `netvue_refused` when the cloud refuses; 400 for a bad value, `category_needed` for turning off `alert_all_motion` while no category is chosen, or the last category while `alert_all_motion` is off (the Netvue app asks for one too); 422 `netvue_login_refused` when Netvue refuses the account (as during a read, its password is not tried again); 502 `netvue_unreachable`, also after 25 s without an answer. One write at a time, never during a cloud read |
 | `POST /api/v1/cameras/{host}/cloud/commands/{command}` | Sends one of the camera's `commands` once: 200 `{"result": …}`, `null` except for `scan_wifi`, which gives `{"networks": [{"ssid", "signal_dbm", "secured"}]}`, one per name at its best signal, the best first. `change_wifi` takes `{ssid, password}` (SSID of 1 to 32 bytes; password empty for an open network, else 6 to 64 characters), sent to the camera alone, never logged or kept; nothing tells whether the camera joined the network. After `install_firmware`, the bridge reads the cloud every 10 s, for 15 min at most, until the camera runs the new version and its `upgrade_state` no longer shows a step. Same errors and limits as a setting write; 404 also for a command not offered now |
-| `POST /api/v1/discovery` | UDP broadcast on the `--source` network, listening for 2 s (`NETVUE_DISCOVERY_DURATION`); `{"cameras": [{"host": "…", "connection_port": 5555, "metadata": {…}}], "relay": [{"host": "relay-…", "name": "…", "serial_number": "…"}]}`; `relay` lists the cameras of the Netvue accounts that neither the bridge has nor the search found ([relay cameras](#relay-cameras)), none from an account that does not answer; 409 if a search is already running |
+| `POST /api/v1/discovery` | UDP broadcast on the `--source` network, listening for 2 s (`NETVUE_DISCOVERY_DURATION`); `{"cameras": [{"host": "…", "connection_port": 5555, "metadata": {…}}], "relay": [{"host": "relay-…", "name": "…", "serial_number": "…"}]}`; with `?relay=1`, `relay` lists the cameras of the Netvue accounts that neither the bridge has nor the search found ([relay cameras](#relay-cameras)), none from an account that does not answer within 25 s; 409 if a search is already running |
 | `POST /api/v1/wifi-qr` | The Wi-Fi QR code a new or reset camera reads, `{ssid, password, language}` (SSID of 1 to 32 bytes, password of at most 63 and without a space, as the Netvue app; no line break; `language` among `en zh de es fr it ja pt ru` or empty for another one, as the app sends it): a PNG in UTF-8, as the Netvue app draws it, 12 pixels per module, not cached. The password only passes through: never stored or logged |
 | `POST /api/v1/setup/label` | Reads the serial number from a photo of the camera's label (JPEG or PNG body of 24 MiB at most, sent within 60 s): 200 `{"serial"}`. One photo at a time. 422 `label_unreadable` when no QR code is read, `not_a_label` when it does not hold 16 digits; 415 `unsupported_image` for another format (HEIC, WebP); 413 `photo_too_large` for a larger body or image: 51 megapixels for a baseline YCbCr or grey JPEG, read on its luminance plane; 12.6 for any other image (a progressive, RGB or CMYK JPEG, a PNG), half at 16 bits |
 | `POST /api/v1/setup/search` | After the camera has read its Wi-Fi QR code, searches the `--source` network, for 120 s at most, until the camera with that serial answers, `{serial}` (1 to 32 letters or digits): 200 `{"host", "serial"}`, 404 `not_found` after 120 s. Ends with the request; 400 for a bad serial, 409 if a search is already running, 409 `cloud_account_needed` without a Netvue account that logs in |
@@ -130,7 +132,8 @@ Body validation rules:
 |---|---|---|
 | `host` | Private (or loopback) IPv4, any unicast IPv4 with `NETVUE_ALLOW_NONPRIVATE=1`; different from `--source` | 400 |
 | `stream_name` | Required when adding; 1 to 128 characters `A-Z a-z 0-9 _ -`; does not end in `_sd`; never editable (`PATCH` refuses it) | 400; 409 if already taken |
-| `quality` | `hd` (default) or `sd` | 400 |
+| `quality` | `hd` (default) or `sd`: the camera's quality on the LAN | 400 |
+| `relay_quality` | `hd` (default) or `sd`: its quality through the Netvue relay; absent from a `PATCH`: unchanged | 400 |
 | `name` | Display name, at most 64 characters, no control character; absent: unchanged | 400 |
 | Body | A single JSON object, at most 4 KiB, no unknown field | 400 |
 
@@ -234,30 +237,51 @@ adds, edits or deletes any camera; the last write wins. With
 edited or deleted through the API is also added, edited or deleted in HA at
 its next update (30 s at most).
 
+### Cameras of the Netvue accounts
+
+With a Netvue account, the bridge follows the cameras it lists, after each
+read of the cloud (`NETVUE_CLOUD_INTERVAL`), each on the path that reaches
+it: the LAN when it answers a search there, the Netvue relay otherwise.
+
+- **Added by themselves.** A camera the bridge does not have is added, named
+  as in the account, on the stream `netvue_<serial>`: at its address when it
+  answers on the LAN (`NETVUE_AUTO_ADD_LAN`), as a relay camera otherwise
+  (`NETVUE_AUTO_ADD_RELAY`). Home Assistant then follows the bridge's list.
+  Every camera the accounts list is concerned, the shared ones too.
+- **Deleted, not added again.** The serial of a camera deleted from the
+  bridge is kept in `ignored.json`, next to the cameras file; adding it by
+  hand forgets it.
+- **Moved.** A relay camera that answers on the LAN moves to its address. A
+  LAN camera without video for a whole `NETVUE_CLOUD_INTERVAL`, which does
+  not answer the search either, moves to the relay; a shorter outage is left
+  to the LAN's reconnections. The stream, the name and the settings stay.
+- The search runs only when a camera may be added or moved. Without an
+  account, or for a camera no account lists, nothing changes.
+
 ### Relay cameras
 
-A camera of a Netvue account that the bridge cannot reach on its network
-(another site, an isolated network) is read through the Netvue cloud's relay
-([protocol](./netvue-protocol.md#netvue-relay)). It needs one of the bridge's
-Netvue accounts, owner or shared, for as long as it streams.
+A camera of a Netvue account that the bridge does not reach on its network
+(another site, an isolated network, a LAN outage) is read through the Netvue
+cloud's relay ([protocol](./netvue-protocol.md#netvue-relay)). It needs one of
+the bridge's Netvue accounts, owner or shared, for as long as it streams.
 
 - Its `host` is `relay-` followed by its serial number, wherever a camera's
   host goes (`POST /api/v1/cameras`, the `{host}` routes); the search offers
-  it. Its status has `"connection": "relay"`.
+  it with `?relay=1`. Its status has `"connection": "relay"`.
 - Video, sound, microphone, name, Netvue settings and sleep work as for a
   camera on the LAN.
-- One quality at a time: no SD sub-stream next to an HD stream. `quality`
-  defaults to `sd` (one session serves `{stream}` and `{stream}_sd`); `hd`
-  serves `{stream}` alone and sends about 1.6 Mbit/s through Netvue's
-  servers.
-- The video depends on the Netvue cloud. A session that cannot open (no
-  ticket, camera away) is tried again after `NETVUE_CLOUD_INTERVAL`, or
-  `NETVUE_FAILED_RETRY_DELAY` when longer.
+- One quality at a time, the camera's `relay_quality`: one session serves
+  `{stream}` and `{stream}_sd`. In `hd`, about 1.6 Mbit/s goes through
+  Netvue's servers and a reader of `{stream}_sd` gets 1080p.
+- The video depends on the Netvue cloud. An outage on the way is retried as
+  on the LAN; a session that cannot open (ticket refused, camera away) is
+  tried again after `NETVUE_CLOUD_INTERVAL`, or `NETVUE_FAILED_RETRY_DELAY`
+  when longer.
 - A `PATCH` with an IPv4 `host` moves it to the LAN, its stream kept.
 
-Validated in real use: one camera, sessions of 30 s at most
-([#164](https://github.com/mtx26/netvue-bridge/issues/164)). How long Netvue
-lets a relay session last is not known.
+In real use, with a probe and not the bridge: one camera, sessions of 30 s at
+most ([#164](https://github.com/mtx26/netvue-bridge/issues/164)). How long
+Netvue lets a relay session last is not known.
 
 ## Web interface
 

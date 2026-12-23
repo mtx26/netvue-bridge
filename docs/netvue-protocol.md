@@ -391,8 +391,8 @@ its proprietary SDK.
 - **Ticket** (APK, Real): asked of the cloud over MQTT
   ([Netvue cloud](./netvue-cloud.md#live-ticket)); it gives the relay's
   address, a plain port, a TLS port and a ticket.
-- **Connection** (APK, Real): TLS to the TLS port, the plain port when the
-  ticket has none (APK). The certificate names Netvue's domain `nvts.co`, not
+- **Connection** (APK, Real): TLS to the TLS port; the application falls back
+  to the plain port when the ticket has none (APK), the bridge does not. The certificate names Netvue's domain `nvts.co`, not
   the address (Real, a relay in Frankfurt): the application checks the chain
   alone (APK); the bridge also asks for that domain (a Go choice).
 - **Envelope** (APK, Real): the LAN's 16-byte header.
@@ -409,15 +409,17 @@ its proprietary SDK.
   microphone on its LAN session too).
 - **One session per camera** (Real): two clients with two tickets share the
   camera's relay session; the second one's quality replaced the first one's,
-  which received a second type 246 and a new `A3`. The LAN sessions are not
-  affected.
+  which received a second type 246 and a new `A3`. A LAN session of the same
+  camera stayed connected; whether its quality follows is not tested.
 - **End** (APK): type 275 `[0]` before closing; type 247 when the relay stops
-  the session.
+  the session, never observed: the bridge takes it with or without a body.
 
-Go choices: a new ticket for each session; a session that the relay ends or
-that loses its video is retried as on the LAN; a refused ticket, a camera
-that does not join or a cloud failure end the supervisor, and the manager
-tries again no sooner than it reads the cloud (`NETVUE_CLOUD_INTERVAL`).
+Go choices: a new ticket for each session; the TLS port alone; a session
+that the relay ends or that loses its video, and an outage on the way to the
+cloud or the relay, are retried as on the LAN; a ticket refused, a
+certificate that is not Netvue's or a camera that does not join end the
+supervisor, and the manager tries again no sooner than it reads the cloud
+(`NETVUE_CLOUD_INTERVAL`).
 
 Not verified: the length a relay session may last, a camera on another
 network than the bridge's, relays of other regions and their certificates,
