@@ -74,6 +74,9 @@ func (f *fakeREST) login(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("x-nvs-signature") != "" {
 		f.t.Error("the login is signed")
 	}
+	if r.Header.Get("x-nvs-ucid") != AppUCID {
+		f.t.Error("the login does not send the app's client id")
+	}
 	json.NewEncoder(w).Encode(map[string]any{
 		"userId": 12345, "token": f.token, "refreshToken": "refresh-1", "username": "user_abc",
 		"region": "eu-central-1", "localEndpoint": f.server.URL,
@@ -85,7 +88,8 @@ func (f *fakeREST) checkSignature(r *http.Request) bool {
 	defer f.mu.Unlock()
 	want := signature(r.Header.Get("x-nvs-ucid"), r.Header.Get("x-nvs-udid"), r.Header.Get("x-nvs-userid"),
 		f.token, r.Header.Get("x-nvs-time"))
-	if r.Header.Get("x-nvs-userid") != "12345" || r.Header.Get("x-nvs-signature") != want {
+	if r.Header.Get("x-nvs-userid") != "12345" || r.Header.Get("x-nvs-ucid") != AppUCID ||
+		r.Header.Get("x-nvs-signature") != want {
 		return false
 	}
 	ms, _ := strconv.ParseInt(r.Header.Get("x-nvs-time"), 10, 64)
@@ -173,17 +177,16 @@ func TestSignatureChain(t *testing.T) {
 	}
 }
 
-func TestNewAccountGeneratesIdentifiers(t *testing.T) {
+func TestNewAccountDrawsTheDeviceID(t *testing.T) {
 	first, second := NewAccount("someone@example.com", "password"), NewAccount("someone@example.com", "password")
 	if first.PasswordMD5 != "5f4dcc3b5aa765d61d8327deb882cf99" {
 		t.Errorf("PasswordMD5 = %s", first.PasswordMD5)
 	}
-	if !regexp.MustCompile(`^[0-9a-f]{10}$`).MatchString(first.UCID) ||
-		!regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(first.UDID) {
-		t.Errorf("UCID %q or UDID %q malformed", first.UCID, first.UDID)
+	if !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(first.UDID) {
+		t.Errorf("UDID %q malformed", first.UDID)
 	}
-	if first.UCID == second.UCID || first.UDID == second.UDID {
-		t.Error("identifiers are not random")
+	if first.UDID == second.UDID {
+		t.Error("the device id is not random")
 	}
 }
 

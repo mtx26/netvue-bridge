@@ -11,8 +11,9 @@ import (
 	"time"
 )
 
-// TestSignUpRequestMatchesTheApp: unsigned, the app's body, replayed once
-// after a wrong clock; ret 3, 4 and 5 all send the user to the sign-in.
+// TestSignUpRequestMatchesTheApp: unsigned, the app's body and client id,
+// replayed once after a wrong clock; ret 3, 4 and 5 all send the user to
+// the sign-in.
 func TestSignUpRequestMatchesTheApp(t *testing.T) {
 	fake := newFakeREST(t)
 	var bodies []string
@@ -22,6 +23,9 @@ func TestSignUpRequestMatchesTheApp(t *testing.T) {
 		bodies = append(bodies, string(data))
 		if r.Header.Get("x-nvs-signature") != "" || r.Header.Get("x-nvs-userid") != "" {
 			t.Error("the sign-up is signed")
+		}
+		if r.Header.Get("x-nvs-ucid") != AppUCID {
+			t.Error("the sign-up does not send the app's client id")
 		}
 		ret := rets[0]
 		rets = rets[1:]

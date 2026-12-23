@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -228,17 +229,22 @@ func TestCloudAccountRemovedByEmail(t *testing.T) {
 	}
 }
 
-// A bridge of 1.10 or before saved one account, as an object: it is kept.
-func TestCloudOldSingleAccountFileLoads(t *testing.T) {
-	manager := newCloudManager(t, newFakeCloud(t))
-	data, _ := json.Marshal(cloud.NewAccount(ownerEmail, ownerPassword))
-	if err := os.WriteFile(manager.cloudFile(), data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	manager.loadCloud()
-	if accounts := manager.accountStatuses(); len(accounts) != 1 || accounts[0] != (AccountStatus{
-		Email: ownerEmail, State: cloudConnected}) {
-		t.Errorf("accounts %+v", accounts)
+// A bridge of 1.10 or before saved one account, as an object, and up to
+// 1.11.0 a random client id, now ignored: the account is kept.
+func TestCloudOldAccountFilesLoad(t *testing.T) {
+	sum := md5.Sum([]byte(ownerPassword))
+	old := fmt.Sprintf(`{"email":%q,"password_md5":%q,"ucid":"0123456789","udid":"0123456789abcdef0123456789abcdef"}`,
+		ownerEmail, hex.EncodeToString(sum[:]))
+	for _, data := range []string{old, "[" + old + "]"} {
+		manager := newCloudManager(t, newFakeCloud(t))
+		if err := os.WriteFile(manager.cloudFile(), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		manager.loadCloud()
+		if accounts := manager.accountStatuses(); len(accounts) != 1 || accounts[0] != (AccountStatus{
+			Email: ownerEmail, State: cloudConnected}) {
+			t.Errorf("%s: accounts %+v", data, accounts)
+		}
 	}
 }
 
@@ -374,7 +380,7 @@ func TestCloudAccountFileMode0600(t *testing.T) {
 	if err := json.Unmarshal(data, &saved); err != nil || len(saved) != 1 {
 		t.Fatalf("cloud.json %s: %v", data, err)
 	}
-	for _, key := range []string{"email", "password_md5", "ucid", "udid"} {
+	for _, key := range []string{"email", "password_md5", "udid"} {
 		if saved[0][key] == "" {
 			t.Errorf("%s missing from %v", key, saved)
 		}

@@ -175,7 +175,7 @@ func (manager *Manager) loadCloud() {
 		}
 	}
 	for _, account := range saved {
-		if err == nil && (account.Email == "" || account.PasswordMD5 == "" || account.UCID == "" || account.UDID == "") {
+		if err == nil && (account.Email == "" || account.PasswordMD5 == "" || account.UDID == "") {
 			err = errors.New("incomplete account")
 		}
 	}

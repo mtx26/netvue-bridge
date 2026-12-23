@@ -176,8 +176,8 @@ The fields `metadata`, `health`, `sub_stream`, `connection_port`, `error`,
 
 **Netvue accounts.** Optional: the streams never depend on them. For each
 account the bridge keeps the e-mail, the password's MD5 (equivalent to the
-password, so keep the data volume private) and two random client identifiers
-in `cloud.json`, mode 0600, in the order added, and reads the cloud every
+password, so keep the data volume private) and a random device id (`udid`;
+the client id sent is the Netvue app's) in `cloud.json`, mode 0600, in the order added, and reads the cloud every
 `NETVUE_CLOUD_INTERVAL`: the cameras that the bridge streams, matched by
 serial number (saved in `cameras.json`, so a sleeping camera that does not
 answer discovery is still found). A camera that several accounts see goes

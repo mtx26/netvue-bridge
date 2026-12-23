@@ -24,21 +24,26 @@ import (
 	"time"
 )
 
+// AppUCID is the Netvue app's client id (UNIQUE_CLIENT_APP_ID in its
+// manifest, APK), sent by every request. A sign-up with a random one got
+// ret 35, ERR_CLIENT_NOT_EXISTS in the APK, before its e-mail was checked
+// (Real, 2026-12-23); the only sign-up accepted sent this one (Real).
+const AppUCID = "f57ad0e472"
+
 // Account is what the bridge keeps of a Netvue account. The MD5 of the
 // password is what the login sends: it is equivalent to the password.
 type Account struct {
 	Email       string `json:"email"`
 	PasswordMD5 string `json:"password_md5"`
-	// UCID and UDID identify the client; the cloud accepts random values
-	// (Real, 2026-12-22), so no value of the Netvue app is shipped.
-	UCID string `json:"ucid"`
+	// UDID identifies the client's device; the cloud accepts a random one
+	// (Real, 2026-12-22).
 	UDID string `json:"udid"`
 }
 
-// NewAccount keeps the password's MD5 and draws the client identifiers.
+// NewAccount keeps the password's MD5 and draws the device id.
 func NewAccount(email, password string) Account {
 	sum := md5.Sum([]byte(password))
-	return Account{Email: email, PasswordMD5: hex.EncodeToString(sum[:]), UCID: randomHex(5), UDID: randomHex(16)}
+	return Account{Email: email, PasswordMD5: hex.EncodeToString(sum[:]), UDID: randomHex(16)}
 }
 
 // Endpoints are the cloud's REST hosts.
@@ -321,7 +326,7 @@ func (c *Client) send(ctx context.Context, method, url string, body, reply any, 
 	userID, token := c.userID, c.token
 	c.mu.Unlock()
 	header := request.Header
-	header.Set("x-nvs-ucid", c.account.UCID)
+	header.Set("x-nvs-ucid", AppUCID)
 	header.Set("x-nvs-udid", c.account.UDID)
 	header.Set("x-nvs-uuid", randomUUID())
 	header.Set("x-nvs-time", now)
@@ -330,7 +335,7 @@ func (c *Client) send(ctx context.Context, method, url string, body, reply any, 
 	header.Set("Accept", "application/json")
 	if signed {
 		header.Set("x-nvs-userid", userID)
-		header.Set("x-nvs-signature", signature(c.account.UCID, c.account.UDID, userID, token, now))
+		header.Set("x-nvs-signature", signature(AppUCID, c.account.UDID, userID, token, now))
 	}
 	return c.exchange(request, reply)
 }
