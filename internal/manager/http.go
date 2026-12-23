@@ -27,7 +27,7 @@ var Version = "dev"
 
 // revision rises with every change to the bridge's code (checked by CI): Home
 // Assistant flags a bridge older than the revision it was written with.
-const revision = 32
+const revision = 33
 
 type statusResponse struct {
 	Version  string `json:"version"`
@@ -394,6 +394,19 @@ func run(ctx context.Context, source, listenAddress, rtspAddress, apiToken strin
 	serveResult := make(chan error, 1)
 	go func() {
 		serveResult <- server.Serve(listener)
+	}()
+	// Withdrawn before run returns: Home Assistant drops the bridge's offer.
+	announceCtx, stopAnnounce := context.WithCancel(ctx)
+	announced := make(chan struct{})
+	go func() {
+		defer close(announced)
+		if service, wanted := mdnsService(source, listenAddress, manager.instanceID); wanted && manager.settings.mdns {
+			announceMDNS(announceCtx, service)
+		}
+	}()
+	defer func() {
+		stopAnnounce()
+		<-announced
 	}()
 	rtspStopped := make(chan error, 1)
 	go func() {

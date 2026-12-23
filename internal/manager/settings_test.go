@@ -23,7 +23,7 @@ func TestReadSettings(t *testing.T) {
 			want: settings{videoSilence: 15 * time.Second, retryMaxDelay: 2 * time.Second,
 				failedRetry: 10 * time.Second, staleAfter: 2 * time.Second,
 				talkMax: 10 * time.Second, webSession: time.Hour, webViewers: 1, discoveryDuration: time.Second,
-				cloudInterval: time.Minute},
+				cloudInterval: time.Minute, mdns: true},
 		},
 		{
 			name: "all at their maximum",
@@ -34,7 +34,7 @@ func TestReadSettings(t *testing.T) {
 			want: settings{videoSilence: 2 * time.Minute, retryMaxDelay: 5 * time.Minute,
 				failedRetry: time.Hour, staleAfter: 119 * time.Second,
 				talkMax: 10 * time.Minute, webSession: 90 * 24 * time.Hour, webViewers: 32, discoveryDuration: 20 * time.Second,
-				cloudInterval: time.Hour, allowNonPrivate: true},
+				cloudInterval: time.Hour, mdns: true, allowNonPrivate: true},
 		},
 		{name: "cloud read too often", env: map[string]string{"NETVUE_CLOUD_INTERVAL": "59s"}, err: "NETVUE_CLOUD_INTERVAL"},
 		{name: "cloud read too rarely", env: map[string]string{"NETVUE_CLOUD_INTERVAL": "61m"}, err: "NETVUE_CLOUD_INTERVAL"},
@@ -56,6 +56,13 @@ func TestReadSettings(t *testing.T) {
 		{name: "discovery too long", env: map[string]string{"NETVUE_DISCOVERY_DURATION": "21s"}, err: "NETVUE_DISCOVERY_DURATION"},
 		{name: "non-private refused explicitly", env: map[string]string{"NETVUE_ALLOW_NONPRIVATE": "0"}, want: defaultSettings},
 		{name: "non-private not 0 or 1", env: map[string]string{"NETVUE_ALLOW_NONPRIVATE": "yes"}, err: "NETVUE_ALLOW_NONPRIVATE"},
+		{name: "mDNS announced explicitly", env: map[string]string{"NETVUE_MDNS": "1"}, want: defaultSettings},
+		{name: "mDNS off", env: map[string]string{"NETVUE_MDNS": "0"}, want: func() settings {
+			changed := defaultSettings
+			changed.mdns = false
+			return changed
+		}()},
+		{name: "mDNS not 0 or 1", env: map[string]string{"NETVUE_MDNS": "off"}, err: "NETVUE_MDNS"},
 		{name: "no viewer", env: map[string]string{"NETVUE_WEB_MAX_VIEWERS": "0"}, err: "NETVUE_WEB_MAX_VIEWERS"},
 		{name: "too many viewers", env: map[string]string{"NETVUE_WEB_MAX_VIEWERS": "33"}, err: "NETVUE_WEB_MAX_VIEWERS"},
 		{name: "viewers not a number", env: map[string]string{"NETVUE_WEB_MAX_VIEWERS": "four"}, err: "NETVUE_WEB_MAX_VIEWERS"},
@@ -71,7 +78,7 @@ func TestReadSettings(t *testing.T) {
 			for _, name := range []string{"NETVUE_VIDEO_SILENCE_TIMEOUT", "NETVUE_RETRY_MAX_DELAY",
 				"NETVUE_FAILED_RETRY_DELAY", "NETVUE_STALE_AFTER", "NETVUE_TALK_MAX_DURATION",
 				"NETVUE_WEB_SESSION_TTL", "NETVUE_WEB_MAX_VIEWERS", "NETVUE_DISCOVERY_DURATION",
-				"NETVUE_ALLOW_NONPRIVATE", "NETVUE_CLOUD_INTERVAL"} {
+				"NETVUE_ALLOW_NONPRIVATE", "NETVUE_CLOUD_INTERVAL", "NETVUE_MDNS"} {
 				t.Setenv(name, test.env[name])
 			}
 			got, err := readSettings()
