@@ -11,10 +11,10 @@ import (
 
 // Share is a camera's share with another account, as its owner sees it.
 type Share struct {
-	ID string
+	ID string `json:"id"`
 	// User is the invitee as the cloud names it.
-	User    string
-	Enabled bool
+	User    string `json:"user"`
+	Enabled bool   `json:"enabled"`
 }
 
 // flag decodes a JSON boolean or number, 0 being false.
