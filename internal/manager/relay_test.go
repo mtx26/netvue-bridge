@@ -364,7 +364,7 @@ func follow(t *testing.T, manager *Manager) map[string]Camera {
 	if err := manager.readCloud(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	manager.followAccounts(context.Background())
+	manager.followAccounts(context.Background(), false)
 	cameras := map[string]Camera{}
 	for _, camera := range manager.Cameras() {
 		cameras[camera.Host] = camera
@@ -493,8 +493,10 @@ func TestCamerasMoveToThePathThatReachesThem(t *testing.T) {
 	if cameras := follow(t, manager); cameras["192.168.10.41"].StreamName == "" {
 		t.Fatalf("camera moved though the relay is never taken: %+v", cameras)
 	}
-	manager.settings.relayAfter = 5 * time.Minute
+	manager.settings.relayAfter = 2 * time.Minute
 	down(manager.settings.relayAfter + time.Second)
+	// Between two reads of the cloud, at the reconnections' pace.
+	manager.followAccounts(context.Background(), true)
 	cameras = follow(t, manager)
 	if away := cameras["relay-SN1"]; len(cameras) != 1 || away.StreamName != "netvue_sn1" || away.Connection != connectionRelay {
 		t.Fatalf("cameras after a long LAN outage = %+v", cameras)
@@ -608,5 +610,61 @@ func TestLANAddingWaitsForASearchThatRan(t *testing.T) {
 	manager.discoveryMu.Unlock()
 	if cameras := follow(t, manager); len(cameras) != 1 {
 		t.Fatalf("cameras = %+v, want the network's camera at the next check", cameras)
+	}
+}
+
+// Between two reads of the cloud, a camera the bridge moved to the relay
+// comes back to the LAN as soon as it answers there, when the relay gives no
+// video; a relay camera that streams, or one that was never on the LAN, waits
+// for the next read, and nothing is added meanwhile.
+func TestQuickCheckBringsACameraBackToTheLAN(t *testing.T) {
+	fake := newFakeCloud(t)
+	fake.AddCamera("SN1", ourCameras, "owner_a")
+	fake.AddCamera("SN-AWAY", ourCameras, "owner_a")
+	found := map[string]string{"192.168.10.41": "SN1"}
+	manager := followManager(t, fake, found)
+	manager.runRelay = func(ctx context.Context, _, _, _ string, _ *netvue.LiveTalkback, _ *slog.Logger,
+		_ func(netvue.SessionEvent)) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	if cameras := follow(t, manager); len(cameras) != 2 {
+		t.Fatalf("cameras = %+v", cameras)
+	}
+	var searches atomic.Int32
+	search := manager.discoverLAN
+	manager.discoverLAN = func(ctx context.Context, source string, duration time.Duration) ([]netvue.DiscoveryResult, error) {
+		searches.Add(1)
+		return search(ctx, source, 0)
+	}
+	quick := func() map[string]Camera {
+		manager.followAccounts(context.Background(), true)
+		cameras := map[string]Camera{}
+		for _, camera := range manager.Cameras() {
+			cameras[camera.Host] = camera
+		}
+		return cameras
+	}
+	// Nothing has failed: no search, though a relay camera exists.
+	if quick(); searches.Load() != 0 {
+		t.Fatalf("%d searches with nothing failed", searches.Load())
+	}
+	delete(found, "192.168.10.41")
+	manager.mu.Lock()
+	manager.cameras["192.168.10.41"].health.downSince = time.Now().Add(-manager.settings.relayAfter - time.Second)
+	manager.mu.Unlock()
+	if cameras := quick(); cameras["relay-SN1"].Connection != connectionRelay {
+		t.Fatalf("camera not moved to the relay by the quick check: %+v", cameras)
+	}
+	// Its relay session gives no video: it is looked for, and found.
+	found["192.168.10.42"] = "SN1"
+	if cameras := quick(); cameras["192.168.10.42"].StreamName != "netvue_sn1" || len(cameras) != 2 {
+		t.Fatalf("camera not back on the LAN by the quick check: %+v", cameras)
+	}
+	// A new camera of the network is not added by a quick check.
+	found["192.168.10.50"] = "SN-NEW"
+	lanAddingDue(manager)
+	if cameras := quick(); len(cameras) != 2 {
+		t.Fatalf("camera added by a quick check: %+v", cameras)
 	}
 }

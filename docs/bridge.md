@@ -76,7 +76,7 @@ netvue-bridge run --source 192.168.1.10 --camera 192.168.1.20 \
 | `NETVUE_CHECK_INTERVAL` | `5m` | `1m` to `1h`. Wait between two checks of the cameras: the bridge reads its Netvue accounts when it has some, then adds and moves the cameras ([cameras added by themselves](#cameras-added-by-themselves)); when no account answers, it retries after 1 min, doubling up to 1 h (one account's outage only marks it unreachable). Named `NETVUE_CLOUD_INTERVAL` up to 1.12 |
 | `NETVUE_AUTO_ADD_LAN` | `1` | `0` stops the bridge from adding by itself the cameras that answer a search of the network, which it then runs every `NETVUE_CHECK_INTERVAL`, with or without a Netvue account ([cameras added by themselves](#cameras-added-by-themselves)) |
 | `NETVUE_AUTO_ADD_RELAY` | `all` | Which cameras of its Netvue accounts the bridge adds by itself when they do not answer on the network, read through the Netvue relay: `all`, `owner` only those an account owns (not those shared with it), `0` none |
-| `NETVUE_RELAY_AFTER` | `5m` | `1m` to `24h`. Time without video after which a LAN camera that no longer answers a search moves to the Netvue relay; `0` never moves it. Checked at each read of the cloud (`NETVUE_CHECK_INTERVAL`) |
+| `NETVUE_RELAY_AFTER` | `2m` | `30s` to `24h`. Time without video after which a LAN camera that no longer answers a search moves to the Netvue relay; `0` never moves it. Checked every `NETVUE_RETRY_MAX_DELAY` |
 | `NETVUE_DISCOVERY_DURATION` | `2s` | `1s` to `20s`. How long a search of the cameras on the network (web page, Home Assistant) waits for their answers; raise it if a camera answers late, through a Wi-Fi repeater for example |
 | `NETVUE_MDNS` | `1` | `0` stops the bridge from announcing itself on the LAN. With `1`, a bridge whose API listens on all interfaces (`NETVUE_LISTEN`, so with a token) announces the mDNS service `_netvue-bridge._tcp` on the interface of `--source`: its API port and its `instance_id`, never the token. Home Assistant then [offers the bridge](./home-assistant.md#bridge-found-by-itself). Nothing is announced for an API on `127.0.0.1`. Needs the host network and UDP 5353; a failure is only logged |
 | `TZ` | UTC | Time zone of the log times, for example `Europe/Brussels`; the image includes the zones |
@@ -263,7 +263,11 @@ LAN when it answers a search there, the Netvue relay otherwise.
   LAN camera without video for `NETVUE_RELAY_AFTER`, which does not answer
   the search either, moves to the relay when an account lists it; a shorter
   outage is left to the LAN's reconnections, and `0` keeps it on the LAN. The
-  stream, the name and the settings stay.
+  stream, the name and the settings stay. Between two checks, every
+  `NETVUE_RETRY_MAX_DELAY`, the bridge looks again for a camera whose path
+  has just failed: a LAN camera down for that long, or a relay camera it
+  moved there whose relay gives no video. So a camera changes path, and comes
+  back, within about 30 s of the delay.
 - Two devices that announce the same serial add and move nothing. While a
   camera at an address has no known serial yet, none is added through the
   relay.

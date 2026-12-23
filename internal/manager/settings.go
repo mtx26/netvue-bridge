@@ -45,7 +45,8 @@ type settings struct {
 	autoAddLAN   bool
 	autoAddRelay string
 	// relayAfter without video moves a LAN camera that no longer answers a
-	// search to the relay; 0 never moves it.
+	// search to the relay; 0 never moves it. Above the outages of a weak
+	// Wi-Fi, of about a minute (#96).
 	relayAfter time.Duration
 }
 
@@ -66,7 +67,7 @@ var defaultSettings = settings{
 	checkInterval:     5 * time.Minute,
 	autoAddLAN:        true,
 	autoAddRelay:      autoAddAll,
-	relayAfter:        5 * time.Minute,
+	relayAfter:        2 * time.Minute,
 	mdns:              true,
 }
 
@@ -131,8 +132,8 @@ func readSettings() (settings, error) {
 	}
 	if text := os.Getenv("NETVUE_RELAY_AFTER"); text != "" && text != "0" {
 		value, err := time.ParseDuration(text)
-		if err != nil || value < time.Minute || value > 24*time.Hour {
-			return settings{}, fmt.Errorf("NETVUE_RELAY_AFTER=%q: want 0 or a duration from 1m to 24h", text)
+		if err != nil || value < 30*time.Second || value > 24*time.Hour {
+			return settings{}, fmt.Errorf("NETVUE_RELAY_AFTER=%q: want 0 or a duration from 30s to 24h", text)
 		}
 		result.relayAfter = value
 	} else if text == "0" {

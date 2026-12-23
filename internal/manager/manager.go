@@ -116,6 +116,9 @@ type cameraSession struct {
 	cancel    context.CancelFunc
 	done      chan struct{}
 	talkback  *netvue.LiveTalkback
+	// fromLAN marks a relay camera that the bridge moved there from its
+	// address: it is looked for on the LAN again at the reconnections' pace.
+	fromLAN   bool
 	health    *cameraHealth
 	subStream *subStreamHealth
 	// logName, set by setName, names the camera in the logs; read without the lock.
@@ -336,6 +339,8 @@ type Manager struct {
 	) error
 	// ignored are the upper-case serials of the cameras deleted from the
 	// bridge (ignoredFile).
+	// followMu runs one followAccounts at a time.
+	followMu  sync.Mutex
 	ignoredMu sync.Mutex
 	ignored   map[string]bool
 	// lastLANAdding is when the cameras found on the network were last added
@@ -733,6 +738,8 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 		err = ErrCameraConflict
 	} else {
 		delete(manager.cameras, host)
+		_, toRelay := relaySerial(newHost)
+		session.fromLAN = toRelay && (session.fromLAN || !relayed)
 		session.Host, session.Quality, session.RelayQuality = newHost, quality, relayQuality
 		manager.cameras[newHost] = session
 		if newHost != host {

@@ -20,11 +20,11 @@ func TestReadSettings(t *testing.T) {
 				"NETVUE_FAILED_RETRY_DELAY": "10s", "NETVUE_STALE_AFTER": "2s",
 				"NETVUE_TALK_MAX_DURATION": "10s", "NETVUE_WEB_SESSION_TTL": "1h", "NETVUE_WEB_MAX_VIEWERS": "1",
 				"NETVUE_DISCOVERY_DURATION": "1s", "NETVUE_CHECK_INTERVAL": "1m",
-				"NETVUE_AUTO_ADD_LAN": "0", "NETVUE_AUTO_ADD_RELAY": "0", "NETVUE_RELAY_AFTER": "1m"},
+				"NETVUE_AUTO_ADD_LAN": "0", "NETVUE_AUTO_ADD_RELAY": "0", "NETVUE_RELAY_AFTER": "30s"},
 			want: settings{videoSilence: 15 * time.Second, retryMaxDelay: 2 * time.Second,
 				failedRetry: 10 * time.Second, staleAfter: 2 * time.Second,
 				talkMax: 10 * time.Second, webSession: time.Hour, webViewers: 1, discoveryDuration: time.Second,
-				checkInterval: time.Minute, relayAfter: time.Minute, mdns: true},
+				checkInterval: time.Minute, relayAfter: 30 * time.Second, mdns: true},
 		},
 		{
 			name: "all at their maximum",
@@ -65,7 +65,7 @@ func TestReadSettings(t *testing.T) {
 		{name: "relay adding of anything else", env: map[string]string{"NETVUE_AUTO_ADD_RELAY": "1"}, err: "NETVUE_AUTO_ADD_RELAY"},
 		{name: "never to the relay", env: map[string]string{"NETVUE_RELAY_AFTER": "0"},
 			want: func() settings { result := defaultSettings; result.relayAfter = 0; return result }()},
-		{name: "to the relay too soon", env: map[string]string{"NETVUE_RELAY_AFTER": "59s"}, err: "NETVUE_RELAY_AFTER"},
+		{name: "to the relay too soon", env: map[string]string{"NETVUE_RELAY_AFTER": "29s"}, err: "NETVUE_RELAY_AFTER"},
 		{name: "to the relay too late", env: map[string]string{"NETVUE_RELAY_AFTER": "25h"}, err: "NETVUE_RELAY_AFTER"},
 		{name: "mDNS announced explicitly", env: map[string]string{"NETVUE_MDNS": "1"}, want: defaultSettings},
 		{name: "mDNS off", env: map[string]string{"NETVUE_MDNS": "0"}, want: func() settings {

@@ -222,6 +222,22 @@ func (manager *Manager) saveAccounts(accounts []*cloudAccount) error {
 // account changes.
 func (manager *Manager) startCloud() {
 	manager.loadCloud()
+	// Between two reads, a camera whose path has just failed changes path at
+	// the reconnections' pace.
+	manager.wg.Add(1)
+	go func() {
+		defer manager.wg.Done()
+		ticker := time.NewTicker(manager.settings.retryMaxDelay)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-manager.ctx.Done():
+				return
+			case <-ticker.C:
+				manager.followAccounts(manager.ctx, true)
+			}
+		}
+	}()
 	manager.wg.Add(1)
 	go func() {
 		defer manager.wg.Done()
@@ -240,7 +256,7 @@ func (manager *Manager) startCloud() {
 			// Whatever the read gave: without the cloud, the network's cameras
 			// are still added, and a relay camera still comes back to the LAN.
 			if manager.ctx.Err() == nil {
-				manager.followAccounts(manager.ctx)
+				manager.followAccounts(manager.ctx, false)
 			}
 			select {
 			case <-manager.ctx.Done():

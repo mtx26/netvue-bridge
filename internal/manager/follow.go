@@ -96,7 +96,15 @@ func serialStreamName(serial string) string {
 //
 // It runs after each read of the cloud, so every checkInterval, with or
 // without an account; the search runs only when one of these may apply.
-func (manager *Manager) followAccounts(ctx context.Context) {
+//
+// Between two reads it runs quick, at the reconnections' pace
+// (retryMaxDelay): it adds nothing, and searches only for a camera whose path
+// has just failed, a LAN camera down for relayAfter or a relay camera that
+// came from the LAN and has no video. A camera thus changes path within one
+// reconnection delay, not one checkInterval.
+func (manager *Manager) followAccounts(ctx context.Context, quick bool) {
+	manager.followMu.Lock()
+	defer manager.followMu.Unlock()
 	manager.cloud.mu.Lock()
 	devices := maps.Clone(manager.cloud.devices)
 	manager.cloud.mu.Unlock()
@@ -107,6 +115,8 @@ func (manager *Manager) followAccounts(ctx context.Context) {
 		host    string
 		relayed bool
 		down    bool
+		// waiting: a relay camera come from the LAN, without video.
+		waiting bool
 	}
 	cameras, hosts := map[string]camera{}, map[string]bool{}
 	// A camera at an address whose serial is not known yet may be any of the
@@ -124,7 +134,10 @@ func (manager *Manager) followAccounts(ctx context.Context) {
 		down := manager.settings.relayAfter > 0 &&
 			(session.State == stateSupervising || session.State == stateFailed) && health != nil &&
 			!health.downSince.IsZero() && time.Since(health.downSince) >= manager.settings.relayAfter
-		cameras[strings.ToUpper(session.Metadata.SerialNumber)] = camera{host, relayed, down}
+		live := session.State == stateSupervising && health != nil &&
+			(health.state == "connected" || health.state == "recovered")
+		cameras[strings.ToUpper(session.Metadata.SerialNumber)] = camera{host, relayed, down,
+			relayed && session.fromLAN && !live}
 	}
 	manager.mu.RUnlock()
 	manager.ignoredMu.Lock()
@@ -134,19 +147,25 @@ func (manager *Manager) followAccounts(ctx context.Context) {
 	// Through the relay, every camera an account lists, or only those it
 	// owns: a share is not always asked for.
 	relayed := func(device listedDevice) bool {
-		return !unidentified &&
+		return !quick && !unidentified &&
 			(manager.settings.autoAddRelay == autoAddAll || manager.settings.autoAddRelay == autoAddOwned && device.owned)
 	}
 	// Any camera may be on the network: its adding searches, once per
 	// checkInterval whatever asks for a check meanwhile, an added camera
 	// among them: what answers a search cannot make the bridge search on.
 	manager.ignoredMu.Lock()
-	addLAN := manager.settings.autoAddLAN && time.Since(manager.lastLANAdding) >= manager.settings.checkInterval
+	addLAN := !quick && manager.settings.autoAddLAN &&
+		time.Since(manager.lastLANAdding) >= manager.settings.checkInterval
 	manager.ignoredMu.Unlock()
 	search := addLAN
 	for serial, device := range devices {
 		known, added := cameras[serial]
-		search = search || known.relayed || known.down || !added && !ignored[serial] && relayed(device)
+		search = search || known.down || known.waiting ||
+			!quick && known.relayed || !added && !ignored[serial] && relayed(device)
+	}
+	// A relay camera no account lists any more is still looked for.
+	for _, known := range cameras {
+		search = search || known.waiting
 	}
 	// A search already runs for a client: the next read follows.
 	if !search || !manager.discoveryMu.TryLock() {
