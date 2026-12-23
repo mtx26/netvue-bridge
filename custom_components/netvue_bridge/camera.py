@@ -25,8 +25,9 @@ from .coordinator import NetvueCoordinator, NetvueEntity
 
 PARALLEL_UPDATES = 0
 _BADGE_SIZE = 80
-_ASLEEP_KEY = f"component.{DOMAIN}.entity.sensor.diagnostic.state.asleep"
-_asleep_images: dict[str, bytes] = {}
+_STATE_KEY = f"component.{DOMAIN}.entity.sensor.diagnostic.state.{{}}"
+# By state and its word in Home Assistant's language.
+_state_images: dict[tuple[str, str], bytes] = {}
 
 
 def _badge_image(image: bytes) -> bytes:
@@ -43,13 +44,17 @@ def _badge_image(image: bytes) -> bytes:
         return output.getvalue()
 
 
-def _asleep_image(text: str) -> bytes:
-    """A dark 16:9 frame with a crescent moon and the word for asleep."""
+def _state_image(state: str, text: str) -> bytes:
+    """A dark 16:9 frame with the word for the state, under a crescent moon when
+    asleep, a stop square when stopped."""
     # Drawn at twice the size, then scaled down: smooth edges.
     image = Image.new("RGB", (1280, 720), (17, 20, 24))
     draw = ImageDraw.Draw(image)
-    draw.ellipse((560, 200, 720, 360), fill=(200, 205, 214))
-    draw.ellipse((604, 176, 764, 336), fill=(17, 20, 24))
+    if state == "asleep":
+        draw.ellipse((560, 200, 720, 360), fill=(200, 205, 214))
+        draw.ellipse((604, 176, 764, 336), fill=(17, 20, 24))
+    else:
+        draw.rounded_rectangle((580, 220, 700, 340), radius=16, fill=(200, 205, 214))
     font = ImageFont.load_default(size=72)
     width = draw.textlength(text, font=font)
     draw.text(((1280 - width) / 2, 420), text, font=font, fill=(200, 205, 214))
@@ -80,28 +85,27 @@ class NetvueCamera(NetvueEntity, Camera):
 
     @property
     def available(self) -> bool:
-        # Asleep, it has no stream but shows so instead of a failure.
-        return super().available and self.data is not None and (
-            self.data.rtsp_available or self.data.asleep)
+        # Asleep or stopped, it has no stream but shows so instead of a failure.
+        return super().available and self.data is not None and not self.data.unavailable
 
     @property
     def supported_features(self) -> CameraEntityFeature:
         # Home Assistant then shows the still image, with no live view to try.
-        if self.data is not None and self.data.asleep:
+        if self.data is not None and self.data.resting:
             return CameraEntityFeature(0)
         return CameraEntityFeature.STREAM
 
     async def async_camera_image(
         self, width: int | None = None, height: int | None = None
     ) -> bytes | None:
-        if self.data is not None and self.data.asleep:
-            image = await self._async_asleep_image()
+        if self.data is not None and self.data.resting:
+            image = await self._async_state_image(self.data.session.state)
             if width == height == _BADGE_SIZE:
                 return await self.hass.async_add_executor_job(_badge_image, image)
             return image
         session = self.data.session if self.data is not None else None
         image = None
-        if (width or height) and session is not None and session.sub_stream == "connected":
+        if (width or height) and session is not None and session.sub_stream == "live":
             # A thumbnail, which Home Assistant then scales down: the sub-stream is
             # enough, and cheaper to decode. The bridge serves RTSP over TCP only.
             # FFmpeg gives no image if the sub-stream dropped since the last poll.
@@ -117,13 +121,13 @@ class NetvueCamera(NetvueEntity, Camera):
             return await self.hass.async_add_executor_job(_badge_image, image)
         return image
 
-    async def _async_asleep_image(self) -> bytes:
+    async def _async_state_image(self, state: str) -> bytes:
         language = self.hass.config.language
         text = (await async_get_translations(self.hass, language, "entity", [DOMAIN])).get(
-            _ASLEEP_KEY, "Asleep")
-        if text not in _asleep_images:
-            _asleep_images[text] = await self.hass.async_add_executor_job(_asleep_image, text)
-        return _asleep_images[text]
+            _STATE_KEY.format(state), state.capitalize())
+        if (state, text) not in _state_images:
+            _state_images[state, text] = await self.hass.async_add_executor_job(_state_image, state, text)
+        return _state_images[state, text]
 
     async def stream_source(self) -> str:
         return self.coordinator.stream_url(self.camera.stream_name)

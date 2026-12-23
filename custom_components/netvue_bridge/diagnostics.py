@@ -29,6 +29,7 @@ async def async_get_config_entry_diagnostics(
                 "bridge_error": state.manager_error,
                 "session": session and {
                     "state": session.state,
+                    "cause": session.cause,
                     "error": session.error,
                     "connection_port": session.connection_port,
                     "health": session.health and session.health._asdict(),

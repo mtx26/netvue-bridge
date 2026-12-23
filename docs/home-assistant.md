@@ -158,15 +158,14 @@ there (filtered broadcast, unsupported model): enter the address in that case.
 
 | Entity | Type | Content |
 |---|---|---|
-| Netvue | Camera | Live view, sound and microphone through HA's go2rtc; still image. Named `Living room Netvue` (`camera.living_room_netvue`), to leave `camera.living_room` to the Frigate integration's camera. While the camera is asleep: no live view, and a still image that says so |
-| Camera unavailable | Binary sensor (problem) | `on` when the bridge's RTSP stream does not advertise H.264 video: handy for alerts. `off` while the camera is asleep |
-| Frigate detection unavailable | Binary sensor (problem) | `on` when the stream Frigate detects on is down: the `_sd` substream, as Netvue Bridge adds the camera to Frigate, or the main stream if the camera's detection input in Frigate is the main stream (read at each Frigate start, which needs MQTT; unknown until then without a substream); in SD only, follows the single stream, which also serves detection. `off` while the camera is asleep |
-| Session status | Sensor (diagnostic, disabled by default) | `supervising`, `stopping`, `stopped`, `failed`, `asleep`; `error` attribute on failure. The Camera diagnosis already shows these states |
-| Camera diagnosis | Sensor (diagnostic) | Readable cause, see below |
+| Netvue | Camera | Live view, sound and microphone through HA's go2rtc; still image. Named `Living room Netvue` (`camera.living_room_netvue`), to leave `camera.living_room` to the Frigate integration's camera. Unavailable with the camera. While it is asleep or stopped: no live view, and a still image that says so |
+| Camera unavailable | Binary sensor (problem) | `on` when the camera state is **Unavailable**: handy for alerts. `off` while the camera is asleep or stopped |
+| Frigate detection unavailable | Binary sensor (problem) | `on` when the stream Frigate detects on is down: the `_sd` substream, as Netvue Bridge adds the camera to Frigate, or the main stream if the camera's detection input in Frigate is the main stream (read at each Frigate start, which needs MQTT; unknown until then without a substream); in SD only, follows the single stream, which also serves detection. `off` while the camera is asleep or stopped |
+| Camera state | Sensor (diagnostic) | One of six states, with the cause of an outage, see below |
 | Frame rate | Sensor | Published frame rate of the main stream; below 3, keyframes only |
 | Video bitrate | Sensor (diagnostic, disabled by default) | kbit/s received from the camera |
 | Resolution | Sensor (diagnostic, disabled by default) | For example `1920×1080`; unavailable before the first frame |
-| Restart bridge session | Button (configuration) | Bridge action, not a camera action: stops then restarts the session, to reconnect the camera without waiting. Unavailable while a stop is in progress or the camera is asleep |
+| Restart bridge session | Button (configuration) | Bridge action, not a camera action: stops then restarts the session, to reconnect the camera without waiting; only starts a stopped camera. Unavailable while the camera is asleep: its sleep mode wakes it |
 | Reboot camera | Button (configuration) | With the owner's Netvue account: reboots the camera through the cloud |
 | Format SD card | Button (configuration, disabled by default) | With the owner's Netvue account and a card in the camera: erases the card |
 | Firmware | Update (firmware) | With a Netvue account: the installed and the latest firmware the Netvue cloud reports, `on` when a newer one exists. **Install** when the Netvue app would offer it (owner's account, newer version); in progress while the camera reports an update step |
@@ -187,7 +186,7 @@ of the camera (standby, reboot, privacy) is offered: none is confirmed per
 model on the LAN ([commands](./netvue-commands.md)).
 
 A camera its Netvue account shows asleep has no stream: its
-diagnosis is **Asleep**, its problem sensors stay `off`, and its camera
+state is **Asleep**, its problem sensors stay `off`, and its camera
 shows a still image that says it is asleep. **Sleep mode** wakes it: the
 switch turns off once the video is back, or 10 s after the camera woke
 without it.
@@ -245,32 +244,30 @@ from the main stream, through HA's go2rtc; the same goes for any image
 without a substream (SD only, `NETVUE_SUB_STREAM=0`, substream turned off).
 For the small 80×80 badge next to the name, the whole image is fitted onto a
 black background, without distortion; other captures are not modified.
-Without video, frame rate and bitrate are 0. During automatic reconnections,
-the session stays `supervising`: it is the **Camera diagnosis** that shows
-the recovery.
+Without video, frame rate and bitrate are 0.
 
-### Camera diagnosis states
+### Camera states
 
 | State | Meaning |
 |---|---|
-| Operating normally | Stream published |
-| Video delayed or interrupted | More than 10 s without a frame (bridge's `NETVUE_STALE_AFTER`); the session stays open |
-| Reconnecting | The bridge retries, with growing intervals ([delays](./netvue-connections-and-reconnection.md#reconnection)) |
-| Camera unavailable, retrying | Three failures in a row; the bridge keeps going |
-| Live stream refused by the camera | The camera answers the live view request with an error (`A=11`), most often its session limit; the bridge retries. Code in `last_error` or `details` |
-| Video restored | For 35 s after a recovery |
-| Video stream unavailable | Session active but no H.264 RTSP stream |
-| Netvue bridge unavailable | Bridge API unreachable |
-| Authentication rejected | Final failure: login refused |
-| Unable to connect to camera | Final connection failure |
-| Unable to publish RTSP stream | Final failure on the RTSP side |
-| Invalid camera data | Invalid protocol or H.264 |
-| Video stream interrupted or not ready | Final video stream failure |
+| Live | Video arrives |
+| Frozen image | More than 10 s without a frame (bridge's `NETVUE_STALE_AFTER`); the session stays open |
+| Reconnecting… | The bridge opens a session: at the start, or after the loss of a camera that streamed, with growing intervals ([delays](./netvue-connections-and-reconnection.md#reconnection)). No problem yet, for the main stream as for Frigate's detection, even if Home Assistant cannot read the stream meanwhile |
+| Unavailable (`no_video`) | No video: a new try of the bridge failed (after a loss, once it has looked for a sleep: [delays](./model/camera-states.md#supervision-life-cycle)), or the bridge says the camera is live but Home Assistant cannot read the stream. The bridge keeps trying; the `cause` attribute says why |
 | Asleep | The Netvue account shows the camera asleep: no stream, no problem |
-| Stopping, Session stopped, Session failed, Session status unknown | Session state |
+| Stopped | Stopped from the bridge's page or API: no stream, no problem; **Restart bridge session** starts it again |
 
-Attributes: `connection_state`, `reconnection_count`, `last_error`,
-`details` (technical diagnostic), and, if the bridge provides them,
+The bridge's states and their causes are in
+[Camera states](./model/camera-states.md). The sensor's value for
+**Unavailable** is `no_video`, as Home Assistant keeps `unavailable` for an
+entity it cannot read. Home Assistant adds the cause
+**Home Assistant cannot read the stream** (`stream_unavailable`): the bridge
+says the camera is live but its RTSP stream does not advertise H.264 video. Without
+the bridge, or when the bridge does not have the camera, the sensor is
+unavailable; the diagnostics download says why (`bridge_error`).
+
+Attributes: `cause` (while unavailable), `details` (technical diagnostic),
+`reconnection_count`, `last_error` and, if the bridge provides them,
 `connection_port`, `wifi_ssid` and `capabilities` (`audio`, `flip`, `light`,
 `sd_card`; a missing capability is unknown, not false). These values are not
 logged. The time of the last frame and the length of the outage, which change
@@ -278,9 +275,8 @@ at every poll, are not included: the state is written to the history only
 when it changes (bridge status to look them up).
 
 After a final failure, the bridge restarts the session every minute
-([supervision](./how-it-works.md#supervision-and-reconnections)), keeping
-the counters: the video back reads **Video restored**. Fix the cause
-then press **Restart bridge session** so you do not have to wait.
+([supervision](./how-it-works.md#supervision-and-reconnections)). Fix the
+cause then press **Restart bridge session** so you do not have to wait.
 See [Troubleshooting](./troubleshooting.md).
 
 ### Device page
@@ -360,7 +356,7 @@ actions:
       title: Entrance camera
       message: >-
         Stream unavailable for 2 minutes
-        ({{ states('sensor.entrance_camera_diagnosis') }}).
+        ({{ state_attr('sensor.entrance_camera_state', 'cause') }}).
 ```
 
 Adapt the `entity_id` values to those shown on the camera's page.
@@ -375,8 +371,8 @@ disappears on its own once the problem is fixed:
   Open it and enter the bridge's token; the cameras stay. The same form
   opens from **Settings → Devices & services**: **Reconfigure** on the
   **Netvue Bridge** card of the **Discovered** section, or under **Needs
-  attention** on the Netvue Bridge page. Meanwhile the diagnosis shows the
-  bridge unavailable, and a stream the bridge still serves stays visible.
+  attention** on the Netvue Bridge page. Meanwhile the **Camera state**
+  sensor is unavailable, and a stream the bridge still serves stays visible.
 - **Netvue password refused: _e-mail_ (bridge _bridge_)**: Netvue refused one
   of the bridge's accounts (password changed in the Netvue app); its
   cameras go through another account that has them, else their firmware,
@@ -397,8 +393,8 @@ disappears on its own once the problem is fixed:
   [Migrating from Netvue Local](./migration-netvue-local.md#special-cases).
 
 An unreachable bridge does not create one: a normal bridge restart takes 5
-to 40 s, and the **Camera diagnosis** sensor (**Netvue bridge
-unavailable**) and the **Camera unavailable** sensor already report it.
+to 40 s, and the **Camera state** sensor (itself unavailable) and the
+**Camera unavailable** sensor already report it.
 
 ## Diagnostics
 

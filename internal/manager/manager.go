@@ -36,21 +36,29 @@ const (
 	// NETVUE_SUB_STREAM=0 keeps one session per camera.
 	subStreamEnv = "NETVUE_SUB_STREAM"
 	// NETVUE_CAMERAS_FILE keeps the cameras across bridge restarts.
-	camerasFileEnv   = "NETVUE_CAMERAS_FILE"
-	stateSupervising = "supervising"
-	stateStopping    = "stopping"
-	stateStopped     = "stopped"
-	stateFailed      = "failed"
-	stateAsleep      = "asleep"
+	camerasFileEnv = "NETVUE_CAMERAS_FILE"
 )
 
-// Health display in Home Assistant: a stream back after an outage shows
-// "recovered" this long, and a camera "unavailable" after this many failed
-// sessions in a row.
+// A camera's state, the same in the API, the web page and Home Assistant
+// (docs/bridge.md); stopped and asleep are lifecycles too.
 const (
-	recoveredFor             = 35 * time.Second
-	unavailableAfterFailures = 3
+	stateLive         = "live"
+	stateDegraded     = "degraded"
+	stateReconnecting = "reconnecting"
+	stateUnavailable  = "unavailable"
+	stateAsleep       = "asleep"
+	stateStopped      = "stopped"
 )
+
+// The lifecycle of a camera's session, besides stopped and asleep.
+const (
+	stateSupervising = "supervising"
+	stateStopping    = "stopping"
+	stateFailed      = "failed"
+)
+
+// causeInvalidSettings is the cause of a camera kept unrestored (keepUnrestored).
+const causeInvalidSettings = "invalid_settings"
 
 var (
 	ErrInvalidCamera  = errors.New("invalid camera configuration")
@@ -65,8 +73,11 @@ type Camera struct {
 	RTSPURL    string `json:"rtsp_url"`
 	// Quality is qualityHD, or qualitySD for a weak link: one SD session then
 	// serves the main stream and the sub-stream, in 360p.
-	Quality        string                    `json:"quality"`
+	Quality string `json:"quality"`
+	// State is one of the states above; Cause, a SessionCause or
+	// causeInvalidSettings, and Error, its text, come with stateUnavailable.
 	State          string                    `json:"state"`
+	Cause          string                    `json:"cause,omitempty"`
 	Error          string                    `json:"error,omitempty"`
 	ConnectionPort int                       `json:"connection_port,omitempty"`
 	Metadata       *netvue.DiscoveryMetadata `json:"metadata,omitempty"`
@@ -87,8 +98,8 @@ type Camera struct {
 	Cloud *CameraCloud `json:"cloud,omitempty"`
 }
 
-// SubStreamStatus: "connecting" until the first frame, "connected" while
-// frames arrive, "unavailable" otherwise.
+// SubStreamStatus: reconnecting until the first frame, live while frames
+// arrive, unavailable otherwise, asleep or stopped as the camera.
 type SubStreamStatus struct {
 	State       string     `json:"state"`
 	LastFrameAt *time.Time `json:"last_frame_at,omitempty"`
@@ -96,7 +107,6 @@ type SubStreamStatus struct {
 }
 
 type CameraHealth struct {
-	State       string     `json:"state"`
 	LastFrameAt *time.Time `json:"last_frame_at,omitempty"`
 	// FrameRate is the published cadence; under 3 the camera is likely
 	// sending keyframes only.
@@ -111,6 +121,9 @@ type CameraHealth struct {
 
 type cameraSession struct {
 	Camera
+	// lifecycle is stateSupervising, stateStopping, stateStopped, stateFailed or
+	// stateAsleep; failure is the text of a failed one.
+	lifecycle, failure string
 	// operation serializes lifecycle operations (see lockOperation).
 	operation chan struct{}
 	cancel    context.CancelFunc
@@ -118,9 +131,11 @@ type cameraSession struct {
 	talkback  *netvue.LiveTalkback
 	// fromLAN marks a relay camera that the bridge moved there from its
 	// address: it is looked for on the LAN again at the reconnections' pace.
-	fromLAN   bool
-	health    *cameraHealth
-	subStream *subStreamHealth
+	fromLAN bool
+	// lastSleepCheck is when checkAsleep last looked for a sleep.
+	lastSleepCheck time.Time
+	health         *cameraHealth
+	subStream      *subStreamHealth
 	// logName, set by setName, names the camera in the logs; read without the lock.
 	logName atomic.Pointer[string]
 }
@@ -193,64 +208,83 @@ type subStreamHealth struct {
 	lastError string
 }
 
+// cameraHealth follows a supervised session: its state is stateReconnecting,
+// stateUnavailable or stateLive (snapshot tells degraded apart).
 type cameraHealth struct {
-	state          string
-	lastFrame      time.Time
-	frameRate      float64
-	bitrateKbps    float64
-	width, height  int
-	downSince      time.Time
-	recoveredUntil time.Time
-	downtime       time.Duration
-	reconnections  uint64
-	failures       int
-	lastError      string
+	state         string
+	lastFrame     time.Time
+	frameRate     float64
+	bitrateKbps   float64
+	width, height int
+	downSince     time.Time
+	downtime      time.Duration
+	reconnections uint64
+	// published: a frame since the start or the last failure. A session that
+	// ends without one unpublishes its path (netvue.runSession).
+	published bool
+	lastError string
+	lastCause string
+	// sleepCheck is the cloud check under way since the video was lost
+	// (checkAsleep), nil when none.
+	sleepCheck *sleepCheck
 }
+
+// sleepCheck holds the reconnection count at the loss: one more is a failed
+// retry, shown unavailable once the check finds no sleep.
+type sleepCheck struct{ reconnections uint64 }
 
 func (session *cameraSession) snapshot(now time.Time, staleAfter time.Duration) Camera {
 	camera := session.Camera
 	if _, relay := relaySerial(session.Host); relay {
 		camera.Connection = connectionRelay
 	}
+	health := session.health
+	switch session.lifecycle {
+	case stateStopped, stateAsleep:
+		camera.State = session.lifecycle
+	case stateStopping:
+		camera.State = stateReconnecting
+	case stateFailed:
+		camera.State, camera.Cause, camera.Error = stateUnavailable, health.lastCause, session.failure
+	default:
+		camera.State = health.state
+		if camera.State == stateUnavailable {
+			camera.Cause, camera.Error = health.lastCause, health.lastError
+		}
+	}
+	live := camera.State == stateLive
+	if live && now.Sub(health.lastFrame) >= staleAfter {
+		camera.State, live = stateDegraded, false
+	}
 	if sub := session.subStream; sub != nil {
-		status := &SubStreamStatus{State: "unavailable", Error: sub.lastError}
+		status := &SubStreamStatus{State: stateUnavailable, Error: sub.lastError}
 		if !sub.lastFrame.IsZero() {
 			lastFrame := sub.lastFrame
 			status.LastFrameAt = &lastFrame
 		}
-		if session.State == stateSupervising {
-			if !sub.lastFrame.IsZero() && now.Sub(sub.lastFrame) < staleAfter {
-				status.State = "connected"
-			} else if sub.lastFrame.IsZero() && sub.lastError == "" {
-				status.State = "connecting"
-			}
+		switch {
+		case session.lifecycle == stateStopped || session.lifecycle == stateAsleep:
+			status.State = session.lifecycle
+		case session.lifecycle != stateSupervising:
+		case !sub.lastFrame.IsZero() && now.Sub(sub.lastFrame) < staleAfter:
+			status.State = stateLive
+		case sub.lastFrame.IsZero() && sub.lastError == "":
+			status.State = stateReconnecting
 		}
 		camera.SubStream = status
 	}
-	health := session.health
 	result := &CameraHealth{
-		State: health.state, ReconnectionCount: health.reconnections,
-		DowntimeSeconds: health.downtime.Seconds(), LastError: health.lastError,
+		ReconnectionCount: health.reconnections, DowntimeSeconds: health.downtime.Seconds(), LastError: health.lastError,
 	}
 	if !health.lastFrame.IsZero() {
 		lastFrame := health.lastFrame
 		result.LastFrameAt = &lastFrame
 	}
-	if session.State == stateAsleep {
-		result.State = stateAsleep
-	} else if session.State != stateSupervising {
-		result.State = "unavailable"
-	} else if health.state == "connected" || health.state == "recovered" {
-		if !health.lastFrame.IsZero() && now.Sub(health.lastFrame) >= staleAfter {
-			result.State = "degraded"
-			result.DowntimeSeconds = now.Sub(health.lastFrame).Seconds()
-		} else {
-			result.FrameRate, result.BitrateKbps = health.frameRate, health.bitrateKbps
-			result.Width, result.Height = health.width, health.height
-			if health.state == "recovered" && !now.Before(health.recoveredUntil) {
-				result.State = "connected"
-			}
-		}
+	if live {
+		result.FrameRate, result.BitrateKbps = health.frameRate, health.bitrateKbps
+		result.Width, result.Height = health.width, health.height
+	} else if camera.State == stateDegraded {
+		result.DowntimeSeconds = now.Sub(health.lastFrame).Seconds()
 	}
 	if !health.downSince.IsZero() {
 		result.DowntimeSeconds = now.Sub(health.downSince).Seconds()
@@ -263,19 +297,24 @@ func (manager *Manager) observeSession(session *cameraSession, done chan struct{
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
 	if manager.cameras[session.Host] != session || session.done != done ||
-		session.State != stateSupervising {
+		session.lifecycle != stateSupervising {
 		return
 	}
 	health := session.health
 	if event.Error != "" {
-		health.lastError = event.Error
+		health.lastError, health.lastCause = event.Error, event.Cause
 		health.frameRate, health.bitrateKbps = 0, 0
 		health.reconnections++
-		health.failures++
-		health.state = "reconnecting"
-		if health.failures >= unavailableAfterFailures {
-			health.state = "unavailable"
+		// The path stays published after a session that published (#96).
+		health.state = stateUnavailable
+		if health.published {
+			health.state = stateReconnecting
+			manager.checkAsleep(session, done)
+		} else if health.sleepCheck != nil {
+			// A sleep schedule raises no problem while the cloud is read (#141).
+			health.state = stateReconnecting
 		}
+		health.published = false
 		if health.downSince.IsZero() {
 			health.downSince = time.Now()
 			if !health.lastFrame.IsZero() {
@@ -295,12 +334,8 @@ func (manager *Manager) observeSession(session *cameraSession, done chan struct{
 		health.downtime = event.FrameAt.Sub(health.downSince)
 		session.log().Info("Camera video resumed", "downtime", health.downtime.Round(100*time.Millisecond))
 		health.downSince = time.Time{}
-		health.state = "recovered"
-		health.recoveredUntil = event.FrameAt.Add(recoveredFor)
-	} else if health.state != "recovered" || !event.FrameAt.Before(health.recoveredUntil) {
-		health.state = "connected"
 	}
-	health.failures = 0
+	health.state, health.published, health.sleepCheck = stateLive, true, nil
 	health.lastFrame = event.FrameAt
 	if event.FrameRate > 0 {
 		health.frameRate, health.bitrateKbps = event.FrameRate, event.BitrateKbps
@@ -356,7 +391,9 @@ type Manager struct {
 	liveViewers chan struct{} // web live views, each an FFmpeg process
 	stills      chan struct{} // the web page's still images, taken one at a time
 	discoverLAN func(context.Context, string, time.Duration) ([]netvue.DiscoveryResult, error)
-	discovered  map[string]netvue.DiscoveryResult
+	// discoverCamera asks one camera (netvue.DiscoverCamera).
+	discoverCamera func(ctx context.Context, source, host string) (netvue.DiscoveryResult, error)
+	discovered     map[string]netvue.DiscoveryResult
 	// setupFound is the camera of the last setup search; one search runs at a
 	// time (discoveryMu).
 	setupFound netvue.DiscoveryResult
@@ -397,7 +434,13 @@ type Manager struct {
 	wakeWait time.Duration
 	// cloudFollow is the wait between reads while a firmware update runs.
 	cloudFollow time.Duration
-	cloud       cloudState
+	// asleepReads are the times, from a camera's loss, of the cloud reads
+	// that look for a sleep the bridge did not set (checkAsleep).
+	asleepReads []time.Duration
+	// asleepSearch is the wait between the searches of an asleep camera
+	// (searchWhileAsleep).
+	asleepSearch time.Duration
+	cloud        cloudState
 }
 
 // New serves the camera streams on rtsp, the bridge's RTSP server.
@@ -509,19 +552,20 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 
 	managerCtx, cancel := context.WithCancel(ctx)
 	manager := &Manager{
-		rtspPort:      defaultRTSPPort,
-		settings:      defaultSettings,
-		ctx:           managerCtx,
-		cancel:        cancel,
-		source:        source,
-		discoverLAN:   netvue.DiscoverLANMetadata,
-		discovered:    make(map[string]netvue.DiscoveryResult),
-		cameras:       make(map[string]*cameraSession),
-		closeComplete: make(chan struct{}),
-		liveViewers:   make(chan struct{}, defaultSettings.webViewers),
-		stills:        make(chan struct{}, 1),
-		instanceID:    randomHex(16),
-		lastLANAdding: time.Now(),
+		rtspPort:       defaultRTSPPort,
+		settings:       defaultSettings,
+		ctx:            managerCtx,
+		cancel:         cancel,
+		source:         source,
+		discoverLAN:    netvue.DiscoverLANMetadata,
+		discoverCamera: netvue.DiscoverCamera,
+		discovered:     make(map[string]netvue.DiscoveryResult),
+		cameras:        make(map[string]*cameraSession),
+		closeComplete:  make(chan struct{}),
+		liveViewers:    make(chan struct{}, defaultSettings.webViewers),
+		stills:         make(chan struct{}, 1),
+		instanceID:     randomHex(16),
+		lastLANAdding:  time.Now(),
 		// The camera list takes up to 60 s (APK).
 		cloudEndpoints: cloud.ProductionEndpoints,
 		cloudHTTP:      &http.Client{Timeout: time.Minute},
@@ -530,6 +574,8 @@ func newManager(ctx context.Context, source string) (*Manager, error) {
 		cloudReadBack:  []time.Duration{time.Second, 2 * time.Second, 3 * time.Second},
 		wakeWait:       10 * time.Second,
 		cloudFollow:    10 * time.Second,
+		asleepReads:    []time.Duration{0, 10 * time.Second, 30 * time.Second},
+		asleepSearch:   10 * time.Second,
 		setupWait:      120 * time.Second,
 		setupBindWait:  50 * time.Second,
 		cloud:          cloudState{wake: make(chan struct{}, 1)},
@@ -633,8 +679,7 @@ func (manager *Manager) addCamera(request addCameraRequest) (Camera, bool, error
 
 	session := &cameraSession{Camera: Camera{
 		Host: host, StreamName: streamName, RTSPURL: rtspURL, Quality: quality, RelayQuality: relayQuality,
-		State: stateSupervising,
-	}, operation: make(chan struct{}, 1), talkback: netvue.NewLiveTalkback()}
+	}, lifecycle: stateSupervising, operation: make(chan struct{}, 1), talkback: netvue.NewLiveTalkback()}
 	var name string
 	if request.Name != nil {
 		name = *request.Name
@@ -718,9 +763,9 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 		return camera, manager.saveCameras()
 	}
 	// The session reads its address and quality: they change once it ends.
-	stopped := session.State == stateStopped || session.State == stateAsleep
+	stopped := session.lifecycle == stateStopped || session.lifecycle == stateAsleep
 	if !stopped {
-		session.State = stateStopping
+		session.lifecycle = stateStopping
 		session.cancel()
 	}
 	done := session.done
@@ -753,10 +798,13 @@ func (manager *Manager) UpdateCamera(ctx context.Context, host string, request u
 	switch {
 	case stopped:
 		// Stays stopped or asleep: its next start uses the new settings.
+		if session.lifecycle == stateAsleep && session.Host != host {
+			manager.searchWhileAsleep(session) // at its new address
+		}
 	case manager.startable(session) != nil:
-		session.State = stateFailed // kept unrestored and taken meanwhile: its old address
+		session.lifecycle = stateFailed // kept unrestored and taken meanwhile: its old address
 	default:
-		session.State, session.Error = stateSupervising, ""
+		session.lifecycle, session.failure = stateSupervising, ""
 		manager.startLocked(session)
 	}
 	camera := session.snapshot(time.Now(), manager.settings.staleAfter)
@@ -799,15 +847,15 @@ func (manager *Manager) StartCamera(ctx context.Context, host string) (Camera, b
 	}
 	// Never stopping here: the other operations hold the camera until it is
 	// stopped, and Close marks the manager closed first.
-	switch session.State {
+	switch session.lifecycle {
 	case stateSupervising, stateAsleep: // only the sleep setting wakes it
 		return session.snapshot(time.Now(), manager.settings.staleAfter), false, nil
 	default:
 		if err := manager.startable(session); err != nil {
 			return Camera{}, false, err
 		}
-		session.State = stateSupervising
-		session.Error = ""
+		session.lifecycle = stateSupervising
+		session.failure = ""
 		manager.startLocked(session)
 		return session.snapshot(time.Now(), manager.settings.staleAfter), true, nil
 	}
@@ -983,9 +1031,9 @@ func (manager *Manager) keepUnrestored(saved savedCamera, reason error) {
 	session := &cameraSession{Camera: Camera{
 		Host: host, StreamName: saved.StreamName, RTSPURL: manager.streamURL(saved.StreamName),
 		Quality: cmp.Or(saved.Quality, qualityHD), RelayQuality: cmp.Or(saved.RelayQuality, qualityHD),
-		State: stateFailed, Error: diagnostic,
-	}, operation: make(chan struct{}, 1), talkback: netvue.NewLiveTalkback(),
-		cancel: func() {}, done: done, health: &cameraHealth{state: "unavailable", lastError: diagnostic}}
+	}, lifecycle: stateFailed, failure: diagnostic, operation: make(chan struct{}, 1), talkback: netvue.NewLiveTalkback(),
+		cancel: func() {}, done: done,
+		health: &cameraHealth{state: stateUnavailable, lastError: diagnostic, lastCause: causeInvalidSettings}}
 	session.setName(saved.Name)
 	manager.cameras[host] = session
 }
@@ -1048,8 +1096,8 @@ func (manager *Manager) Close(ctx context.Context) error {
 		manager.closed = true
 		manager.cancel()
 		for _, session := range manager.cameras {
-			if session.State == stateSupervising {
-				session.State = stateStopping
+			if session.lifecycle == stateSupervising {
+				session.lifecycle = stateStopping
 			}
 		}
 		manager.mu.Unlock()
@@ -1090,8 +1138,14 @@ func (manager *Manager) stopSession(ctx context.Context, host string, remove boo
 		manager.mu.Unlock()
 		return Camera{}, false, ErrCameraNotFound
 	}
-	if session.State != stateStopped {
-		session.State = stateStopping
+	if !remove && session.lifecycle == stateFailed && manager.startable(session) != nil {
+		// Kept unrestored, it runs nothing to stop and keeps its reason until
+		// a correction (keepUnrestored).
+		defer manager.mu.Unlock()
+		return session.snapshot(time.Now(), manager.settings.staleAfter), false, nil
+	}
+	if session.lifecycle != stateStopped {
+		session.lifecycle = stateStopping
 		session.cancel()
 	}
 	done := session.done
@@ -1104,8 +1158,8 @@ func (manager *Manager) stopSession(ctx context.Context, host string, remove boo
 	if manager.cameras[host] != session {
 		return Camera{}, false, ErrCameraNotFound
 	}
-	session.State = stateStopped
-	session.Error = ""
+	session.lifecycle = stateStopped
+	session.failure = ""
 	if remove {
 		delete(manager.cameras, host)
 		return session.snapshot(time.Now(), manager.settings.staleAfter), true, nil
@@ -1127,7 +1181,7 @@ func (manager *Manager) startLocked(session *cameraSession) {
 	done := make(chan struct{})
 	session.cancel = cancel
 	session.done = done
-	session.health = &cameraHealth{state: "reconnecting"}
+	session.health = &cameraHealth{state: stateReconnecting}
 	// An SD camera, or one switched to SD, has no substream of its own.
 	session.subStream = nil
 	if manager.subStreamed(session) {
@@ -1227,7 +1281,7 @@ func (manager *Manager) cacheDiscoveryResults(
 	for _, result := range cameras {
 		if session := manager.cameras[result.Host]; session != nil {
 			learned = manager.applyDiscoveryResultLocked(session, result) || learned
-			if session.State == stateAsleep && session.Metadata != nil {
+			if session.lifecycle == stateAsleep && session.Metadata != nil {
 				awake = append(awake, session.Metadata.SerialNumber)
 			}
 		}
@@ -1309,15 +1363,15 @@ func (manager *Manager) run(ctx context.Context, session *cameraSession, done ch
 	if manager.cameras[session.Host] == session && session.done == done {
 		switch {
 		case canceled:
-			session.State = stateStopped
-			session.Error = ""
+			session.lifecycle = stateStopped
+			session.failure = ""
 		case err != nil:
-			session.State = stateFailed
-			session.Error = diagnostic
+			session.lifecycle = stateFailed
+			session.failure = diagnostic
 			time.AfterFunc(manager.retryDelay(session), func() { manager.retryFailed(session, done) })
 			health := session.health
-			health.state = "unavailable"
-			health.lastError = diagnostic
+			health.state, health.published = stateUnavailable, false
+			health.lastError, health.lastCause = diagnostic, netvue.SessionCause(err)
 			if health.downSince.IsZero() {
 				health.downSince = time.Now()
 				if !health.lastFrame.IsZero() {
@@ -1325,8 +1379,8 @@ func (manager *Manager) run(ctx context.Context, session *cameraSession, done ch
 				}
 			}
 		default:
-			session.State = stateStopped
-			session.Error = ""
+			session.lifecycle = stateStopped
+			session.failure = ""
 		}
 	}
 	close(done)
@@ -1340,16 +1394,16 @@ func (manager *Manager) retryFailed(session *cameraSession, done chan struct{}) 
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
 	if manager.closed || manager.ctx.Err() != nil || manager.cameras[session.Host] != session ||
-		session.done != done || session.State != stateFailed {
+		session.done != done || session.lifecycle != stateFailed {
 		return
 	}
 	session.log().Info("Retrying the failed camera session")
-	session.State = stateSupervising
-	session.Error = ""
+	session.lifecycle = stateSupervising
+	session.failure = ""
 	health := session.health
 	manager.startLocked(session)
-	// Not a manual restart: the outage stays counted, and its first frame reads recovered.
-	health.state = "reconnecting"
+	// Not a manual restart: the outage stays counted, and the new run has not
+	// published the path yet.
 	session.health = health
 }
 

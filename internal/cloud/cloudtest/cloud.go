@@ -92,6 +92,7 @@ type Cloud struct {
 	failNext     []int
 	logins       int
 	attempts     map[string]int // login attempts by e-mail
+	reads        map[string]int // shadow reads by serial
 	lastShare    int
 }
 
@@ -326,6 +327,13 @@ func (f *Cloud) Logins() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.logins
+}
+
+// ShadowReads counts the reads of a camera's shadow.
+func (f *Cloud) ShadowReads(serial string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reads[serial]
 }
 
 // LoginAttempts counts the logins tried with email, refused ones included.
@@ -718,6 +726,12 @@ func (f *Cloud) shadow(w http.ResponseWriter, r *http.Request) {
 	if (kind == "1" && !owner) || (r.Method == http.MethodPost && !owner) {
 		http.Error(w, `{"message":"Forbidden"}`, http.StatusForbidden)
 		return
+	}
+	if r.Method == http.MethodGet {
+		if f.reads == nil {
+			f.reads = map[string]int{}
+		}
+		f.reads[r.PathValue("serial")]++
 	}
 	if r.Method == http.MethodPost {
 		var update struct {

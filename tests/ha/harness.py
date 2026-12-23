@@ -25,7 +25,7 @@ from homeassistant import bootstrap, config_entries, core, loader
 from homeassistant.auth import auth_manager_from_config
 from homeassistant.helpers import entity_registry as er
 
-from custom_components.netvue_bridge import bridge_api, sensor
+from custom_components.netvue_bridge import bridge_api
 from custom_components.netvue_bridge.const import DOMAIN, SUBENTRY_CAMERA
 
 HOST = "192.168.10.2"
@@ -167,7 +167,7 @@ class FakeBridge:
         self.cameras = {
             host: {key: camera[key] for key in ("host", "stream_name", "quality", "rtsp_url",
                                                 "name") if key in camera}
-            | {"state": "supervising"}
+            | {"state": "live"}
             for host, camera in self.cameras.items()}
 
     async def stop(self) -> None:
@@ -216,7 +216,7 @@ class FakeBridge:
         if any(camera["stream_name"] == data["stream_name"] for camera in self.cameras.values()):
             return web.json_response({"error": "conflict"}, status=409)
         camera = {**data, "rtsp_url": f"rtsp://127.0.0.1:{self.rtsp_port or 8554}/{data['stream_name']}",
-                  "state": "supervising", **self._sub_stream(data.get("quality", "hd")),
+                  "state": "live", **self._sub_stream(data.get("quality", "hd")),
                   **self._advertised.pop(data["host"], {})}
         if name is not None:
             camera["name"] = name
@@ -403,11 +403,11 @@ class FakeBridge:
         """A camera added in the bridge's web page."""
         self.cameras[host] = {"host": host, "stream_name": stream_name, "quality": "hd",
                               "rtsp_url": f"rtsp://127.0.0.1:{self.rtsp_port or 8554}/{stream_name}",
-                              "state": "supervising", **self._sub_stream(fields.get("quality", "hd")),
+                              "state": "live", **self._sub_stream(fields.get("quality", "hd")),
                               **fields}
 
     def _sub_stream(self, quality: str) -> dict:
-        return {"sub_stream": {"state": "connecting"}} if self.sub_stream and quality == "hd" else {}
+        return {"sub_stream": {"state": "reconnecting"}} if self.sub_stream and quality == "hd" else {}
 
     async def _get(self, request):
         if (forced := self._forced(request)) is not None:
@@ -421,8 +421,9 @@ class FakeBridge:
         camera = self.cameras.get(request.match_info["host"])
         if camera is None:
             return web.Response(status=404)
-        camera.update(state="supervising")
+        camera.update(state="reconnecting")
         camera.pop("error", None)
+        camera.pop("cause", None)
         return web.json_response(camera, status=202)
 
     async def _stop(self, request):
@@ -538,8 +539,6 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
     """Fresh real HomeAssistant per test; assert on states, registries and the bridge.
     The helpers also wait for the background tasks, such as offering cameras to Frigate."""
 
-    # The tests read the session sensor, disabled by default (#30).
-    enable_session_sensor = True
     # Contents of .storage files ({key: stored JSON}) Home Assistant starts
     # with, config entries included.
     storage: dict | None = None
@@ -569,9 +568,6 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
             patch("homeassistant.helpers.aiohttp_client._async_make_resolver",
                   side_effect=lambda _hass: _Resolver()),
         ]
-        if self.enable_session_sensor:
-            patches.append(patch.object(sensor.NetvueSessionSensor,
-                                        "_attr_entity_registry_enabled_default", True))
         for item in patches:
             item.start()
             self.addCleanup(item.stop)

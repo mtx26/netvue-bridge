@@ -478,7 +478,7 @@ func (manager *Manager) handleStill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	source := camera.RTSPURL
-	if camera.SubStream != nil && camera.SubStream.State == "connected" {
+	if camera.SubStream != nil && camera.SubStream.State == stateLive {
 		source += subStreamSuffix
 	}
 	// Covers the wait for a keyframe, as a stream starts with none.

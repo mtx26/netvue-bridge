@@ -143,7 +143,7 @@ sequenceDiagram
         Note over Coord,Bridge: HA copies it at<br/>the next update.
     else Restart bridge session button
         User->>Entry: presses the button
-        Entry->>Bridge: POST /cameras/{host}/stop<br/>if supervising, then /start
+        Entry->>Bridge: POST /cameras/{host}/stop<br/>unless stopped, then /start
         Entry->>Coord: refresh now
     end
 ```

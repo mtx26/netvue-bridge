@@ -77,7 +77,7 @@ func TestRelayCameraStreamsThroughTheRelay(t *testing.T) {
 	}
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		current, _ := manager.Camera("relay-SN1")
-		if current.Health != nil && current.Health.State == "connected" && current.Health.Width == 64 {
+		if current.State == stateLive && current.Health.Width == 64 {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -112,7 +112,7 @@ func TestRelayCameraAddedSavedAndRestored(t *testing.T) {
 	}
 	camera, _ := manager.Camera("relay-SN9")
 	// One relay session for the camera: no sub-stream.
-	if camera.Connection != connectionRelay || camera.SubStream != nil || camera.State != stateSupervising {
+	if camera.Connection != connectionRelay || camera.SubStream != nil || camera.State != stateReconnecting {
 		t.Fatalf("camera = %+v", camera)
 	}
 	// Changing it restarts the relay session with the new one.
@@ -687,7 +687,7 @@ func TestQuickCheckLeavesAStreamingRelayCamera(t *testing.T) {
 		t.Fatal(err)
 	}
 	for deadline := time.Now().Add(time.Second); ; time.Sleep(time.Millisecond) {
-		if camera, _ := manager.Camera(relayHost); camera.Health != nil && camera.Health.State == "connected" {
+		if camera, _ := manager.Camera(relayHost); camera.State == stateLive {
 			break
 		}
 		if time.Now().After(deadline) {

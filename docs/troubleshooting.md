@@ -1,8 +1,8 @@
 # Troubleshooting
 
 This page starts from a symptom and gives the probable cause and the fix. The
-states quoted are those of the **Camera diagnosis** sensor (see
-[Using Home Assistant](./home-assistant.md)).
+states and causes quoted are those of the **Camera state** sensor (see
+[Using Home Assistant](./home-assistant.md#camera-states)).
 
 ## Reading the logs
 
@@ -42,7 +42,7 @@ diagnostics file (secrets already masked).
 
 ### The integration shows "Cannot reach the Netvue bridge" or the entry retries endlessly
 
-Diagnosis: **Netvue bridge unavailable**.
+The **Camera state** sensor is unavailable.
 
 - Check that the bridge is running (`netvue-bridge` service at `1/1` in
   Portainer, container `healthy` in `docker ps`, app started on HA OS) and
@@ -87,7 +87,7 @@ answer. An API outage does not hide an RTSP stream that is still active.
   or FFmpeg is not found.
 - **502 on a live view or a camera image** (`still.jpg`): the camera's RTSP
   stream is not published, or sent no keyframe within 15 s (see the
-  Diagnosis or the bridge log). The tile keeps its previous image.
+  **Camera state** sensor or the bridge log). The tile keeps its previous image.
 
 ### Port 8554 is taken / the bridge stops at startup
 
@@ -144,7 +144,7 @@ page asks for a new administrator.
 
 ### Authentication rejected
 
-The camera refused the local login. The bridge retries every minute. Check
+Cause of **Unavailable**. The camera refused the local login. The bridge retries every minute. Check
 that it really is a compatible Netvue camera at this address (another machine
 may have taken the IPv4 address), then **Restart bridge session** so you do
 not have to wait. Fixing the cameras' IPv4 addresses in the router avoids
@@ -152,8 +152,8 @@ this case.
 
 ### Unable to connect, endless reconnections
 
-Diagnosis: **Reconnecting**, **Camera unavailable, retrying** or **Unable to
-connect to camera**.
+State: **Reconnecting…**, or **Unavailable** with the cause **Camera does
+not answer**.
 
 - Camera off, off Wi-Fi or moved to another address: check that it answers on
   the LAN. A camera whose IPv4 address changed is found again by its serial
@@ -166,13 +166,12 @@ connect to camera**.
   not an IPv4 address of the bridge's host (DHCP change, other server, typo).
   Set the host's current LAN IPv4 (`ip -4 address`) and redeploy.
 - Transient errors are retried endlessly, with growing intervals
-  ([delays](./netvue-connections-and-reconnection.md#reconnection)); the
-  session stays `supervising`.
+  ([delays](./netvue-connections-and-reconnection.md#reconnection)).
 
 ### Live stream refused by the camera
 
 The camera answers the live view request with an error (`A=11`); the code is
-in the `last_error` (or `details`) attribute of the **Camera diagnosis**. Most
+in the `last_error` (or `details`) attribute of the **Camera state**. Most
 often `camera session limit reached (SESSIONS_LIMIT_EXCESS)`: the camera has
 too many sessions (Netvue app open, another local client). Close the other
 client; the bridge retries on its own.
@@ -182,19 +181,20 @@ client; the bridge retries on its own.
 - **Frame rate** below 3: the camera only sends keyframes after Wi-Fi
   congestion; the bridge requests the stream again and the frame rate
   usually comes back within a few seconds.
-- **Video delayed or interrupted**: more than 10 s without a frame. Beyond
-  30 s, the bridge closes and reconnects the session.
+- **Frozen image**: more than 10 s without a frame. Beyond 30 s, the bridge
+  closes and reconnects the session.
 - Moving the camera closer to the access point improves the bitrate (**Video
   bitrate** sensor, disabled by default: enable it in the **Diagnostic**
   section of the device).
 
-### Video stream unavailable while the session is running
+### Home Assistant cannot read the stream
 
-The session is `supervising` but the RTSP stream does not advertise H.264
-video: startup in progress (under 15 s), or a camera that sends no video.
-Read the bridge log. If the session fails (**Video stream interrupted or not
-ready**), the bridge restarts it every minute; fix the cause then **Restart
-bridge session** so you do not have to wait.
+Cause of **Unavailable**: the bridge says the camera is live, but Home
+Assistant cannot read its RTSP stream as H.264 video. Check that Home
+Assistant reaches the bridge's RTSP port (same host network, port not taken
+by another program, [Port 8554 is taken](#port-8554-is-taken--the-bridge-stops-at-startup))
+and read the bridge log. A camera that sends no video is unavailable with
+the cause **Camera sends no image** instead.
 
 ### Camera that drops off Wi-Fi
 
@@ -274,7 +274,7 @@ Frigate has no description for the object: check its event in Frigate's
 BP2's wait: its
 [guide](https://github.com/mtx26/ha-blueprints/blob/main/docs/frigate_smart_notifications.en.md#behaviour).
 
-### Diagnosis "Invalid camera data"
+### Cause "Invalid camera data"
 
 The camera sent data that the bridge could not read (Netvue protocol or
 H.264 video): probably a model or a setting that the bridge does not

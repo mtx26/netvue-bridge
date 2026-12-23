@@ -18,8 +18,8 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpda
 from yarl import URL
 
 from .bridge_api import (
-    BRIDGE_REVISION, LOOPBACK_HOSTS, BridgeError, BridgeStatus, CameraCloud, CameraMetadata, CloudAccount,
-    SessionStatus,
+    BRIDGE_REVISION, CAMERA_STATES, LOOPBACK_HOSTS, BridgeError, BridgeStatus, CameraCloud, CameraMetadata,
+    CloudAccount, SessionStatus,
     async_add_camera,
     async_delete_camera, async_discover_cameras, async_get_status, async_run_cloud_command, async_set_cloud_setting,
     async_update_camera,
@@ -37,6 +37,10 @@ ISSUE_BRIDGE_OUTDATED = "bridge_outdated"
 ISSUE_ACCOUNT_REFUSED = "account_refused"
 # Seconds between two LAN searches for cameras no longer at their address.
 SEARCH_INTERVAL = 300
+# The bridge's unavailable: Home Assistant keeps unavailable for an entity it
+# cannot read, which a camera without video must not be mistaken for.
+NO_VIDEO = "no_video"
+STATES = tuple(NO_VIDEO if state == "unavailable" else state for state in CAMERA_STATES)
 
 
 class CameraData(NamedTuple):
@@ -45,9 +49,38 @@ class CameraData(NamedTuple):
     manager_error: str | None = None
 
     @property
-    def asleep(self) -> bool:
-        """The bridge's Netvue account shows the camera asleep: no stream, no problem."""
-        return self.session is not None and self.session.state == "asleep"
+    def resting(self) -> bool:
+        """Asleep or stopped by the user: no stream expected, no problem."""
+        return self.session is not None and self.session.state in ("asleep", "stopped")
+
+    @property
+    def state(self) -> str | None:
+        """One of STATES: the bridge's, and no_video as well when Home Assistant
+        cannot read a stream the bridge says it publishes (while it reconnects,
+        the stream may be closed); None without the bridge's camera."""
+        if self.session is None:
+            return None
+        state = self.session.state
+        if state == "unavailable" or state in ("live", "degraded") and not self.rtsp_available:
+            return NO_VIDEO
+        return state
+
+    @property
+    def cause(self) -> str | None:
+        """Why the camera has no video: the bridge's code, or stream_unavailable
+        when only Home Assistant cannot read the stream."""
+        if self.state != NO_VIDEO:
+            return None
+        if self.session.state == "unavailable":
+            return self.session.cause
+        return "stream_unavailable"
+
+    @property
+    def unavailable(self) -> bool:
+        """The camera should film and gives Home Assistant no video."""
+        if self.session is None:
+            return not self.rtsp_available
+        return self.state == NO_VIDEO
 
 
 class CameraSettings(NamedTuple):
@@ -382,9 +415,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 if seen is not None:
                     self.hass.config_entries.async_update_subentry(
                         self.config_entry, subentry, data={**subentry.data, CONF_SERIAL: seen})
-            elif seen not in (None, known) or (
-                    session.state == "supervising" and session.health is not None
-                    and session.health.state == "unavailable"):
+            elif seen not in (None, known) or session.state == "unavailable":
                 lost.add(subentry_id)
         return lost
 

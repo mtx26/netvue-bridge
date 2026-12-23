@@ -716,21 +716,130 @@ func (manager *Manager) syncSessionAsleep(session *cameraSession, asleep map[str
 	switch {
 	// A camera the bridge could not restore keeps its failure: waking it
 	// would start it against the rules a start follows.
-	case sleeping && (session.State == stateSupervising || session.State == stateFailed && manager.startable(session) == nil):
-		session.State = stateStopping
+	case sleeping && (session.lifecycle == stateSupervising || session.lifecycle == stateFailed && manager.startable(session) == nil):
+		session.lifecycle = stateStopping
 		session.cancel()
 		done := session.done
 		manager.mu.Unlock()
 		<-done
 		manager.mu.Lock()
 		if manager.cameras[session.Host] == session {
-			session.State, session.Error = stateAsleep, ""
-			session.health = &cameraHealth{state: stateAsleep}
+			session.lifecycle, session.failure = stateAsleep, ""
+			session.health = &cameraHealth{}
+			manager.searchWhileAsleep(session)
 		}
-	case !sleeping && session.State == stateAsleep:
-		session.State = stateSupervising
+	case !sleeping && session.lifecycle == stateAsleep:
+		session.lifecycle = stateSupervising
 		manager.startLocked(session)
 	}
+}
+
+// checkAsleep reads the cloud at asleepReads from now, while the camera that
+// has just lost its video stays without, if an account reads it: a sleep
+// schedule or the Netvue app puts it to sleep without the bridge knowing
+// (#141). Called with mu held, at the first failure of an outage only: a
+// camera really offline then costs a few reads, not one per retry, and one
+// that drops often at most one check per checkInterval, the regular reads'
+// pace. Until the check ends, a failed retry shows reconnecting
+// (observeSession).
+func (manager *Manager) checkAsleep(session *cameraSession, done chan struct{}) {
+	if session.Metadata == nil || session.Metadata.SerialNumber == "" ||
+		time.Since(session.lastSleepCheck) < manager.settings.checkInterval {
+		return
+	}
+	session.lastSleepCheck = time.Now()
+	serial := strings.ToUpper(session.Metadata.SerialNumber)
+	health := session.health
+	check := &sleepCheck{reconnections: health.reconnections}
+	health.sleepCheck = check
+	lost := time.Now()
+	manager.wg.Add(1)
+	go func() {
+		defer manager.wg.Done()
+		defer manager.endSleepCheck(session, health, check)
+		for _, at := range manager.asleepReads {
+			select {
+			case <-manager.ctx.Done():
+				return
+			case <-time.After(time.Until(lost.Add(at))):
+			}
+			manager.mu.RLock()
+			down := manager.cameras[session.Host] == session && session.done == done &&
+				session.lifecycle == stateSupervising && health.sleepCheck == check
+			manager.mu.RUnlock()
+			if !down || !manager.readsCamera(serial) {
+				return
+			}
+			// Read here, not by the cloud loop, to end the check once its
+			// last read is applied. A failed read tells nothing; the next may.
+			_ = manager.readCloud(manager.ctx)
+		}
+	}()
+}
+
+// endSleepCheck ends check, which found no sleep unless the camera is asleep
+// or back: after a failed retry, the camera is unavailable.
+func (manager *Manager) endSleepCheck(session *cameraSession, health *cameraHealth, check *sleepCheck) {
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+	if health.sleepCheck != check {
+		return
+	}
+	health.sleepCheck = nil
+	if session.health == health && health.reconnections > check.reconnections {
+		health.state = stateUnavailable
+	}
+}
+
+// searchWhileAsleep asks the camera alone every asleepSearch while it sleeps:
+// an asleep camera, put to sleep by MQTT or by its schedule, answered no
+// session's discovery (Real, 2026-12-22, #141), so an answer is its wake,
+// which the cloud would show only at its next read. Called with mu held.
+func (manager *Manager) searchWhileAsleep(session *cameraSession) {
+	if _, relay := relaySerial(session.Host); relay || session.Metadata == nil || manager.closed {
+		return
+	}
+	host, health, serial, log := session.Host, session.health, session.Metadata.SerialNumber, session.log()
+	manager.wg.Add(1)
+	go func() {
+		defer manager.wg.Done()
+		for {
+			select {
+			case <-manager.ctx.Done():
+				return
+			case <-time.After(manager.asleepSearch):
+			}
+			manager.mu.RLock()
+			asleep := manager.cameras[host] == session && session.health == health && session.lifecycle == stateAsleep
+			manager.mu.RUnlock()
+			if !asleep {
+				return
+			}
+			result, err := manager.discoverCamera(manager.ctx, manager.source, host)
+			if err == nil && result.Metadata != nil && strings.EqualFold(result.Metadata.SerialNumber, serial) {
+				log.Info("The asleep camera answered a search; waking it")
+				manager.answeredAwake([]string{serial})
+				return
+			}
+		}
+	}()
+}
+
+// readsCamera tells whether a connected account has the camera of this
+// upper-case serial.
+func (manager *Manager) readsCamera(serial string) bool {
+	manager.cloud.mu.Lock()
+	defer manager.cloud.mu.Unlock()
+	camera := manager.cloud.cameras[serial]
+	if camera == nil {
+		return false
+	}
+	for _, account := range manager.cloud.accounts {
+		if account.status.State == cloudConnected && strings.EqualFold(account.saved.Email, camera.Account) {
+			return true
+		}
+	}
+	return false
 }
 
 // answeredAwake wakes the asleep cameras of these serials, which answered a
@@ -767,7 +876,7 @@ func (manager *Manager) writeCloudSetting(ctx context.Context, host, key string,
 	setting := cloud.Settings[index]
 	// Only a wake has a first frame to wait for.
 	manager.mu.RLock()
-	waking := key == "sleep" && value == false && manager.cameras[host] != nil && manager.cameras[host].State == stateAsleep
+	waking := key == "sleep" && value == false && manager.cameras[host] != nil && manager.cameras[host].lifecycle == stateAsleep
 	manager.mu.RUnlock()
 	err = manager.cloudOperation(ctx, host, func(account *cloudAccount, device cloud.Device, owner bool,
 		state cloud.State) error {
@@ -831,7 +940,7 @@ func (manager *Manager) awaitFirstFrame(ctx context.Context, host string) {
 	for time.Now().Before(deadline) {
 		manager.mu.RLock()
 		session := manager.cameras[host]
-		starting := session != nil && session.State == stateSupervising && session.health.lastFrame.IsZero()
+		starting := session != nil && session.lifecycle == stateSupervising && session.health.lastFrame.IsZero()
 		manager.mu.RUnlock()
 		if !starting {
 			return

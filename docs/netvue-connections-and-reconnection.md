@@ -100,39 +100,38 @@ closes when the supervisor stops (fatal error, camera removed, new address or
 quality, shutdown), and is published again when the audio format changes.
 
 A fatal error ends the session's supervisor, without the quick 2 to 30 s
-attempts: the camera goes to `failed` (`health.state` = `unavailable`). In
+attempts: the camera is `unavailable` at once. In
 `serve` mode, the manager restarts it once a minute (`NETVUE_FAILED_RETRY_DELAY`), without limit, because
 the cause may go away (session limit, Netvue application open). The `run` and
 `test` commands stop.
 
-During recoverable retries, the camera's `state` field in the bridge API stays
-`supervising`.
+During recoverable retries, a camera that streamed is `reconnecting`, then
+`unavailable` once a new attempt fails without a frame
+([states](./model/camera-states.md)).
 
 A camera put to sleep from the Netvue cloud ([MQTT `sleep`](./netvue-cloud.md#aws-iot))
 answers neither the session nor discovery: recoverable errors (`LIVE packet`,
-then `discovery`). Real, 2026-12-22: for a 10 s sleep, `health` turned
-`unavailable` after about 10 s, and video resumed about 8 s after the wake, at
-the next retry: 17.9 s without video in all.
+then `discovery`). Real, 2026-12-22 (bridge 1.8.0): for a 10 s sleep, the video was lost after about 10 s, and
+video resumed about 8 s after the wake, at the next retry: 17.9 s without
+video in all.
 
 With a Netvue account in the bridge, a camera that the last cloud read shows
-asleep has no session: its `state` and `health.state` are `asleep`, not a
-failure. A sleep set from the bridge shows at once; one set by the app, at
-the next read (5 min, `NETVUE_CHECK_INTERVAL`). A sleep schedule sets the
-same value (Real, 2026-12-22), but until that read the camera fails as before:
-2 min 17 s shown unavailable for a two-minute schedule
-([#169](https://github.com/mtx26/netvue-bridge/issues/169)). The session
-starts again at once when a read shows the camera awake, when the cloud
-cannot tell (read failed, login refused, account removed) and when the camera
-answers a search ([transitions](./model/camera-states.md)).
+asleep has no session: its `state` is `asleep`, not a failure. A sleep set
+from the bridge shows at once. A sleep schedule sets the same value (Real,
+2026-12-22); the bridge looks for it, and for a sleep set from the app, in
+the cloud when a camera that streamed loses its video, and wakes an asleep
+camera when the cloud shows it awake or the camera answers a search
+([sleep and wake](./model/camera-states.md#supervision-life-cycle);
+[#141](https://github.com/mtx26/netvue-bridge/issues/141)).
 
 ### Per-camera health
 
-The API exposes `health` separately: `connected` after video publication,
-`degraded` after 10 s (`NETVUE_STALE_AFTER`) without a published frame, `reconnecting` during
-attempts, `unavailable` after three consecutive failures or a fatal error, and
-`recovered` for 35 s after recovery. Degradation does not close the session.
-The HA **Camera diagnosis** sensor shows the reconnection. State machine:
-[Camera states](./model/camera-states.md#main-stream-health-healthstate).
+The camera's `state` is `degraded` after 10 s (`NETVUE_STALE_AFTER`) without
+a published frame; degradation does not close the session. The API's
+`health` gives the measures: frame rate, bitrate and resolution while
+`live`, the reconnection count, the downtime and the last error. The HA
+**Camera state** sensor shows the state. State machine:
+[Camera states](./model/camera-states.md#main-stream-health-camerahealthstate).
 
 The last published frame is sampled at most once per second. The counter
 counts failed recoverable sessions, not successful connections. The

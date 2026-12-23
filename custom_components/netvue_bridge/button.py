@@ -37,14 +37,14 @@ class NetvueRestartButton(NetvueEntity, ButtonEntity):
         data = self.data
         # An asleep camera wakes from its sleep setting alone.
         return (super().available and data is not None and data.session is not None
-                and data.session.state not in ("stopping", "asleep"))
+                and data.session.state != "asleep")
 
     async def async_press(self) -> None:
         data = self.data
         try:
-            # A supervised session is stopped first, to reconnect from scratch.
+            # A running session is stopped first, to reconnect from scratch.
             if data is not None and data.session is not None \
-                    and data.session.state == "supervising":
+                    and data.session.state != "stopped":
                 await async_stop_camera(self.hass, self.coordinator.address, self.camera.host)
             await async_start_camera(
                 self.hass, self.coordinator.address, self.camera.host, self.camera.stream_name)

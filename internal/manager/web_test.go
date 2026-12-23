@@ -284,7 +284,7 @@ func TestWebStillIsOneJPEGFrameOfTheLightestRunningStream(t *testing.T) {
 	manager.mu.Lock()
 	manager.cameras["192.168.10.3"].subStream = &subStreamHealth{lastFrame: time.Now()}
 	manager.mu.Unlock()
-	if camera, _ := manager.Camera("192.168.10.3"); camera.SubStream == nil || camera.SubStream.State != "connected" {
+	if camera, _ := manager.Camera("192.168.10.3"); camera.SubStream == nil || camera.SubStream.State != stateLive {
 		t.Fatalf("sub-stream: %+v", camera.SubStream)
 	}
 	if result = still("192.168.10.3"); result.Code != http.StatusOK {
@@ -600,7 +600,7 @@ func TestWebServesCommandsAndSleep(t *testing.T) {
 			t.Errorf("the page has no #%s", id)
 		}
 	}
-	if !strings.Contains(script, `"/cloud/commands/"`) || !strings.Contains(script, `camera.state === "asleep"`) {
+	if !strings.Contains(script, `"/cloud/commands/"`) || !strings.Contains(script, `asleep: ["sleep", t.status.asleep]`) {
 		t.Error("app.js sends no command or does not show a camera asleep")
 	}
 	twice := func(pattern, what string) {

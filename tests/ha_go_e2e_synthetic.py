@@ -132,6 +132,10 @@ async def manager_camera(host: str) -> dict:
             return await response.json()
 
 
+# The states of a camera the bridge supervises.
+RUNNING = ("live", "degraded", "reconnecting")
+
+
 async def wait_manager_camera_state(host: str, wanted: str, timeout: float = 20) -> dict:
     camera_state = None
     try:
@@ -224,7 +228,6 @@ async def main():
 
             def entity_id(domain):
                 suffix = {
-                    # The session sensor is disabled by default (#30).
                     "sensor": "diagnostic",
                     "binary_sensor": "unavailable",
                     "button": "restart",
@@ -242,17 +245,18 @@ async def main():
             unavailable_sensor = entity_id("binary_sensor")
             camera_entity = entity_id("camera")
 
-            async def wait_state(entity, *wanted):
+            async def wait_state(entity, wanted, cause=None):
                 for _ in range(100):
                     await entry.runtime_data.async_refresh()
                     await hass.async_block_till_done()
                     state = hass.states.get(entity)
-                    if state is not None and state.state in wanted:
+                    if state is not None and state.state == wanted and (
+                            cause is None or state.attributes.get("cause") == cause):
                         return state
                     await asyncio.sleep(0.1)
-                raise RuntimeError(f"{entity} did not become {' or '.join(wanted)}")
+                raise RuntimeError(f"{entity} did not become {wanted} ({cause})")
 
-            failed = await wait_state(diagnostic_sensor, "authentication_failed")
+            failed = await wait_state(diagnostic_sensor, "no_video", "authentication_failed")
             expected_error = "Camera authentication rejected [authentication]"
             actual_error = failed.attributes.get("details")
             if actual_error != expected_error:
@@ -262,7 +266,7 @@ async def main():
             if await camera_login_count(camera_host) != 1:
                 raise RuntimeError("A failed session was retried without an explicit request")
             await hass.services.async_call("button", "press", {"entity_id": restart}, blocking=True)
-            await wait_state(diagnostic_sensor, "healthy", "recovered")
+            await wait_state(diagnostic_sensor, "live")
             await wait_state(unavailable_sensor, "off")
             if await camera_login_count(camera_host) != 2:
                 raise RuntimeError("Explicit restart did not open exactly one new session")
@@ -299,7 +303,7 @@ async def main():
                 ) as response:
                     response.raise_for_status()
                     camera_b = await response.json()
-            if camera_a["state"] != "supervising" or camera_b["state"] != "supervising":
+            if camera_a["state"] not in RUNNING or camera_b["state"] not in RUNNING:
                 raise RuntimeError("Both synthetic cameras must be supervised")
             # The serial number read by the Go discovery names each stream.
             for session_info, host in ((camera_a, camera_host), (camera_b, camera2_host)):
@@ -328,8 +332,8 @@ async def main():
                 ) as response:
                     response.raise_for_status()
                     camera_b = await response.json()
-            if camera_b["state"] != "supervising":
-                raise RuntimeError("Camera B did not recover to the supervising state")
+            if camera_b["state"] not in RUNNING:
+                raise RuntimeError("Camera B is no longer supervised after a disconnect")
             await decode_rtsp_stream(camera_a["stream_name"])
             await decode_rtsp_stream(camera_b["stream_name"])
 
@@ -386,7 +390,7 @@ async def main():
                         if response.status != 202:
                             raise RuntimeError(f"Could not schedule synthetic fault {fault}")
                 try:
-                    failed = await wait_manager_camera_state(camera2_host, "failed", timeout=45)
+                    failed = await wait_manager_camera_state(camera2_host, "unavailable", timeout=45)
                 except RuntimeError as exc:
                     raise RuntimeError(f"Synthetic fault {stage}/{fault} did not complete") from exc
                 after_fault = await camera_status(camera2_host)
@@ -410,7 +414,7 @@ async def main():
                     )
                 if await camera_login_count(camera_host) != stable_camera_a_logins:
                     raise RuntimeError(f"Fault {stage}/{fault} disrupted camera A")
-                if (await manager_camera(camera_host))["state"] != "supervising":
+                if (await manager_camera(camera_host))["state"] not in RUNNING:
                     raise RuntimeError(f"Fault {stage}/{fault} stopped camera A supervision")
 
                 async with ClientSession() as session:
@@ -419,7 +423,7 @@ async def main():
                     ) as response:
                         if response.status != 202:
                             raise RuntimeError(f"Could not restart camera B after {stage}/{fault}")
-                await wait_manager_camera_state(camera2_host, "supervising")
+                await wait_manager_camera_state(camera2_host, "live")
                 await wait_camera_login_count(camera2_host, expected_fault_logins + 1)
                 await decode_rtsp_stream(camera_b["stream_name"])
 

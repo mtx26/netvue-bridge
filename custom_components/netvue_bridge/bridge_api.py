@@ -25,7 +25,7 @@ from .rtsp import (
 API_URL = "http://127.0.0.1:8765"
 # Revision of the bridge's code (status "revision") this integration was written
 # with: the bridge raises it with every change, and CI keeps both equal.
-BRIDGE_REVISION = 34
+BRIDGE_REVISION = 35
 REQUEST_TIMEOUT = 5
 DISCOVERY_TIMEOUT = 30
 # The bridge talks to the Netvue cloud before it answers: it logs in, or writes
@@ -59,7 +59,6 @@ class CameraMetadata:
 
 
 class CameraHealth(NamedTuple):
-    state: str
     last_frame_at: str | None
     reconnection_count: int
     downtime_seconds: float
@@ -96,15 +95,20 @@ class CameraCloud:
     account: str | None = None  # e-mail of the account the camera goes through
 
 
+# A camera's state, the same in the bridge and here (the bridge's docs/bridge.md).
+CAMERA_STATES = ("live", "degraded", "reconnecting", "unavailable", "asleep", "stopped")
+
+
 class SessionStatus(NamedTuple):
-    state: str
+    state: str  # one of CAMERA_STATES
+    # The text of an unavailable camera's failure; cause is its code.
     error: str | None
     metadata: CameraMetadata | None = None
     connection_port: int | None = None
     health: CameraHealth | None = None
-    # SD stream Frigate detects on: connecting, connected or unavailable; None
-    # when the bridge runs without it (or predates it), or serves it from an
-    # SD main stream.
+    # SD stream Frigate detects on: live, reconnecting, unavailable, asleep or
+    # stopped; None when the bridge runs without it, or serves it from an SD
+    # main stream.
     sub_stream: str | None = None
     quality: str = QUALITY_HD
     # None without a Netvue account on the bridge, or before its first read.
@@ -113,6 +117,8 @@ class SessionStatus(NamedTuple):
     relay_quality: str = QUALITY_HD
     # Read through the Netvue relay now, not on the LAN.
     relayed: bool = False
+    # Why the camera is unavailable: the bridge's code (Camera.cause).
+    cause: str | None = None
 
 
 class BridgeAddress(NamedTuple):
@@ -252,11 +258,7 @@ def _camera_health(health) -> CameraHealth | None:
         raise BridgeError("Bridge returned invalid camera health")
     frame_rate, bitrate = health.get("frame_rate", 0.0), health.get("bitrate_kbps")
     width, height = health.get("width", 0), health.get("height", 0)
-    if (health.get("state") not in (
-                "connected", "degraded", "reconnecting", "unavailable", "recovered", "asleep"
-            )
-            or (health.get("last_frame_at") is not None
-                and not isinstance(health["last_frame_at"], str))
+    if ((health.get("last_frame_at") is not None and not isinstance(health["last_frame_at"], str))
             or type(health.get("reconnection_count")) is not int
             or health["reconnection_count"] < 0
             or type(health.get("downtime_seconds")) not in (int, float)
@@ -269,7 +271,7 @@ def _camera_health(health) -> CameraHealth | None:
             or any(type(value) is not int or value < 0 for value in (width, height))):
         raise BridgeError("Bridge returned invalid camera health")
     return CameraHealth(
-        health["state"], health.get("last_frame_at"), health["reconnection_count"],
+        health.get("last_frame_at"), health["reconnection_count"],
         health["downtime_seconds"], health.get("last_error"), float(frame_rate),
         None if bitrate is None else float(bitrate), width, height,
     )
@@ -289,8 +291,8 @@ def parse_camera(data, host: str, stream_name: str) -> SessionStatus:
     if (not isinstance(data, dict) or data.get("host") != host
             or data.get("stream_name") != stream_name
             or not _is_bridge_stream_url(data.get("rtsp_url"), stream_name)
-            or data.get("state") not in ("supervising", "stopping", "stopped", "failed", "asleep")
-            or ("error" in data and not isinstance(data["error"], str))):
+            or data.get("state") not in CAMERA_STATES
+            or any(key in data and not isinstance(data[key], str) for key in ("error", "cause"))):
         raise BridgeError("Bridge returned inconsistent camera settings")
     port = data.get("connection_port")
     return SessionStatus(
@@ -302,12 +304,13 @@ def parse_camera(data, host: str, stream_name: str) -> SessionStatus:
         _camera_cloud(data.get("cloud")),
         QUALITY_SD if data.get("relay_quality") == QUALITY_SD else QUALITY_HD,
         data.get("connection") == "relay",
+        data.get("cause"),
     )
 
 
 def _sub_stream_state(data) -> str | None:
     state = data.get("state") if isinstance(data, dict) else None
-    return state if state in ("connecting", "connected", "unavailable") else None
+    return state if state in CAMERA_STATES else None
 
 
 class BridgeStatus(NamedTuple):

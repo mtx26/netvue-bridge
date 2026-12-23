@@ -8,8 +8,8 @@ drawn as a class; Go embedding as a composition.
 ## Cameras and sessions
 
 The manager holds one `cameraSession` per camera. The `Camera` that the API
-returns is built from it by `snapshot`, with the health worked out at that
-moment ([camera states](./camera-states.md)).
+returns is built from it by `snapshot`, with its state and health worked out
+at that moment ([camera states](./camera-states.md)).
 
 ```mermaid
 classDiagram
@@ -29,6 +29,8 @@ classDiagram
         -retryFailed(session)
     }
     class cameraSession {
+        -lifecycle string
+        -failure string
         -snapshot(now, staleAfter) Camera
     }
     class Camera {
@@ -36,6 +38,7 @@ classDiagram
         +StreamName string
         +Quality string
         +State string
+        +Cause string
         +Error string
         +Name string
     }
@@ -43,16 +46,16 @@ classDiagram
         -state string
         -lastFrame Time
         -downSince Time
-        -recoveredUntil Time
         -reconnections uint64
-        -failures int
+        -published bool
+        -lastCause string
+        -sleepCheck sleepCheck
     }
     class subStreamHealth {
         -lastFrame Time
         -lastError string
     }
     class CameraHealth {
-        +State string
         +ReconnectionCount uint64
         +DowntimeSeconds float64
     }
@@ -79,9 +82,9 @@ classDiagram
     subStreamHealth ..> SubStreamStatus : snapshot
 ```
 
-- `Camera.Health` and `Camera.SubStream` are set only in the copy that
-  `snapshot` returns; the session keeps `cameraHealth` and
-  `subStreamHealth`.
+- `Camera.State`, `Cause`, `Error`, `Health` and `SubStream` are set only in
+  the copy that `snapshot` returns: the session's own are empty. The session
+  keeps its `lifecycle`, `cameraHealth` and `subStreamHealth`.
 - The microphone (`backchannelTalk`) reaches the camera through the
   session's `talkback`, never through a second connection.
 

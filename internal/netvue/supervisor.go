@@ -38,7 +38,8 @@ type SessionEvent struct {
 	BitrateKbps float64
 	// Width and Height are the published resolution; zero before the first SPS.
 	Width, Height int
-	Error         string
+	// Error and Cause are SessionDiagnostic and SessionCause of a failed session.
+	Error, Cause string
 }
 
 // RunContinuous retries recoverable session failures until ctx is canceled
@@ -136,7 +137,7 @@ func superviseObserved(
 			return err
 		}
 		if observe != nil {
-			observe(SessionEvent{Error: SessionDiagnostic(err)})
+			observe(SessionEvent{Error: SessionDiagnostic(err), Cause: SessionCause(err)})
 		}
 		if !firstFrame.IsZero() && lastFrame.Sub(firstFrame) >= policy.stableAfter {
 			delay = policy.initialDelay

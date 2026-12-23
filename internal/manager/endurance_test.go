@@ -350,14 +350,13 @@ func waitForEnduranceState(t *testing.T, manager *Manager, host, want string) {
 	timeout := time.NewTimer(time.Until(deadline))
 	defer timeout.Stop()
 	for {
-		if camera, found := manager.Camera(host); found && camera.State == want {
+		if lifecycleOf(manager, host) == want {
 			return
 		}
 		select {
 		case <-ticker.C:
 		case <-timeout.C:
-			camera, _ := manager.Camera(host)
-			t.Fatalf("camera %s state = %q, want %q", host, camera.State, want)
+			t.Fatalf("camera %s lifecycle = %q, want %q", host, lifecycleOf(manager, host), want)
 		}
 	}
 }
