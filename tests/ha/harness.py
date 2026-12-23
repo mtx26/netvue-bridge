@@ -93,7 +93,8 @@ class FakeBridge:
         # (None: another QR code) and the photos sent, the Wi-Fi QR codes asked,
         # the cameras on the LAN ({host, serial}) and the searches asked, the
         # bindings asked, and the status and error of a refused search or binding.
-        self.label_photos: dict[bytes, str | None] = {}
+        # A photo's serial, None when its code is not a label's, or the bridge's refusal.
+        self.label_photos: dict[bytes, str | None | tuple[int, str]] = {}
         self.labels_read: list[bytes] = []
         self.qr_requests: list[dict] = []
         self.setup_found: list[dict] = []
@@ -295,6 +296,8 @@ class FakeBridge:
             return web.json_response({"error": "label_unreadable"}, status=422)
         if (serial := self.label_photos[photo]) is None:
             return web.json_response({"error": "not_a_label"}, status=422)
+        if isinstance(serial, tuple):
+            return web.json_response({"error": serial[1]}, status=serial[0])
         return web.json_response({"serial": serial})
 
     def _found(self, serial) -> dict | None:

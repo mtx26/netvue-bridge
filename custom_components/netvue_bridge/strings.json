@@ -241,7 +241,10 @@
         "label_unreadable": "No QR code could be read on this photo. Take it again closer and sharper, or type the serial number.",
         "not_a_label": "This QR code is not the one of a Netvue camera label (16 digits).",
         "serial_invalid": "The serial number has only letters and digits (16 digits on a Vigil).",
-        "label_needed": "Photograph the label or type its serial number."
+        "label_needed": "Photograph the label or type its serial number.",
+        "unsupported_image": "The bridge reads JPEG and PNG photos, not this one (HEIC or WebP?). Set the camera app to JPEG, or send a screenshot of the photo.",
+        "photo_too_large": "This photo is too large for the bridge. Take it at the camera app's usual resolution (12 megapixels), or send a screenshot of it.",
+        "wifi_password_space": "The Netvue app refuses a space in the Wi-Fi password, and so does the bridge."
       },
       "abort": {
         "already_configured": "This camera is already configured.",

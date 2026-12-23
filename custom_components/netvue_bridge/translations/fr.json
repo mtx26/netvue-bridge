@@ -241,7 +241,10 @@
         "label_unreadable": "Aucun QR code lisible sur cette photo. Reprenez-la de plus près et plus nette, ou tapez le numéro de série.",
         "not_a_label": "Ce QR code n'est pas celui d'une étiquette de caméra Netvue (16 chiffres).",
         "serial_invalid": "Le numéro de série n'a que des lettres et des chiffres (16 chiffres sur une Vigil).",
-        "label_needed": "Photographiez l'étiquette ou tapez son numéro de série."
+        "label_needed": "Photographiez l'étiquette ou tapez son numéro de série.",
+        "unsupported_image": "Le pont lit les photos JPEG et PNG, pas celle-ci (HEIC ou WebP ?). Réglez l'appareil photo en JPEG, ou envoyez une capture d'écran de la photo.",
+        "photo_too_large": "Photo trop grande pour le pont. Prenez-la dans la résolution habituelle de l'appareil photo (12 mégapixels), ou envoyez-en une capture d'écran.",
+        "wifi_password_space": "L'app Netvue refuse les espaces dans le mot de passe Wi-Fi, et le pont aussi."
       },
       "abort": {
         "already_configured": "Cette caméra est déjà configurée.",

@@ -429,7 +429,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                 except ValueError:
                     errors[LABEL_PHOTO] = "label_unreadable"
                 except BridgeError as exc:
-                    if exc.reason in ("label_unreadable", "not_a_label"):
+                    if exc.reason in ("label_unreadable", "not_a_label", "unsupported_image", "photo_too_large"):
                         errors[LABEL_PHOTO] = exc.reason
                     else:
                         placeholders["error"], errors["base"] = str(exc), "cannot_connect"
@@ -471,6 +471,8 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                 errors[WIFI_SSID] = "wifi_ssid_invalid"
             if not wired and len(password.encode()) > 63:
                 errors[WIFI_PASSWORD] = "wifi_password_long"
+            elif not wired and " " in password:
+                errors[WIFI_PASSWORD] = "wifi_password_space"  # as the Netvue app
             if not errors:
                 self._setup = {**suggested, CONF_NAME: name}
                 if wired:

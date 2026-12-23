@@ -36,7 +36,8 @@ class CameraSetupTests(HassTestCase):
         self.hass.config.time_zone, self.hass.config.language = "Europe/Paris", "fr"
         self.bridge.cloud = {"state": "connected", "email": "owner@example.com"}
         self.bridge.setup_found = [{"host": OTHER_HOST, "serial": SERIAL}]
-        self.bridge.label_photos = {b"label photo": SERIAL, b"other code": None}
+        self.bridge.label_photos = {b"label photo": SERIAL, b"other code": None, b"heic": (415, "unsupported_image"),
+                                    b"huge": (413, "photo_too_large")}
         # The photos Home Assistant's file upload holds, by file id.
         self._uploads = tempfile.TemporaryDirectory()
         self.addCleanup(self._uploads.cleanup)
@@ -104,6 +105,8 @@ class CameraSetupTests(HassTestCase):
     async def test_the_label_is_checked(self):
         for label, error in (({"label_photo": self.upload(b"blurred")}, {"label_photo": "label_unreadable"}),
                              ({"label_photo": self.upload(b"other code")}, {"label_photo": "not_a_label"}),
+                             ({"label_photo": self.upload(b"heic")}, {"label_photo": "unsupported_image"}),
+                             ({"label_photo": self.upload(b"huge")}, {"label_photo": "photo_too_large"}),
                              ({"label_photo": uuid.uuid4().hex}, {"label_photo": "label_unreadable"}),
                              ({"serial": "12 34-56"}, {"serial": "serial_invalid"}),
                              ({}, {"base": "label_needed"})):
@@ -157,6 +160,7 @@ class CameraSetupTests(HassTestCase):
         for fields, error in (({"wifi_ssid": ""}, {"wifi_ssid": "wifi_ssid_invalid"}),
                               ({"wifi_ssid": "x" * 33}, {"wifi_ssid": "wifi_ssid_invalid"}),
                               ({"wifi_password": "p" * 64}, {"wifi_password": "wifi_password_long"}),
+                              ({"wifi_password": "mot de passe"}, {"wifi_password": "wifi_password_space"}),
                               ({"name": "  "}, {"name": "invalid_name"})):
             with self.subTest(fields=fields):
                 result = await self.new(LABEL, {**WIFI, **fields})
