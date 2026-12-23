@@ -11,6 +11,7 @@
   "config_flow": true,
   "dependencies": [
     "ffmpeg",
+    "file_upload",
     "stream"
   ],
   "documentation": "https://github.com/mtx26/netvue-bridge/blob/main/docs/README.md",

@@ -206,6 +206,7 @@ async def main():
                 subentries = hass.config_entries.subentries
                 result = await subentries.async_init(
                     (entry.entry_id, "camera"), context={"source": "user"})
+                result = await subentries.async_configure(result["flow_id"], {"next_step_id": "installed"})
                 if result["type"] != "form" or (
                         discovered
                         and host not in result["data_schema"].schema["host"].config["options"]):

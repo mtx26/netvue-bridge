@@ -385,7 +385,7 @@ class CameraFlowTests(HassTestCase):
         await self.setup_bridge()
         self.bridge.discovered = [HOST, OTHER_HOST]
         result = await self.camera_flow()
-        self.assertEqual((result["type"], result["step_id"]), ("form", "user"))
+        self.assertEqual((result["type"], result["step_id"]), ("form", "installed"))
         self.assertEqual(result["errors"], {})
         host = next(field for field in _fields(result) if field["name"] == "host")
         self.assertEqual(host["selector"]["select"]["options"], [HOST, OTHER_HOST])

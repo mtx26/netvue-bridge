@@ -202,10 +202,15 @@ HACS), which follows the versions published on GitHub:
 
 ## 5. Add the cameras
 
-On the integration's page, click **Add camera**. The form starts a LAN search
-through the bridge and lists the cameras found that are not configured yet;
-you can also type a camera's private IPv4. Give a name (for example
-"Entrance") and submit: the session starts immediately.
+On the integration's page, click **Add camera**, then **Camera already
+installed**. The form starts a LAN search through the bridge and lists the
+cameras found that are not configured yet; you can also type a camera's
+private IPv4. Give a name (for example "Entrance") and submit: the session
+starts immediately.
+
+A new or reset camera can be set up without the Netvue app once the bridge
+has a Netvue account: **Add camera → New or reset camera**
+([details](./home-assistant.md#managing-cameras)).
 
 Then check the camera entity's image, the **Camera unavailable** sensor
 (`off`) and the **Camera diagnosis** (see
