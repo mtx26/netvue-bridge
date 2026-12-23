@@ -14,7 +14,7 @@ from homeassistant.exceptions import (
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .bridge_api import BridgeError, async_get_status
+from .bridge_api import BridgeError, async_get_status, bridge_address
 from .const import CONF_STREAM_NAME, DOMAIN
 from .coordinator import NetvueCoordinator, entry_settings, record_removed_cameras
 from .frigate import (
@@ -61,7 +61,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     # Also while the bridge does not answer: a camera removed meanwhile stays removed.
     record_removed_cameras(hass, entry)
     try:
-        await async_get_status(hass)
+        await async_get_status(hass, bridge_address(entry.data))
     except BridgeError as exc:
         if exc.status == 401:
             raise ConfigEntryAuthFailed(

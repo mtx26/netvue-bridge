@@ -11,7 +11,8 @@ from unittest.mock import patch
 from PIL import Image, ImageDraw
 
 from custom_components.netvue_bridge.bridge_api import (
-    BridgeAddress, BridgeError, CameraHealth, SessionStatus, async_discover_cameras, stream_url,
+    BridgeAddress, BridgeError, CameraHealth, SessionStatus, async_discover_cameras, bridge_address,
+    stream_url,
 )
 from custom_components.netvue_bridge.binary_sensor import NetvueCameraUnavailableSensor
 from custom_components.netvue_bridge import button as button_platform
@@ -225,10 +226,12 @@ def _coordinator(data: CameraData | None = None, **attributes) -> SimpleNamespac
         cameras={"cam": CameraSettings("Test", "192.168.10.2", "hd", "netvue_192_168_10_2", True)},
         data={"cam": data} if data else {},
         last_update_success=True, device_info=lambda _id: None,
-        stream_url=stream_url_from_name, **attributes)
+        stream_url=stream_url_from_name, address=ADDRESS, **attributes)
 
 
 STREAM_URL = "rtsp://127.0.0.1:8554/netvue_192_168_10_2"
+# The bridge on this host.
+ADDRESS = bridge_address({})
 # Diagnostic of an A=11 answer to the LIVE request (internal/netvue).
 LIVE_REFUSED = "Camera reported an error [LIVE response]"
 SESSION_LIMIT = "camera session limit reached (SESSIONS_LIMIT_EXCESS)"
@@ -236,8 +239,7 @@ SESSION_LIMIT = "camera session limit reached (SESSIONS_LIMIT_EXCESS)"
 
 class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_discovery_api_contract_and_validation(self):
-        # No config entry yet: the bridge on this host.
-        hass = SimpleNamespace(config_entries=SimpleNamespace(async_entries=lambda _domain: []))
+        hass = SimpleNamespace()
         response = unittest.mock.MagicMock()
         response.status = 200
         response.json = unittest.mock.AsyncMock(return_value={
@@ -251,28 +253,28 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
         session = SimpleNamespace(request=unittest.mock.Mock(return_value=context))
         with patch("custom_components.netvue_bridge.bridge_api.async_get_clientsession",
                    return_value=session):
-            self.assertEqual(await async_discover_cameras(hass),
+            self.assertEqual(await async_discover_cameras(hass, ADDRESS),
                              {"192.168.10.2": "SN-1", "10.0.0.2": None})
             session.request.assert_called_once_with(
                 "POST", "http://127.0.0.1:8765/api/v1/discovery")
             response.json.return_value = {"cameras": []}
-            self.assertEqual(await async_discover_cameras(hass), {})
+            self.assertEqual(await async_discover_cameras(hass, ADDRESS), {})
             for payload in ({}, {"cameras": None}, {"cameras": [{}]},
                             {"cameras": [{"host": "not-an-ip"}]},
                             {"cameras": [{"host": 42}]}):
                 response.json.return_value = payload
                 with self.subTest(payload=payload), self.assertRaises(BridgeError):
-                    await async_discover_cameras(hass)
+                    await async_discover_cameras(hass, ADDRESS)
             response.status = 503
             with self.assertRaisesRegex(BridgeError, "HTTP 503"):
-                await async_discover_cameras(hass)
+                await async_discover_cameras(hass, ADDRESS)
             response.status = 200
             response.json.side_effect = ValueError("invalid JSON")
             with self.assertRaises(BridgeError):
-                await async_discover_cameras(hass)
+                await async_discover_cameras(hass, ADDRESS)
             context.__aenter__.side_effect = TimeoutError()
             with self.assertRaises(BridgeError):
-                await async_discover_cameras(hass)
+                await async_discover_cameras(hass, ADDRESS)
 
     async def test_camera_badge_preserves_entire_image_and_other_snapshots(self):
         camera = NetvueCamera(
@@ -491,7 +493,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sensor.extra_state_attributes, {"error": "Camera authentication rejected"})
         self.assertTrue(button.available)
         await button.async_press()
-        start.assert_awaited_once_with(button.hass, "192.168.10.2", "netvue_192_168_10_2")
+        start.assert_awaited_once_with(button.hass, ADDRESS, "192.168.10.2", "netvue_192_168_10_2")
         coordinator.async_request_refresh.assert_awaited_once()
 
         coordinator.data = {"cam": CameraData(SessionStatus("supervising", None), True)}

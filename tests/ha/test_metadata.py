@@ -8,7 +8,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.netvue_bridge.bridge_api import (
-    BridgeError, CameraHealth, SessionStatus, async_discover_cameras, parse_camera,
+    BridgeError, CameraHealth, SessionStatus, async_discover_cameras, bridge_address, parse_camera,
 )
 from custom_components.netvue_bridge.const import DOMAIN
 from harness import HOST, STREAM_NAME, HassTestCase
@@ -159,7 +159,7 @@ class MetadataTests(HassTestCase):
                                 METADATA["serial_number"])):
             self.bridge.discovered = [record]
             with self.assertNoLogs("custom_components.netvue_bridge"):
-                self.assertEqual(await async_discover_cameras(self.hass), {HOST: serial})
+                self.assertEqual(await async_discover_cameras(self.hass, bridge_address({})), {HOST: serial})
         self.assertEqual(self.bridge.cameras, {})
         self.assertEqual(self.bridge.requests, [("POST", "/api/v1/discovery")] * 2)
 

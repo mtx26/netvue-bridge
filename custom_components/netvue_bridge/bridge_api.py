@@ -16,7 +16,7 @@ from aiohttp import ClientError, ClientResponse
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import CONF_API_TOKEN, CONF_RTSP_PORT, CONF_URL, DOMAIN, QUALITY_HD, QUALITY_SD
+from .const import CONF_API_TOKEN, CONF_RTSP_PORT, CONF_URL, QUALITY_HD, QUALITY_SD
 from .rtsp import DEFAULT_RTSP_PORT, rtsp_password, stream_url_from_name, validate_host
 
 # The bridge's API on this host, when the entry names no other.
@@ -106,12 +106,13 @@ class BridgeAddress(NamedTuple):
     rtsp_port: int = DEFAULT_RTSP_PORT
 
 
-def bridge_address(hass: HomeAssistant, data: Mapping[str, Any] | None = None) -> BridgeAddress:
-    """The bridge of the config entry (data, else the entry registered): its API URL
-    and token, this host's by default."""
-    if data is None:
-        entries = hass.config_entries.async_entries(DOMAIN)
-        data = entries[0].data if entries else {}
+# Host names of the bridge on Home Assistant's own host.
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
+def bridge_address(data: Mapping[str, Any]) -> BridgeAddress:
+    """The bridge of a config entry's data: its API URL and token, this host's by
+    default."""
     return BridgeAddress(data.get(CONF_URL) or API_URL, data.get(CONF_API_TOKEN, ""),
                          data.get(CONF_RTSP_PORT, DEFAULT_RTSP_PORT))
 
@@ -121,7 +122,7 @@ def stream_url(address: BridgeAddress, name: str) -> str:
     host's bridge, else on the bridge's host, with the RTSP credentials derived
     from its API token."""
     host = urlsplit(address.url).hostname or "127.0.0.1"
-    if host in ("127.0.0.1", "localhost", "::1"):
+    if host in LOOPBACK_HOSTS:
         return stream_url_from_name(name, port=address.rtsp_port)
     return stream_url_from_name(name, host, rtsp_password(address.token) if address.token else "",
                                 address.rtsp_port)
@@ -142,12 +143,11 @@ def validate_bridge_url(value: str) -> str:
 
 
 async def async_request(
-    hass: HomeAssistant, method: str, path: str, *, address: BridgeAddress | None = None,
+    hass: HomeAssistant, address: BridgeAddress, method: str, path: str, *,
     ok: tuple[int, ...] = (200,), timeout: float = REQUEST_TIMEOUT, raw: bool = False, **kwargs,
 ) -> tuple[int, Any]:
     """Return the status and JSON body (None without one) of an accepted response,
     or its bytes when raw."""
-    address = address or bridge_address(hass)
     if address.token:
         kwargs["headers"] = {**kwargs.get("headers", {}),
                              "Authorization": f"Bearer {address.token}"}
@@ -306,10 +306,8 @@ class BridgeStatus(NamedTuple):
     cloud_email: str | None = None
 
 
-async def async_get_status(
-    hass: HomeAssistant, address: BridgeAddress | None = None
-) -> BridgeStatus:
-    _, data = await async_request(hass, "GET", "status", address=address)
+async def async_get_status(hass: HomeAssistant, address: BridgeAddress) -> BridgeStatus:
+    _, data = await async_request(hass, address, "GET", "status")
     cameras = data.get("cameras") if isinstance(data, dict) else None
     if not isinstance(cameras, list) or not all(
             isinstance(camera, dict) and isinstance(camera.get("host"), str)
@@ -331,89 +329,95 @@ async def async_get_status(
 
 
 async def async_set_cloud_account(
-    hass: HomeAssistant, email: str, password: str, address: BridgeAddress | None = None,
+    hass: HomeAssistant, address: BridgeAddress, email: str, password: str
 ) -> None:
     """Give the bridge a Netvue account, which it keeps once the cloud accepts the
     login: status 422 when the cloud refuses it, 502 when the cloud is unreachable."""
-    await async_request(hass, "PUT", "cloud/account", address=address,
-                        timeout=CLOUD_TIMEOUT, json={"email": email, "password": password})
+    await async_request(hass, address, "PUT", "cloud/account", timeout=CLOUD_TIMEOUT,
+                        json={"email": email, "password": password})
 
 
-async def async_remove_cloud_account(
-    hass: HomeAssistant, address: BridgeAddress | None = None
+async def async_remove_cloud_account(hass: HomeAssistant, address: BridgeAddress) -> None:
+    await async_request(hass, address, "DELETE", "cloud/account", ok=(204,))
+
+
+async def async_set_cloud_setting(
+    hass: HomeAssistant, address: BridgeAddress, host: str, key: str, value: Any
 ) -> None:
-    await async_request(hass, "DELETE", "cloud/account", address=address, ok=(204,))
-
-
-async def async_set_cloud_setting(hass: HomeAssistant, host: str, key: str, value: Any) -> None:
     """Change a camera setting through the bridge's Netvue account (docs/bridge.md);
     the bridge answers once it read the change back."""
-    await async_request(hass, "PUT", f"cameras/{quote(host, safe='.')}/cloud/settings/{quote(key, safe='')}",
+    await async_request(hass, address, "PUT",
+                        f"cameras/{quote(host, safe='.')}/cloud/settings/{quote(key, safe='')}",
                         timeout=CLOUD_TIMEOUT, json={"value": value})
 
 
-async def async_run_cloud_command(hass: HomeAssistant, host: str, command: str,
-                                  body: dict | None = None) -> Any:
+async def async_run_cloud_command(
+    hass: HomeAssistant, address: BridgeAddress, host: str, command: str, body: dict | None = None
+) -> Any:
     """Send one camera command through the bridge's Netvue account (docs/bridge.md);
     its result, the networks for scan_wifi."""
     _, data = await async_request(
-        hass, "POST", f"cameras/{quote(host, safe='.')}/cloud/commands/{quote(command, safe='')}",
+        hass, address, "POST", f"cameras/{quote(host, safe='.')}/cloud/commands/{quote(command, safe='')}",
         timeout=CLOUD_TIMEOUT, **({"json": body} if body is not None else {}))
     return data.get("result") if isinstance(data, dict) else None
 
 
 async def async_add_camera(
-    hass: HomeAssistant, host: str, stream_name: str, quality: str,
+    hass: HomeAssistant, address: BridgeAddress, host: str, stream_name: str, quality: str,
     settings: dict[str, str] | None = None,
 ) -> dict:
     """Add the camera and start its session; an existing identical one only takes
     the name in `settings`. Returns the bridge's camera."""
     camera = {"host": host, "stream_name": stream_name, "quality": quality, **(settings or {})}
-    _, data = await async_request(hass, "POST", "cameras", ok=(200, 202), json=camera)
+    _, data = await async_request(hass, address, "POST", "cameras", ok=(200, 202), json=camera)
     parse_camera(data, host, stream_name)
     return data
 
 
-async def async_update_camera(hass: HomeAssistant, host: str, stream_name: str,
-                              changes: dict[str, str]) -> dict:
+async def async_update_camera(
+    hass: HomeAssistant, address: BridgeAddress, host: str, stream_name: str, changes: dict[str, str]
+) -> dict:
     """Change the address, quality or name of the camera at
     host, in place: its stream stays. Returns the bridge's camera."""
-    _, data = await async_request(hass, "PATCH", f"cameras/{quote(host, safe='.')}", json=changes)
+    _, data = await async_request(hass, address, "PATCH", f"cameras/{quote(host, safe='.')}", json=changes)
     parse_camera(data, changes.get("host", host), stream_name)
     return data
 
 
-async def async_stop_camera(hass: HomeAssistant, host: str) -> None:
+async def async_stop_camera(hass: HomeAssistant, address: BridgeAddress, host: str) -> None:
     """Stop a session, which the bridge then leaves stopped."""
-    await async_request(hass, "POST", f"cameras/{quote(host, safe='.')}/stop")
+    await async_request(hass, address, "POST", f"cameras/{quote(host, safe='.')}/stop")
 
 
-async def async_start_camera(hass: HomeAssistant, host: str, stream_name: str) -> SessionStatus:
+async def async_start_camera(
+    hass: HomeAssistant, address: BridgeAddress, host: str, stream_name: str
+) -> SessionStatus:
     """Restart a stopped or failed session."""
     _, data = await async_request(
-        hass, "POST", f"cameras/{quote(host, safe='.')}/start", ok=(200, 202))
+        hass, address, "POST", f"cameras/{quote(host, safe='.')}/start", ok=(200, 202))
     return parse_camera(data, host, stream_name)
 
 
-async def async_delete_camera(
-    hass: HomeAssistant, host: str, address: BridgeAddress | None = None
-) -> None:
+async def async_delete_camera(hass: HomeAssistant, address: BridgeAddress, host: str) -> None:
     """Stop and forget the camera's session; an absent camera is not an error."""
-    await async_request(hass, "DELETE", f"cameras/{quote(host, safe='.')}",
-                        address=address, ok=(200, 404))
+    await async_request(hass, address, "DELETE", f"cameras/{quote(host, safe='.')}",
+                        ok=(200, 404))
 
 
-async def async_wifi_qr(hass: HomeAssistant, ssid: str, password: str, language: str) -> bytes:
+async def async_wifi_qr(
+    hass: HomeAssistant, address: BridgeAddress, ssid: str, password: str, language: str
+) -> bytes:
     """The PNG of the Wi-Fi QR code a camera in setup mode reads; the password only
     passes through the bridge."""
-    _, image = await async_request(hass, "POST", "wifi-qr", raw=True,
+    _, image = await async_request(hass, address, "POST", "wifi-qr", raw=True,
                                    json={"ssid": ssid, "password": password, "language": language})
     return image
 
 
-async def async_setup_label(hass: HomeAssistant, photo: bytes) -> str:
+async def async_setup_label(hass: HomeAssistant, address: BridgeAddress, photo: bytes) -> str:
     """The serial number the bridge reads from a photo of the camera's label."""
-    _, data = await async_request(hass, "POST", "setup/label", timeout=SETUP_LABEL_TIMEOUT, data=photo,
+    _, data = await async_request(hass, address, "POST", "setup/label", timeout=SETUP_LABEL_TIMEOUT,
+                                  data=photo,
                                   headers={"Content-Type": "application/octet-stream"})
     serial = data.get("serial") if isinstance(data, dict) else None
     if not isinstance(serial, str) or not serial:
@@ -421,10 +425,10 @@ async def async_setup_label(hass: HomeAssistant, photo: bytes) -> str:
     return serial
 
 
-async def async_setup_search(hass: HomeAssistant, serial: str) -> str:
+async def async_setup_search(hass: HomeAssistant, address: BridgeAddress, serial: str) -> str:
     """The address of the camera with that serial: the bridge searches the LAN until
     it answers, 120 s at most (reason "not_found" after)."""
-    _, data = await async_request(hass, "POST", "setup/search", timeout=SETUP_SEARCH_TIMEOUT,
+    _, data = await async_request(hass, address, "POST", "setup/search", timeout=SETUP_SEARCH_TIMEOUT,
                                   json={"serial": serial})
     try:
         return validate_host(data["host"])
@@ -432,10 +436,12 @@ async def async_setup_search(hass: HomeAssistant, serial: str) -> str:
         raise BridgeError("Bridge returned an invalid search result") from exc
 
 
-async def async_setup_bind(hass: HomeAssistant, serial: str, name: str, time_zone: str) -> str:
+async def async_setup_bind(
+    hass: HomeAssistant, address: BridgeAddress, serial: str, name: str, time_zone: str
+) -> str:
     """Give the camera of the last search to the bridge's Netvue account, in the
     time zone given; its serial number."""
-    _, data = await async_request(hass, "POST", "setup/bind", timeout=SETUP_BIND_TIMEOUT,
+    _, data = await async_request(hass, address, "POST", "setup/bind", timeout=SETUP_BIND_TIMEOUT,
                                   json={"serial": serial, "name": name, "time_zone": time_zone})
     serial = data.get("serial") if isinstance(data, dict) else None
     if not isinstance(serial, str) or not serial:
@@ -443,10 +449,10 @@ async def async_setup_bind(hass: HomeAssistant, serial: str, name: str, time_zon
     return serial
 
 
-async def async_discover_cameras(hass: HomeAssistant) -> dict[str, str | None]:
+async def async_discover_cameras(hass: HomeAssistant, address: BridgeAddress) -> dict[str, str | None]:
     """Serial number (None if not given) of each camera found by a LAN discovery scan
     of the bridge, by address; no session is started."""
-    _, data = await async_request(hass, "POST", "discovery", timeout=DISCOVERY_TIMEOUT)
+    _, data = await async_request(hass, address, "POST", "discovery", timeout=DISCOVERY_TIMEOUT)
     if not isinstance(data, dict) or not isinstance(data.get("cameras"), list):
         raise BridgeError("Bridge returned invalid discovery results")
     found: dict[str, str | None] = {}

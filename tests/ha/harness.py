@@ -392,6 +392,7 @@ class FakeFrigate:
         self.failures = 0  # next requests answered HTTP 500, as Frigate starting
         self.refusals = 0  # next changes answered HTTP 400, as a configuration Frigate refuses
         self.hold: asyncio.Event | None = None  # answers wait for it once received
+        self.keeps = False  # True: keeps what config/set sets, as Frigate does
         self.port = _free_port()
         self._runner: web.AppRunner | None = None
 
@@ -427,7 +428,16 @@ class FakeFrigate:
             if request.match_info["path"] == "config/raw_paths":
                 return web.json_response(self._raw_paths())
             return web.json_response(self._masked())
+        if self.keeps and request.match_info["path"] == "config/set":
+            self._keep(body["config_data"])
         return web.json_response({"success": True})
+
+    def _keep(self, data: dict) -> None:
+        cameras = self.config.setdefault("cameras", {})
+        for name, settings in (data.get("cameras") or {}).items():
+            cameras[name] = {**cameras.get(name, {}), **settings}
+        if streams := (data.get("go2rtc") or {}).get("streams"):
+            self.config.setdefault("go2rtc", {}).setdefault("streams", {}).update(streams)
 
     def _streams(self) -> dict:
         return (self.config.get("go2rtc") or {}).get("streams") or {}
@@ -521,33 +531,45 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
         self._tmp.cleanup()
 
     # -- helpers ---------------------------------------------------------
-    async def setup_bridge(self, frigate: str | None = None):
+    async def setup_bridge(self, frigate: str | None = None, bridge: "FakeBridge | None" = None):
         """Add the bridge entry through the config flow, as a user would. `frigate`:
         the id of the Frigate entry chosen; by default the only one, as the form
-        suggests it."""
+        suggests it. `bridge`: another bridge than this host's, by its URL and token."""
         flow = self.hass.config_entries.flow
         result = await flow.async_init(DOMAIN, context={"source": "user"})
         if frigate is None:
             entries = self.hass.config_entries.async_entries(
                 "frigate", include_ignore=False, include_disabled=False)
             frigate = entries[0].entry_id if len(entries) == 1 else ""
-        result = await flow.async_configure(
-            result["flow_id"], {"frigate": {"frigate_entry": frigate}} if frigate else {})
+        user_input = {"frigate": {"frigate_entry": frigate}} if frigate else {}
+        if bridge is not None:
+            user_input["connection"] = {"url": bridge.url, "api_token": bridge.api_token or ""}
+        result = await flow.async_configure(result["flow_id"], user_input)
         assert result["type"] == "create_entry", result
         await self.hass.async_block_till_done(wait_background_tasks=True)
         return result["result"]
 
+    async def add_bridge(self, host: str = "127.0.0.2",
+                         token: str = "0123456789abcdef-token") -> "FakeBridge":
+        """Another bridge, as on another host: its own address, identity and API token."""
+        bridge = FakeBridge(host)
+        bridge.api_token, bridge.instance_id = token, f"bridge-{host}"
+        await bridge.start()
+        self.addAsyncCleanup(bridge.stop)
+        return bridge
+
     @property
     def bridge_entry(self):
+        """The first bridge entry added."""
         entries = self.hass.config_entries.async_entries(DOMAIN)
         return entries[0] if entries else None
 
-    async def camera_flow(self, user_input: dict | None = None):
-        """Open the "Add camera" flow of the bridge entry for an installed camera (and
-        submit it if asked)."""
+    async def camera_flow(self, user_input: dict | None = None, entry=None):
+        """Open the "Add camera" flow of a bridge entry (the first by default) for
+        an installed camera (and submit it if asked)."""
         manager = self.hass.config_entries.subentries
         result = await manager.async_init(
-            (self.bridge_entry.entry_id, SUBENTRY_CAMERA), context={"source": "user"})
+            ((entry or self.bridge_entry).entry_id, SUBENTRY_CAMERA), context={"source": "user"})
         result = await manager.async_configure(result["flow_id"], {"next_step_id": "installed"})
         if user_input is not None:
             result = await manager.async_configure(result["flow_id"], user_input)

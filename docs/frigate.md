@@ -166,16 +166,18 @@ ever added or renamed in Frigate, and the **Add to Frigate** choice
 disappears from the camera form. Choosing an instance reloads Netvue Bridge,
 which then offers it the checked cameras. When updating from 0.24 or
 earlier, an entry takes the only Frigate instance by itself; if there are
-several, nothing is chosen and the **Choose the Frigate instance of Netvue
-Bridge** repair asks you to choose. The bridge itself does not know Frigate
+several, nothing is chosen and the **Choose the Frigate instance of
+_bridge_** repair asks you to choose. The bridge itself does not know Frigate
 (its 0.24 Frigate link is removed, see [bridge.md](bridge.md#frigate)).
 
 Rules:
 
 - a camera whose stream Frigate already reads, under any name, is left as it
-  is;
-- cameras are offered one after the other, and the Frigate integration is
-  reloaded only once if any of them was added;
+  is; with two bridges on the same RTSP port, a stream is the bridge's only
+  on the host Netvue Bridge writes, so a Frigate camera written by hand with
+  another host is not recognised then;
+- cameras are offered one after the other, also those of several bridges,
+  and the Frigate integration is reloaded only once if any of them was added;
 - a camera later removed from Frigate does not come back;
 - a name already taken in Frigate is never overwritten;
 - if a camera's IPv4 changes (⋮ → **Reconfigure**, or automatic tracking),

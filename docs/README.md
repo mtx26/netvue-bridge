@@ -67,7 +67,7 @@ levels for third-party software (`real`, `isolated`, `auto`, `doc`, `partial`,
 | go2rtc | Media server built into Home Assistant (and Frigate) that reads the RTSP and serves it to the browser over WebRTC |
 | TURN | Network relay, set up in Home Assistant, that carries the WebRTC media when the browser cannot reach the server directly |
 | Frigate | Open source NVR: object detection, recording, playback |
-| Netvue Bridge config entry | The integration's single config entry in HA; each camera is a subentry of it |
+| Netvue Bridge config entry | The integration's config entry of one bridge in HA; each of its cameras is a subentry of it |
 | Node, stack | Docker Swarm machine, and set of services deployed by Portainer |
 | API token | Bridge secret (`NETVUE_API_TOKEN_FILE`), required outside the loopback interface; on the loopback, it keeps the API to Home Assistant |
 | Marketplace | Home Assistant's integration store (formerly HACS), which follows the versions published on GitHub |

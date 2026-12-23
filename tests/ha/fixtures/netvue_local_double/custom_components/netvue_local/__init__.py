@@ -20,6 +20,6 @@ async def async_unload_entry(hass, entry):
 async def async_remove_entry(hass, entry):
     for subentry in entry.subentries.values():
         try:
-            await async_delete_camera(hass, subentry.data["host"], bridge_address(hass, entry.data))
+            await async_delete_camera(hass, bridge_address(entry.data), subentry.data["host"])
         except BridgeError:
             pass

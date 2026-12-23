@@ -15,7 +15,7 @@ from yarl import URL
 from custom_components.netvue_bridge import frigate
 from custom_components.netvue_bridge.frigate import async_add_to_frigate, async_sync_frigate
 from custom_components.netvue_bridge.rtsp import rtsp_password
-from harness import HOST, STREAM_NAME, FakeBridge, FakeFrigate, HassTestCase
+from harness import HOST, STREAM_NAME, Camera, FakeBridge, FakeFrigate, HassTestCase
 from test_integration import _fields, _translated
 
 STREAM_URL = f"rtsp://127.0.0.1:8554/{STREAM_NAME}"
@@ -251,6 +251,74 @@ class FrigateTests(HassTestCase):
                 self.assertEqual((data["frigate_offered"], data["frigate_camera"]),
                                  (True, "porch"))
                 await self.remove(cam)
+
+    async def second_bridge_camera(self, name: str, host: str = HOST) -> Camera:
+        """A camera of a second bridge, on 127.0.0.2, offered to the same Frigate."""
+        remote = await self.add_bridge()
+        entry = await self.setup_bridge(frigate=self.frigate_entry.entry_id, bridge=remote)
+        result = await self.camera_flow({"name": name, "host": host}, entry=entry)
+        self.assertEqual(result["type"], "create_entry", result)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        return Camera(entry, next(iter(entry.subentries)))
+
+    async def test_same_title_on_two_bridges_keeps_the_first(self):
+        self.frigate.keeps = True
+        self.frigate_entry = await self.add_frigate_entry()
+        first = await self.create_entry(name="Jardin")
+        self.frigate.requests.clear()
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING") as logs:
+            cam = await self.second_bridge_camera("Jardin")
+        self.assertIn("already named jardin", logs.output[0])
+        self.assertEqual(self.changes(), [])
+        self.assertNotIn("frigate_offered", cam.entry.subentries[cam.id].data)
+        self.assertEqual(self.refused(cam), {
+            "camera": "Jardin", "error": "a Frigate camera or go2rtc stream is already named jardin"})
+        self.assertEqual(first.entry.subentries[first.id].data["frigate_camera"], "jardin")
+
+    async def test_same_stream_on_two_bridges_is_a_camera_of_each(self):
+        # Two homes, a camera at the same address on each: the same stream name on two
+        # bridges with the same RTSP port.
+        self.frigate.keeps = True
+        self.frigate_entry = await self.add_frigate_entry()
+        first = await self.create_entry(name="Jardin")
+        self.frigate.requests.clear()
+        cam = await self.second_bridge_camera("Atelier")
+        data = cam.entry.subentries[cam.id].data
+        self.assertEqual((data.get("frigate_offered"), data.get("frigate_camera")), (True, "atelier"))
+        added = self.changes()[0][2]["config_data"]["cameras"]["atelier"]
+        self.assertIn(f"@127.0.0.2:8554/{STREAM_NAME}", added["ffmpeg"]["inputs"][0]["path"])
+        self.frigate.requests.clear()
+        # Each bridge's sync finds its own camera and leaves the other's name alone.
+        for entry in (first.entry, cam.entry):
+            await async_sync_frigate(self.hass, entry)
+        self.assertEqual(self.changes(), [])
+        self.assertEqual(first.entry.subentries[first.id].data["frigate_camera"], "jardin")
+        self.assertEqual(cam.entry.subentries[cam.id].data["frigate_camera"], "atelier")
+
+    async def test_cameras_of_two_bridges_go_to_frigate_one_at_a_time(self):
+        # Home Assistant loads both bridges at once, each with a camera titled Jardin
+        # not offered yet: Frigate was down when they were added.
+        self.frigate.keeps = True
+        self.frigate_entry = await self.add_frigate_entry()
+        self.frigate.status = 503
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING"):
+            cams = [await self.create_entry(name="Jardin"), await self.second_bridge_camera("Jardin")]
+        self.frigate.status = 200
+        self.frigate.requests.clear()
+        self.frigate.hold = asyncio.Event()
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING") as logs:
+            await asyncio.gather(*(self.hass.config_entries.async_reload(cam.entry.entry_id)
+                                   for cam in cams))
+            while not self.frigate.requests:
+                await asyncio.sleep(0.01)
+            # Long enough for the other load to ask Frigate too, were it let.
+            await asyncio.sleep(0.3)
+            self.frigate.hold.set()
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertIn("already named jardin", "\n".join(logs.output))
+        offered = [cam.entry.subentries[cam.id].data.get("frigate_camera") for cam in cams]
+        self.assertEqual(sorted(map(str, offered)), ["None", "jardin"])
+        self.assertEqual(list(self.frigate.config["cameras"]), ["jardin"])
 
     async def test_name_taken_in_frigate_is_not_overwritten(self):
         await self.add_frigate_entry()
@@ -763,7 +831,8 @@ class FrigateTests(HassTestCase):
         self.assertNotIn("frigate", self.bridge.added[-1])
 
     def choice_issue(self):
-        return ir.async_get(self.hass).async_get_issue("netvue_bridge", "frigate_choice")
+        entry = self.hass.config_entries.async_entries("netvue_bridge")[0]
+        return ir.async_get(self.hass).async_get_issue("netvue_bridge", f"frigate_choice_{entry.entry_id}")
 
     async def reconfigure_bridge(self, user_input: dict):
         flow = self.hass.config_entries.flow
@@ -862,8 +931,9 @@ class FrigateTests(HassTestCase):
         await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(cam.entry.data["frigate_entry"], "")
         issue = self.choice_issue()
-        self.assertEqual((issue.translation_key, issue.config_entry_id, issue.is_persistent),
-                         ("frigate_choice", cam.entry.entry_id, True))
+        self.assertEqual((issue.translation_key, issue.config_entry_id, issue.is_persistent,
+                          issue.translation_placeholders),
+                         ("frigate_choice", cam.entry.entry_id, True, {"bridge": "Netvue Bridge"}))
         for key in ("title", "description"):
             self.assertTrue(all((await _translated(
                 self.hass, "issues", f"frigate_choice.{key}")).values()))

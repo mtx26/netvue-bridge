@@ -3,8 +3,9 @@
 import asyncio
 import re
 from base64 import b64encode
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
+from urllib.parse import urlsplit
 
 import voluptuous as vol
 
@@ -85,21 +86,33 @@ def _connection(user_input: dict[str, Any], stored: Mapping[str, Any] | None = N
 
 async def _async_check_input(
     hass: HomeAssistant, user_input: dict[str, Any], stored: Mapping[str, Any] | None = None,
-) -> tuple[dict[str, str], str | None]:
-    """The entry data to save (the connection and the Frigate instance) and the error key."""
+    taken: Iterable[str | None] = (),
+) -> tuple[dict[str, str], str | None, str | None]:
+    """The entry data to save (the connection and the Frigate instance), the error key
+    and the bridge's instance id. A bridge whose instance id is `taken` (another
+    entry's) gets nothing, not even the account typed in."""
     try:
         connection = _connection(user_input, stored)
     except ValueError:
-        return {}, "invalid_connection"
-    address = bridge_api.bridge_address(hass, connection)
+        return {}, "invalid_connection", None
+    address = bridge_api.bridge_address(connection)
     try:
-        await async_get_status(hass, address)
+        status = await async_get_status(hass, address)
     except BridgeError as exc:
-        return connection, "invalid_auth" if exc.status == 401 else "cannot_connect"
+        return connection, "invalid_auth" if exc.status == 401 else "cannot_connect", None
+    if status.instance_id is not None and status.instance_id in taken:
+        return connection, "already_configured", status.instance_id
     if error := await _async_send_account(hass, address, user_input.get(NETVUE_ACCOUNT) or {}):
-        return connection, error
+        return connection, error, status.instance_id
     return {**connection, CONF_FRIGATE_ENTRY: str(
-        (user_input.get(FRIGATE) or {}).get(CONF_FRIGATE_ENTRY) or "")}, None
+        (user_input.get(FRIGATE) or {}).get(CONF_FRIGATE_ENTRY) or "")}, None, status.instance_id
+
+
+def bridge_title(url: str | None) -> str:
+    """The entry's title, which the user may rename: Netvue Bridge for this host's
+    bridge, else the host name of its URL."""
+    host = urlsplit(url).hostname if url else None
+    return BRIDGE_TITLE if host is None or host in bridge_api.LOOPBACK_HOSTS else host
 
 
 async def _async_send_account(
@@ -113,7 +126,7 @@ async def _async_send_account(
         elif email or password:
             if not (email and password):
                 return "netvue_account_incomplete"
-            await bridge_api.async_set_cloud_account(hass, email, password, address)
+            await bridge_api.async_set_cloud_account(hass, address, email, password)
     except BridgeError as exc:
         return {None: "cannot_connect", 422: "netvue_login_refused",
                 502: "netvue_unreachable"}.get(exc.status, "netvue_account_failed")
@@ -145,13 +158,21 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
         return {SUBENTRY_CAMERA: CameraSubentryFlow}
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if migration.old_entry(self.hass) is not None:
+        entries = self._async_current_entries(include_ignore=False)
+        # Netvue Local is migrated into the first bridge only.
+        if migration.old_entry(self.hass) is not None and not entries:
             return await self.async_step_migrate()
         errors = {}
         if user_input is not None:
-            data, error = await _async_check_input(self.hass, user_input)
+            data, error, instance_id = await _async_check_input(
+                self.hass, user_input, taken={entry.unique_id for entry in entries})
+            if error == "already_configured":
+                return self.async_abort(reason=error)
             if not error:
-                return self.async_create_entry(title=BRIDGE_TITLE, data=data)
+                # One entry per bridge, whatever URL reaches it.
+                await self.async_set_unique_id(instance_id)
+                self._abort_if_unique_id_configured()
+                return self.async_create_entry(title=bridge_title(data.get(CONF_URL)), data=data)
             errors["base"] = error
         if user_input is None:
             # The only Frigate instance, if there is one.
@@ -187,12 +208,16 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
         suggested = _suggested(entry.data.get(CONF_URL, ""), entry.data.get(CONF_FRIGATE_ENTRY))
         if user_input is not None:
             suggested = _typed(user_input)
-            data, error = await _async_check_input(self.hass, user_input, entry.data)
+            data, error, _ = await _async_check_input(
+                self.hass, user_input, entry.data,
+                taken={other.unique_id for other in self._async_current_entries(include_ignore=False)
+                       if other.entry_id != entry.entry_id})
+            if error == "already_configured":
+                return self.async_abort(reason=error)
             if not error:
                 # The Frigate instance is chosen, even if none.
-                ir.async_delete_issue(self.hass, DOMAIN, ISSUE_FRIGATE_CHOICE)
-                if bridge_api.bridge_address(self.hass, data).url != bridge_api.bridge_address(
-                        self.hass, entry.data).url:
+                ir.async_delete_issue(self.hass, DOMAIN, f"{ISSUE_FRIGATE_CHOICE}_{entry.entry_id}")
+                if bridge_api.bridge_address(data).url != bridge_api.bridge_address(entry.data).url:
                     # Another bridge: it gets the cameras (see NetvueCoordinator); the
                     # previous one keeps its own.
                     return self._async_save(entry, data)
@@ -214,7 +239,7 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reauth_entry()
         errors = {}
         if user_input is not None:
-            data, error = await _async_check_input(self.hass, {CONNECTION: {
+            data, error, _ = await _async_check_input(self.hass, {CONNECTION: {
                 CONF_URL: entry.data.get(CONF_URL, ""),
                 CONF_API_TOKEN: user_input.get(CONF_API_TOKEN, "")}}, entry.data)
             if not error:
@@ -301,6 +326,11 @@ class CameraSubentryFlow(ConfigSubentryFlow):
     _error: tuple[dict[str, str], dict[str, str]] | None = None
     _abort: tuple[str, dict[str, str]] = ("setup_failed", {})
 
+    @property
+    def _address(self) -> bridge_api.BridgeAddress:
+        """The bridge of the entry this camera belongs to."""
+        return bridge_api.bridge_address(self._get_entry().data)
+
     def _frigate_schema(self, default: bool) -> dict:
         """The "Add to Frigate" choice, only with a Frigate instance chosen."""
         if not self._get_entry().data.get(CONF_FRIGATE_ENTRY):
@@ -357,7 +387,8 @@ class CameraSubentryFlow(ConfigSubentryFlow):
             data[CONF_SERIAL] = serial
         # The bridge holds the camera, and Home Assistant follows it.
         return data, await self._async_send(async_add_camera(
-            self.hass, host, data[CONF_STREAM_NAME], quality, bridge_settings(name)), placeholders)
+            self.hass, self._address, host, data[CONF_STREAM_NAME], quality, bridge_settings(name)),
+            placeholders)
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -385,7 +416,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
             # A configured camera found at a new address is followed, not added again.
             known = {subentry.data.get(CONF_SERIAL) for subentry in cameras} - {None}
             try:
-                found = self._serials = await async_discover_cameras(self.hass)
+                found = self._serials = await async_discover_cameras(self.hass, self._address)
             except BridgeError:
                 found, errors["base"] = {}, "discovery_failed"
             self._found = [host for host, serial in found.items()
@@ -419,7 +450,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
         (docs/home-assistant.md)."""
         if self._status is None:
             try:
-                self._status = await async_get_status(self.hass)
+                self._status = await async_get_status(self.hass, self._address)
             except BridgeError as exc:
                 return self.async_abort(reason="setup_failed", description_placeholders={"error": str(exc)})
         if self._status.cloud == "authentication_failed":
@@ -433,7 +464,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
             if file_id := user_input.get(LABEL_PHOTO):
                 try:
                     photo = await self.hass.async_add_executor_job(_read_upload, self.hass, file_id)
-                    self._serial = await bridge_api.async_setup_label(self.hass, photo)
+                    self._serial = await bridge_api.async_setup_label(self.hass, self._address, photo)
                 except ValueError:
                     errors[LABEL_PHOTO] = "label_unreadable"
                 except BridgeError as exc:
@@ -487,7 +518,8 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                 language = self.hass.config.language[:2]
                 try:
                     image = await bridge_api.async_wifi_qr(
-                        self.hass, ssid, password, language if language in _QR_LANGUAGES else "")
+                        self.hass, self._address, ssid, password,
+                        language if language in _QR_LANGUAGES else "")
                 except BridgeError as exc:
                     placeholders["error"], errors["base"] = str(exc), "cannot_connect"
                 else:
@@ -522,7 +554,8 @@ class CameraSubentryFlow(ConfigSubentryFlow):
     ) -> SubentryFlowResult:
         """The bridge searches for the camera with the label's serial, 2 minutes at most."""
         if self._task is None:
-            self._task = self.hass.async_create_task(bridge_api.async_setup_search(self.hass, self._serial))
+            self._task = self.hass.async_create_task(
+                bridge_api.async_setup_search(self.hass, self._address, self._serial))
         if not self._task.done():
             return self.async_show_progress(step_id="search", progress_action="search", progress_task=self._task)
         task, self._task = self._task, None
@@ -548,7 +581,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
         time zone."""
         if self._task is None:
             self._task = self.hass.async_create_task(bridge_api.async_setup_bind(
-                self.hass, self._serial, bridge_settings(self._setup[CONF_NAME])["name"],
+                self.hass, self._address, self._serial, bridge_settings(self._setup[CONF_NAME])["name"],
                 str(self.hass.config.time_zone)))
         if not self._task.done():
             return self.async_show_progress(step_id="bind", progress_action="bind", progress_task=self._task)
@@ -610,7 +643,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                              CONF_FRIGATE: user_input.get(
                                  CONF_FRIGATE, subentry.data.get(CONF_FRIGATE, True))})
                 error = await self._async_send(async_update_camera(
-                    self.hass, subentry.data[CONF_HOST], data[CONF_STREAM_NAME],
+                    self.hass, self._address, subentry.data[CONF_HOST], data[CONF_STREAM_NAME],
                     {CONF_HOST: host, CONF_QUALITY: data[CONF_QUALITY], **bridge_settings(name)}),
                     placeholders)
             if not error:

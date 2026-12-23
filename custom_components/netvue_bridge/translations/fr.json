@@ -110,7 +110,7 @@
       "netvue_account_failed": "Le pont n'a pas pu garder le compte Netvue : il lui faut NETVUE_CAMERAS_FILE sur un volume accessible en écriture ; voir son journal."
     },
     "abort": {
-      "single_instance_allowed": "Netvue Bridge est déjà configuré. Ajoutez les caméras depuis sa page.",
+      "already_configured": "Ce pont est déjà dans Home Assistant : chaque pont s'ajoute une seule fois. Ses caméras et ses comptes Netvue se trouvent dans sa carte.",
       "reconfigure_successful": "La reconfiguration a réussi",
       "migration_done": "Netvue Local est déjà migré.",
       "migration_too_old": "Cette entrée Netvue Local est antérieure à 0.6 : mettez d'abord Netvue Local à jour en 0.21.0, puis ajoutez Netvue Bridge."
@@ -514,6 +514,9 @@
     }
   },
   "exceptions": {
+    "bridge_in_other_entry": {
+      "message": "Ce pont est déjà dans Home Assistant sous le nom {title} : supprimez cette entrée, ou reconfigurez-la avec l'adresse de son propre pont."
+    },
     "bridge_unavailable": {
       "message": "Pont Netvue indisponible : {error}"
     },
@@ -553,7 +556,7 @@
   },
   "issues": {
     "bridge_outdated": {
-      "title": "Pont Netvue à mettre à jour",
+      "title": "Pont Netvue à mettre à jour : {bridge}",
       "description": "Le pont Netvue est plus ancien que cette version de son intégration Home Assistant, qui a besoin de fonctions qu'il n'a pas : en attendant, Home Assistant affiche ses caméras mais ne suit plus sa liste et n'y change ni n'y supprime rien. Mettez le pont à jour : dans Portainer, mettez à jour la stack en activant **Re-pull image** ; avec Docker Compose, téléchargez l'image et recréez le conteneur ; avec l'application Home Assistant OS, mettez-la à jour depuis **Paramètres → Applications** (documentation de Netvue Bridge : Installation > Mettre à jour)."
     },
     "frigate_refused": {
@@ -565,12 +568,12 @@
       "description": "Une entrée Netvue Local reste à côté de Netvue Bridge : rien n'a été déplacé. Si Netvue Bridge contient vos caméras, supprimez l'entrée Netvue Local. Si c'est l'entrée Netvue Local qui les contient, Netvue Bridge a été ajouté à côté : supprimez l'entrée Netvue Bridge, puis ajoutez de nouveau Netvue Bridge pour migrer."
     },
     "frigate_choice": {
-      "title": "Choisir l'instance Frigate de Netvue Bridge",
-      "description": "Plusieurs instances Frigate sont configurées dans Home Assistant : Netvue Bridge ne devine plus laquelle reçoit les caméras, et n'ajoute ni ne renomme rien dans Frigate tant qu'aucune n'est choisie. Ouvrez Netvue Bridge, puis ⋮ > Reconfigurer, et choisissez l'instance dans Frigate (ou laissez vide pour aucune)."
+      "title": "Choisir l'instance Frigate de {bridge}",
+      "description": "Plusieurs instances Frigate sont configurées dans Home Assistant : Netvue Bridge ne devine plus laquelle reçoit les caméras, et n'ajoute ni ne renomme rien dans Frigate tant qu'aucune n'est choisie. Ouvrez Netvue Bridge, puis ⋮ > Reconfigurer sur {bridge}, et choisissez l'instance dans Frigate (ou laissez vide pour aucune)."
     },
     "netvue_account_refused": {
-      "title": "Compte Netvue refusé",
-      "description": "Netvue a refusé le compte du pont : son mot de passe a sans doute été changé dans l'application Netvue. Le pont ne lit plus le cloud : le firmware, le signal Wi-Fi et les réglages des caméras sont indisponibles ; les flux ne sont pas touchés. Ouvrez Netvue Bridge, puis ⋮ > Reconfigurer, et saisissez de nouveau le compte sous Compte Netvue. Cette réparation disparaît dès que Netvue l'accepte."
+      "title": "Compte Netvue refusé : {bridge}",
+      "description": "Netvue a refusé le compte du pont : son mot de passe a sans doute été changé dans l'application Netvue. Le pont ne lit plus le cloud : le firmware, le signal Wi-Fi et les réglages des caméras sont indisponibles ; les flux ne sont pas touchés. Ouvrez Netvue Bridge, puis ⋮ > Reconfigurer sur {bridge}, et saisissez de nouveau le compte sous Compte Netvue. Cette réparation disparaît dès que Netvue l'accepte."
     }
   },
   "selector": {
