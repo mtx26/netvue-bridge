@@ -28,6 +28,7 @@ fi
 chown -R 10001:10001 /data
 # Once the bridge answers, Home Assistant offers it by itself; a failure is
 # only logged, the bridge can still be added by hand.
-/netvue-bridge announce &
+# In a subshell: the container's init reaps it, not the bridge.
+(/netvue-bridge announce &)
 exec setpriv --reuid=10001 --regid=10001 --clear-groups \
   /netvue-bridge serve --source "$(text source)"

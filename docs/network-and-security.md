@@ -96,10 +96,10 @@ Once its API listens on the LAN, the bridge announces itself there by mDNS
 (`_netvue-bridge._tcp`: its API port and its `instance_id`, never the
 token), and a Home Assistant that does not have it yet offers it
 ([details](./home-assistant.md#bridge-found-by-itself)); `NETVUE_MDNS=0`
-stops the announcement. Anything on the LAN can announce a bridge: Home
-Assistant sends the token only to the address shown when the bridge is
-added, after the user typed it, and never moves a bridge it already has to
-an announced address.
+stops the announcement. Anything on the LAN can announce a bridge and so
+have Home Assistant ask for a token: check that the address shown is your
+bridge's before typing it, as the token goes there over plain HTTP. Home
+Assistant never moves a bridge it already has to an announced address.
 
 HA then reads the streams on the bridge's host and RTSP port, which its
 status gives (`rtsp://<bridge host>:8554` by default), with the

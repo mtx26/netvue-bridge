@@ -178,11 +178,15 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_hassio(self, discovery_info: HassioServiceInfo) -> ConfigFlowResult:
         """The Home Assistant OS app announced its bridge (the Supervisor's
-        discovery): offered once it answers. A bridge already added is not
-        offered again; it takes the token the app now has."""
+        discovery): offered once it answers, on this host only. A bridge already
+        added is not offered again; reached at that same address, it takes the
+        token the app now has, and it is never moved to another address."""
+        # Netvue Local is migrated into the first bridge, by the user's own step.
         if migration.old_entry(self.hass) is not None and not self._async_current_entries(include_ignore=False):
-            return await self.async_step_migrate()
+            return self.async_abort(reason="migration_pending")
         config = discovery_info.config
+        if config.get("host") not in bridge_api.LOOPBACK_HOSTS:
+            return self.async_abort(reason="cannot_connect")
         url = f"http://{config.get('host')}:{config.get('port')}"
         data, error, instance_id = await _async_check_input(self.hass, {CONNECTION: {
             # This host's bridge is stored without its URL, as when added by hand.
@@ -191,8 +195,13 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
         if error or instance_id is None:
             return self.async_abort(reason="cannot_connect")
         await self.async_set_unique_id(instance_id)
+        known = self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, instance_id)
+        same_address = known is not None and (
+            bridge_api.bridge_address(known.data).url == bridge_api.bridge_address(data).url)
+        # The entry's own update listener reloads it.
         self._abort_if_unique_id_configured(
-            updates={key: data[key] for key in (CONF_URL, CONF_API_TOKEN) if key in data})
+            updates={CONF_API_TOKEN: data[CONF_API_TOKEN]} if same_address and CONF_API_TOKEN in data else None,
+            reload_on_update=False)
         # The Frigate instance is chosen at setup, as for an entry from before the choice.
         self._discovered = {key: value for key, value in data.items() if key != CONF_FRIGATE_ENTRY}
         self.context["title_placeholders"] = {"name": discovery_info.name}

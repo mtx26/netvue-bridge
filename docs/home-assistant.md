@@ -29,14 +29,14 @@ integration is installed and the app runs: the app announces it to the
 Supervisor at each start ([`announce`](./bridge.md#version-and-health-check)),
 with its API token if it has one. **Add** asks nothing else. A bridge already
 added is not offered again; when the app's token changed, its entry takes the
-new one. A bridge that does not answer when announced is not offered: restart
+new one, if it reaches the bridge at the announced address. A bridge that does not answer when announced is not offered: restart
 the app, or add the bridge by hand.
 
 A bridge on another machine, whose API listens on the LAN with a token
 ([Bridge on another machine](./network-and-security.md#bridge-on-another-machine-than-home-assistant)),
 announces itself by mDNS ([`NETVUE_MDNS`](./bridge.md#options-and-variables)) and is
 offered the same way, at `http://<its address>:<port>`: **Add** asks for its
-API token. Home Assistant must be on the same network, on the host network
+API token, which goes to that address; check that it is your bridge's. Home Assistant must be on the same network, on the host network
 (Home Assistant OS, or a container with `network_mode: host`). A bridge
 already added is not offered again and keeps the address it was given: if
 its address changed, reconfigure it.

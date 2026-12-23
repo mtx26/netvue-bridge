@@ -199,7 +199,7 @@ class HomeAssistantAppTest(unittest.TestCase):
         self.assertEqual(config["discovery"], [manifest["domain"]])
         self.assertIn(f'"service": "{manifest["domain"]}"',
                       (ROOT / "cmd/netvue-bridge/main.go").read_text())
-        self.assertIn("/netvue-bridge announce &", (app / "run.sh").read_text())
+        self.assertIn("(/netvue-bridge announce &)", (app / "run.sh").read_text())
 
     def test_each_option_is_read_and_named_in_both_languages(self):
         # The app's UI stays bilingual; run.sh reads every option (#105).

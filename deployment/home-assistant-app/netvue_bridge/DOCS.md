@@ -28,7 +28,8 @@ not affiliated with Netvue.
   hand); RTSP stays open on `127.0.0.1`.
 - `listen_lan` (off): API and RTSP on all interfaces instead of `127.0.0.1`,
   only with `api_token`. Other machines read the streams with the user
-  `netvue` and a password derived from the token.
+  `netvue` and a password derived from the token. Another Home Assistant
+  adds this bridge by its URL: the app does not announce it on the network.
 
 Restart the app after a change.
 

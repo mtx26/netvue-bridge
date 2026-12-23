@@ -78,12 +78,12 @@
       },
       "zeroconf_confirm": {
         "title": "Pont Netvue trouvé",
-        "description": "Un pont Netvue s'annonce sur votre réseau à l'adresse {url}. Pour l'ajouter à Home Assistant, saisissez son jeton d'API.",
+        "description": "Un pont Netvue s'annonce sur votre réseau à l'adresse {url}. N'importe quel appareil du réseau peut envoyer une telle annonce : vérifiez que c'est bien l'adresse de votre pont avant de saisir son jeton d'API, qui y sera envoyé.",
         "data": {
           "api_token": "Jeton d'API du pont"
         },
         "data_description": {
-          "api_token": "Contenu du fichier de jeton du pont (NETVUE_API_TOKEN_FILE). Conservé dans Home Assistant, jamais affiché."
+          "api_token": "Contenu du fichier de jeton du pont (NETVUE_API_TOKEN_FILE). Gardé dans Home Assistant, jamais affiché."
         }
       }
     },
@@ -97,7 +97,8 @@
       "reconfigure_successful": "La reconfiguration a réussi",
       "migration_done": "Netvue Local est déjà migré.",
       "migration_too_old": "Cette entrée Netvue Local est antérieure à 0.6 : mettez d'abord Netvue Local à jour en 0.21.0, puis ajoutez Netvue Bridge.",
-      "cannot_connect": "Le pont Netvue annoncé ne répond pas, ou refuse le jeton annoncé."
+      "cannot_connect": "Le pont Netvue annoncé ne répond pas, ou refuse le jeton annoncé.",
+      "migration_pending": "Netvue Local n'est pas encore migré : ajoutez d'abord Netvue Bridge à la main."
     }
   },
   "config_subentries": {

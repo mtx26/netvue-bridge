@@ -286,7 +286,10 @@ func announceBridge(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, supervisorURL+"/discovery", bytes.NewReader(body))
+	// Its own time: a bridge slow to answer leaves none of the wait.
+	postCtx, cancelPost := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancelPost()
+	request, err := http.NewRequestWithContext(postCtx, http.MethodPost, supervisorURL+"/discovery", bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

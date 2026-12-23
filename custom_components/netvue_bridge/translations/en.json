@@ -78,7 +78,7 @@
       },
       "zeroconf_confirm": {
         "title": "Netvue bridge found",
-        "description": "A Netvue bridge announces itself on your network at {url}. To add it to Home Assistant, enter its API token.",
+        "description": "A Netvue bridge announces itself on your network at {url}. Anything on the network can send such an announcement: check that this is your bridge's address before you enter its API token, which is sent there.",
         "data": {
           "api_token": "Bridge API token"
         },
@@ -97,7 +97,8 @@
       "reconfigure_successful": "Reconfiguration was successful",
       "migration_done": "Netvue Local is already migrated.",
       "migration_too_old": "This Netvue Local entry predates 0.6: update Netvue Local to 0.21.0 first, then add Netvue Bridge.",
-      "cannot_connect": "The announced Netvue bridge does not answer, or refuses the announced token."
+      "cannot_connect": "The announced Netvue bridge does not answer, or refuses the announced token.",
+      "migration_pending": "Netvue Local is not migrated yet: add Netvue Bridge by hand first."
     }
   },
   "config_subentries": {
