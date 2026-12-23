@@ -29,16 +29,30 @@ specific to Claude Code.
   `superpowers:test-driven-development` when the behavior is testable.
   `superpowers:brainstorming` and `superpowers:writing-plans` only if the
   design is open or the task is multi-step, not for a localized fix. Then
-  `/verify`, `netvue-reviewer`, docs and roadmap. A change to sessions, the
-  Netvue account, settings, commands or setup is tried on the bench before
-  any real-camera test is asked for; the bench proves nothing about real
-  cameras.
+  `/verify`, `netvue-reviewer`, docs and roadmap, and the [test bench](#test-bench).
 - **Refactoring**: characterize the behavior with tests before changing it;
   find all callers with LSP `findReferences`; small verified steps; delete
   the old code; `/simplify` on the diff; `/verify full`.
 - **Review**: `netvue-reviewer` on the diff, in a fresh context. Handle its
   feedback with `superpowers:receiving-code-review`: verify each finding
   before applying it.
+
+## Test bench
+
+`scripts/bench.sh up` is where things are tried: fake cameras, a fake Netvue
+cloud and the bridge image on an isolated Docker network, with no real
+camera, account or production service behind it (`docs/testing.md`).
+
+- **Everything is allowed there, without asking**: start, stop and reset it,
+  add and delete cameras and accounts, change any setting, send any command
+  (reboot, firmware update, SD formatting, Wi-Fi change), unplug cameras,
+  break the cloud. The authorizations of `AGENTS.md` protect the real
+  cameras, the real cloud and production, not the bench.
+- **Use it**: that is what it is for. A change to sessions, the Netvue
+  account, settings, commands, setup or the web page is tried on the bench,
+  and a bug is reproduced there, before any real-camera test is asked for.
+- It is a stand-in: it proves nothing about the real cameras or the real
+  cloud, and what it lacks is added to it (`tests/simulator/home`).
 
 ## Environment
 
