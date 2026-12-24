@@ -239,8 +239,8 @@ connected, then downscaled by HA: a card shows at most 640×360. An image
 requested without a size (`camera.snapshot` action, notifications) comes
 from the main stream, through HA's go2rtc; the same goes for any image
 without a substream (SD only, `NETVUE_SUB_STREAM=0`, substream turned off).
-For the small 80×80 badge next to the name, the whole image is fitted onto a
-black background, without distortion; other captures are not modified.
+For the small 80×80 badge next to the name, the image is cropped around its
+centre to fill the square, without distortion; other captures are not modified.
 Without video, frame rate and bitrate are 0.
 
 ### Camera states

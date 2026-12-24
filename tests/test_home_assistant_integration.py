@@ -259,7 +259,7 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(BridgeError):
                 await async_discover_cameras(hass, ADDRESS)
 
-    async def test_camera_badge_preserves_entire_image_and_other_snapshots(self):
+    async def test_camera_badge_fills_the_square_and_other_snapshots_are_untouched(self):
         camera = NetvueCamera(
             _coordinator(CameraData(SessionStatus("live", None), True)), "cam")
         camera.hass = SimpleNamespace(async_add_executor_job=asyncio.to_thread)
@@ -268,11 +268,9 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
         for size in ((160, 90), (90, 160), (120, 120)):
             with self.subTest(size=size):
                 source = Image.new("RGB", size, "white")
-                draw = ImageDraw.Draw(source)
-                for x, y, color in ((0, 0, "red"), (size[0] - 20, 0, "green"),
-                                    (0, size[1] - 20, "blue"),
-                                    (size[0] - 20, size[1] - 20, "yellow")):
-                    draw.rectangle((x, y, x + 19, y + 19), fill=color)
+                # A centred square shows both the crop and any distortion.
+                left, top = (size[0] - 30) // 2, (size[1] - 30) // 2
+                ImageDraw.Draw(source).rectangle((left, top, left + 29, top + 29), fill="black")
                 buf = BytesIO()
                 source.save(buf, format="JPEG", quality=100)
                 original = buf.getvalue()
@@ -289,19 +287,16 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 ])
                 with Image.open(BytesIO(badge)) as image:
                     self.assertEqual(image.size, (80, 80))
-                    pixels = image.convert("RGB")
-                    box = pixels.point(lambda value: 255 if value > 45 else 0).getbbox()
-                    self.assertIsNotNone(box)
-                    x0, y0, x1, y1 = box
-                    self.assertAlmostEqual((x1 - x0) / (y1 - y0), size[0] / size[1],
-                                           delta=0.08)
-                    for x, y in ((x0, y0), (x1, y0), (x0, y1), (x1, y1)):
-                        self.assertLessEqual((x - 40) ** 2 + (y - 40) ** 2, 40 ** 2)
-                    for x, y, channel in ((x0 + 4, y0 + 4, 0), (x1 - 5, y0 + 4, 1),
-                                          (x0 + 4, y1 - 5, 2)):
-                        self.assertGreater(pixels.getpixel((x, y))[channel], 100)
-                    yellow = pixels.getpixel((x1 - 5, y1 - 5))
-                    self.assertGreater(min(yellow[:2]), 100)
+                    pixels = image.convert("L")
+                    # The image fills the badge: no black border around it.
+                    for corner in ((0, 0), (79, 0), (0, 79), (79, 79), (40, 0), (0, 40)):
+                        self.assertGreater(pixels.getpixel(corner), 200)
+                    x0, y0, x1, y1 = pixels.point(lambda value: 255 if value < 100 else 0).getbbox()
+                    side = 30 * 80 / min(size)
+                    self.assertAlmostEqual(x1 - x0, side, delta=2)
+                    self.assertAlmostEqual(y1 - y0, side, delta=2)
+                    self.assertAlmostEqual((x0 + x1) / 2, 40, delta=1.5)
+                    self.assertAlmostEqual((y0 + y1) / 2, 40, delta=1.5)
 
     async def test_camera_proxy_badge_does_not_change_snapshot(self):
         camera = NetvueCamera(_coordinator(), "cam")
