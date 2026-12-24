@@ -60,7 +60,10 @@ func (manager *Manager) setIgnored(serial string, ignored bool) {
 	if manager.camerasFile == "" {
 		return
 	}
-	data, err := json.Marshal(slices.Sorted(maps.Keys(manager.ignored)))
+	// Not nil when empty: it would be written as null.
+	serials := slices.AppendSeq([]string{}, maps.Keys(manager.ignored))
+	slices.Sort(serials)
+	data, err := json.Marshal(serials)
 	if err == nil {
 		err = writeFileSynced(manager.ignoredFile(), data)
 	}

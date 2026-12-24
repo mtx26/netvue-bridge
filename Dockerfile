@@ -30,6 +30,8 @@ RUN mkdir -p /out/licenses/go && cp LICENSE /out/licenses/ \
 # of an RTSP stream to fragmented MP4 for the web live view, and a keyframe to
 # JPEG for the web page's stills (internal/manager/web.go). Debian's full
 # ffmpeg package made up most of the image.
+# No assembly at all: without the external one (no nasm here), the inline
+# one left alone made the scaler stripe every image it resized (#190).
 FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS ffmpeg
 ARG TARGETARCH
 WORKDIR /ffmpeg
@@ -51,7 +53,7 @@ RUN case "$TARGETARCH" in \
     && echo 'ee4c6b542568921eb9bc2e9bdecb269df45223ed73e407bf8123dd0121aa5e9d  ffmpeg.tar.gz' | sha256sum -c - \
     && tar -xzf ffmpeg.tar.gz --strip-components=1 \
     && ./configure --disable-everything --disable-autodetect --disable-doc \
-      --disable-ffplay --disable-ffprobe --disable-x86asm \
+      --disable-ffplay --disable-ffprobe --disable-x86asm --disable-inline-asm \
       --enable-protocol=pipe --enable-demuxer=pcm_s16le --enable-decoder=pcm_s16le \
       --enable-encoder=aac --enable-muxer=adts --enable-filter=aresample \
       --enable-network --enable-protocol=tcp --enable-demuxer=rtsp \
