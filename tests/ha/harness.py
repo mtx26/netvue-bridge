@@ -529,13 +529,16 @@ class FakeFrigate:
         def mask(source):
             return _CREDENTIALS.sub("://*:*@", source) if isinstance(source, str) else source
 
-        for camera in (config.get("cameras") or {}).values():
-            for item in camera.get("ffmpeg", {}).get("inputs", []):
-                item["path"] = mask(item.get("path"))
-        if streams := self._streams():
-            config["go2rtc"]["streams"] = {
-                name: [mask(item) for item in stream] if isinstance(stream, list) else mask(stream)
-                for name, stream in streams.items()}
+        try:
+            for camera in (config.get("cameras") or {}).values():
+                for item in camera.get("ffmpeg", {}).get("inputs", []):
+                    item["path"] = mask(item.get("path"))
+            if streams := self._streams():
+                config["go2rtc"]["streams"] = {
+                    name: [mask(item) for item in stream] if isinstance(stream, list) else mask(stream)
+                    for name, stream in streams.items()}
+        except (AttributeError, TypeError):
+            return copy.deepcopy(self.config)  # an object, but not Frigate's configuration
         return config
 
     def _raw_paths(self) -> dict:

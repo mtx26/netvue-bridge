@@ -25,8 +25,9 @@ class AccountRepairFlow(RepairsFlow):
         return await self.async_step_password()
 
     async def async_step_password(self, user_input: dict[str, Any] | None = None) -> FlowResult:
-        # The issue belongs to the entry: Home Assistant removes it with the entry.
-        entry = self.hass.config_entries.async_get_entry(self._entry_id)
+        # Home Assistant removes the issue with its entry, not a dialog already open.
+        if (entry := self.hass.config_entries.async_get_entry(self._entry_id)) is None:
+            return self.async_abort(reason="bridge_removed")
         errors: dict[str, str] = {}
         if user_input is not None:
             try:

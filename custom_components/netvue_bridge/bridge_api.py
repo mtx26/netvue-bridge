@@ -339,6 +339,7 @@ async def async_get_status(hass: HomeAssistant, address: BridgeAddress) -> Bridg
     cameras = data.get("cameras") if isinstance(data, dict) else None
     if not isinstance(cameras, list) or not all(
             isinstance(camera, dict) and isinstance(camera.get("host"), str)
+            and isinstance(camera.get("stream_name"), str)
             for camera in cameras):
         raise BridgeError("Bridge returned an invalid status")
     version, revision, instance = data.get("version"), data.get("revision"), data.get("instance_id")
@@ -447,7 +448,14 @@ async def async_run_cloud_command(
     _, data = await async_request(
         hass, address, "POST", f"cameras/{quote(host, safe='.')}/cloud/commands/{quote(command, safe='')}",
         timeout=CLOUD_TIMEOUT, **({"json": body} if body is not None else {}))
-    return data.get("result") if isinstance(data, dict) else None
+    result = data.get("result") if isinstance(data, dict) else None
+    if command == "scan_wifi":
+        networks = result.get("networks") if isinstance(result, dict) else None
+        if not isinstance(networks, list) or not all(
+                isinstance(network, dict) and isinstance(network.get("ssid"), str)
+                and isinstance(network.get("secured"), bool) for network in networks):
+            raise BridgeError("Bridge returned invalid Wi-Fi networks")
+    return result
 
 
 async def async_add_camera(

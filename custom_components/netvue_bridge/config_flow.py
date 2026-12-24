@@ -38,7 +38,7 @@ from .const import (
     CONF_SERIAL, CONF_STREAM_NAME, CONF_URL, DOMAIN, QUALITY_HD, QUALITY_SD, SUBENTRY_ACCOUNT, SUBENTRY_CAMERA,
 )
 from .coordinator import bridge_settings, camera_name
-from .frigate import FRIGATE_DOMAIN, ISSUE_FRIGATE_CHOICE, frigate_entries
+from .frigate import FRIGATE_DOMAIN, ISSUE_FRIGATE_CHOICE, async_forget_frigate, frigate_entries
 from .rtsp import is_relay_host, stream_name_for_host, stream_name_for_serial, validate_host
 
 
@@ -190,10 +190,14 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
         known = self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, instance_id)
         same_address = known is not None and (
             bridge_api.bridge_address(known.data).url == bridge_api.bridge_address(data).url)
+        updates = {CONF_API_TOKEN: data[CONF_API_TOKEN]} if same_address and CONF_API_TOKEN in data else None
+        if updates and known.state is ConfigEntryState.SETUP_ERROR:
+            # Failed to load, as on a refused token: it has no update listener.
+            return self.async_update_reload_and_abort(
+                known, data_updates=updates, reason="already_configured",
+                reload_even_if_entry_is_unchanged=False)
         # The entry's own update listener reloads it.
-        self._abort_if_unique_id_configured(
-            updates={CONF_API_TOKEN: data[CONF_API_TOKEN]} if same_address and CONF_API_TOKEN in data else None,
-            reload_on_update=False)
+        self._abort_if_unique_id_configured(updates=updates, reload_on_update=False)
         # The Frigate instance is chosen at setup, as for an entry from before the choice.
         self._discovered = {key: value for key, value in data.items() if key != CONF_FRIGATE_ENTRY}
         self.context["title_placeholders"] = {"name": discovery_info.name}
@@ -259,6 +263,8 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
             if not error:
                 # The Frigate instance is chosen, even if none.
                 ir.async_delete_issue(self.hass, DOMAIN, f"{ISSUE_FRIGATE_CHOICE}_{entry.entry_id}")
+                if data[CONF_FRIGATE_ENTRY] not in ("", entry.data.get(CONF_FRIGATE_ENTRY)):
+                    async_forget_frigate(self.hass, entry)
                 if bridge_api.bridge_address(data).url != bridge_api.bridge_address(entry.data).url:
                     # Another bridge: it gets the cameras (see NetvueCoordinator); the
                     # previous one keeps its own.
@@ -850,7 +856,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                 result = await coordinator.async_run_cloud_command(subentry_id, "scan_wifi")
             except HomeAssistantError as exc:
                 return self.async_abort(reason="wifi_scan_failed", description_placeholders={"error": str(exc)})
-            self._networks = (result or {}).get("networks") or []
+            self._networks = result["networks"]
             if not self._networks:
                 return self.async_abort(reason="wifi_none")
         else:

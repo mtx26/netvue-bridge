@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping
 from datetime import timedelta
 import logging
 import time
+from types import MappingProxyType
 from typing import NamedTuple
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
@@ -382,10 +383,11 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             if stream_name in deleted:
                 continue
             manager.async_add_subentry(entry, ConfigSubentry(
-                data={CONF_HOST: camera["host"], CONF_STREAM_NAME: stream_name,
-                      CONF_QUALITY: bridge_quality(camera),
-                      # Offered to Frigate as by the flow.
-                      CONF_FRIGATE: True},
+                data=MappingProxyType({
+                    CONF_HOST: camera["host"], CONF_STREAM_NAME: stream_name,
+                    CONF_QUALITY: bridge_quality(camera),
+                    # Offered to Frigate as by the flow.
+                    CONF_FRIGATE: True}),
                 subentry_type=SUBENTRY_CAMERA, title=camera.get("name") or stream_name,
                 unique_id=stream_name))
         # Removed by the bridge or added from it: not a removal in Home Assistant.
