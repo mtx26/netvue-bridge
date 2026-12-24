@@ -117,6 +117,7 @@ request carries `Authorization: Bearer <token>`.
 | `PUT /api/v1/cloud/accounts` | Adds a Netvue account `{email, password}`, or replaces the one of that e-mail (case ignored), once the cloud accepts the login, and reads the cloud at once: 200 `{"email": "…", "state": "connected"}`; 422 `{"error": "netvue_login_refused"}`; 502 `{"error": "netvue_unreachable"}`, also after 25 s without an answer (Home Assistant waits 30 s); 400 without `NETVUE_CAMERAS_FILE` or an e-mail. A refused replacement leaves the account as it was |
 | `DELETE /api/v1/cloud/accounts/{email}` | Forgets the account of that e-mail (case ignored, escaped in the path) and what it read; another account may then serve its cameras: 204; 404 `unknown_account` |
 | `POST /api/v1/cloud/signup` | Creates a Netvue account `{email, password, locale}` (`locale` two lowercase letters, `en` by default, the language of Netvue's e-mails), then, a second later as the app does, adds it as `PUT /api/v1/cloud/accounts`, with its replies. 400 `password_rule` for a password without 8 characters, an uppercase letter, a lowercase letter and a digit, in ASCII (the Netvue app's rule, checked before anything is sent); 409 `netvue_account_exists` when Netvue already has the e-mail (the app then offers its sign-in); 422 `netvue_signup_refused` for any other refusal of Netvue; 502 `netvue_unreachable` |
+| `POST /api/v1/cloud/password-reset` | Has Netvue e-mail `{email}` the link to its own page, where a new password is chosen, for an account of the bridge or not: 204, also when Netvue answers that it sent one less than a minute ago; 404 `{"error": "netvue_no_account"}` for an e-mail without a Netvue account; 502 `netvue_unreachable`; 400 without an e-mail. The bridge keeps nothing and the old password stays valid until changed: the new one is given by `PUT /api/v1/cloud/accounts` ([Netvue cloud](./netvue-cloud.md)) |
 | `GET /api/v1/cameras/{host}/cloud/shares` | The camera's shares, through the account that owns it: 200 `{"shares": [{"id", "user", "enabled"}]}`, `user` as Netvue names the invitee (its user name). 403 `owner_only` when the camera is served by a shared account; 404 `camera_not_served` when no account of the bridge has the camera; the other errors as a setting write |
 | `POST /api/v1/cameras/{host}/cloud/shares` | Shares the camera with `{user}`, a Netvue user name or e-mail; the invitee accepts nothing and sees the camera at once: 201 `{"id", "user", "enabled": true}`. 400 `user_required` without a user or beyond 254 characters; 422 `netvue_no_such_user`, `own_account` (the invitee owns the camera); 409 `already_shared`; then as `GET` |
 | `PUT /api/v1/cameras/{host}/cloud/shares/{id}` | Pauses or resumes a share, `{enabled}`: 204; 404 `unknown_share` when `id` is not one of the camera's shares, read first (stopped elsewhere, another camera's, or not a number); errors as `GET` |
@@ -397,8 +398,12 @@ answers 404.
 - Logged out, the browser no longer has access to the live view and the
   camera images (401). With a token, it no longer has access to the rest of the API either.
 - The API always accepts the token: Home Assistant is not affected.
-- The login page says which password it expects and, under **Forgot the
-  password?**, how to reset the account (above).
+- The login page says which password it expects. **Forgot the password?**,
+  under each password of the page, is one button: under the page's password
+  it opens how to reset the account (above), as there is no other reset;
+  under a Netvue account's password it has Netvue send its reset e-mail
+  (`POST /api/v1/cloud/password-reset`), the new password being chosen on
+  Netvue's page and then typed here.
 - The page, its style and its script are separate files, served under a CSP
   without `unsafe-inline`.
 

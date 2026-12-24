@@ -89,6 +89,34 @@ func (manager *Manager) handleSignUp(w http.ResponseWriter, r *http.Request) {
 	manager.addAccount(ctx, w, saved)
 }
 
+// handlePasswordReset has Netvue e-mail its reset link for an e-mail, known
+// to the bridge or not. The bridge keeps nothing: the new password, chosen
+// on Netvue's page, comes back through PUT /cloud/accounts.
+func (manager *Manager) handlePasswordReset(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Email string `json:"email"`
+	}
+	if !decodeJSONRequest(w, r, &request, "invalid password reset request") {
+		return
+	}
+	email := strings.TrimSpace(request.Email)
+	if email == "" {
+		writeAPIError(w, http.StatusBadRequest, "email is required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), manager.cloudLogin)
+	defer cancel()
+	switch err := cloud.NewClient(cloud.NewAccount(email, ""), manager.cloudEndpoints, manager.cloudHTTP).ResetPassword(ctx); {
+	case errors.Is(err, cloud.ErrNoSuchUser):
+		writeAPIError(w, http.StatusNotFound, "netvue_no_account")
+	case err != nil:
+		slog.Warn("Netvue password reset failed", "error", err)
+		writeAPIError(w, http.StatusBadGateway, "netvue_unreachable")
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 // ownerOperation runs operate with the account that serves the camera,
 // which must own it: only the owner manages its shares.
 func (manager *Manager) ownerOperation(r *http.Request,
