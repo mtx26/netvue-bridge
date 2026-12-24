@@ -668,7 +668,8 @@ await step('Web: setup of a reset camera, Wi-Fi QR code, search and binding', as
   await page.click('#new-next');
   await page.waitForTimeout(3000);
   await shot('web-new-searching');
-  // A search the bridge runs by itself refuses this one: the page offers to search again.
+  // Before revision 38, a search the bridge runs by itself refused this one, and
+  // the page offered to search again; since then this one waits for it (#191).
   let refusals = 0;
   await until('the camera bound', async () => {
     if ((await simulated('new')).owner === 'owner_a') return true;
@@ -685,6 +686,7 @@ await step('Web: setup of a reset camera, Wi-Fi QR code, search and binding', as
   await closeDialogs();
   const name = (await camera(WORKSHOP)).name;
   expect(name === 'Workshop', `the camera is named ${name}`);
+  expect(!refusals || bridge.revision < 38, `the search was refused ${refusals} time(s)`);
   if (refusals) return `the search was refused ${refusals} time(s) before it ran`;
   await tiles();
   await shot('web-cameras-after-setup');
@@ -917,8 +919,8 @@ await step('HA: setup of a reset camera from Home Assistant', async () => {
   }
   await ok(control('/cameras/new2/scan', 'Home\nhome-password\nen\n'));
   await send({});
-  // A search the bridge runs by itself refuses this one: the form comes back
-  // with its error, and Next searches again.
+  // Before revision 38, a search the bridge runs by itself refused this one: the
+  // form came back with its error, and Next searched again.
   let refusals = 0;
   for (let turn = 0; turn < 120 && result.type !== 'create_entry' && result.type !== 'abort'; turn++) {
     await sleep(2000);
@@ -933,6 +935,7 @@ await step('HA: setup of a reset camera from Home Assistant', async () => {
   expect((await simulated('new2')).owner === 'owner_a', 'the camera is not bound to the account');
   await until('its camera entity', async () => (await refresh()).some(e => e.entity_id.startsWith('camera.shed')), 120);
   await haShot('ha-integration-after-setup', '/config/integrations/integration/netvue_bridge');
+  expect(!refusals || bridge.revision < 38, `the search was refused ${refusals} time(s)`);
   if (refusals) return `the search was refused ${refusals} time(s) before it ran`;
 });
 

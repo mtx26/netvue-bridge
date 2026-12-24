@@ -571,3 +571,26 @@ func TestSetupLabelWaitsForASlowUpload(t *testing.T) {
 		t.Fatalf("%d %s", response.StatusCode, reply)
 	}
 }
+
+// The bridge's own search of the network, or another client's, does not
+// refuse the setup search: it waits for it (#191).
+func TestSetupSearchWaitsForASearchAlreadyRunning(t *testing.T) {
+	manager, _ := newSetupManager(t, "")
+	manager.discoveryMu.Lock()
+	found := make(chan setupCamera, 1)
+	go func() { found <- setupSearch(t, manager, "SNNEW") }()
+	select {
+	case <-found:
+		t.Fatal("the setup search ran during another search")
+	case <-time.After(50 * time.Millisecond):
+	}
+	manager.discoveryMu.Unlock()
+	select {
+	case camera := <-found:
+		if camera.Serial != "SNNEW" {
+			t.Fatalf("camera %+v", camera)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the setup search did not run after the other search")
+	}
+}

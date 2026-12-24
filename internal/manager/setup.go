@@ -88,7 +88,10 @@ func (manager *Manager) handleSetupSearch(w http.ResponseWriter, r *http.Request
 	if manager.setupAccount(w, "") == nil {
 		return
 	}
-	ctx, done := manager.startDiscovery(w, r)
+	// The bridge searches the network by itself too: its search is waited
+	// for, within the time this one has.
+	deadline := time.Now().Add(manager.setupWait)
+	ctx, done := manager.startDiscovery(w, r, manager.setupWait)
 	if ctx == nil {
 		return
 	}
@@ -96,7 +99,7 @@ func (manager *Manager) handleSetupSearch(w http.ResponseWriter, r *http.Request
 	manager.mu.Lock()
 	manager.setupFound = netvue.DiscoveryResult{}
 	manager.mu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, manager.setupWait)
+	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	for ctx.Err() == nil {
 		results, err := manager.discoverLAN(ctx, manager.source, manager.settings.discoveryDuration)
