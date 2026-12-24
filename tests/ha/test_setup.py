@@ -77,7 +77,7 @@ class CameraSetupTests(HassTestCase):
         result = await self.manager.async_init(
             (self.bridge_entry.entry_id, SUBENTRY_CAMERA), context={"source": "user"})
         result = await self.manager.async_configure(result["flow_id"], {"next_step_id": "new"})
-        with patch("custom_components.netvue_bridge.config_flow.process_uploaded_file", self._uploaded):
+        with patch("custom_components.netvue_bridge.camera_flow.process_uploaded_file", self._uploaded):
             if label is not None:
                 result = await self.manager.async_configure(result["flow_id"], label)
         if network is not None:
