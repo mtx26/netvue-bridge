@@ -2,14 +2,15 @@
 the SD sub-stream of an HD camera; and whether the bridge answers."""
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
-from homeassistant.const import EntityCategory
+from homeassistant.const import EntityCategory, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import QUALITY_HD
-from .coordinator import NetvueConfigEntry, NetvueCoordinator, NetvueEntity, async_remove_entity
+from .coordinator import NetvueConfigEntry, NetvueCoordinator
+from .entity import NetvueEntity, async_remove_entity
 
 PARALLEL_UPDATES = 0
 
@@ -27,7 +28,7 @@ async def async_setup_entry(
                            config_subentry_id=subentry_id)
         if camera.quality != QUALITY_HD:
             # One SD session serves both streams: the sensor above says it all.
-            async_remove_entity(hass, "binary_sensor", f"{subentry_id}_{SUB_STREAM_KEY}")
+            async_remove_entity(hass, Platform.BINARY_SENSOR, f"{subentry_id}_{SUB_STREAM_KEY}")
     # A sub-stream gets its sensor when the bridge first reports it: the bridge
     # may run without it, and a camera of the Netvue relay has none.
     added: set[str] = set()
@@ -46,7 +47,7 @@ async def async_setup_entry(
                 # A running session without a sub-stream never gets one: the
                 # sensor an earlier version created for it goes. Not judged on
                 # a camera never started, which keeps its entity id.
-                async_remove_entity(hass, "binary_sensor", f"{subentry_id}_{SUB_STREAM_KEY}")
+                async_remove_entity(hass, Platform.BINARY_SENSOR, f"{subentry_id}_{SUB_STREAM_KEY}")
 
     add_sub_streams()
     entry.async_on_unload(coordinator.async_add_listener(add_sub_streams))

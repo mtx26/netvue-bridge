@@ -2,10 +2,12 @@
 Netvue account; their options are translated."""
 
 from homeassistant.components.select import SelectEntity
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .coordinator import NetvueCloudEntity, NetvueConfigEntry
+from .coordinator import NetvueConfigEntry
+from .entity import NetvueCloudEntity
 
 # The bridge writes one camera setting at a time.
 PARALLEL_UPDATES = 1
@@ -17,7 +19,7 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     for subentry_id in coordinator.cameras:
         keys = coordinator.cloud_keys(subentry_id, "select")
-        coordinator.async_remove_cloud_leftovers("select", subentry_id, keys)
+        coordinator.async_remove_cloud_leftovers(Platform.SELECT, subentry_id, keys)
         async_add_entities([NetvueSettingSelect(coordinator, subentry_id, key) for key in keys],
                            config_subentry_id=subentry_id)
 

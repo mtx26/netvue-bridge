@@ -1,14 +1,15 @@
 """Camera state, outage cause and stream measures reported by the local Go bridge."""
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.const import EntityCategory, SIGNAL_STRENGTH_DECIBELS_MILLIWATT, UnitOfDataRate
+from homeassistant.const import EntityCategory, Platform, SIGNAL_STRENGTH_DECIBELS_MILLIWATT, UnitOfDataRate
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .bridge_api import CameraHealth, CloudAccount
-from .coordinator import CAUSES, STATES, NetvueConfigEntry, NetvueCoordinator, NetvueEntity, async_remove_entity
+from .coordinator import CAUSES, STATES, NetvueConfigEntry, NetvueCoordinator
+from .entity import NetvueEntity, async_remove_entity
 
 PARALLEL_UPDATES = 0
 
@@ -19,9 +20,9 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     for subentry_id in coordinator.cameras:
         # The Session sensor, dropped in 1.14.0 for the camera's one state.
-        async_remove_entity(hass, "sensor", f"{subentry_id}_session")
+        async_remove_entity(hass, Platform.SENSOR, f"{subentry_id}_session")
         offered = subentry_id in coordinator.cloud_offered
-        coordinator.async_remove_cloud_leftovers("sensor", subentry_id, (
+        coordinator.async_remove_cloud_leftovers(Platform.SENSOR, subentry_id, (
             "diagnostic", "cause", "frame_rate", "bitrate", "resolution",
             *(("wifi_signal", "cloud_settings") if offered else ())))
         async_add_entities([

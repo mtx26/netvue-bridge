@@ -21,8 +21,8 @@ from .frigate import (
 from .services import async_setup_services
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-PLATFORMS = [Platform.CAMERA, Platform.BINARY_SENSOR, Platform.SENSOR, Platform.BUTTON,
-             Platform.UPDATE, Platform.SWITCH, Platform.NUMBER, Platform.SELECT, Platform.TEXT]
+PLATFORMS: list[Platform] = [Platform.CAMERA, Platform.BINARY_SENSOR, Platform.SENSOR, Platform.BUTTON,
+                             Platform.UPDATE, Platform.SWITCH, Platform.NUMBER, Platform.SELECT, Platform.TEXT]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:

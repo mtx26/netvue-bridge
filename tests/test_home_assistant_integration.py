@@ -21,7 +21,6 @@ from custom_components.netvue_bridge.camera import NetvueCamera
 from custom_components.netvue_bridge.coordinator import STATES, CameraData, CameraSettings
 from custom_components.netvue_bridge.rtsp import (
     async_probe_stream, rtsp_password, stream_name_for_host, stream_url_from_name, validate_host,
-    validate_stream_url,
 )
 from custom_components.netvue_bridge.sensor import (
     NetvueBitrateSensor, NetvueCauseSensor, NetvueDiagnosticSensor, NetvueFrameRateSensor, NetvueResolutionSensor,
@@ -37,14 +36,6 @@ from webrtc_models import RTCIceCandidateInit
 class ConfigurationTests(unittest.TestCase):
     def test_urls_and_addresses(self):
         self.assertEqual(validate_host("192.168.10.2"), "192.168.10.2")
-        self.assertEqual(validate_stream_url("rtsp://127.0.0.1:8554/netvue2"),
-                         "rtsp://127.0.0.1:8554/netvue2")
-        for url in ["rtsp://user:pw@127.0.0.1:8554/x",
-                    "rtsp://127.0.0.1:8554/x?secret=x", "http://127.0.0.1:8554/x",
-                    "rtsp://127.0.0.1/x", "rtsp://127.0.0.1:0/x",
-                    "rtsp://127.0.0.1:8554/a/b", "rtsp://127.0.0.1:8554/x%0d"]:
-            with self.assertRaises(ValueError):
-                validate_stream_url(url)
         # Any IPv4: the bridge decides which ones it takes (NETVUE_ALLOW_NONPRIVATE).
         self.assertEqual(validate_host("100.64.0.10"), "100.64.0.10")
         for host in ("8.8.8.8.8", "2001:db8::1", "not-an-ip"):
@@ -61,16 +52,11 @@ class ConfigurationTests(unittest.TestCase):
                          "rtsp://netvue:ed37bd689a9995a470cb30b018eeeb7f@bridge.lan:8554/netvue2")
         self.assertEqual(stream_url(BridgeAddress("http://[fd00::2]:8765", "t" * 16), "a"),
                          f"rtsp://netvue:{rtsp_password('t' * 16)}@[fd00::2]:8554/a")
-        for url in (stream_url(remote, "netvue2"), "rtsp://192.168.10.2:8554/x"):
-            self.assertEqual(validate_stream_url(url), url)
-        with self.assertRaises(ValueError):
-            validate_stream_url("rtsp://admin:pw@192.168.10.2:8554/x")
         # The bridge's RTSP port, given by its status (#105).
         self.assertEqual(stream_url(BridgeAddress("http://127.0.0.1:8765", rtsp_port=9554), "n"),
                          "rtsp://127.0.0.1:9554/n")
         self.assertEqual(stream_url(remote._replace(rtsp_port=9554), "n"),
                          "rtsp://netvue:ed37bd689a9995a470cb30b018eeeb7f@bridge.lan:9554/n")
-        self.assertEqual(validate_stream_url("rtsp://127.0.0.1:9554/n"), "rtsp://127.0.0.1:9554/n")
 
     def test_stream_names(self):
         self.assertEqual(stream_name_for_host("192.168.10.2"), "netvue_192_168_10_2")

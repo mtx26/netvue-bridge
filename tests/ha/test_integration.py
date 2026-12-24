@@ -499,8 +499,8 @@ class BridgeFlowTests(HassTestCase):
         flow.async_abort(result["flow_id"])
         result = await reconfigure({"connection": {"url": remote.url, "api_token": REMOTE_TOKEN}})
         self.assertEqual(result["reason"], "reconfigure_successful")
-        self.assertTrue(all((await _translated(
-            self.hass, "config", "abort.reconfigure_successful")).values()))
+        # Home Assistant's own text, for the bridge as for a camera: none is kept here.
+        self.assertEqual(result["translation_domain"], "homeassistant")
         self.assertEqual(dict(entry.data), {
             "url": remote.url, "api_token": REMOTE_TOKEN, "bridge_id": "bridge-2", "frigate_entry": "",
             "followed_streams": ["netvue_192_168_10_2"]})
@@ -657,8 +657,7 @@ class CameraFlowTests(HassTestCase):
         result = await manager.async_configure(
             result["flow_id"], {"name": "Séjour", "local": {"host": OTHER_HOST}})
         self.assertEqual(result["reason"], "reconfigure_successful")
-        self.assertTrue(all((await _translated(
-            self.hass, "config_subentries", "camera.abort.reconfigure_successful")).values()))
+        self.assertEqual(result["translation_domain"], "homeassistant")
         await self.hass.async_block_till_done()
         self.assertEqual(cam.entry.state, ConfigEntryState.LOADED)
         self.assertEqual(sorted(self.bridge.cameras), [OTHER_HOST, "192.168.10.4"])
@@ -2208,7 +2207,7 @@ class AccountFlowTests(HassTestCase):
                           {"entry_id": cam.entry.entry_id, "email": ACCOUNT_EMAIL.upper()}))
         self.assertIsNone(issues.async_get_issue(DOMAIN, f"netvue_account_refused_{cam.entry.entry_id}"))
         manager = repairs.repairs_flow_manager(self.hass)
-        result = await manager.async_init(DOMAIN, data={"issue_id": issue_id})
+        result = await manager.async_init(DOMAIN, context={"issue_id": issue_id})
         self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, "password"))
         self.bridge.cloud_refusal = (422, "netvue_login_refused")
         result = await manager.async_configure(result["flow_id"], {"password": "still-wrong"})

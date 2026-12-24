@@ -1,11 +1,12 @@
 """Numeric camera settings of the Netvue app, through the bridge's Netvue account."""
 
 from homeassistant.components.number import NumberDeviceClass, NumberEntity
-from homeassistant.const import UnitOfTime
+from homeassistant.const import Platform, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .coordinator import NetvueCloudEntity, NetvueConfigEntry, NetvueCoordinator
+from .coordinator import NetvueConfigEntry, NetvueCoordinator
+from .entity import NetvueCloudEntity
 
 # The bridge writes one camera setting at a time.
 PARALLEL_UPDATES = 1
@@ -17,7 +18,7 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     for subentry_id in coordinator.cameras:
         keys = coordinator.cloud_keys(subentry_id, "number")
-        coordinator.async_remove_cloud_leftovers("number", subentry_id, keys)
+        coordinator.async_remove_cloud_leftovers(Platform.NUMBER, subentry_id, keys)
         async_add_entities([NetvueSettingNumber(coordinator, subentry_id, key) for key in keys],
                            config_subentry_id=subentry_id)
 
