@@ -10,7 +10,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResult
 
 from .bridge_api import BridgeError, async_put_account, bridge_address
-from .config_flow import ACCOUNT_ERRORS, PASSWORD
+from .const import ACCOUNT_ERRORS
+from .schemas import PASSWORD
 
 
 class AccountRepairFlow(RepairsFlow):

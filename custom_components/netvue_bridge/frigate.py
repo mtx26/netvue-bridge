@@ -41,16 +41,14 @@ from homeassistant.util.hass_dict import HassKey
 
 from .const import (
     CONF_FRIGATE, CONF_FRIGATE_CAMERA, CONF_FRIGATE_ENTRY, CONF_FRIGATE_OFFERED, CONF_STREAM_NAME,
-    DOMAIN, QUALITY_SD,
+    DOMAIN, FRIGATE_DOMAIN, ISSUE_FRIGATE_CHOICE, LOOPBACK_HOSTS, QUALITY_SD, RTSP_USER,
 )
 from . import bridge_api
 from .bridge_api import BridgeError
 from .coordinator import NetvueConfigEntry, camera_name
-from .rtsp import RTSP_USER
 
 _LOGGER = logging.getLogger(__name__)
 
-FRIGATE_DOMAIN = "frigate"
 # The bridges' additions, one at a time: Home Assistant loads the bridges together,
 # and each addition reads Frigate's names before it takes one.
 _ADDING: HassKey[asyncio.Lock] = HassKey(f"{DOMAIN}_frigate_adding")
@@ -64,8 +62,6 @@ STARTUP_RETRY_DELAY = 10
 # name in Frigate.
 # Repair of a camera Frigate refused, followed by "_" and the camera subentry id.
 ISSUE_FRIGATE_REFUSED = "frigate_refused"
-# Repair of an entry of 0.24 or older among several Frigate entries: choose one.
-ISSUE_FRIGATE_CHOICE = "frigate_choice"
 # Frigate's MQTT topics start with its `mqtt.topic_prefix`, this by default.
 DEFAULT_TOPIC_PREFIX = "frigate"
 
@@ -155,9 +151,9 @@ def _bridge_streams(hass: HomeAssistant, entry: NetvueConfigEntry) -> _BridgeStr
                if other.entry_id != entry.entry_id):
         return _BridgeStreams(address.rtsp_port)
     host = urlsplit(address.url).hostname or "127.0.0.1"
-    loopback = host in bridge_api.LOOPBACK_HOSTS
+    loopback = host in LOOPBACK_HOSTS
     return _BridgeStreams(address.rtsp_port,
-                          frozenset(bridge_api.LOOPBACK_HOSTS if loopback else (host,)))
+                          frozenset(LOOPBACK_HOSTS if loopback else (host,)))
 
 
 def _bridge_url(source, bridge: _BridgeStreams) -> SplitResult | None:

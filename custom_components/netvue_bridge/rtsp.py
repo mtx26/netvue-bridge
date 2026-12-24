@@ -8,15 +8,9 @@ import ipaddress
 import re
 from urllib.parse import unquote, urlsplit
 
+from .const import DEFAULT_RTSP_PORT, RTSP_USER
+
 _STREAM_NAME = re.compile(r"[A-Za-z0-9_-]+\Z")
-
-
-# The bridge's port unless its status gives another (--rtsp-listen).
-DEFAULT_RTSP_PORT = 8554
-
-# Readers off the bridge's loopback give this user and a password derived from
-# the bridge's API token (manager.RTSPPassword in Go).
-RTSP_USER = "netvue"
 
 
 def rtsp_password(api_token: str) -> str:
