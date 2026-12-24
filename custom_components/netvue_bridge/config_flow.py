@@ -28,7 +28,7 @@ from homeassistant.helpers.selector import (
 )
 from homeassistant.helpers.translation import async_get_translations
 
-from . import bridge_api, migration
+from . import bridge_api
 from .bridge_api import (
     BridgeError, async_add_camera, async_get_status, async_search_cameras,
     async_update_camera, validate_bridge_url,
@@ -133,8 +133,6 @@ def _typed(user_input: dict[str, Any]) -> dict[str, dict]:
 
 
 class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
-    # The versions of Netvue Local entries, which migrate as they are (see
-    # migration.py): 2.2 since 0.18, with the camera stream names stored.
     VERSION = 2
     MINOR_VERSION = 2
     # Entry data of the bridge that announced itself: the Home Assistant OS app's,
@@ -150,9 +148,6 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         entries = self._async_current_entries(include_ignore=False)
-        # Netvue Local is migrated into the first bridge only.
-        if migration.old_entry(self.hass) is not None and not entries:
-            return await self.async_step_migrate()
         errors = {}
         if user_input is not None:
             data, error, instance_id = await _async_check_input(
@@ -181,9 +176,6 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
         discovery): offered once it answers, on this host only. A bridge already
         added is not offered again; reached at that same address, it takes the
         token the app now has, and it is never moved to another address."""
-        # Netvue Local is migrated into the first bridge, by the user's own step.
-        if migration.old_entry(self.hass) is not None and not self._async_current_entries(include_ignore=False):
-            return self.async_abort(reason="migration_pending")
         config = discovery_info.config
         if config.get("host") not in bridge_api.LOOPBACK_HOSTS:
             return self.async_abort(reason="cannot_connect")
@@ -250,21 +242,6 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="zeroconf_confirm", errors=errors,
             data_schema=vol.Schema({vol.Required(CONF_API_TOKEN): PASSWORD}),
             description_placeholders={"url": self._discovered[CONF_URL]})
-
-    async def async_step_migrate(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Take over the Netvue Local entry, its cameras, devices and entities."""
-        if (old := migration.old_entry(self.hass)) is None:
-            return self.async_abort(reason="migration_done")
-        # Version 1: one entry per camera, merged by Netvue Local from 0.6.
-        if old.version != 2:
-            return self.async_abort(reason="migration_too_old")
-        if user_input is None:
-            return self.async_show_form(
-                step_id="migrate", description_placeholders={"cameras": str(len(old.subentries))})
-        return self.async_create_entry(
-            title=BRIDGE_TITLE, **await migration.async_prepare(self.hass, old))
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None

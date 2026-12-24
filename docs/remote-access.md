@@ -13,7 +13,7 @@ Home Assistant**, once for all cameras, Frigate included:
 
 Netvue Bridge has had no TURN setting since 0.24.0
 ([#53](https://github.com/mtx26/netvue-bridge/issues/53)). On update, the
-integration removed the stored TURN key by itself; the key still has to be
+integration up to 1.15.0 removed the stored TURN key by itself; the key still has to be
 deleted in the Cloudflare dashboard if it is no longer used.
 
 ## Frigate live view: `stun:8555` candidate

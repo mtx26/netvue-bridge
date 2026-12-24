@@ -1,4 +1,4 @@
-"""Real Home Assistant tests: flows, entities, lifecycle, migration, image, WebRTC.
+"""Real Home Assistant tests: flows, entities, lifecycle, image, WebRTC.
 
 Run from the repository root; see tests/ha/harness.py for the isolation model.
 """
@@ -988,8 +988,6 @@ class BridgeListTests(HassTestCase):
         manager = self.hass.config_entries
         manager.async_update_entry(entry, data={
             key: value for key, value in entry.data.items() if key != "bridge_id"})
-        for subentry in entry.subentries.values():
-            manager.async_update_subentry(entry, subentry, unique_id=subentry.data["host"])
         for record in self.bridge.cameras.values():
             record.pop("name")
         streams = {host: record["stream_name"] for host, record in self.bridge.cameras.items()}
@@ -1006,8 +1004,6 @@ class BridgeListTests(HassTestCase):
                          streams)
         self.assertEqual(entry.data["bridge_id"], "bridge-1")
         self.assertEqual(sorted(entry.subentries), sorted([garage.id, jardin.id, entree.id]))
-        self.assertEqual({subentry.unique_id for subentry in entry.subentries.values()},
-                         set(streams.values()))
         self.assertEqual({entity.entity_id: entity.unique_id for entity in
                           er.async_entries_for_config_entry(er.async_get(self.hass), entry.entry_id)},
                          before)
@@ -1407,34 +1403,6 @@ class LifecycleTests(HassTestCase):
         self.assertFalse([r for r in self.bridge.requests if "/cameras" in r[1]])
         self.assertTrue(await self.hass.config_entries.async_unload(cam.entry.entry_id))
         self.assertEqual(list(self.bridge.cameras), [HOST])
-
-    async def test_the_options_of_the_removed_phone_alerts_go_at_setup(self):
-        """0.23 left the alerts to Frigate's blueprint: an entry keeping their options
-        loads and loses them, and them alone."""
-        cam = await self.create_entry()
-        self.assertFalse(cam.entry.supports_options)
-        self.hass.config_entries.async_update_entry(cam.entry, options={
-            "alert_phones": ["mobile_app_phone"], "alert_cameras": [cam.id],
-            "alert_start": "22:00:00", "alert_delay": 5, "other": 1})
-        await self.hass.config_entries.async_reload(cam.entry.entry_id)
-        await self.hass.async_block_till_done()
-        self.assertEqual(cam.entry.state, ConfigEntryState.LOADED)
-        self.assertEqual(dict(cam.entry.options), {"other": 1})
-        self.assertIn(HOST, self.bridge.cameras)
-
-    async def test_the_removed_turn_settings_go_at_setup(self):
-        """0.24 left the remote relay to Home Assistant: an entry keeping its TURN key
-        loads and loses it, and it alone, without a request to the bridge for it."""
-        cam = await self.create_entry()
-        data = dict(cam.entry.data)
-        self.hass.config_entries.async_update_entry(cam.entry, data={
-            **data, "turn_key_id": "synthetic-key", "turn_api_token": "synthetic-secret"})
-        self.bridge.requests.clear()
-        await self.hass.config_entries.async_reload(cam.entry.entry_id)
-        await self.hass.async_block_till_done()
-        self.assertEqual(cam.entry.state, ConfigEntryState.LOADED)
-        self.assertEqual(dict(cam.entry.data), data)
-        self.assertFalse([r for r in self.bridge.requests if "webrtc" in r[1]])
 
     async def test_removing_the_integration_leaves_the_bridge_its_cameras(self):
         cam = await self.create_entry()

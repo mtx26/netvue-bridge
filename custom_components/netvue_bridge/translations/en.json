@@ -58,10 +58,6 @@
           }
         }
       },
-      "migrate": {
-        "title": "Migrate Netvue Local",
-        "description": "Netvue Local is installed with {cameras} camera(s). Netvue Bridge replaces it for good: the entry, cameras, devices, entity ids, and names move over; automations and dashboards keep working. A copy of the old entry is kept in `.storage/netvue_bridge.migration`; make a Home Assistant backup first. There is no way back to Netvue Local. If the migration stops on the way, Netvue Bridge resumes it at its next start."
-      },
       "reauth_confirm": {
         "title": "Netvue bridge token",
         "description": "The Netvue bridge refused the API token stored in Home Assistant: it was changed on the bridge, or the bridge now requires one. Enter the bridge's new token; the cameras stay as they are.",
@@ -95,10 +91,7 @@
     "abort": {
       "already_configured": "This bridge is already in Home Assistant: each bridge is added once. Its cameras and Netvue accounts are in its card.",
       "reconfigure_successful": "Reconfiguration was successful",
-      "migration_done": "Netvue Local is already migrated.",
-      "migration_too_old": "This Netvue Local entry predates 0.6: update Netvue Local to 0.21.0 first, then add Netvue Bridge.",
-      "cannot_connect": "The announced Netvue bridge does not answer, or refuses the announced token.",
-      "migration_pending": "Netvue Local is not migrated yet: add Netvue Bridge by hand first."
+      "cannot_connect": "The announced Netvue bridge does not answer, or refuses the announced token."
     }
   },
   "config_subentries": {
@@ -683,12 +676,6 @@
     "restart_failed": {
       "message": "Unable to restart the camera's bridge session: {error}"
     },
-    "migration_incomplete": {
-      "message": "Migration from Netvue Local interrupted, resumed at the next try: {error}"
-    },
-    "migration_conflict": {
-      "message": "Migration from Netvue Local stopped before any move: ids already used by another entry: {error}. Remove the entity given in brackets, which holds the id, then reload Netvue Bridge."
-    },
     "setting_failed": {
       "message": "Unable to change the camera setting: {error}"
     },
@@ -725,10 +712,6 @@
     "frigate_refused": {
       "title": "{camera} not added to Frigate",
       "description": "Frigate could not set up the camera {camera}: {error}.\n\n- HTTP 401 or 403: the Frigate integration uses Frigate's authenticated port. Set its URL to Frigate's internal port (for example http://127.0.0.1:5005 for a Frigate on this host), then reload Netvue Bridge.\n- Name already taken: rename the camera in Home Assistant, or add it with Frigate's camera wizard.\n- Without its go2rtc stream: Frigate has the camera, but its live view has neither sound nor microphone.\n\nNetvue Bridge tries again at each reload; this repair goes away once Frigate has the camera and its go2rtc stream."
-    },
-    "old_entry_left": {
-      "title": "Netvue Local entry left",
-      "description": "A Netvue Local entry remains beside Netvue Bridge: nothing was moved. If Netvue Bridge holds your cameras, delete the Netvue Local entry. If the Netvue Local entry holds them, Netvue Bridge was added beside it: delete the Netvue Bridge entry, then add Netvue Bridge again to migrate."
     },
     "frigate_choice": {
       "title": "Choose the Frigate instance of {bridge}",

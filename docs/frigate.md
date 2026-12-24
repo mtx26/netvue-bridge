@@ -182,9 +182,6 @@ Rules:
 - a name already taken in Frigate is never overwritten;
 - if a camera's IPv4 changes (⋮ → **Reconfigure**, or automatic tracking),
   its bridge stream keeps its name: Frigate and its alerts need no change;
-- when updating from a Netvue Local older than 0.18, a camera whose old
-  address Frigate was still reading (change not yet tracked) takes the name
-  of that stream, unless it is the name of another camera;
 - renaming a camera in HA (**Reconfigure**, or the device page) or in the
   bridge (the name comes back to HA) changes its displayed name in Frigate
   (`friendly_name`, applied without a restart); its Frigate name, which
@@ -322,7 +319,7 @@ blueprints of [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
 
 When updating to 0.23.0, the Netvue Bridge alert options (phones, cameras,
 objects, hours, absence, delay, wait for the AI, page) are removed at the
-first load, and "camera offline" alerts are no longer sent: set up the smart
+first load (up to 1.15.0; no longer used after), and "camera offline" alerts are no longer sent: set up the smart
 notifications blueprint (BP2), and for a camera that drops, an automation on
 the **HD stream unavailable** sensor ([example](./home-assistant.md#example-camera-unavailable-alert)). The
 `fausse alerte` sub-labels already written stay in Frigate.
