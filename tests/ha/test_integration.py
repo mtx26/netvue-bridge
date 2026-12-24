@@ -742,6 +742,17 @@ class BridgeListTests(HassTestCase):
         return [request for request in self.bridge.requests
                 if request[0] != "GET" and "/cameras" in request[1]]
 
+    async def test_a_bridge_just_added_gives_its_cameras_at_once(self):
+        # No wait for the next poll: the cameras the bridge already has are in
+        # Home Assistant as soon as the bridge is added.
+        self.bridge.cameras[HOST] = {"host": HOST, "stream_name": STREAM_NAME, "name": "Garage", "state": "live",
+                                     "rtsp_url": f"rtsp://127.0.0.1:8554/{STREAM_NAME}"}
+        await self.setup_bridge()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual([(subentry.title, subentry.data["host"])
+                          for subentry in self.bridge_entry.subentries.values()], [("Garage", HOST)])
+        self.assertTrue(self.hass.states.async_entity_ids("camera"))
+
     async def test_removing_a_camera_never_removes_another_at_its_address(self):
         """Removed in Home Assistant, a camera leaves the bridge by its stream: another
         camera now at its address stays."""

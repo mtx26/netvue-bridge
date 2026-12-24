@@ -584,6 +584,9 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
                 followed = status.instance_id == self.config_entry.data.get(CONF_BRIDGE_ID)
                 if not followed:
                     await self._async_send_cameras(status)
+                    # Followed from this very read once it has them all: a bridge
+                    # just added gives its cameras at once, not at the next poll.
+                    followed = status.instance_id == self.config_entry.data.get(CONF_BRIDGE_ID)
             self.bridge_cameras = {camera.get("stream_name"): camera
                                    for camera in status.cameras.values()}
             if not outdated:
