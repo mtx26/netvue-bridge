@@ -80,6 +80,8 @@ func run() error {
 	video := flag.String("video", "", "video file the cameras show instead of FFmpeg's test pattern")
 	size := flag.String("size", "1920x1080", "size of the main stream")
 	reboot := flag.Duration("reboot-time", 24*time.Second, "how long a camera that reboots is away")
+	step := flag.Duration("step-time", 5*time.Second, "how long each step of a firmware update, a formatting or joining a Wi-Fi network takes")
+	tick := flag.Duration("schedule-tick", 20*time.Second, "how often the cameras look at their sleep schedule")
 	flag.Parse()
 	hosts := strings.Split(*lan, ",")
 	if len(hosts) != 5 {
@@ -108,7 +110,7 @@ func run() error {
 	fake.AddUser("neighbour@example.com", "neighbour-secret", "neighbour")
 	simulated := home.New(home.Options{
 		Cloud: fake, Certificate: certificate, RelayHost: cmp.Or(*relayHost, hosts[0]), FFmpeg: *ffmpeg, Video: *video,
-		Width: width, Height: height, RebootTime: *reboot,
+		Width: width, Height: height, RebootTime: *reboot, StepTime: *step, JoinTime: *step, ScheduleTick: *tick,
 		WiFi: []home.Network{{SSID: "Home", Password: "home-password"}, {SSID: "Home-guests", Password: "guests-password"}},
 		Logf: logf,
 	})

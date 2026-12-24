@@ -58,8 +58,10 @@ camera, account or production service behind it (`docs/testing.md`).
   both, with screenshots (`scripts/bench.sh scenario`). A change to an
   interface (web page, integration), to the logic behind it or a new
   feature adds or updates its steps and screenshots in the same pull
-  request, and the scenario is run before the merge. Screenshots keep
-  their names, so that versions can be compared.
+  request, and the whole scenario is run before the merge (about 9 minutes;
+  CI plays its quick form, without screenshots). Screenshots keep their
+  names, so that versions can be compared
+  (`scripts/bench.sh versions`).
 
 ## Environment
 

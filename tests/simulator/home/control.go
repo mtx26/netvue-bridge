@@ -75,6 +75,25 @@ func (h *Home) ControlHandler() http.Handler {
 		c.SetPower(state == "on")
 		return nil
 	}))
+	mux.HandleFunc("POST /cameras/{name}/lan/{state}", camera(func(c *Camera, r *http.Request) error {
+		state := r.PathValue("state")
+		if state != "on" && state != "off" {
+			return errors.New("lan is on or off")
+		}
+		c.SetLAN(state == "on")
+		return nil
+	}))
+	mux.HandleFunc("POST /cameras/{name}/relay/{message}", camera(func(c *Camera, r *http.Request) error {
+		switch r.PathValue("message") {
+		case "stop":
+			c.relay.StopSessions(nil)
+		case "rejoin":
+			c.relay.Rejoin()
+		default:
+			return errors.New("the relay's message is stop or rejoin")
+		}
+		return nil
+	}))
 	mux.HandleFunc("POST /cameras/{name}/scan", camera(func(c *Camera, r *http.Request) error {
 		text, _ := io.ReadAll(io.LimitReader(r.Body, 1024))
 		return c.Scan(string(text))
@@ -140,8 +159,9 @@ func (h *Home) status() map[string]any {
 		c.mu.Lock()
 		cameras = append(cameras, map[string]any{
 			"name": c.Name, "serial": c.Serial, "host": c.sim.Host(), "owner": owner,
-			"power": c.power, "on_wifi": c.joined, "away": c.away, "asleep": c.asleep,
-			"logins": sim.Logins, "streaming": sim.Streaming, "video_frames": sim.VideoFrames,
+			"power": c.power, "on_wifi": c.joined, "away": c.away, "asleep": c.asleep, "lan": !c.lanDown,
+			"relay_logins": len(c.relay.Logins()),
+			"logins":       sim.Logins, "streaming": sim.Streaming, "video_frames": sim.VideoFrames,
 			"talk_frames": sim.TalkFrames, "protocol_errors": sim.ProtocolError, "reported": reported,
 		})
 		c.mu.Unlock()

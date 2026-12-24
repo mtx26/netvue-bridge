@@ -127,6 +127,7 @@ type Camera struct {
 	subVideo      []Frame
 	videoVer      int
 	offline       bool
+	lanDown       bool
 	firmware      string
 	ssid          string
 	degraded      string
@@ -360,6 +361,18 @@ func (c *Camera) SetOffline(offline bool) {
 	}
 }
 
+// SetLANDown cuts the camera from the local network only, as one moved
+// behind another router: its sessions end, it answers neither a connection
+// nor discovery, and a relay still reaches it.
+func (c *Camera) SetLANDown(down bool) {
+	c.mu.Lock()
+	c.lanDown = down
+	c.mu.Unlock()
+	if down {
+		c.Drop()
+	}
+}
+
 // SetFirmware changes the version discovery announces, as an update does.
 func (c *Camera) SetFirmware(version string) {
 	c.mu.Lock()
@@ -450,7 +463,7 @@ func (c *Camera) Discover(request []byte, remote net.Addr) bool {
 		return true
 	}
 	c.mu.Lock()
-	offline, firmware, ssid := c.offline, c.firmware, c.ssid
+	offline, firmware, ssid := c.offline || c.lanDown, c.firmware, c.ssid
 	c.mu.Unlock()
 	if offline || c.dropDiscovery.Load() {
 		return true
@@ -505,7 +518,7 @@ func (c *Camera) acceptLoop() {
 			_ = conn.Close()
 			return
 		}
-		if c.offline {
+		if c.offline || c.lanDown {
 			c.mu.Unlock()
 			_ = conn.Close()
 			continue

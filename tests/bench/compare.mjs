@@ -33,7 +33,7 @@ writeFileSync(`${OUT}/compare.html`, `<!doctype html>
   table { border-collapse: collapse; margin-bottom: 2.5rem; }
   th, td { border: 1px solid #d0d0d0; padding: .35rem .6rem; vertical-align: top; text-align: left; }
   th { background: #efefef; position: sticky; top: 0; }
-  td.ok { background: #e3f4e3; } td.FAIL { background: #fbdcdc; font-weight: 600; } td.absent { background: #f0f0f0; color: #666; }
+  td.ok { background: #e3f4e3; } td.FAIL { background: #fbdcdc; font-weight: 600; } td.absent, td.skipped { background: #f0f0f0; color: #666; }
   img { width: 380px; display: block; border: 1px solid #bbb; }
   small { font-weight: 400; color: #555; }
 </style>

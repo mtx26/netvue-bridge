@@ -96,9 +96,11 @@ type Camera struct {
 	// network and away while it reboots.
 	power, joined, away, asleep bool
 	flip, night, scheduled      bool
-	sleepTimer                  string
-	images                      map[string][2][]netvuetest.Frame
-	imageVersion                int
+	// lanDown is a camera the local network no longer reaches, its relay still.
+	lanDown      bool
+	sleepTimer   string
+	images       map[string][2][]netvuetest.Frame
+	imageVersion int
 }
 
 // New starts an empty home.
@@ -241,6 +243,7 @@ func (c *Camera) apply() {
 	connected := c.power && c.joined && !c.away
 	reachable := connected && !c.asleep
 	c.sim.SetOffline(!reachable)
+	c.sim.SetLANDown(c.lanDown)
 	c.relay.SetCameraAbsent(!reachable)
 	c.home.opts.Cloud.SetReported(c.Serial, "connected", connected)
 }
@@ -355,6 +358,15 @@ func (c *Camera) SetPower(on bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.power = on
+	c.apply()
+}
+
+// SetLAN cuts the camera from the local network, or gives it back; its relay
+// reaches it either way.
+func (c *Camera) SetLAN(on bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.lanDown = !on
 	c.apply()
 }
 
