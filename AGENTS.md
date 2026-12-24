@@ -76,8 +76,10 @@ sessions, the Netvue account, settings, commands, setup or an interface is
 tried there, and a bug reproduced there, before any real-camera test is asked
 for. It proves nothing about real cameras; what it lacks is added to it
 (`tests/simulator/home`). Its scenario (`tests/bench/scenario.mjs`) is
-updated with the interface or logic it plays, in the same pull request, and
-run in full before the merge.
+updated with the interface or logic it plays, in the same pull request.
+Before the merge, the zones the change touches are run locally, without
+`QUICK` (`ONLY`, [docs/testing.md](docs/testing.md#scenario)); CI runs the
+whole of it in its quick form.
 
 Never bypass an access restriction, log or publish a secret, or expose a
 stream on the Internet. Mask credentials, account identifiers, Device IDs,

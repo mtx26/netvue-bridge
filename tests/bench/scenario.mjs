@@ -7,7 +7,8 @@
 // a feature the bridge's version does not have is "absent". With QUICK=1, the
 // run CI makes, the slowest steps are "skipped" and the pauses before a
 // screenshot are shorter; with SHOTS=0, also CI's, only a failed step leaves
-// a screenshot. The exit code is 1 when a step failed.
+// a screenshot. With ONLY, a list of zones (ZONES below), only their steps and
+// the ones they build on are played. The exit code is 1 when a step failed.
 import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -16,6 +17,28 @@ const { chromium } = createRequire('/node/')('playwright');
 const { TOKEN, SUBNET = '172.31.251' } = process.env;
 const BRIDGE = `http://${SUBNET}.10:8765`, CONTROL = `http://${SUBNET}.2:5556`, HA = `http://${SUBNET}.30:8123`;
 const QUICK = process.env.QUICK === '1', SHOTS = process.env.SHOTS !== '0';
+// The zones of the scenario, each with the zones its steps build on. ONLY, a list
+// of zones separated by commas, plays those and what they build on; the other
+// steps are "skipped".
+const ZONES = {
+  base: [], // the administrator, the Netvue account, the cameras; the final check
+  'web-login': ['base'], // log in and out, the password, the API token
+  'web-cameras': ['base'], // the list, its dialogs, adding, setting up, renaming, removing
+  'web-settings': ['base'], // the settings panel, schedules, Wi-Fi, firmware, SD card
+  'web-faults': ['base'], // lost sessions, reboot, power and network cuts, the relay, cloud outages
+  'web-accounts': ['base'], // sharing, a second account, sign-up
+  'ha-base': ['base'], // Home Assistant's first start, the bridge entry, its entities, the dashboard
+  'ha-entities': ['base', 'ha-base'], // entities that change the camera or follow it
+  'ha-flows': ['base', 'ha-base'], // forms: an account, a new camera; cameras removed on each side
+  both: ['base', 'ha-base'], // the web page and Home Assistant at the same time
+};
+const ONLY = (process.env.ONLY || '').split(',').map(zone => zone.trim()).filter(Boolean);
+const unknown = ONLY.filter(zone => !(zone in ZONES));
+if (unknown.length) {
+  console.error(`ONLY: unknown zone ${unknown.join(', ')}; the zones are ${Object.keys(ZONES).join(', ')}`);
+  process.exit(2);
+}
+const PLAYED = new Set(ONLY.length ? ONLY.flatMap(zone => [zone, ...ZONES[zone]]) : Object.keys(ZONES));
 const OUT = '/out';
 const GARDEN = `${SUBNET}.21`, ENTRY = `${SUBNET}.22`, GARAGE = `${SUBNET}.23`, CHALET = 'relay-SN-CHALET';
 const WORKSHOP = `${SUBNET}.24`, SHED = `${SUBNET}.25`;
@@ -125,14 +148,16 @@ const locked = run => {
   turn = mine.catch(() => {});
   return mine;
 };
-// step plays one case; slow marks the ones a quick run leaves out.
-async function step(name, run, slow = false) {
+// step plays one case of a zone; slow marks the ones a quick run leaves out.
+async function step(zone, name, run, slow = false) {
+  if (!(zone in ZONES)) throw new Error(`step "${name}": unknown zone ${zone}`);
   const started = Date.now();
   const entry = { name, result: 'ok', note: '', images: [] };
   steps.push(entry);
   log(`> ${name}`);
   await current.run(entry, async () => {
     try {
+      if (!PLAYED.has(zone)) throw new Skipped(`zone ${zone} not asked for (ONLY)`);
       if (slow && QUICK) throw new Skipped('left out of a quick run');
       entry.note = (await run()) || '';
     } catch (error) {
@@ -250,7 +275,7 @@ const pageErrors = [];
 page.on('pageerror', error => pageErrors.push(error.message));
 
 // ---------------------------------------------------------------- Web page
-await step('Web: first visit creates the administrator', async () => {
+await step('base', 'Web: first visit creates the administrator', async () => {
   await page.goto(BRIDGE + '/');
   await page.waitForSelector('#setup:not([hidden])');
   await shot('web-setup');
@@ -262,7 +287,7 @@ await step('Web: first visit creates the administrator', async () => {
   await shot('web-empty');
 });
 
-await step('Web: log out, wrong password refused, log in', async () => {
+await step('web-login', 'Web: log out, wrong password refused, log in', async () => {
   await page.click('#open-user');
   await page.click('#logout');
   await page.waitForSelector('#login:not([hidden])');
@@ -275,7 +300,7 @@ await step('Web: log out, wrong password refused, log in', async () => {
   await page.waitForSelector('#app:not([hidden])');
 });
 
-await step('Web: the administrator changes the password', async () => {
+await step('web-login', 'Web: the administrator changes the password', async () => {
   await page.click('#open-user');
   await page.click('#open-account');
   await page.waitForSelector('#account-dialog[open]');
@@ -293,12 +318,12 @@ await step('Web: the administrator changes the password', async () => {
   await page.waitForSelector('#app:not([hidden])');
 });
 
-await step('Web: the API is refused without the token', async () => {
+await step('web-login', 'Web: the API is refused without the token', async () => {
   const reply = await http(BRIDGE, 'GET', '/api/v1/status');
   expect(reply.status === 401, `status without token: HTTP ${reply.status}`);
 });
 
-await step('Web: a search finds the three LAN cameras, not the reset ones', async () => {
+await step('web-cameras', 'Web: a search finds the three LAN cameras, not the reset ones', async () => {
   const found = await ok(api('POST', '/discovery'));
   const serials = found.cameras.map(c => c.metadata.serial_number).sort().join(' ');
   expect(serials === 'SN-ENTRY SN-GARAGE SN-GARDEN', `found: ${serials}`);
@@ -310,7 +335,7 @@ await step('Web: a search finds the three LAN cameras, not the reset ones', asyn
   return serials;
 });
 
-await step('Web: Netvue account, wrong password refused, then accepted', async () => {
+await step('base', 'Web: Netvue account, wrong password refused, then accepted', async () => {
   await page.click('#open-user');
   await page.click('#open-cloud');
   await page.waitForSelector('#cloud-dialog[open]');
@@ -331,7 +356,7 @@ await step('Web: Netvue account, wrong password refused, then accepted', async (
   await closeDialogs();
 });
 
-await step('Web: cameras are added by themselves, three on the LAN and one through the relay', async () => {
+await step('base', 'Web: cameras are added by themselves, three on the LAN and one through the relay', async () => {
   since(1, 13, 'cameras added by themselves');
   for (const host of [GARDEN, ENTRY, GARAGE, CHALET]) await state(host, 'live');
   const cameras = (await api('GET', '/status')).json.cameras;
@@ -342,7 +367,7 @@ await step('Web: cameras are added by themselves, three on the LAN and one throu
   expect((await camera(CHALET)).cloud.access === 'owner' && (await camera(GARAGE)).cloud.access !== 'owner', 'owner and shared access');
 });
 
-await step('Web: cameras added by hand on a bridge that does not add them', async () => {
+await step('base', 'Web: cameras added by hand on a bridge that does not add them', async () => {
   if ((await api('GET', '/status')).json.cameras.length) throw new Absent('added by themselves');
   for (const [host, stream, name] of [[GARDEN, 'garden', 'Garden'], [ENTRY, 'entry', 'Entry'], [GARAGE, 'garage', 'Garage']]) {
     await ok(api('POST', '/cameras', { host, stream_name: stream, name }));
@@ -350,7 +375,7 @@ await step('Web: cameras added by hand on a bridge that does not add them', asyn
   }
 });
 
-await step('Web: the camera list and its images', async () => {
+await step('web-cameras', 'Web: the camera list and its images', async () => {
   await tiles();
   await shot('web-cameras');
   await still(GARDEN, 'still-garden');
@@ -362,7 +387,7 @@ await step('Web: the camera list and its images', async () => {
   }
 });
 
-await step('Web: settings, addresses and live view dialogs', async () => {
+await step('web-cameras', 'Web: settings, addresses and live view dialogs', async () => {
   await openSettings('Garden');
   await shot('web-settings');
   await page.locator('#settings-dialog').evaluate(d => d.scrollTo(0, d.scrollHeight));
@@ -379,7 +404,7 @@ await step('Web: settings, addresses and live view dialogs', async () => {
   await closeDialogs();
 });
 
-await step('Web: switches, a list and a slider of the settings panel reach the camera', async () => {
+await step('web-settings', 'Web: switches, a list and a slider of the settings panel reach the camera', async () => {
   await openSettings('Garden');
   await row('flip').locator('input').check();
   await applied(GARDEN, 'flip', true);
@@ -407,7 +432,7 @@ await step('Web: switches, a list and a slider of the settings panel reach the c
   expect(stateOf(await camera(GARDEN)) === 'live', 'the stream stopped during the settings');
 });
 
-await step('Web: detection settings, schedule and zones', async () => {
+await step('web-settings', 'Web: detection settings, schedule and zones', async () => {
   await setting(GARDEN, 'motion_sensitivity', 80);
   await applied(GARDEN, 'motion_sensitivity', 80);
   await setting(GARDEN, 'motion_detection', false);
@@ -422,7 +447,7 @@ await step('Web: detection settings, schedule and zones', async () => {
   return `zones ${JSON.stringify(zones)}, schedule ${JSON.stringify(schedule)}`;
 });
 
-await step('Web: a shared camera refuses its owner\'s settings', async () => {
+await step('web-settings', 'Web: a shared camera refuses its owner\'s settings', async () => {
   const reply = await api('PUT', `/cameras/${GARAGE}/cloud/settings/flip`, { value: true });
   expect(reply.status >= 400 && reply.status < 500, `flip on a shared camera: HTTP ${reply.status}`);
   await openSettings('Garage');
@@ -431,7 +456,7 @@ await step('Web: a shared camera refuses its owner\'s settings', async () => {
   return `HTTP ${reply.status} ${reply.json?.error || ''}`;
 });
 
-await step('Web: sleep and wake from the settings panel', async () => {
+await step('web-settings', 'Web: sleep and wake from the settings panel', async () => {
   await openSettings('Entry');
   await row('sleep').locator('input').check();
   try {
@@ -448,7 +473,7 @@ await step('Web: sleep and wake from the settings panel', async () => {
 
 // Three cameras at once, each with its own cases in their order.
 const entryCases = [
-  () => step('Web: a sleep schedule puts the camera to sleep, clearing it wakes it', async () => {
+  () => step('web-settings', 'Web: a sleep schedule puts the camera to sleep, clearing it wakes it', async () => {
     // A slot of today around now, in the camera's time zone.
     const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false })
       .formatToParts(new Date());
@@ -465,12 +490,12 @@ const entryCases = [
     }
     return JSON.stringify(slot);
   }),
-  () => step('Web: another Wi-Fi network for the camera', async () => {
+  () => step('web-settings', 'Web: another Wi-Fi network for the camera', async () => {
     await ok(api('POST', `/cameras/${ENTRY}/cloud/commands/change_wifi`, { ssid: 'Home-guests', password: 'guests-password' }));
     await until('the camera on Home-guests', async () => (await simulated('entry')).reported.netStatus.wifiSsid === 'Home-guests', 40);
     await state(ENTRY, 'live');
   }),
-  () => step('Web: a dropped session and a failed login reconnect', async () => {
+  () => step('web-faults', 'Web: a dropped session and a failed login reconnect', async () => {
     const before = (await camera(ENTRY)).health.reconnection_count;
     await control('/cameras/entry/drop');
     await until('a reconnection', async () => (await camera(ENTRY)).health.reconnection_count > before, 60);
@@ -481,7 +506,7 @@ const entryCases = [
     await until('two more logins', async () => (await simulated('entry')).logins >= logins + 2, 60);
     await state(ENTRY, 'live');
   }),
-  () => step('Web: video lost on an open session is detected, then recovered', async () => {
+  () => step('web-faults', 'Web: video lost on an open session is detected, then recovered', async () => {
     await control('/cameras/entry/degrade/no-video');
     try {
       await until('the stream not live', async () => stateOf(await camera(ENTRY)) !== 'live', 90);
@@ -490,7 +515,7 @@ const entryCases = [
     }
     await state(ENTRY, 'live', 150);
   }),
-  () => step('Web: a camera that refuses the session (too many sessions) is tried again', async () => {
+  () => step('web-faults', 'Web: a camera that refuses the session (too many sessions) is tried again', async () => {
     await ok(control('/cameras/entry/fault/live/sessions-limit'));
     await until('the refusal seen', async () => stateOf(await camera(ENTRY)) !== 'live', 60);
     const refused = await camera(ENTRY);
@@ -500,7 +525,7 @@ const entryCases = [
   }),
 ];
 const gardenCases = [
-  () => step('Web: reboot, the camera leaves then its video is back', async () => {
+  () => step('web-faults', 'Web: reboot, the camera leaves then its video is back', async () => {
     const before = (await camera(GARDEN)).health.reconnection_count;
     const away = until('the camera away', async () => (await simulated('garden')).away, 30);
     away.catch(() => {}); // awaited below, after the command
@@ -511,7 +536,7 @@ const gardenCases = [
     await state(GARDEN, 'live');
     expect((await camera(GARDEN)).health.reconnection_count > before, 'no reconnection counted');
   }),
-  () => step('Web: firmware update installs the offered version', async () => {
+  () => step('web-settings', 'Web: firmware update installs the offered version', async () => {
     const offered = (await camera(GARDEN)).cloud.firmware;
     expect(offered.installed === '4203411735' && offered.latest === '4203411801', `firmware ${JSON.stringify(offered)}`);
     await ok(api('POST', `/cameras/${GARDEN}/cloud/commands/install_firmware`));
@@ -519,7 +544,7 @@ const gardenCases = [
     await state(GARDEN, 'live');
     await until('the bridge showing it', async () => (await camera(GARDEN)).cloud.firmware.installed === '4203411801', 90);
   }),
-  () => step('Web: SD card formatting and the Wi-Fi networks the camera sees', async () => {
+  () => step('web-settings', 'Web: SD card formatting and the Wi-Fi networks the camera sees', async () => {
     await ok(api('POST', `/cameras/${GARDEN}/cloud/commands/format_sd`));
     await until('the card formatted', async () => (await simulated('garden')).reported.extStorage.status === 1, 30);
     const scan = await ok(api('POST', `/cameras/${GARDEN}/cloud/commands/scan_wifi`));
@@ -529,8 +554,7 @@ const gardenCases = [
   }),
 ];
 const garageCases = [
-  () => step('Web: an unplugged camera is unavailable, then back when plugged', async () => {
-    await control('/cameras/garage/signal/-83'); // for the next step
+  () => step('web-faults', 'Web: an unplugged camera is unavailable, then back when plugged', async () => {
     await control('/cameras/garage/power/off');
     try {
       await state(GARAGE, 'unavailable');
@@ -540,7 +564,7 @@ const garageCases = [
     }
     await state(GARAGE, 'live');
   }),
-  () => step('Web: a camera cut from the local network moves to the relay, then comes back', async () => {
+  () => step('web-faults', 'Web: a camera cut from the local network moves to the relay, then comes back', async () => {
     since(1, 13, 'relay');
     // Through the relay the bridge knows the camera by its serial number.
     const relayed = 'relay-SN-GARAGE';
@@ -555,12 +579,13 @@ const garageCases = [
     await state(GARAGE, 'live', 150);
     expect(stateOf(await camera(relayed)) === 'absent', 'the camera is still listed by its relay');
     }, true),
-  () => step('Web: the Wi-Fi signal the camera reports reaches the bridge', async () => {
+  () => step('web-settings', 'Web: the Wi-Fi signal the camera reports reaches the bridge', async () => {
+    await control('/cameras/garage/signal/-83');
     await until('the signal', async () => (await camera(GARAGE)).cloud.wifi_signal_dbm === -83, 90);
   }),
 ];
 const chaletCases = [
-  () => step('Web: the relay tells a session that another client joined, then ends it', async () => {
+  () => step('web-faults', 'Web: the relay tells a session that another client joined, then ends it', async () => {
     since(1, 13, 'relay');
     await ok(control('/cameras/chalet/relay/rejoin'));
     await sleep(6000);
@@ -573,7 +598,7 @@ const chaletCases = [
 ];
 await together(entryCases, gardenCases, garageCases, chaletCases);
 
-await step('Web: cloud outage, slow cloud and expired logins', async () => {
+await step('web-faults', 'Web: cloud outage, slow cloud and expired logins', async () => {
   await control('/cloud/down');
   let reply;
   try {
@@ -598,7 +623,7 @@ await step('Web: cloud outage, slow cloud and expired logins', async () => {
   return `outage: HTTP 502 ${reply.json?.error || ''}`;
 });
 
-await step('Web: sharing, an unknown user refused, a share made, paused and stopped', async () => {
+await step('web-accounts', 'Web: sharing, an unknown user refused, a share made, paused and stopped', async () => {
   since(1, 11, 'sharing');
   await until('the owner account read again', async () => (await camera(GARDEN)).cloud.access === 'owner', 90);
   await menu('Garden', '#menu-sharing');
@@ -623,7 +648,7 @@ await step('Web: sharing, an unknown user refused, a share made, paused and stop
   expect(!(await ok(api('GET', `/cameras/${GARDEN}/cloud/shares`))).shares.some(s => s.id === share.id), 'the share is still there');
 });
 
-await step('Web: a second Netvue account, then removed', async () => {
+await step('web-accounts', 'Web: a second Netvue account, then removed', async () => {
   since(1, 11, 'several accounts');
   await ok(api('PUT', '/cloud/accounts', { email: 'guest@example.com', password: 'guest-secret' }));
   await page.click('#open-user');
@@ -638,7 +663,7 @@ await step('Web: a second Netvue account, then removed', async () => {
   expect(stateOf(await camera(GARDEN)) === 'live', 'the owner\'s camera stopped');
 }, true);
 
-await step('Web: sign-up of a new Netvue account', async () => {
+await step('web-accounts', 'Web: sign-up of a new Netvue account', async () => {
   since(1, 11, 'sign-up');
   await page.click('#open-user');
   await page.click('#open-cloud');
@@ -657,7 +682,7 @@ await step('Web: sign-up of a new Netvue account', async () => {
   await ok(api('DELETE', '/cloud/accounts/' + encodeURIComponent('new@example.com')));
 }, true);
 
-await step('Web: setup of a reset camera, Wi-Fi QR code, search and binding', async () => {
+await step('web-cameras', 'Web: setup of a reset camera, Wi-Fi QR code, search and binding', async () => {
   since(1, 10, 'camera setup');
   await page.click('#open-add');
   await page.waitForSelector('#camera-dialog[open]');
@@ -701,7 +726,7 @@ await step('Web: setup of a reset camera, Wi-Fi QR code, search and binding', as
   await shot('web-cameras-after-setup');
 });
 
-await step('Web: rename, substream only, stop and start', async () => {
+await step('web-cameras', 'Web: rename, substream only, stop and start', async () => {
   await ok(api('PATCH', `/cameras/${ENTRY}`, { name: 'Front door' }));
   expect((await camera(ENTRY)).name === 'Front door', 'the name did not change');
   await ok(api('PATCH', `/cameras/${ENTRY}`, { name: 'Entry', quality: 'sd' }));
@@ -719,7 +744,7 @@ await step('Web: rename, substream only, stop and start', async () => {
   await state(ENTRY, 'live');
 });
 
-await step('Web: a camera removed from the menu, then added again by its address', async () => {
+await step('web-cameras', 'Web: a camera removed from the menu, then added again by its address', async () => {
   await tiles();
   await menu('Garage', '#menu-remove');
   await page.waitForSelector('#confirm-dialog[open]');
@@ -738,7 +763,7 @@ await step('Web: a camera removed from the menu, then added again by its address
 const haContext = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 900 } });
 haPage = await haContext.newPage();
 
-await step('HA: first start, its user is created', async () => {
+await step('ha-base', 'HA: first start, its user is created', async () => {
   await until('Home Assistant', async () => (await http(HA, 'GET', '/api/onboarding')).status === 200, 180);
   await haPage.goto(HA + '/');
   await haPage.waitForTimeout(3000);
@@ -757,7 +782,7 @@ await step('HA: first start, its user is created', async () => {
 
 // The bridge's URL and token in its form: in a "connection" section up to 1.18.
 let connection = input => input;
-await step('HA: Netvue Bridge added, a wrong token refused first', async () => {
+await step('ha-base', 'HA: Netvue Bridge added, a wrong token refused first', async () => {
   const path = '/api/config/config_entries/flow';
   const form = await ok(ha('POST', path, { handler: 'netvue_bridge', show_advanced_options: true }));
   if (form.data_schema.some(field => field.name === 'connection')) connection = input => ({ connection: input });
@@ -771,7 +796,7 @@ await step('HA: Netvue Bridge added, a wrong token refused first', async () => {
   return `wrong token: ${wrong.errors.base}; twice: ${again.reason}`;
 });
 
-await step('HA: the cameras and their entities follow the bridge', async () => {
+await step('ha-base', 'HA: the cameras and their entities follow the bridge', async () => {
   const hosts = (await api('GET', '/status')).json.cameras.length;
   await until('the cameras', async () => (await refresh()).filter(e => e.entity_id.startsWith('camera.')).length >= hosts, 150);
   const domains = {};
@@ -789,7 +814,7 @@ await step('HA: the cameras and their entities follow the bridge', async () => {
   return `${hosts} cameras: ` + Object.entries(domains).map(([domain, count]) => `${count} ${domain}`).join(', ');
 });
 
-await step('HA: a dashboard of the cameras, and the device page', async () => {
+await step('ha-base', 'HA: a dashboard of the cameras, and the device page', async () => {
   const cameras = entities.filter(e => e.entity_id.startsWith('camera.')).map(e => e.entity_id).sort();
   const rows = ['binary_sensor.garden_hd_stream_unavailable', 'binary_sensor.garden_camera_unavailable', 'sensor.garden_camera_state', 'switch.garden_sleep_mode', 'switch.garden_flip_image',
     'switch.garden_status_light', 'select.garden_night_vision', 'number.garden_speaker_volume', 'sensor.garden_wi_fi_signal', 'update.garden_firmware']
@@ -811,7 +836,7 @@ await step('HA: a dashboard of the cameras, and the device page', async () => {
   await haShot('ha-device-garden', `/config/devices/device/${garden.id}`);
 });
 
-await step('HA: the camera image through Home Assistant', async () => {
+await step('ha-entities', 'HA: the camera image through Home Assistant', async () => {
   const id = entity('camera', 'garden');
   const response = await until('the image', async () => {
     const reply = await fetch(`${HA}/api/camera_proxy/${id}`, { headers: { Authorization: `Bearer ${haTokens.access_token}` } });
@@ -823,7 +848,7 @@ await step('HA: the camera image through Home Assistant', async () => {
   note('ha-camera-garden.jpg');
 });
 
-await step('HA: switches, a number, a list and a text change the camera', async () => {
+await step('ha-entities', 'HA: switches, a number, a list and a text change the camera', async () => {
   await ok(call('switch.turn_off', entity('switch', 'garden', 'status_light')));
   await until('the status light off on the camera', async () => (await simulated('garden')).reported.statusLight === false, 40);
   await haIs(entity('switch', 'garden', 'status_light'), 'off');
@@ -848,14 +873,14 @@ await step('HA: switches, a number, a list and a text change the camera', async 
   }, 60);
 });
 
-await step('HA: a setting changed in the web page shows in Home Assistant', async () => {
+await step('ha-entities', 'HA: a setting changed in the web page shows in Home Assistant', async () => {
   await setting(GARDEN, 'startup_tone', false);
   await haIs(entity('switch', 'garden', 'startup_tone'), 'off');
   await setting(GARDEN, 'startup_tone', true);
   await haIs(entity('switch', 'garden', 'startup_tone'), 'on');
 });
 
-await step('HA: sleep and wake from Home Assistant', async () => {
+await step('ha-entities', 'HA: sleep and wake from Home Assistant', async () => {
   await ok(call('switch.turn_on', entity('switch', 'entry', 'sleep')));
   try {
     await state(ENTRY, 'asleep', 40);
@@ -868,7 +893,7 @@ await step('HA: sleep and wake from Home Assistant', async () => {
 
 // Three cameras at once.
 await together(
-  [() => step('HA: buttons restart the session and reboot the camera', async () => {
+  [() => step('ha-entities', 'HA: buttons restart the session and reboot the camera', async () => {
     const before = (await simulated('garden')).logins;
     await ok(call('button.press', entity('button', 'garden', 'restart_session')));
     await until('a new session', async () => (await simulated('garden')).logins > before, 60);
@@ -879,7 +904,7 @@ await together(
     await away;
     await state(GARDEN, 'live', 150);
   })],
-  [() => step('HA: a firmware update is offered, then installed from Home Assistant', async () => {
+  [() => step('ha-entities', 'HA: a firmware update is offered, then installed from Home Assistant', async () => {
     await control('/cameras/entry/firmware/4203411802');
     const update = entity('update', 'entry');
     await haIs(update, 'on', 120);
@@ -889,7 +914,7 @@ await together(
     await state(ENTRY, 'live', 150);
     await haIs(update, 'off', 120);
   })],
-  [() => step('HA: an unplugged camera is reported, and its Wi-Fi signal where that sensor is on', async () => {
+  [() => step('ha-entities', 'HA: an unplugged camera is reported, and its Wi-Fi signal where that sensor is on', async () => {
     const problem = entity('binary_sensor', 'garage', UNAVAILABLE);
     await control('/cameras/garage/signal/-58'); // read by the bridge during what follows
     await control('/cameras/garage/power/off');
@@ -906,7 +931,7 @@ await together(
   })],
 );
 
-await step('HA: a Netvue account added from Home Assistant, wrong password refused first', async () => {
+await step('ha-flows', 'HA: a Netvue account added from Home Assistant, wrong password refused first', async () => {
   since(1, 11, 'several accounts');
   const [path, start] = subentry('account');
   const menuStep = await ok(ha('POST', path, start));
@@ -921,7 +946,7 @@ await step('HA: a Netvue account added from Home Assistant, wrong password refus
   return `wrong password: ${wrong.errors.base}`;
 }, true);
 
-await step('HA: setup of a reset camera from Home Assistant', async () => {
+await step('ha-flows', 'HA: setup of a reset camera from Home Assistant', async () => {
   since(1, 10, 'camera setup');
   const [path, start] = subentry('camera');
   let result = await ok(ha('POST', path, start));
@@ -958,7 +983,7 @@ await step('HA: setup of a reset camera from Home Assistant', async () => {
   if (refusals) return `the search was refused ${refusals} time(s) before it ran`;
 });
 
-await step('HA: a camera removed in Home Assistant leaves the bridge and stays away', async () => {
+await step('ha-flows', 'HA: a camera removed in Home Assistant leaves the bridge and stays away', async () => {
   if (stateOf(await camera(CHALET)) === 'absent') throw new Absent('no relay camera');
   const [list] = await haSocket({ type: 'config_entries/subentries/list', entry_id: entryId });
   const chalet = list.find(s => /chalet/i.test(s.title));
@@ -969,7 +994,7 @@ await step('HA: a camera removed in Home Assistant leaves the bridge and stays a
   removedAt = Date.now(); // checked again at the end, a check of the cameras later
 });
 
-await step('HA: a camera removed from the bridge leaves Home Assistant, added again it comes back', async () => {
+await step('ha-flows', 'HA: a camera removed from the bridge leaves Home Assistant, added again it comes back', async () => {
   await ok(api('DELETE', `/cameras/${GARAGE}`));
   await until('the camera gone', async () => !(await refresh()).some(e => e.entity_id.startsWith('camera.garage')), 150);
   await haShot('ha-integration-camera-removed', '/config/integrations/integration/netvue_bridge');
@@ -979,7 +1004,7 @@ await step('HA: a camera removed from the bridge leaves Home Assistant, added ag
 }, true);
 
 // ------------------------------------------------------- Both at the same time
-await step('Both: the same switch changed from each side at once, five times', async () => {
+await step('both', 'Both: the same switch changed from each side at once, five times', async () => {
   const light = entity('switch', 'garden', 'status_light');
   for (let round = 0; round < 5; round++) {
     const fromWeb = round % 2 === 0;
@@ -994,7 +1019,7 @@ await step('Both: the same switch changed from each side at once, five times', a
   return `settled on ${reported}`;
 });
 
-await step('Both: two settings of one camera changed at once, one from each side', async () => {
+await step('both', 'Both: two settings of one camera changed at once, one from each side', async () => {
   const [, fromHA] = await Promise.all([setting(GARDEN, 'flip', true), call('number.set_value', entity('number', 'garden', 'speaker_volume'), { value: 55 })]);
   expect(fromHA.status === 200, `Home Assistant: HTTP ${fromHA.status}`);
   await until('both on the camera', async () => {
@@ -1006,7 +1031,7 @@ await step('Both: two settings of one camera changed at once, one from each side
   await setting(GARDEN, 'flip', false);
 });
 
-await step('Both: a sleep from Home Assistant while the web page asks a reboot', async () => {
+await step('both', 'Both: a sleep from Home Assistant while the web page asks a reboot', async () => {
   const sleepSwitch = entity('switch', 'entry', 'sleep');
   const [reboot, asleep] = await Promise.all([api('POST', `/cameras/${ENTRY}/cloud/commands/reboot`), call('switch.turn_on', sleepSwitch)]);
   await sleep(REBOOT + 12000); // past the reboot
@@ -1022,7 +1047,7 @@ await step('Both: a sleep from Home Assistant while the web page asks a reboot',
   return `reboot HTTP ${reboot.status}, sleep HTTP ${asleep.status}; the camera ended ${want}`;
 }, true);
 
-await step('Both: a camera renamed from each side at once', async () => {
+await step('both', 'Both: a camera renamed from each side at once', async () => {
   const name = entity('text', 'entry', 'name');
   await Promise.all([setting(ENTRY, 'name', 'Porch').catch(() => {}), call('text.set_value', name, { value: 'Hall' })]);
   await sleep(10000);
@@ -1033,7 +1058,7 @@ await step('Both: a camera renamed from each side at once', async () => {
   return `settled on ${final}`;
 }, true);
 
-await step('Both: a camera removed in the web page while Home Assistant changes it', async () => {
+await step('both', 'Both: a camera removed in the web page while Home Assistant changes it', async () => {
   const flip = entities.find(e => e.entity_id.startsWith('switch.workshop') && e.translation_key === 'flip')
     || entities.find(e => e.entity_id.startsWith('switch.garage') && e.translation_key === 'sleep');
   expect(flip, 'no switch of the camera to remove');
@@ -1045,7 +1070,7 @@ await step('Both: a camera removed in the web page while Home Assistant changes 
   return `removal HTTP ${removed.status}, change from Home Assistant HTTP ${changed.status}`;
 });
 
-await step('Both: during a cloud outage Home Assistant reports the failure, then everything recovers', async () => {
+await step('both', 'Both: during a cloud outage Home Assistant reports the failure, then everything recovers', async () => {
   const light = entity('switch', 'garden', 'status_light');
   const before = (await haState(light)).state;
   await control('/cloud/down');
@@ -1066,7 +1091,7 @@ await step('Both: during a cloud outage Home Assistant reports the failure, then
   return `web HTTP ${fromWeb.status}, Home Assistant HTTP ${fromHA.status}`;
 });
 
-await step('End: every camera left is live, no page error, no protocol error', async () => {
+await step('base', 'End: every camera left is live, no page error, no protocol error', async () => {
   if (removedAt) {
     await sleep(Math.max(0, removedAt + 70000 - Date.now()));
     expect(stateOf(await camera(CHALET)) === 'absent', 'the camera removed in Home Assistant was added again by itself');
@@ -1089,7 +1114,7 @@ const count = result => steps.filter(s => s.result === result).length;
 const lines = [
   `# Bench scenario, bridge ${bridge.version}`, '',
   `Revision ${bridge.revision}; ${steps.length} steps: ${count('ok')} ok, ${count('FAIL')} failed, ${count('absent')} absent from this version` +
-  `${QUICK ? `, ${count('skipped')} skipped by the quick run` : ''}; ` +
+  `${QUICK || ONLY.length ? `, ${count('skipped')} skipped` : ''}${QUICK ? ' (quick run)' : ''}${ONLY.length ? ` (ONLY=${ONLY.join(',')})` : ''}; ` +
   `${Math.round(steps.reduce((sum, s) => sum + s.seconds, 0))} s. Synthetic: it proves nothing about real cameras.`, '',
   '| # | Step | Result | Seconds | Images | Note |', '|---|---|---|---|---|---|',
   ...steps.map((s, index) => `| ${index + 1} | ${s.name} | ${s.result} | ${s.seconds} | ${s.images.join(', ')} | ${s.note.replace(/\|/g, '/')} |`),

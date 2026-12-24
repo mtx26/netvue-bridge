@@ -225,10 +225,34 @@ fixed names (`web-…`, `ha-…`, `both-…`, `still-…`; `failure-…` for a f
 step). A step of a feature the bridge's version does not have is `absent`.
 The exit code is 1 when a step failed.
 
-CI runs it in the Bench scenario job in about 6 minutes, with `QUICK=1`
-(the seven slowest steps are `skipped`) and `SHOTS=0` (a screenshot only of a
-step that fails); `bench-out` is kept as the `bench-scenario` artifact when
-the job fails.
+`ONLY` plays some zones only, with the zones they build on; the other steps
+are `skipped`:
+
+```sh
+BENCH_HA=1 BENCH_FAST=1 scripts/bench.sh up && BENCH_FAST=1 ONLY=ha-flows,both scripts/bench.sh scenario bench-out
+```
+
+| Zone | Steps | Builds on |
+|---|---|---|
+| `base` | The administrator, the Netvue account, the cameras added; the final check | — |
+| `web-login` | Log in and out, the password, the API token | `base` |
+| `web-cameras` | The list and its dialogs, search, setup of a reset camera, rename, quality, stop and start, removal | `base` |
+| `web-settings` | The settings panel, detection, sleep and its schedule, Wi-Fi, firmware, SD card, Wi-Fi signal | `base` |
+| `web-faults` | Dropped, refused and frozen sessions, reboot, unplugged camera, local network lost then the relay, cloud outage | `base` |
+| `web-accounts` | Sharing, a second account, sign-up | `base` |
+| `ha-base` | Home Assistant's first start, the bridge entry, its entities, the dashboard | `base` |
+| `ha-entities` | Camera image, switches, number, list, text, buttons, firmware update, sensors of an unplugged camera | `base`, `ha-base` |
+| `ha-flows` | A Netvue account and a reset camera added from Home Assistant, removal in both directions | `base`, `ha-base` |
+| `both` | The web page and Home Assistant at the same time | `base`, `ha-base` |
+
+A bench without Home Assistant (`up` without `BENCH_HA=1`) plays the `web-…`
+zones only. The scenario still needs a bench just started.
+
+CI runs it in the Bench scenario jobs, with `QUICK=1` (the seven slowest
+steps are `skipped`) and `SHOTS=0` (a screenshot only of a step that fails).
+Four benches run at the same time, each with its zones (`web page`, `faults`,
+`entities`, `forms and both`): together they play every step. `bench-out` is
+kept as a `bench-scenario-<number>` artifact when a job fails.
 
 **A change to the web page, to the integration, to the logic behind them or
 a new feature adds or updates its steps and screenshots in the same pull
@@ -365,7 +389,7 @@ wait for Changes.
 | Test binaries | The bridge, the simulator and the Go test binaries, built once for both Integration jobs |
 | Integration (Go tests) | The Go test binaries in the pinned HA image, with its FFmpeg: RTSP, FFmpeg, backchannel and audio, simulator, Go E2E; no `SKIP` tolerated |
 | Integration (end-to-end) | HA → Go → simulated cameras → RTSP → HA ([above](#end-to-end)) |
-| Bench scenario | The [scenario](#scenario) on the bench, in its quick form: this checkout's image and integration, the simulated home and a Home Assistant; report in the job summary, the screenshots of the failed steps as an artifact |
+| Bench scenario | The [scenario](#scenario) on four benches at once, each with its zones, in its quick form: this checkout's image and integration, the simulated home and a Home Assistant; report in the job summary, the screenshots of the failed steps as an artifact |
 | Image, one per architecture | On a native amd64 and arm64 runner: image built and started, AAC encode, `/api/v1/status`; Home Assistant OS app built from it and started as the Supervisor does (root-owned `/data`, every option with non-default values: healthy with the token, bridge under its own user, RTSP on `0.0.0.0:9554`). Executable archive packed from the image, its bridge and FFmpeg started outside it. On amd64 only: rendering of the Portainer stack without deploying |
 
 On `main` and a `vX.Y.Z` tag, Image pushes each architecture's image by
