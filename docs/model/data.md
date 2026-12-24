@@ -51,7 +51,6 @@ classDiagram
             entry_id: string #123;PK#125;
             url: string [0..1]
             api_token: string [0..1]
-            frigate_entry: string
             bridge_id: string [0..1]
             followed_streams: string[0..*]
             deleted_streams: string[0..*]
@@ -66,9 +65,6 @@ classDiagram
             stream_name: string
             quality: hd | sd
             serial_number: string [0..1]
-            frigate: bool [0..1]
-            frigate_offered: bool [0..1]
-            frigate_camera: string [0..1]
         }
     }
 
@@ -85,7 +81,7 @@ classDiagram
 | `AdminPassword` | `admin.json`, next to the cameras file | the bridge, when the web password is set or changed (PBKDF2-SHA256) | the bridge at each web login |
 | `NetvueAccount` | JSON array in `cloud.json`, next to the cameras file, mode 0600, in the order added (a single object written by 1.10 or before is still read) | the bridge, whole and synced, once the Netvue cloud accepts a login (`PUT /api/v1/cloud/accounts`, from the web page or the integration) and at each removal (`DELETE /api/v1/cloud/accounts/{email}`) | the bridge at startup, to read the cloud |
 | `AppOptions` | `/data/options.json` of the Home Assistant OS app | the Home Assistant Supervisor, from the app's options | `run.sh`, which turns them into the bridge's variables |
-| `BridgeEntry`, `CameraSubentry` | Home Assistant's config entries (`.storage/core.config_entries`) | the integration's flows, coordinator and Frigate link, through Home Assistant | the integration at each load |
+| `BridgeEntry`, `CameraSubentry` | Home Assistant's config entries (`.storage/core.config_entries`) | the integration's flows and coordinator, through Home Assistant | the integration at each load |
 
 - Without `NETVUE_CAMERAS_FILE`, the bridge writes nothing: it forgets its
   cameras at each restart and has no web interface.

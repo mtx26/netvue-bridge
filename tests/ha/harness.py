@@ -9,8 +9,6 @@ or production Home Assistant is involved.
 """
 
 import asyncio
-import copy
-import re
 import socket
 import tempfile
 import unittest
@@ -29,8 +27,6 @@ from custom_components.netvue_bridge.const import DOMAIN, SUBENTRY_CAMERA
 
 HOST = "192.168.10.2"
 STREAM_NAME = "netvue_192_168_10_2"
-# Frigate's REGEX_RTSP_CAMERA_USER_PASS (frigate/const.py, 0.18.4).
-_CREDENTIALS = re.compile(r"://[a-zA-Z0-9_-]+:\S+@")
 
 
 class Camera(NamedTuple):
@@ -454,106 +450,9 @@ class FakeBridge:
         return web.Response(status=200 if found else 404)
 
 
-class FakeFrigate:
-    """The Frigate API calls of Netvue Bridge (Frigate 0.18)."""
-
-    def __init__(self) -> None:
-        self.config = {"cameras": {}, "go2rtc": {}}
-        self.requests: list[tuple[str, str, dict | None, dict]] = []
-        self.cache_bypass: list[str | None] = []  # X-Cache-Bypass of each request
-        self.status = 200
-        self.failures = 0  # next requests answered HTTP 500, as Frigate starting
-        self.refusals = 0  # next changes answered HTTP 400, as a configuration Frigate refuses
-        self.drops = 0  # next requests cut off without an answer, as Frigate's API not up yet
-        self.hold: asyncio.Event | None = None  # answers wait for it once received
-        self.keeps = False  # True: keeps what config/set sets, as Frigate does
-        self.port = _free_port()
-        self._runner: web.AppRunner | None = None
-
-    async def start(self) -> None:
-        app = web.Application()
-        app.router.add_route("*", "/api/{path:.*}", self._handle)
-        self._runner = web.AppRunner(app)
-        await self._runner.setup()
-        await web.TCPSite(self._runner, "127.0.0.1", self.port).start()
-
-    async def stop(self) -> None:
-        """Make Frigate unreachable (connection refused)."""
-        if self._runner is not None:
-            await self._runner.cleanup()
-            self._runner = None
-
-    async def _handle(self, request):
-        body = await request.json() if request.can_read_body else None
-        self.requests.append((request.method, request.match_info["path"], body,
-                              dict(request.query)))
-        self.cache_bypass.append(request.headers.get("X-Cache-Bypass"))
-        if self.hold is not None:
-            await self.hold.wait()
-        if self.drops:
-            self.drops -= 1
-            request.transport.close()
-            return web.Response()
-        if self.failures:
-            self.failures -= 1
-            return web.Response(status=500)
-        if self.status != 200:
-            return web.Response(status=self.status)
-        if self.refusals and request.method != "GET":
-            self.refusals -= 1
-            return web.Response(status=400)
-        if request.method == "GET":
-            if request.match_info["path"] == "config/raw_paths":
-                return web.json_response(self._raw_paths())
-            return web.json_response(self._masked())
-        if self.keeps and request.match_info["path"] == "config/set":
-            self._keep(body["config_data"])
-        return web.json_response({"success": True})
-
-    def _keep(self, data: dict) -> None:
-        cameras = self.config.setdefault("cameras", {})
-        for name, settings in (data.get("cameras") or {}).items():
-            cameras[name] = {**cameras.get(name, {}), **settings}
-        if streams := (data.get("go2rtc") or {}).get("streams"):
-            self.config.setdefault("go2rtc", {}).setdefault("streams", {}).update(streams)
-
-    def _streams(self) -> dict:
-        return (self.config.get("go2rtc") or {}).get("streams") or {}
-
-    def _masked(self) -> dict:
-        """GET /api/config: the credentials of the camera inputs and go2rtc sources
-        hidden, as Frigate's clean_camera_user_pass does."""
-        config = copy.deepcopy(self.config)
-        if not isinstance(config, dict):
-            return config  # an answer that is not Frigate's, as another service at its URL
-
-        def mask(source):
-            return _CREDENTIALS.sub("://*:*@", source) if isinstance(source, str) else source
-
-        try:
-            for camera in (config.get("cameras") or {}).values():
-                for item in camera.get("ffmpeg", {}).get("inputs", []):
-                    item["path"] = mask(item.get("path"))
-            if streams := self._streams():
-                config["go2rtc"]["streams"] = {
-                    name: [mask(item) for item in stream] if isinstance(stream, list) else mask(stream)
-                    for name, stream in streams.items()}
-        except (AttributeError, TypeError):
-            return copy.deepcopy(self.config)  # an object, but not Frigate's configuration
-        return config
-
-    def _raw_paths(self) -> dict:
-        """GET /api/config/raw_paths (admin): the camera inputs and go2rtc streams as set."""
-        return {"cameras": {
-            name: {"ffmpeg": {"inputs": [{"path": item.get("path"), "roles": item.get("roles")}
-                                         for item in camera.get("ffmpeg", {}).get("inputs", [])]}}
-            for name, camera in (self.config.get("cameras") or {}).items()},
-            "go2rtc": {"streams": self._streams()}}
-
-
 class HassTestCase(unittest.IsolatedAsyncioTestCase):
     """Fresh real HomeAssistant per test; assert on states, registries and the bridge.
-    The helpers also wait for the background tasks, such as offering cameras to Frigate."""
+    The helpers also wait for the background tasks."""
 
     async def asyncSetUp(self) -> None:
         self.bridge = FakeBridge()
@@ -598,17 +497,12 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
         self._tmp.cleanup()
 
     # -- helpers ---------------------------------------------------------
-    async def setup_bridge(self, frigate: str | None = None, bridge: "FakeBridge | None" = None):
-        """Add the bridge entry through the config flow, as a user would. `frigate`:
-        the id of the Frigate entry chosen; by default the only one, as the form
-        suggests it. `bridge`: another bridge than this host's, by its URL and token."""
+    async def setup_bridge(self, bridge: "FakeBridge | None" = None):
+        """Add the bridge entry through the config flow, as a user would. `bridge`:
+        another bridge than this host's, by its URL and token."""
         flow = self.hass.config_entries.flow
         result = await flow.async_init(DOMAIN, context={"source": "user"})
-        if frigate is None:
-            entries = self.hass.config_entries.async_entries(
-                "frigate", include_ignore=False, include_disabled=False)
-            frigate = entries[0].entry_id if len(entries) == 1 else ""
-        user_input = {"frigate": {"frigate_entry": frigate}} if frigate else {}
+        user_input = {}
         if bridge is not None:
             user_input["connection"] = {"url": bridge.url, "api_token": bridge.api_token or ""}
         result = await flow.async_configure(result["flow_id"], user_input)
@@ -682,24 +576,6 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
         found = er.async_get(self.hass).async_get_entity_id(domain, DOMAIN, unique_id)
         assert found is not None, f"no {domain} entity {unique_id}"
         return found
-
-    async def start_frigate(self) -> None:
-        """A fake Frigate API in `self.frigate`, stopped after the test."""
-        self.frigate = FakeFrigate()
-        await self.frigate.start()
-        self.addAsyncCleanup(self.frigate.stop)
-
-    async def add_frigate_entry(self, frigate: "FakeFrigate | None" = None):
-        """The Frigate integration's entry, at the URL of `frigate` (`self.frigate` by default)."""
-        entry = config_entries.ConfigEntry(
-            data={"url": f"http://127.0.0.1:{(frigate or self.frigate).port}/"}, domain="frigate",
-            title="Frigate", version=1, minor_version=1, source="user", options={},
-            unique_id=None, discovery_keys={}, subentries_data=(),
-        )
-        # The Frigate integration is not installed here: its setup fails, its entry stays.
-        await self.hass.config_entries.async_add(entry)
-        await self.hass.async_block_till_done(wait_background_tasks=True)
-        return entry
 
     def state(self, camera: Camera, domain: str, suffix: str | None = None):
         return self.hass.states.get(self.entity_id(camera, domain, suffix))

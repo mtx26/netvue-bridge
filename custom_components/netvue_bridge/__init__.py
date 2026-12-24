@@ -4,20 +4,17 @@ One config entry stands for the bridge; each camera of the bridge is one of its 
 """
 
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import (
     ConfigEntryAuthFailed, ConfigEntryNotReady, HomeAssistantError,
 )
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.typing import ConfigType
 
 from .bridge_api import BridgeError, async_get_status, async_remove_account, bridge_address
 from .const import DOMAIN
 from .coordinator import NetvueConfigEntry, NetvueCoordinator, entry_settings, record_removed_cameras
-from .frigate import (
-    async_add_to_frigate, async_choose_frigate, async_listen_frigate_start, async_listen_renames,
-)
 from .services import async_setup_services
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -32,8 +29,6 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: NetvueConfigEntry) -> None:
-    # The Frigate instance, chosen since 0.25.
-    async_choose_frigate(hass, entry)
     # Also while the bridge does not answer: a camera removed meanwhile stays removed.
     record_removed_cameras(hass, entry)
     try:
@@ -56,13 +51,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: NetvueConfigEntry) -> No
     coordinator.cameras = {camera_id: camera for camera_id, camera in coordinator.cameras.items()
                            if camera_id in entry.subentries}
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_create_background_task(
-        hass, async_listen_frigate_start(hass, entry), f"{DOMAIN}_frigate_start")
-    entry.async_on_unload(async_listen_renames(hass, entry))
-    cameras = [entry.subentries[subentry_id] for subentry_id in coordinator.cameras]
-    # In the background: Home Assistant does not wait for a slow Frigate to start.
-    entry.async_create_background_task(
-        hass, async_add_to_frigate(hass, entry, cameras), f"{DOMAIN}_frigate")
+    entry.async_on_unload(_async_listen_renames(hass, entry))
+
+
+@callback
+def _async_listen_renames(hass: HomeAssistant, entry: NetvueConfigEntry) -> CALLBACK_TYPE:
+    """Give the bridge the new name of a camera renamed on its device page."""
+
+    @callback
+    def device_updated(event: Event[dr.EventDeviceRegistryUpdatedData]) -> None:
+        if (event.data["action"] == "update" and "name_by_user" in event.data["changes"]
+                and (device := dr.async_get(hass).async_get(event.data["device_id"]))
+                and (camera_id := next((camera_id for camera_id in entry.subentries
+                                        if (DOMAIN, camera_id) in device.identifiers), None))):
+            entry.async_create_background_task(
+                hass, entry.runtime_data.async_send_name(camera_id), f"{DOMAIN}_rename")
+
+    return hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, device_updated)
 
 
 async def _async_entry_updated(hass: HomeAssistant, entry: NetvueConfigEntry) -> None:

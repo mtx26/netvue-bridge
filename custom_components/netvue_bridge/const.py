@@ -32,11 +32,3 @@ CONF_DELETED_STREAMS = "deleted_streams"
 CONF_URL = "url"
 CONF_API_TOKEN = "api_token"
 UPDATE_INTERVAL = 30
-# Bridge entry data: the id of the Frigate integration's entry the cameras go
-# to; "" for none: nothing is then added or renamed in Frigate.
-CONF_FRIGATE_ENTRY = "frigate_entry"
-# Camera option: Frigate gets the camera (absent: yes). Frigate's bookkeeping:
-# the camera was offered to Frigate, under this name.
-CONF_FRIGATE = "frigate"
-CONF_FRIGATE_OFFERED = "frigate_offered"
-CONF_FRIGATE_CAMERA = "frigate_camera"

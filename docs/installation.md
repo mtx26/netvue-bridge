@@ -151,7 +151,7 @@ app; `api_token` appears under **Show unused optional configuration options**:
 | Option | Default | Role |
 |---|---|---|
 | `rtsp_port` | 8554 | RTSP port from 1024, when 8554 is taken (a go2rtc app); HA follows it, cameras already in Frigate keep the old one |
-| `sub_stream` | on | `_sd` substream; off, one camera session instead of two (`NETVUE_SUB_STREAM=0`), and Frigate detects on the HD stream; for cameras already in Frigate, fix the detection input ([Automatic camera addition](./frigate.md#automatic-camera-addition)) |
+| `sub_stream` | on | `_sd` substream; off, one camera session instead of two (`NETVUE_SUB_STREAM=0`), and no `_sd` stream for Frigate: set its cameras' detection input to the HD stream ([Add a camera](./frigate.md#add-a-camera)) |
 | `api_token` | none | API token, at least 16 characters among letters, digits and `._~+/=-`; HA then asks for it ([Token on the loopback](./network-and-security.md#token-on-the-loopback)) |
 | `listen_lan` | off | API and RTSP on all interfaces instead of `127.0.0.1`; needs `api_token`. Players on other machines read `rtsp://netvue:<password>@<HA IPv4>:<rtsp_port>/<stream>` ([Players and recorders on another machine](./network-and-security.md#players-and-recorders-on-another-machine)) |
 
@@ -195,10 +195,8 @@ HACS), which follows the versions published on GitHub:
 2. Submit: the integration checks that the bridge answers (otherwise: "Cannot
    reach the Netvue bridge"). The **Connection to the bridge** section is for
    a bridge on another machine, or for the token of a bridge kept on the
-   loopback ([token on the loopback](./network-and-security.md#token-on-the-loopback));
-   the **Frigate** section chooses the Frigate instance that receives the
-   cameras (to be done after step 6 if Frigate is not installed yet). The
-   cameras already in the bridge appear on their own.
+   loopback ([token on the loopback](./network-and-security.md#token-on-the-loopback)).
+   The cameras already in the bridge appear on their own.
 3. For microphone and video away from home, see
    [Remote access](./remote-access.md): the relay is set up in Home
    Assistant, not in Netvue Bridge.
@@ -224,8 +222,8 @@ Then check the camera entity's image, the **HD stream unavailable** sensor
 Frigate is installed separately: on the bridge's host, move its ports first
 ([Frigate on the bridge's host](./frigate.md#frigate-on-the-bridges-host)).
 Then follow its [setup](./frigate.md#getting-started): MQTT broker, HA's
-MQTT integration, the Frigate integration, choosing this instance in Netvue
-Bridge (⋮ → **Reconfigure**, **Frigate** section), then, as you wish, phone
+MQTT integration, the Frigate integration, each camera added in Frigate,
+then, as you wish, phone
 alerts through [`mtx26/ha-blueprints`](https://github.com/mtx26/ha-blueprints).
 
 ## Update

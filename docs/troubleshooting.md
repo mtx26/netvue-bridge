@@ -62,9 +62,8 @@ answer. An API outage does not hide an RTSP stream that is still active.
   by itself (**Authentication expired for Netvue Bridge** in Settings →
   System → Repairs, or **Reconfigure** on the Netvue Bridge card of Settings →
   Devices & services, see [Repairs](./home-assistant.md#repairs)); the
-  cameras stay, and a remote Frigate gets the new RTSP password
-  ([New bridge token](./frigate.md#new-bridge-token)). Other remote players
-  keep the old one
+  cameras stay. Remote players, Frigate included, keep the old RTSP
+  password: replace it in their URLs
   ([network and security](./network-and-security.md#players-and-recorders-on-another-machine)).
   In the web interface, log in again.
 - **API, 421**: the bridge has no token and the request does not target
@@ -73,8 +72,7 @@ answer. An API outage does not hide an RTSP stream that is still active.
 - **RTSP, 401**: a player outside the bridge's machine must give the user
   `netvue` and the password derived from the token
   ([network and security](./network-and-security.md#players-and-recorders-on-another-machine)).
-  A Frigate URL left with an old password: see what Netvue Bridge leaves as
-  it is in [New bridge token](./frigate.md#new-bridge-token).
+  After a token change, each of their URLs needs the new password.
 
 ### The bridge web interface answers 404, 401 or 503
 
@@ -233,11 +231,9 @@ bridge status and in its log.
   (`/<stream>`).
 - Players often start muted (browser autoplay), the bridge's web live view
   too: unmute the player.
-- In Frigate, a camera added by Netvue Bridge has sound in live view only
-  after Frigate's next restart. WebRTC does not carry AAC: a go2rtc stream
-  added by hand needs a source that converts the sound to Opus
-  (`ffmpeg:<camera>#audio=opus`), like those Netvue Bridge adds
-  ([Frigate](./frigate.md#automatic-camera-addition)).
+- In Frigate, WebRTC does not carry AAC: the camera's go2rtc stream needs a
+  source that converts the sound to Opus (`ffmpeg:<camera>#audio=opus`,
+  [Add a camera](./frigate.md#add-a-camera)).
 
 ### No microphone button, or the microphone does not work
 
@@ -261,12 +257,8 @@ The remote relay is set up in Home Assistant, not in Netvue: see
 
 ### A camera does not appear in Frigate
 
-See the automatic addition rules in [Frigate](./frigate.md#automatic-camera-addition):
-name already taken or authenticated Frigate URL (port 8971), reported by the
-repair **_Camera_ not added to Frigate**, camera deliberately removed from
-Frigate, Frigate integration missing, or Frigate instance not chosen in
-Netvue Bridge (⋮ → **Reconfigure**, **Frigate** section; repair **Choose the
-Frigate instance of _bridge_** if there are several).
+Netvue Bridge adds nothing to Frigate: add the camera there, with its bridge
+stream ([Add a camera](./frigate.md#add-a-camera)).
 
 ### The alert only shows "person" instead of the AI's sentence
 

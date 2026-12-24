@@ -2,8 +2,7 @@
   "domain": "netvue_bridge",
   "name": "Netvue Bridge",
   "after_dependencies": [
-    "go2rtc",
-    "mqtt"
+    "go2rtc"
   ],
   "codeowners": [
     "@mtx26"

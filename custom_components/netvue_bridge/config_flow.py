@@ -18,11 +18,11 @@ from homeassistant.const import CONF_EMAIL, CONF_NAME, CONF_PASSWORD, STATE_UNAV
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.service_info.hassio import HassioServiceInfo
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from homeassistant.helpers.selector import (
-    BooleanSelector, ConfigEntrySelector, ConfigEntrySelectorConfig, FileSelector, FileSelectorConfig,
+    FileSelector, FileSelectorConfig,
     SelectOptionDict, SelectSelector, SelectSelectorConfig, SelectSelectorMode, TextSelector,
     TextSelectorConfig, TextSelectorType,
 )
@@ -34,11 +34,10 @@ from .bridge_api import (
     async_update_camera, validate_bridge_url,
 )
 from .const import (
-    BRIDGE_TITLE, CONF_API_TOKEN, CONF_FRIGATE, CONF_FRIGATE_ENTRY, CONF_HOST, CONF_QUALITY,
+    BRIDGE_TITLE, CONF_API_TOKEN, CONF_HOST, CONF_QUALITY,
     CONF_SERIAL, CONF_STREAM_NAME, CONF_URL, DOMAIN, QUALITY_HD, QUALITY_SD, SUBENTRY_ACCOUNT, SUBENTRY_CAMERA,
 )
 from .coordinator import bridge_settings, camera_name
-from .frigate import FRIGATE_DOMAIN, ISSUE_FRIGATE_CHOICE, async_forget_frigate, frigate_entries
 from .rtsp import is_relay_host, stream_name_for_host, stream_name_for_serial, validate_host
 
 
@@ -59,16 +58,10 @@ SHARE_ABORTS = {"owner_only": "owner_only", "unknown_share": "share_gone",
                 "camera_not_served": "camera_not_served", "not_shared": "not_shared"}
 # Advanced: a bridge on another host or container, folded away by default.
 CONNECTION = "connection"
-# The Frigate instance the cameras go to; empty, none.
-FRIGATE = "frigate"
 _SCHEMA = vol.Schema({
     vol.Optional(CONNECTION): section(vol.Schema({
         vol.Optional(CONF_URL): str,
         vol.Optional(CONF_API_TOKEN): PASSWORD,
-    }), {"collapsed": True}),
-    vol.Optional(FRIGATE): section(vol.Schema({
-        vol.Optional(CONF_FRIGATE_ENTRY): ConfigEntrySelector(
-            ConfigEntrySelectorConfig(integration=FRIGATE_DOMAIN)),
     }), {"collapsed": True}),
 })
 
@@ -97,7 +90,7 @@ async def _async_check_input(
     hass: HomeAssistant, user_input: dict[str, Any], stored: Mapping[str, Any] | None = None,
     taken: Iterable[str | None] = (),
 ) -> tuple[dict[str, str], str | None, str | None]:
-    """The entry data to save (the connection and the Frigate instance), the error key
+    """The entry data to save (the connection), the error key
     and the bridge's instance id, `taken` when another entry has it."""
     try:
         connection = _connection(user_input, stored)
@@ -110,8 +103,7 @@ async def _async_check_input(
         return connection, "invalid_auth" if exc.status == 401 else "cannot_connect", None
     if status.instance_id is not None and status.instance_id in taken:
         return connection, "already_configured", status.instance_id
-    return {**connection, CONF_FRIGATE_ENTRY: str(
-        (user_input.get(FRIGATE) or {}).get(CONF_FRIGATE_ENTRY) or "")}, None, status.instance_id
+    return connection, None, status.instance_id
 
 
 def bridge_title(url: str | None) -> str:
@@ -121,15 +113,14 @@ def bridge_title(url: str | None) -> str:
     return BRIDGE_TITLE if host is None or host in bridge_api.LOOPBACK_HOSTS else host
 
 
-def _suggested(url: str | None, frigate: str | None) -> dict[str, dict]:
+def _suggested(url: str | None) -> dict[str, dict]:
     """The form's values: never the token, which stays out of the page."""
-    return {CONNECTION: {CONF_URL: url}, FRIGATE: {CONF_FRIGATE_ENTRY: frigate or None}}
+    return {CONNECTION: {CONF_URL: url}}
 
 
 def _typed(user_input: dict[str, Any]) -> dict[str, dict]:
     """The values typed in, shown again with an error."""
-    return _suggested((user_input.get(CONNECTION) or {}).get(CONF_URL),
-                      (user_input.get(FRIGATE) or {}).get(CONF_FRIGATE_ENTRY))
+    return _suggested((user_input.get(CONNECTION) or {}).get(CONF_URL))
 
 
 class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -161,12 +152,7 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(title=bridge_title(data.get(CONF_URL)), data=data)
             errors["base"] = error
-        if user_input is None:
-            # The only Frigate instance, if there is one.
-            frigate = frigate_entries(self.hass)
-            suggested = _suggested(None, frigate[0].entry_id if len(frigate) == 1 else None)
-        else:
-            suggested = _typed(user_input)
+        suggested = _suggested(None) if user_input is None else _typed(user_input)
         return self.async_show_form(
             step_id="user", errors=errors,
             data_schema=self.add_suggested_values_to_schema(_SCHEMA, suggested),
@@ -199,8 +185,7 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
                 reload_even_if_entry_is_unchanged=False)
         # The entry's own update listener reloads it.
         self._abort_if_unique_id_configured(updates=updates, reload_on_update=False)
-        # The Frigate instance is chosen at setup, as for an entry from before the choice.
-        self._discovered = {key: value for key, value in data.items() if key != CONF_FRIGATE_ENTRY}
+        self._discovered = data
         self.context["title_placeholders"] = {"name": discovery_info.name}
         return await self.async_step_hassio_confirm()
 
@@ -243,9 +228,7 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
                 # Another bridge answers at that address.
                 error = "another_bridge"
             if not error:
-                return self.async_create_entry(
-                    title=bridge_title(data[CONF_URL]),
-                    data={key: value for key, value in data.items() if key != CONF_FRIGATE_ENTRY})
+                return self.async_create_entry(title=bridge_title(data[CONF_URL]), data=data)
             errors["base"] = error
         return self.async_show_form(
             step_id="zeroconf_confirm", errors=errors,
@@ -257,7 +240,7 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         entry = self._get_reconfigure_entry()
         errors = {}
-        suggested = _suggested(entry.data.get(CONF_URL, ""), entry.data.get(CONF_FRIGATE_ENTRY))
+        suggested = _suggested(entry.data.get(CONF_URL, ""))
         if user_input is not None:
             suggested = _typed(user_input)
             data, error, _ = await _async_check_input(
@@ -267,10 +250,6 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
             if error == "already_configured":
                 return self.async_abort(reason=error)
             if not error:
-                # The Frigate instance is chosen, even if none.
-                ir.async_delete_issue(self.hass, DOMAIN, f"{ISSUE_FRIGATE_CHOICE}_{entry.entry_id}")
-                if data[CONF_FRIGATE_ENTRY] not in ("", entry.data.get(CONF_FRIGATE_ENTRY)):
-                    async_forget_frigate(self.hass, entry)
                 if bridge_api.bridge_address(data).url != bridge_api.bridge_address(entry.data).url:
                     # Another bridge: it gets the cameras (see NetvueCoordinator); the
                     # previous one keeps its own.
@@ -512,12 +491,6 @@ class CameraSubentryFlow(ConfigSubentryFlow):
         """The bridge of the entry this camera belongs to."""
         return bridge_api.bridge_address(self._get_entry().data)
 
-    def _frigate_schema(self, default: bool) -> dict:
-        """The "Add to Frigate" choice, only with a Frigate instance chosen."""
-        if not self._get_entry().data.get(CONF_FRIGATE_ENTRY):
-            return {}
-        return {vol.Optional(CONF_FRIGATE, default=default): BooleanSelector()}
-
     def _check(self, user_input: dict[str, Any], subentry_id: str | None = None):
         """Return (name, host, error key)."""
         name = str(user_input.get(CONF_NAME, "")).strip()
@@ -559,11 +532,11 @@ class CameraSubentryFlow(ConfigSubentryFlow):
             name = f"{base}_{suffix}"
         return name
 
-    async def _async_add(self, name: str, host: str, quality: str, frigate: bool,
+    async def _async_add(self, name: str, host: str, quality: str,
                          placeholders: dict[str, str]) -> tuple[dict[str, Any], str | None]:
         """Give the bridge the camera: the subentry's data and the error key."""
         data = {CONF_HOST: host, CONF_STREAM_NAME: self._stream_name(host),
-                CONF_QUALITY: quality, CONF_FRIGATE: frigate}
+                CONF_QUALITY: quality}
         if serial := self._serials.get(host):
             data[CONF_SERIAL] = serial
         # The bridge holds the camera, and Home Assistant follows it.
@@ -587,8 +560,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
             name, host, error = self._check(user_input)
             if not error:
                 data, error = await self._async_add(
-                    name, host, user_input[CONF_QUALITY], user_input.get(CONF_FRIGATE, True),
-                    placeholders)
+                    name, host, user_input[CONF_QUALITY], placeholders)
             if not error:
                 return self.async_create_entry(
                     title=name, unique_id=data[CONF_STREAM_NAME], data=data)
@@ -601,7 +573,6 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                     options=self._found, custom_value=True,
                     mode=SelectSelectorMode.DROPDOWN)),
                 vol.Required(CONF_QUALITY, default=QUALITY_HD): _QUALITY,
-                **self._frigate_schema(True),
             }), user_input or {CONF_HOST: self._found[0] if len(self._found) == 1
                                          and isinstance(self._found[0], str) else None}),
             description_placeholders=placeholders,
@@ -743,7 +714,6 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                     options=names, custom_value=True, mode=SelectSelectorMode.DROPDOWN)),
                 vol.Optional(WIFI_PASSWORD): PASSWORD,
                 vol.Required(CONF_QUALITY, default=QUALITY_HD): _QUALITY,
-                **self._frigate_schema(True),
             }), suggested),
         )
 
@@ -811,7 +781,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
         name, host, error = self._check({CONF_NAME: self._setup[CONF_NAME], CONF_HOST: self._host})
         if not error:
             data, error = await self._async_add(
-                name, host, self._setup[CONF_QUALITY], self._setup.get(CONF_FRIGATE, True), placeholders)
+                name, host, self._setup[CONF_QUALITY], placeholders)
         if error == "already_configured":
             return self.async_abort(reason="bound_already_configured")
         if error:
@@ -864,13 +834,11 @@ class CameraSubentryFlow(ConfigSubentryFlow):
             name, host, error = self._check({CONF_NAME: user_input.get(CONF_NAME), CONF_HOST: host},
                                             subentry.subentry_id)
             if not error:
-                # The bridge changes the camera in place: the stream, which Frigate
-                # reads, stays. The serial number is learnt again: the camera at the
+                # The bridge changes the camera in place: the stream, which recorders
+                # read, stays. The serial number is learnt again: the camera at the
                 # address may be another one.
                 data = {key: value for key, value in subentry.data.items() if key != CONF_SERIAL}
-                data.update({CONF_HOST: host, CONF_QUALITY: quality,
-                             CONF_FRIGATE: user_input.get(
-                                 CONF_FRIGATE, subentry.data.get(CONF_FRIGATE, True))})
+                data.update({CONF_HOST: host, CONF_QUALITY: quality})
                 changes = {CONF_HOST: host, CONF_QUALITY: quality, **bridge_settings(name)}
                 online_input = user_input.get(ONLINE) or user_input.get(ONLINE_TOO) or {}
                 if RELAY_QUALITY in online_input:
@@ -898,7 +866,6 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                              default=session.relay_quality):
                     _RELAY_QUALITY,
             }), {"collapsed": False})
-        schema.update(self._frigate_schema(subentry.data.get(CONF_FRIGATE, True)))
         return self.async_show_form(
             step_id="camera", errors=errors,
             data_schema=self.add_suggested_values_to_schema(vol.Schema(schema), user_input or suggested),

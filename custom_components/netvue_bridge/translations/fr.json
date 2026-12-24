@@ -17,22 +17,12 @@
               "url": "Par exemple http://192.168.1.20:8765, ou https:// derrière un proxy inverse TLS. Vide : http://127.0.0.1:8765.",
               "api_token": "Contenu du fichier de jeton du pont. Gardé dans Home Assistant, jamais affiché."
             }
-          },
-          "frigate": {
-            "name": "Frigate",
-            "description": "L'instance Frigate à laquelle Netvue Bridge ajoute les caméras, puis dont il tient les noms à jour. Vide : rien n'est ajouté ni renommé dans Frigate.",
-            "data": {
-              "frigate_entry": "Instance Frigate"
-            },
-            "data_description": {
-              "frigate_entry": "Une entrée de l'intégration Frigate ; son URL doit être le port interne de Frigate (par exemple http://127.0.0.1:5005 pour un Frigate sur cette machine). Frigate lit chaque caméra là où Home Assistant la lit : 127.0.0.1 pour le pont de cette machine, lisible seulement par un Frigate sur le réseau de la machine du pont ; pour un autre Frigate, renseignez l'URL du pont sur le LAN et son jeton dans Connexion."
-            }
           }
         }
       },
       "reconfigure": {
         "title": "Réglages de Netvue Bridge",
-        "description": "Connexion au pont et instance Frigate des caméras. Un jeton laissé vide conserve celui enregistré, pour la même URL.",
+        "description": "Connexion au pont. Un jeton laissé vide conserve celui enregistré, pour la même URL.",
         "sections": {
           "connection": {
             "name": "Connexion au pont",
@@ -44,16 +34,6 @@
             "data_description": {
               "url": "Par exemple http://192.168.1.20:8765, ou https:// derrière un proxy inverse TLS. Vide : http://127.0.0.1:8765.",
               "api_token": "Contenu du fichier de jeton du pont. Gardé dans Home Assistant, jamais affiché ; laisser vide pour conserver le jeton enregistré pour la même URL."
-            }
-          },
-          "frigate": {
-            "name": "Frigate",
-            "description": "L'instance Frigate à laquelle Netvue Bridge ajoute les caméras, puis dont il tient les noms à jour. Vide : rien n'est ajouté ni renommé dans Frigate.",
-            "data": {
-              "frigate_entry": "Instance Frigate"
-            },
-            "data_description": {
-              "frigate_entry": "Une entrée de l'intégration Frigate ; son URL doit être le port interne de Frigate (par exemple http://127.0.0.1:5005 pour un Frigate sur cette machine). Frigate lit chaque caméra là où Home Assistant la lit : 127.0.0.1 pour le pont de cette machine, lisible seulement par un Frigate sur le réseau de la machine du pont ; pour un autre Frigate, renseignez l'URL du pont sur le LAN et son jeton dans Connexion."
             }
           }
         }
@@ -116,14 +96,12 @@
           "data": {
             "name": "Nom",
             "host": "Adresse IPv4 de la caméra",
-            "quality": "Qualité vidéo",
-            "frigate": "Ajouter à Frigate"
+            "quality": "Qualité vidéo"
           },
           "data_description": {
-            "name": "Nom de la caméra, le même dans le pont, Home Assistant et Frigate (64 caractères au plus).",
+            "name": "Nom de la caméra, le même dans le pont et Home Assistant (64 caractères au plus).",
             "host": "Adresse IPv4 privée (192.168.x.y, 10.x.y.z ou 172.16–31.x.y). Un bail DHCP fixe est conseillé.",
-            "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ 0,3 Mbit/s au lieu de 2,3, pour une caméra dont le Wi-Fi décroche en HD.",
-            "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à l'instance Frigate choisie dans les réglages du pont. Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
+            "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ 0,3 Mbit/s au lieu de 2,3, pour une caméra dont le Wi-Fi décroche en HD."
           }
         },
         "discover": {
@@ -151,16 +129,14 @@
             "link": "Connexion",
             "wifi_ssid": "Réseau Wi-Fi",
             "wifi_password": "Mot de passe Wi-Fi",
-            "quality": "Qualité vidéo",
-            "frigate": "Ajouter à Frigate"
+            "quality": "Qualité vidéo"
           },
           "data_description": {
-            "name": "Nom de la caméra, le même dans le pont, Home Assistant et Frigate (64 caractères au plus).",
+            "name": "Nom de la caméra, le même dans le pont et Home Assistant (64 caractères au plus).",
             "link": "Wi-Fi : on montre à la caméra un code qui lui donne le réseau. Câble Ethernet : branchez-la d'abord sur le réseau du pont.",
             "wifi_ssid": "Pour le Wi-Fi seulement. Proposé : le réseau de vos caméras, puis celui de vos téléphones dans l'app Home Assistant (son capteur de connexion Wi-Fi sur Android, de SSID sur iOS).",
             "wifi_password": "Pour le Wi-Fi seulement ; vide pour un réseau ouvert. Mis seulement dans le code que lit la caméra.",
-            "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ 0,3 Mbit/s au lieu de 2,3, pour une caméra dont le Wi-Fi décroche en HD.",
-            "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à l'instance Frigate choisie dans les réglages du pont. Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
+            "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ 0,3 Mbit/s au lieu de 2,3, pour une caméra dont le Wi-Fi décroche en HD."
           }
         },
         "code": {
@@ -186,12 +162,10 @@
           "title": "Modifier la caméra",
           "description": "Une nouvelle adresse ou qualité relance la session du pont.",
           "data": {
-            "name": "Nom",
-            "frigate": "Ajouter à Frigate"
+            "name": "Nom"
           },
           "data_description": {
-            "name": "Nom de la caméra, le même dans le pont, Home Assistant et Frigate (64 caractères au plus).",
-            "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à l'instance Frigate choisie dans les réglages du pont. Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
+            "name": "Nom de la caméra, le même dans le pont et Home Assistant (64 caractères au plus)."
           },
           "sections": {
             "local": {
@@ -722,14 +696,6 @@
     "bridge_outdated": {
       "title": "Pont Netvue à mettre à jour : {bridge}",
       "description": "Le pont Netvue est plus ancien que cette version de son intégration Home Assistant, qui a besoin de fonctions qu'il n'a pas : en attendant, Home Assistant affiche ses caméras mais ne suit plus sa liste et n'y change ni n'y supprime rien. Mettez le pont à jour : dans Portainer, mettez à jour la stack en activant **Re-pull image** ; avec Docker Compose, téléchargez l'image et recréez le conteneur ; avec l'application Home Assistant OS, mettez-la à jour depuis **Paramètres → Applications** (documentation de Netvue Bridge : Installation > Mettre à jour)."
-    },
-    "frigate_refused": {
-      "title": "{camera} non ajoutée à Frigate",
-      "description": "Frigate n'a pas pu installer la caméra {camera} : {error}.\n\n- HTTP 401 ou 403 : l'intégration Frigate utilise le port authentifié de Frigate. Donnez-lui l'URL du port interne de Frigate (par exemple http://127.0.0.1:5005 pour un Frigate sur cette machine), puis rechargez Netvue Bridge.\n- Nom déjà pris : renommez la caméra dans Home Assistant, ou ajoutez-la avec l'assistant de caméra de Frigate.\n- Sans son flux go2rtc : Frigate a la caméra, mais son direct n'a ni son ni micro.\n\nNetvue Bridge réessaie à chaque rechargement et, avec MQTT, à chaque démarrage de Frigate ; cette réparation disparaît une fois la caméra et son flux go2rtc dans Frigate."
-    },
-    "frigate_choice": {
-      "title": "Choisir l'instance Frigate de {bridge}",
-      "description": "Plusieurs instances Frigate sont configurées dans Home Assistant : Netvue Bridge ne devine plus laquelle reçoit les caméras, et n'ajoute ni ne renomme rien dans Frigate tant qu'aucune n'est choisie. Ouvrez Netvue Bridge, puis ⋮ > Reconfigurer sur {bridge}, et choisissez l'instance dans Frigate (ou laissez vide pour aucune)."
     },
     "account_refused": {
       "title": "Mot de passe Netvue refusé : {email} (pont {bridge})",

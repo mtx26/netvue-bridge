@@ -461,8 +461,7 @@ restarts the bridge with no limit on attempts.
 ## Frigate
 
 The bridge does not know Frigate: it serves RTSP streams, which Frigate reads
-like those of an IP camera. Adding the cameras to Frigate and their names are
-handled by the Home Assistant integration ([frigate.md](frigate.md)). The
+like those of an IP camera, once added there ([frigate.md](frigate.md#add-a-camera)). The
 bridge's Frigate link (0.24, `NETVUE_FRIGATE_URL`) is removed in 0.25: the
 variable is no longer read, and the `frigate`, `frigate_name` and
 `frigate_key` fields of an earlier `NETVUE_CAMERAS_FILE` are ignored at load,

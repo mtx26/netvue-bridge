@@ -25,7 +25,7 @@ break.
 - **Standard RTSP**: each camera becomes an IP camera, in 1080p with sound or
   in 360p, for any RTSP reader (Home Assistant, Frigate, NVRs).
 - **Two-way audio**: talk through the camera from Home Assistant.
-- **Detection and recording** with Frigate, which the integration offers the cameras to.
+- **Detection and recording** with Frigate, which reads the bridge like any RTSP camera.
 - **Multi-camera**, with a web page and an API to manage them.
 - **Runs anywhere**: Docker Swarm, Docker Compose, Linux without Docker or
   Home Assistant OS.

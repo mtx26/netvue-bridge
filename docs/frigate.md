@@ -11,7 +11,8 @@ Frigate reads the bridge streams (the 360p `_sd` substream for detection, the
 it yourself, on the bridge's host (see
 [Frigate on the bridge's host](#frigate-on-the-bridges-host)) or on another
 machine ([Network and security](./network-and-security.md#players-and-recorders-on-another-machine)).
-Zones, tracked objects, playback, clips and exports are set in Frigate; for
+Cameras, zones, tracked objects, playback, clips and exports are set in
+Frigate: Netvue Bridge never reads or changes Frigate's configuration. For
 phone alerts, see [Phone alerts](#phone-alerts).
 
 ## Frigate on the bridge's host
@@ -74,18 +75,18 @@ on the host network, and keep three points:
    loop. With
    **Advanced mode** enabled in your HA user profile, open the Frigate
    integration's options and set **RTSP URL Template** to
-   `rtsp://127.0.0.1:8564/{{ name }}` (the moved go2rtc port). Then pick
-   this instance in Netvue Bridge (⋮ → **Reconfigure**, **Frigate**
-   section): see [Automatic camera addition](#automatic-camera-addition).
-4. Set zones and tracked objects in Frigate; for phone alerts, see
+   `rtsp://127.0.0.1:8564/{{ name }}` (the moved go2rtc port).
+4. Add each camera to Frigate ([Add a camera](#add-a-camera)), then reload
+   the Frigate integration, which creates the entities of new cameras when it
+   loads.
+5. Set zones and tracked objects in Frigate; for phone alerts, see
    [Phone alerts](#phone-alerts).
 
 ## MQTT
 
-Frigate publishes its events on MQTT; the Frigate integration, alert
-automations and Netvue Bridge (Frigate starts, see
-[Automatic camera addition](#automatic-camera-addition)) receive them through
-the HA MQTT integration. Netvue Bridge does **not** provide a broker, and
+Frigate publishes its events on MQTT; the Frigate integration and alert
+automations receive them through the HA MQTT integration. Netvue Bridge does
+not use MQTT and does **not** provide a broker, and
 the example configuration above disables MQTT. With a broker already in
 place, go to step 2.
 
@@ -136,139 +137,78 @@ place, go to step 2.
    MQTT**, broker `127.0.0.1`, port `1883`, no credentials (or those of the
    broker).
 
-## Automatic camera addition
+## Add a camera
 
-Netvue Bridge offers each camera with **Add to Frigate** checked (the
-default) **once** to the Frigate instance chosen in its settings, as Frigate's
-"Add Camera" wizard would:
+A camera of the bridge is added in Frigate like any RTSP camera, with
+Frigate's **Add Camera** wizard or in its configuration editor. Its stream
+name (`netvue_ab12cd34` below) and its URLs are in the bridge's
+[web interface](./bridge.md#web-interface), which copies them, and in
+`GET /api/v1/status`; the stream name never changes, whatever the camera's
+name or address.
 
-- name taken from the camera name in HA (`Entrance` → `entrance`, displayed name
-  `Entrance`);
-- detection enabled on the `_sd` stream at 640×360, or, for an HD camera of
-  a bridge with `NETVUE_SUB_STREAM=0`, on the HD stream at 1280×720 (costs
-  below); Frigate 0.18 leaves it off unless asked. Tracked objects and frames
-  per second are Frigate's own settings (`objects.track`, `detect.fps`, 5 by
-  default), set once for all cameras in its configuration;
-- recording of the main stream with sound;
-- streams read where HA reads them: `rtsp://127.0.0.1:8554/…` for the bridge
-  on the HA machine, readable only by a Frigate on the bridge machine's
-  network; for a bridge set under **Connection to the bridge**, its address
-  with the credentials derived from the token (see
-  [Network and security](network-and-security.md#bridge-on-another-machine-than-home-assistant));
-- go2rtc stream for live view and the microphone (return channel on a
-  separate connection, sound converted to Opus).
+```yaml
+go2rtc:
+  streams:
+    entrance:
+      # The microphone opens its own connection: go2rtc 1.9.14 cannot add it
+      # to a playing one. WebRTC has no AAC: the sound is converted to Opus.
+      - rtsp://127.0.0.1:8554/netvue_ab12cd34#backchannel=0
+      - rtsp://127.0.0.1:8554/netvue_ab12cd34
+      - ffmpeg:entrance#audio=opus
+cameras:
+  entrance:
+    friendly_name: Entrance
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/netvue_ab12cd34_sd
+          roles: [detect]
+        - path: rtsp://127.0.0.1:8554/netvue_ab12cd34
+          roles: [record]
+      output_args:
+        record: preset-record-generic-audio-copy
+    detect:
+      enabled: true # off by default since Frigate 0.18
+      width: 640
+      height: 360
+    motion:
+      mask:
+        timestamp:
+          friendly_name: Timestamp
+          coordinates: 0.02,0.02,0.37,0.02,0.37,0.13,0.02,0.13
+        logo:
+          friendly_name: Netvue logo
+          coordinates: 0.8,0.02,0.98,0.02,0.98,0.13,0.8,0.13
+```
 
-**Frigate instance**: in the Netvue Bridge entry (when adding it, or ⋮ →
-**Reconfigure**, "Netvue Bridge settings"), the collapsible **Frigate**
-section picks an entry of the Frigate integration, installed with its
-internal URL. Offered by default when there is only one. Empty: nothing is
-ever added or renamed in Frigate, and the **Add to Frigate** choice
-disappears from the camera form. Choosing an instance reloads Netvue Bridge,
-which then offers it the checked cameras; choosing another one offers them
-to it too, under names of its own, and leaves the previous instance as it
-is. When updating from 0.24 or
-earlier, an entry takes the only Frigate instance by itself; if there are
-several, nothing is chosen and the **Choose the Frigate instance of
-_bridge_** repair asks you to choose. The bridge itself does not know Frigate
-(its 0.24 Frigate link is removed, see [bridge.md](bridge.md#frigate)).
+- **Address.** `127.0.0.1` without credentials for a Frigate on the bridge's
+  host network. On another machine:
+  `rtsp://netvue:<password>@<bridge IPv4>:8554/…`, with the password derived
+  from the bridge's token
+  ([Network and security](./network-and-security.md#players-and-recorders-on-another-machine)).
+  When the token changes, replace the password in each of these URLs, in the
+  camera inputs and the go2rtc sources.
+- **Detection** on the `_sd` substream at 640×360, with the size given:
+  without it Frigate probes the stream, and falls back to 1280×720 until its
+  restart when the stream is not published yet. For an HD camera of a bridge
+  with `NETVUE_SUB_STREAM=0`, or for sharper snapshots, detect on the main
+  stream ([Measurements and limits](#measurements-and-limits)).
+- **Recording** of the main stream with its sound.
+- **go2rtc stream** named like the camera, for Frigate's live view with
+  sound and the microphone.
+- **Motion masks** on the clock (top left) and the Netvue logo (top right):
+  they change the image every second, and Frigate would take them for
+  motion. Check their place on your camera's image in **Settings > Masks and
+  zones**.
+- **Names.** The camera's name in Frigate (`entrance`) designates its
+  recordings, entities and alerts; `friendly_name` is the name Frigate
+  shows. Neither follows a rename in Home Assistant or in the bridge.
+- A camera whose IPv4 changes keeps its bridge stream: nothing changes in
+  Frigate. A camera removed from the bridge stays in Frigate until you
+  remove it there.
 
-Rules:
-
-- a camera whose stream Frigate already reads, under any name, is left as it
-  is; with two bridges on the same RTSP port, a stream is the bridge's only
-  on the host Netvue Bridge writes, so a Frigate camera written by hand with
-  another host is not recognised then;
-- cameras are offered one after the other, also those of several bridges,
-  and the Frigate integration is reloaded only once if any of them was added;
-- a camera later removed from Frigate does not come back, unless an
-  instance is chosen meanwhile (another one, or the same after none);
-- a name already taken in Frigate is never overwritten;
-- if a camera's IPv4 changes (⋮ → **Reconfigure**, or automatic tracking),
-  its bridge stream keeps its name: Frigate and its alerts need no change;
-- renaming a camera in HA (**Reconfigure**, or the device page) or in the
-  bridge (the name comes back to HA) changes its displayed name in Frigate
-  (`friendly_name`, applied without a restart); its Frigate name, which
-  designates its recordings, entities and alerts, does not change;
-- with a bridge on another machine, the password of its URLs follows the
-  bridge's token ([New bridge token](#new-bridge-token));
-- nothing else is ever modified or deleted in Frigate;
-- an authenticated URL (port 8971) is refused: give the Frigate integration
-  the internal port URL, or add the camera with Frigate's wizard;
-- a refused camera (name taken, authenticated port…) has an HA repair
-  **_Camera_ not added to Frigate**, removed once the camera and its go2rtc
-  stream are in Frigate; refused, or with Frigate unreachable, it is retried
-  at each Netvue Bridge load and each Frigate start;
-- a camera added without its go2rtc stream (Frigate interrupted or too slow)
-  keeps that repair and gets its go2rtc stream at the next load or Frigate
-  start; so does a camera not yet offered that Frigate reads under exactly
-  its Netvue name with no go2rtc stream;
-- live view sound and Frigate's microphone arrive only at its next restart;
-- if the substream is disabled on the bridge (`NETVUE_SUB_STREAM=0`) after a
-  camera was offered, fix its detection input in Frigate.
-
-For cameras already in HA before Frigate was installed, choose the instance in
-the Netvue Bridge settings.
-
-At each Frigate start (MQTT message `<prefix>/available`, also received at each
-Netvue Bridge load, `<prefix>` being Frigate's `mqtt.topic_prefix`, read from
-its API at load; `frigate` when Frigate did not answer then, until the next
-load; the HA MQTT integration is required, see
-[MQTT](#mqtt)), Netvue Bridge finds each camera by the bridge stream it
-reads and records its Frigate name: a camera renamed in Frigate, which
-restarts it, is followed. It also gives each camera, in Frigate, the name it
-has in HA: a displayed name changed in Frigate alone is replaced by the HA
-one. It then offers the cameras Frigate could not take yet. Frigate announces
-itself before its API answers, and takes minutes to start on a Raspberry Pi or a NAS: Netvue Bridge retries every 10 s for about
-5 minutes (up to 10 when Frigate does not answer at all); a refusal (HTTP 4xx)
-is not retried.
-
-Cameras added this way have two motion masks, on the clock (top left) and the
-Netvue logo (top right): they change the image every second, and Frigate
-would take them for motion.
-
-### New bridge token
-
-With a bridge on another machine (**Connection to the bridge**), Frigate reads
-its streams with a password derived from the bridge's token
-([Network and security](./network-and-security.md#players-and-recorders-on-another-machine)).
-When the token changes, HA asks for the new one (or takes it in
-**Reconfigure**) and reloads Netvue Bridge. At that load and at each Frigate
-start (MQTT required, as above), Netvue Bridge gives the new password to the
-Frigate URLs that read the bridge streams of the cameras it offered: camera
-inputs and go2rtc sources, under any name.
-
-- Frigate 0.18 or later. Frigate restarts the FFmpeg processes of each
-  changed camera, not itself: its other cameras keep recording. An input with
-  the `audio` role (audio detection) keeps the old password until Frigate's
-  next restart. go2rtc takes each changed stream's first source at once (live
-  view), all of them (microphone, Opus sound) at Frigate's next restart.
-- Each camera and each go2rtc stream is changed on its own: one Frigate
-  refuses does not hold back the others.
-- Only URLs on the bridge's address and RTSP port, user `netvue`, with a
-  password derived from another token, and only once the bridge accepts HA's
-  token: a password already set by hand for a token HA does not have yet is
-  kept.
-- Left as they are: another address for the bridge (a name instead of the
-  address HA uses), another user, a `{FRIGATE_*}` variable in a go2rtc source,
-  a camera never offered to Frigate (**Add to Frigate** unchecked), and a
-  Frigate reading the bridge's loopback (`127.0.0.1`, without credentials).
-- Frigate's API gives camera inputs with their `{FRIGATE_*}` variables
-  replaced, and a camera's inputs are written together: the bridge inputs of a
-  changed camera are written in clear, even one set with such a variable. So a
-  camera is changed only if each of its inputs is a bridge URL exactly as
-  Netvue Bridge writes it (`rtsp://netvue:<password>@<bridge>:<port>/<stream>`,
-  with `_sd` or not, no options). Any other input (a microphone, a NAS,
-  Frigate's own restream, even without credentials, or a bridge URL with
-  options or a password set by hand) leaves the camera alone, with a warning
-  in the HA log, so that no other secret is written in clear: give its bridge
-  URLs the new password by hand.
-- A go2rtc `ffmpeg:` source with options Frigate 0.18 restricts (`#input=`,
-  `#raw=`) is refused once changed (warning in the HA log at each try): give
-  it the new password by hand.
-- Frigate unreachable, refusing a change, or changing a camera while Netvue
-  Bridge reads its config (warning in the HA log): tried again at its next
-  start and at the next Netvue Bridge load. The warnings give the HTTP status,
-  never the request: its URL can hold the password.
+Up to 1.16, the Home Assistant integration added the cameras to Frigate by
+itself and kept their names and RTSP password there. This link is removed:
+the cameras it added stay in Frigate as they are, and are yours to change.
 
 ### Zones and false detections
 
@@ -328,10 +268,9 @@ the **HD stream unavailable** sensor ([example](./home-assistant.md#example-came
 `fausse alerte` sub-labels already written stay in Frigate.
 
 An object is seen only if Frigate tracks it (`objects.track`, `person` by
-default). The cameras Netvue Bridge adds to Frigate follow Frigate's global
-`objects.track`: set it in Frigate's configuration editor, for example
-`[person, car, dog, cat]`. Cameras that earlier versions of Netvue Bridge
-added keep their own `person`, `car`, `dog` and `cat`. Frigate's free detection model does not know packages or delivery
+default): set it once for all cameras in Frigate's configuration editor, for
+example `[person, car, dog, cat]`. A camera with its own `objects.track`
+keeps it. Frigate's free detection model does not know packages or delivery
 people: a [Frigate+](https://frigate.video/plus/) model is needed (`package`,
 `amazon`, `ups`, `fedex`, `dhl`…).
 
@@ -378,11 +317,11 @@ reads.
   (passive read of production);
 - microphone through Frigate's go2rtc: real (Frigate Cameras page, over 4G,
   [#53](https://github.com/mtx26/netvue-bridge/issues/53));
-- new bridge token given to a Frigate on another machine: automated tests with
-  a fake Frigate, written against the API of Frigate 0.18.4 (its source), not
-  tried on a real Frigate ([#78](https://github.com/mtx26/netvue-bridge/issues/78));
-- automatic camera addition by the integration: covered by automated tests
-  only; in production, the cameras already existed in Frigate.
+- the camera configuration of [Add a camera](#add-a-camera): the shape used
+  in production, on the bridge's host (one camera detects on `_sd`, two on
+  the main stream; mask coordinates adjusted per camera); with the bridge's
+  RTSP password, on another machine, isolated tests only
+  ([Compatibility](./compatibility.md#frigate)).
 
 ## See also
 

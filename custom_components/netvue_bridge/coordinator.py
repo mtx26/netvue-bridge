@@ -27,7 +27,7 @@ from .bridge_api import (
     bridge_address, parse_camera, stream_url,
 )
 from .const import (
-    CONF_BRIDGE_ID, CONF_DELETED_STREAMS, CONF_FOLLOWED_STREAMS, CONF_FRIGATE,
+    CONF_BRIDGE_ID, CONF_DELETED_STREAMS, CONF_FOLLOWED_STREAMS,
     CONF_HOST, CONF_QUALITY, CONF_RTSP_PORT, CONF_SERIAL, CONF_STREAM_NAME, DOMAIN, QUALITY_HD, QUALITY_SD, SUBENTRY_CAMERA, UPDATE_INTERVAL,
 )
 from .rtsp import async_probe_stream
@@ -98,18 +98,16 @@ class CameraSettings(NamedTuple):
     host: str
     quality: str
     stream_name: str
-    frigate: bool
 
 
 def entry_settings(entry: NetvueConfigEntry) -> tuple[dict, dict[str, CameraSettings]]:
-    """What a reload applies: the connection, the Frigate instance and the cameras, not
-    Frigate's bookkeeping, the bridge's instance id nor the camera list bookkeeping."""
+    """What a reload applies: the connection and the cameras, not the bridge's
+    instance id nor the camera list bookkeeping."""
     return {key: value for key, value in entry.data.items()
             if key not in (CONF_BRIDGE_ID, CONF_DELETED_STREAMS, CONF_FOLLOWED_STREAMS)}, {
         subentry_id: CameraSettings(subentry.title, subentry.data[CONF_HOST],
                                     subentry.data.get(CONF_QUALITY, QUALITY_HD),
-                                    subentry.data[CONF_STREAM_NAME],
-                                    subentry.data.get(CONF_FRIGATE, True))
+                                    subentry.data[CONF_STREAM_NAME])
         for subentry_id, subentry in entry.subentries.items()
     }
 
@@ -166,7 +164,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
     A camera is known by the serial number the bridge reads from it. One that
     no longer answers at its address, or where another camera answers, is
     searched for on the LAN, and its address follows it; its stream keeps its
-    name, so Frigate keeps reading it.
+    name, so its readers keep reading it.
     """
 
     config_entry: NetvueConfigEntry
@@ -385,9 +383,7 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             manager.async_add_subentry(entry, ConfigSubentry(
                 data=MappingProxyType({
                     CONF_HOST: camera["host"], CONF_STREAM_NAME: stream_name,
-                    CONF_QUALITY: bridge_quality(camera),
-                    # Offered to Frigate as by the flow.
-                    CONF_FRIGATE: True}),
+                    CONF_QUALITY: bridge_quality(camera)}),
                 subentry_type=SUBENTRY_CAMERA, title=camera.get("name") or stream_name,
                 unique_id=stream_name))
         # Removed by the bridge or added from it: not a removal in Home Assistant.
