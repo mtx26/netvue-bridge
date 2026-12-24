@@ -755,15 +755,18 @@ await step('HA: first start, its user is created', async () => {
     { ...tokens, hassUrl: url, clientId: url + '/', expires: Date.now() + tokens.expires_in * 1000 })), [haTokens, HA]);
 });
 
+// The bridge's URL and token in its form: in a "connection" section up to 1.18.
+let connection = input => input;
 await step('HA: Netvue Bridge added, a wrong token refused first', async () => {
   const path = '/api/config/config_entries/flow';
   const form = await ok(ha('POST', path, { handler: 'netvue_bridge', show_advanced_options: true }));
-  const wrong = await ok(ha('POST', `${path}/${form.flow_id}`, { connection: { url: BRIDGE, api_token: 'not-the-token-0123456789' } }));
+  if (form.data_schema.some(field => field.name === 'connection')) connection = input => ({ connection: input });
+  const wrong = await ok(ha('POST', `${path}/${form.flow_id}`, connection({ url: BRIDGE, api_token: 'not-the-token-0123456789' })));
   expect(wrong.type === 'form' && wrong.errors?.base, `wrong token: ${JSON.stringify(wrong).slice(0, 200)}`);
-  const created = await ok(ha('POST', `${path}/${form.flow_id}`, { connection: { url: BRIDGE, api_token: TOKEN } }));
+  const created = await ok(ha('POST', `${path}/${form.flow_id}`, connection({ url: BRIDGE, api_token: TOKEN })));
   expect(created.type === 'create_entry', `flow: ${JSON.stringify(created).slice(0, 300)}`);
   entryId = created.result.entry_id;
-  const again = await flow(path, { handler: 'netvue_bridge', show_advanced_options: true }, { connection: { url: BRIDGE, api_token: TOKEN } });
+  const again = await flow(path, { handler: 'netvue_bridge', show_advanced_options: true }, connection({ url: BRIDGE, api_token: TOKEN }));
   expect(again.type === 'abort', `the same bridge twice: ${again.type} ${again.reason || ''}`);
   return `wrong token: ${wrong.errors.base}; twice: ${again.reason}`;
 });
@@ -776,6 +779,13 @@ await step('HA: the cameras and their entities follow the bridge', async () => {
   writeFileSync(`${OUT}/ha-entities.txt`, entities.map(e => `${e.entity_id}\t${e.translation_key || ''}`).sort().join('\n') + '\n');
   await until('the Garden camera available', async () => !['unavailable', 'unknown'].includes((await haState(entity('camera', 'garden'))).state), 90);
   await haShot('ha-integration', '/config/integrations/integration/netvue_bridge');
+  // The form that adds a bridge, which Reconfigure shows too; Home Assistant asks first.
+  if (SHOTS) {
+    await haPage.goto(HA + '/config/integrations/dashboard/add?domain=netvue_bridge');
+    await haPage.getByRole('button', { name: 'OK' }).click();
+    await haPage.waitForTimeout(4000);
+    await shot('ha-bridge-form', haPage);
+  }
   return `${hosts} cameras: ` + Object.entries(domains).map(([domain, count]) => `${count} ${domain}`).join(', ');
 });
 
