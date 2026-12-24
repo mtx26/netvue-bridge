@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -702,5 +703,16 @@ func TestQuickCheckLeavesAStreamingRelayCamera(t *testing.T) {
 	manager.followAccounts(context.Background(), true)
 	if searches.Load() != 0 {
 		t.Fatalf("%d searches for a relay camera that streams", searches.Load())
+	}
+}
+
+// Once nothing is ignored any more, the file holds an empty list, not null.
+func TestIgnoredFileHoldsAnEmptyListOnceItEmpties(t *testing.T) {
+	manager := &Manager{camerasFile: filepath.Join(t.TempDir(), "cameras.json")}
+	manager.setIgnored("SN-A", true)
+	manager.setIgnored("SN-A", false)
+	data, err := os.ReadFile(manager.ignoredFile())
+	if err != nil || string(data) != "[]" {
+		t.Fatalf("ignored.json = %q, %v; want []", data, err)
 	}
 }
