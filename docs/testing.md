@@ -172,7 +172,7 @@ Assistant with this checkout's integration (`BENCH_INTEGRATION` for another
 | `/cameras/{name}/scan` | Shows a reset camera a Wi-Fi QR code, the body being its text `SSID\nPASSWORD\nLANGUAGE\n` |
 | `/cameras/{name}/drop` | Cuts its sessions, like a pulled cable |
 | `/cameras/{name}/lan/off`, `…/on` | Cuts the camera from the local network only: its relay still reaches it |
-| `/cameras/{name}/relay/rejoin`, `…/stop` | The relay tells the camera's sessions that another client joined (type 246), or ends them (type 247) |
+| `/cameras/{name}/relay/rejoin`, `…/stop` | The relay tells the camera's sessions that another client joined (type 246), or ends them (type 247); for a relay camera: a session on the local network would get them too |
 | `/cameras/{name}/degrade/keyframes`, `…/no-video`, `…/normal` | Video after a Wi-Fi congestion: key frames only, heartbeats only, back to normal |
 | `/cameras/{name}/fault/{login\|live\|media}/{fault}` | Next session fails at that stage (the simulator's faults, `sessions-limit` among them) |
 | `/cameras/{name}/signal/{dBm}` | Wi-Fi signal the camera reports |
@@ -214,7 +214,7 @@ Cases on different cameras play at the same time, and Home Assistant is
 asked to read the bridge at once instead of at its next poll: a whole run
 takes about 9 minutes on a bench started with `BENCH_FAST=1` (cameras that
 reboot in 6 s instead of 24 s, a bridge that notices a loss and retries
-sooner). What stays is the bridge's read of its Netvue accounts, once a
+sooner, and moves a camera to the relay after 30 s). What stays is the bridge's read of its Netvue accounts, once a
 minute at least.
 
 Every step runs even after a failure. `bench-out` gets `report.md`,
@@ -224,7 +224,7 @@ step). A step of a feature the bridge's version does not have is `absent`.
 The exit code is 1 when a step failed.
 
 CI runs it in the Bench scenario job in about 6 minutes, with `QUICK=1`
-(the six slowest steps are `skipped`) and `SHOTS=0` (a screenshot only of a
+(the seven slowest steps are `skipped`) and `SHOTS=0` (a screenshot only of a
 step that fails); `bench-out` is kept as the `bench-scenario` artifact when
 the job fails.
 
@@ -239,12 +239,12 @@ tag (`checkout` for this checkout):
 scripts/bench.sh versions bench-versions v1.12.0 v1.13.0 v1.14.1 checkout
 ```
 
-The versions run at the same time (`BENCH_JOBS`, 3), each on its own bench
+The versions run two at a time (`BENCH_JOBS`), each on its own bench
 (`BENCH_NAME`, `BENCH_SUBNET`), fast and with nothing published.
 `bench-versions/compare.html` then shows the steps' results and each image
 side by side, one column per version
 ([`compare.mjs`](../tests/bench/compare.mjs)). The Playwright package is
-fetched once into the `netvue-bench-node` Docker volume; the scenario itself
+fetched once into a `netvue-bench-node-<version>` Docker volume; the scenario itself
 has no way out of the bench's network.
 
 ## Web page preview

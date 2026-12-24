@@ -366,9 +366,11 @@ func (c *Camera) SetOffline(offline bool) {
 // nor discovery, and a relay still reaches it.
 func (c *Camera) SetLANDown(down bool) {
 	c.mu.Lock()
+	cut := down && !c.lanDown
 	c.lanDown = down
 	c.mu.Unlock()
-	if down {
+	// Once, when the network goes: a relay session opened since stays.
+	if cut {
 		c.Drop()
 	}
 }

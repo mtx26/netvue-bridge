@@ -28,7 +28,7 @@
 #   BENCH_HA=1 adds a Home Assistant with this checkout's integration, published on
 #   BENCH_HA_PUBLISH (127.0.0.1:18123); BENCH_HA_IMAGE; BENCH_INTEGRATION (another custom_components
 #   directory); BENCH_PLAYWRIGHT (the scenario's image); BENCH_REGISTRY (ghcr.io/mtx26/netvue-bridge-go);
-#   QUICK=1 and SHOTS=0 for the scenario (tests/bench/scenario.mjs); BENCH_JOBS (3) versions at once.
+#   QUICK=1 and SHOTS=0 for the scenario (tests/bench/scenario.mjs); BENCH_JOBS (2) versions at once.
 # Needs Go and Docker. Run from the repository root.
 set -euo pipefail
 n=${BENCH_NAME:-netvue-bench}
@@ -55,10 +55,12 @@ forward() {
 }
 
 # The Playwright package, fetched once: the scenario itself has no way out.
+# One volume per version of the image, whose browsers the package must match.
+node=netvue-bench-node-$(echo "$playwright" | sed 's/.*:v\([0-9.]*\).*/\1/')
 package() {
-  docker volume inspect netvue-bench-node >/dev/null 2>&1 ||
-    docker run --rm -v netvue-bench-node:/node -w /node "$playwright" npm install --no-audit --no-fund \
-      "playwright@$(echo "$playwright" | sed 's/.*:v\([0-9.]*\).*/\1/')" >/dev/null
+  docker run --rm --network none -v "$node:/node:ro" "$playwright" test -f /node/node_modules/playwright/package.json ||
+    docker run --rm -v "$node:/node" -w /node "$playwright" npm install --no-audit --no-fund \
+      "playwright@${node#netvue-bench-node-}" >/dev/null
 }
 
 case ${1:-} in
@@ -148,16 +150,17 @@ scenario)
   mkdir -p "$out"
   package
   docker rm -f "$n-scenario" >/dev/null 2>&1 || true
-  docker run --rm --name "$n-scenario" --network "$n" --ipc host --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  docker run --rm --name "$n-scenario" --network "$n" --shm-size 1g --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -e NODE_PATH=/node/node_modules -e SUBNET="$p" -e TOKEN="$(cat "$state/token")" -e TZ="${TZ:-UTC}" \
     -e REBOOT_SECONDS="$reboot" -e QUICK="${QUICK:-}" -e SHOTS="${SHOTS:-}" \
-    -v netvue-bench-node:/node:ro -v "$PWD/tests/bench:/scenario:ro" -v "$out:/out" \
+    -v "$node:/node:ro" -v "$PWD/tests/bench:/scenario:ro" -v "$out:/out" \
     "$playwright" node /scenario/scenario.mjs
   ;;
 versions)
   out=$(realpath -m "${2:?versions needs a directory}")
   shift 2
   mkdir -p "$out"
+  rm -f "$out/.failed"
   package
   index=0
   running=0
@@ -167,6 +170,8 @@ versions)
       # Its own bench: name, subnet and state, nothing published.
       export BENCH_NAME="netvue-bench-$index" BENCH_SUBNET="172.31.$((230 + index))" BENCH_STATE="$state/versions/$tag"
       export BENCH_PUBLISH="" BENCH_HA=1 BENCH_FAST=1
+      # Whatever fails, its bench does not stay behind.
+      trap '"$0" down' EXIT
       if [ "$tag" = checkout ]; then
         "$0" up >/dev/null
       else
@@ -177,11 +182,10 @@ versions)
           "$0" up "${BENCH_REGISTRY:-ghcr.io/mtx26/netvue-bridge-go}:${tag#v}" >/dev/null
       fi
       "$0" scenario "$out/$tag" > "$out/$tag.log" 2>&1 || echo "$tag: steps failed, see $out/$tag/report.md"
-      "$0" down
       echo "== $tag done"
-    ) &
+    ) || { echo "$tag: its bench did not start" >&2; touch "$out/.failed"; } &
     running=$((running + 1))
-    if [ "$running" -ge "${BENCH_JOBS:-3}" ]; then
+    if [ "$running" -ge "${BENCH_JOBS:-2}" ]; then
       wait -n || true
       running=$((running - 1))
     fi
@@ -189,6 +193,8 @@ versions)
   wait
   docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/tests/bench:/scenario:ro" -v "$out:/out" \
     "$playwright" node /scenario/compare.mjs
+  # A version whose bench did not start is missing from the comparison.
+  if [ -e "$out/.failed" ]; then rm -f "$out/.failed"; exit 1; fi
   ;;
 down) down ;;
 status) docker exec "$n-home" curl -fsS http://127.0.0.1:5556/status ;;

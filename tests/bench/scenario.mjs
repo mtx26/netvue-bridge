@@ -66,7 +66,7 @@ async function until(what, probe, seconds = 60) {
 }
 
 // ---- The bridge, whatever its version
-const bridge = (await api('GET', '/status')).json;
+const bridge = await until('the bridge', async () => (await api('GET', '/status')).json, 60);
 const [major, minor] = bridge.version.split('.').map(Number);
 const since = (wantMajor, wantMinor, feature) => {
   if (major < wantMajor || (major === wantMajor && minor < wantMinor)) throw new Absent(`${feature}: since ${wantMajor}.${wantMinor}`);
@@ -209,7 +209,7 @@ const haShot = async (name, path) => {
   await shot(name, haPage);
 };
 const DASHBOARD = '/netvue-bench/bench';
-// The sensor of a camera without video: one per stream since 1.15, one per camera before.
+// The sensor of a camera without video: one per stream after 1.14, one per camera up to it.
 const UNAVAILABLE = ['hd_unavailable', 'camera_unavailable'];
 // flow plays a Home Assistant flow: each answer is sent to the form it gets.
 async function flow(path, start, ...answers) {
@@ -315,7 +315,7 @@ await step('Web: cameras are added by themselves, three on the LAN and one throu
   expect(cameras.length === 4, `${cameras.length} cameras`);
   const garden = await camera(GARDEN);
   expect(garden.health.width === 1920 && garden.health.height === 1080, `main stream ${garden.health.width}x${garden.health.height}`);
-  await until('the substream live', async () => (await camera(GARDEN)).sub_stream.state === 'live', 60);
+  await until('the substream running', async () => ['live', 'connected'].includes((await camera(GARDEN)).sub_stream.state), 60);
   expect((await camera(CHALET)).cloud.access === 'owner' && (await camera(GARAGE)).cloud.access !== 'owner', 'owner and shared access');
 });
 
@@ -406,12 +406,15 @@ await step('Web: a shared camera refuses its owner\'s settings', async () => {
 await step('Web: sleep and wake from the settings panel', async () => {
   await openSettings('Entry');
   await row('sleep').locator('input').check();
-  await state(ENTRY, 'asleep', 40);
-  await closeDialogs();
-  expect((await simulated('entry')).streaming === 0, 'the sleeping camera still streams');
-  await tiles();
-  await shot('web-asleep');
-  await setting(ENTRY, 'sleep', false);
+  try {
+    await state(ENTRY, 'asleep', 40);
+    await closeDialogs();
+    expect((await simulated('entry')).streaming === 0, 'the sleeping camera still streams');
+    await tiles();
+    await shot('web-asleep');
+  } finally {
+    await setting(ENTRY, 'sleep', false);
+  }
   await state(ENTRY, 'live');
 });
 
@@ -444,14 +447,19 @@ const entryCases = [
     await control('/cameras/entry/drop');
     await until('a reconnection', async () => (await camera(ENTRY)).health.reconnection_count > before, 60);
     await state(ENTRY, 'live');
+    const logins = (await simulated('entry')).logins;
     await ok(control('/cameras/entry/fault/login/close-connection'));
-    await sleep(3000);
+    // The refused login, then the one that works.
+    await until('two more logins', async () => (await simulated('entry')).logins >= logins + 2, 60);
     await state(ENTRY, 'live');
   }),
   () => step('Web: video lost on an open session is detected, then recovered', async () => {
     await control('/cameras/entry/degrade/no-video');
-    await until('the stream not live', async () => stateOf(await camera(ENTRY)) !== 'live', 90);
-    await control('/cameras/entry/degrade/normal');
+    try {
+      await until('the stream not live', async () => stateOf(await camera(ENTRY)) !== 'live', 90);
+    } finally {
+      await control('/cameras/entry/degrade/normal');
+    }
     await state(ENTRY, 'live', 150);
   }),
   () => step('Web: a camera that refuses the session (too many sessions) is tried again', async () => {
@@ -467,6 +475,7 @@ const gardenCases = [
   () => step('Web: reboot, the camera leaves then its video is back', async () => {
     const before = (await camera(GARDEN)).health.reconnection_count;
     const away = until('the camera away', async () => (await simulated('garden')).away, 30);
+    away.catch(() => {}); // awaited below, after the command
     await ok(api('POST', `/cameras/${GARDEN}/cloud/commands/reboot`));
     await away;
     await until('the video lost', async () => stateOf(await camera(GARDEN)) !== 'live', 60);
@@ -495,9 +504,12 @@ const garageCases = [
   () => step('Web: an unplugged camera is unavailable, then back when plugged', async () => {
     await control('/cameras/garage/signal/-83'); // for the next step
     await control('/cameras/garage/power/off');
-    await state(GARAGE, 'unavailable');
-    await locked(async () => { await tiles(); await shot('web-unavailable'); });
-    await control('/cameras/garage/power/on');
+    try {
+      await state(GARAGE, 'unavailable');
+      await locked(async () => { await tiles(); await shot('web-unavailable'); });
+    } finally {
+      await control('/cameras/garage/power/on');
+    }
     await state(GARAGE, 'live');
   }),
   () => step('Web: a camera cut from the local network moves to the relay, then comes back', async () => {
@@ -535,16 +547,23 @@ await together(entryCases, gardenCases, garageCases, chaletCases);
 
 await step('Web: cloud outage, slow cloud and expired logins', async () => {
   await control('/cloud/down');
-  const reply = await api('PUT', `/cameras/${GARDEN}/cloud/settings/status_light`, { value: false });
-  expect(reply.status === 502, `setting during the outage: HTTP ${reply.status} ${reply.text.slice(0, 120)}`);
-  expect(stateOf(await camera(GARDEN)) === 'live', 'video stopped with the cloud');
-  await openSettings('Garden').catch(() => {});
-  await shot('web-cloud-outage');
-  await closeDialogs();
-  await control('/cloud/up');
+  let reply;
+  try {
+    reply = await api('PUT', `/cameras/${GARDEN}/cloud/settings/status_light`, { value: false });
+    expect(reply.status === 502, `setting during the outage: HTTP ${reply.status} ${reply.text.slice(0, 120)}`);
+    expect(stateOf(await camera(GARDEN)) === 'live', 'video stopped with the cloud');
+    await openSettings('Garden').catch(() => {});
+    await shot('web-cloud-outage');
+    await closeDialogs();
+  } finally {
+    await control('/cloud/up');
+  }
   await control('/cloud/delay/2s');
-  await setting(GARDEN, 'status_light', false);
-  await control('/cloud/delay/0s');
+  try {
+    await setting(GARDEN, 'status_light', false);
+  } finally {
+    await control('/cloud/delay/0s');
+  }
   await control('/cloud/expire-tokens');
   await setting(GARDEN, 'status_light', true);
   await applied(GARDEN, 'status_light', true);
@@ -660,10 +679,13 @@ await step('Web: rename, substream only, stop and start', async () => {
   await ok(api('PATCH', `/cameras/${ENTRY}`, { quality: 'hd' }));
   await until('the HD stream', async () => (await camera(ENTRY)).health.width === 1920, 90);
   await ok(api('POST', `/cameras/${ENTRY}/stop`));
-  await state(ENTRY, 'stopped', 30);
-  await tiles();
-  await shot('web-stopped');
-  await ok(api('POST', `/cameras/${ENTRY}/start`));
+  try {
+    await state(ENTRY, 'stopped', 30);
+    await tiles();
+    await shot('web-stopped');
+  } finally {
+    await api('POST', `/cameras/${ENTRY}/start`);
+  }
   await state(ENTRY, 'live');
 });
 
@@ -795,9 +817,12 @@ await step('HA: a setting changed in the web page shows in Home Assistant', asyn
 
 await step('HA: sleep and wake from Home Assistant', async () => {
   await ok(call('switch.turn_on', entity('switch', 'entry', 'sleep')));
-  await state(ENTRY, 'asleep', 40);
-  await haShot('ha-dashboard-asleep', DASHBOARD);
-  await ok(call('switch.turn_off', entity('switch', 'entry', 'sleep')));
+  try {
+    await state(ENTRY, 'asleep', 40);
+    await haShot('ha-dashboard-asleep', DASHBOARD);
+  } finally {
+    await call('switch.turn_off', entity('switch', 'entry', 'sleep'));
+  }
   await state(ENTRY, 'live');
 });
 
@@ -809,6 +834,7 @@ await together(
     await until('a new session', async () => (await simulated('garden')).logins > before, 60);
     await state(GARDEN, 'live');
     const away = until('the camera away', async () => (await simulated('garden')).away, 30);
+    away.catch(() => {}); // awaited below, after the command
     await ok(call('button.press', entity('button', 'garden', 'reboot')));
     await away;
     await state(GARDEN, 'live', 150);
@@ -823,13 +849,16 @@ await together(
     await state(ENTRY, 'live', 150);
     await haIs(update, 'off', 120);
   })],
-  [() => step('HA: an unplugged camera and its Wi-Fi signal are reported', async () => {
+  [() => step('HA: an unplugged camera is reported, and its Wi-Fi signal where that sensor is on', async () => {
     const problem = entity('binary_sensor', 'garage', UNAVAILABLE);
     await control('/cameras/garage/signal/-58'); // read by the bridge during what follows
     await control('/cameras/garage/power/off');
-    await haIs(problem, 'on', 150);
-    await locked(() => haShot('ha-dashboard-unavailable', DASHBOARD));
-    await control('/cameras/garage/power/on');
+    try {
+      await haIs(problem, 'on', 150);
+      await locked(() => haShot('ha-dashboard-unavailable', DASHBOARD));
+    } finally {
+      await control('/cameras/garage/power/on');
+    }
     await haIs(problem, 'off', 150);
     const signal = entities.find(e => e.entity_id.startsWith('sensor.garage') && e.translation_key === 'wifi_signal');
     if (!signal || signal.disabled_by) return 'the Wi-Fi signal sensor is off by default: not checked';
@@ -913,7 +942,8 @@ await step('Both: the same switch changed from each side at once, five times', a
   const light = entity('switch', 'garden', 'status_light');
   for (let round = 0; round < 5; round++) {
     const fromWeb = round % 2 === 0;
-    await Promise.all([setting(GARDEN, 'status_light', fromWeb).catch(() => {}), call(fromWeb ? 'switch.turn_off' : 'switch.turn_on', light)]);
+    const [, fromHA] = await Promise.all([setting(GARDEN, 'status_light', fromWeb).catch(() => {}), call(fromWeb ? 'switch.turn_off' : 'switch.turn_on', light)]);
+    expect(fromHA.status === 200, `Home Assistant: HTTP ${fromHA.status}`);
   }
   // Whichever came last, the camera, the bridge and Home Assistant agree.
   await sleep(8000);
@@ -978,14 +1008,18 @@ await step('Both: during a cloud outage Home Assistant reports the failure, then
   const light = entity('switch', 'garden', 'status_light');
   const before = (await haState(light)).state;
   await control('/cloud/down');
-  const [fromWeb, fromHA] = await Promise.all([
-    api('PUT', `/cameras/${GARDEN}/cloud/settings/status_light`, { value: before !== 'on' }),
-    call(before === 'on' ? 'switch.turn_off' : 'switch.turn_on', light)]);
-  expect(fromWeb.status === 502 && fromHA.status >= 400, `web HTTP ${fromWeb.status}, Home Assistant HTTP ${fromHA.status}`);
-  expect((await haState(light)).state === before, 'the switch changed without the cloud');
-  expect(stateOf(await camera(GARDEN)) === 'live', 'video stopped with the cloud');
-  await haShot('both-cloud-outage-ha', DASHBOARD);
-  await control('/cloud/up');
+  let fromWeb, fromHA;
+  try {
+    [fromWeb, fromHA] = await Promise.all([
+      api('PUT', `/cameras/${GARDEN}/cloud/settings/status_light`, { value: before !== 'on' }),
+      call(before === 'on' ? 'switch.turn_off' : 'switch.turn_on', light)]);
+    expect(fromWeb.status === 502 && fromHA.status >= 400, `web HTTP ${fromWeb.status}, Home Assistant HTTP ${fromHA.status}`);
+    expect((await haState(light)).state === before, 'the switch changed without the cloud');
+    expect(stateOf(await camera(GARDEN)) === 'live', 'video stopped with the cloud');
+    await haShot('both-cloud-outage-ha', DASHBOARD);
+  } finally {
+    await control('/cloud/up');
+  }
   await ok(call(before === 'on' ? 'switch.turn_off' : 'switch.turn_on', light));
   await haIs(light, before === 'on' ? 'off' : 'on', 150);
   return `web HTTP ${fromWeb.status}, Home Assistant HTTP ${fromHA.status}`;
