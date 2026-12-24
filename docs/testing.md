@@ -225,6 +225,29 @@ fixed names (`web-…`, `ha-…`, `both-…`, `still-…`; `failure-…` for a f
 step). A step of a feature the bridge's version does not have is `absent`.
 The exit code is 1 when a step failed.
 
+`ONLY` plays some zones only, with the zones they build on; the other steps
+are `skipped`:
+
+```sh
+BENCH_HA=1 BENCH_FAST=1 scripts/bench.sh up && BENCH_FAST=1 ONLY=ha-flows,both scripts/bench.sh scenario bench-out
+```
+
+| Zone | Steps | Builds on |
+|---|---|---|
+| `base` | The administrator, the Netvue account, the cameras added; the final check | — |
+| `web-login` | Log in and out, the password, the API token | `base` |
+| `web-cameras` | The list and its dialogs, search, setup of a reset camera, rename, quality, stop and start, removal | `base` |
+| `web-settings` | The settings panel, detection, sleep and its schedule, Wi-Fi, firmware, SD card, Wi-Fi signal | `base` |
+| `web-faults` | Dropped, refused and frozen sessions, reboot, unplugged camera, local network lost then the relay, cloud outage | `base` |
+| `web-accounts` | Sharing, a second account, sign-up | `base` |
+| `ha-base` | Home Assistant's first start, the bridge entry, its entities, the dashboard | `base` |
+| `ha-entities` | Camera image, switches, number, list, text, buttons, firmware update, sensors of an unplugged camera | `base`, `ha-base` |
+| `ha-flows` | A Netvue account and a reset camera added from Home Assistant, removal in both directions | `base`, `ha-base` |
+| `both` | The web page and Home Assistant at the same time | `base`, `ha-base` |
+
+A bench without Home Assistant (`up` without `BENCH_HA=1`) plays the `web-…`
+zones only. The scenario still needs a bench just started.
+
 CI runs it in the Bench scenario job in about 6 minutes, with `QUICK=1`
 (the seven slowest steps are `skipped`) and `SHOTS=0` (a screenshot only of a
 step that fails); `bench-out` is kept as the `bench-scenario` artifact when

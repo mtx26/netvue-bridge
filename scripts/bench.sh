@@ -28,7 +28,8 @@
 #   BENCH_HA=1 adds a Home Assistant with this checkout's integration, published on
 #   BENCH_HA_PUBLISH (127.0.0.1:18123); BENCH_HA_IMAGE; BENCH_INTEGRATION (another custom_components
 #   directory); BENCH_PLAYWRIGHT (the scenario's image); BENCH_REGISTRY (ghcr.io/mtx26/netvue-bridge-go);
-#   QUICK=1 and SHOTS=0 for the scenario (tests/bench/scenario.mjs); BENCH_JOBS (2) versions at once.
+#   QUICK=1, SHOTS=0 and ONLY (zones to play, such as ONLY=ha-flows,both) for the scenario
+#   (tests/bench/scenario.mjs); BENCH_JOBS (2) versions at once.
 # Needs Go and Docker. Run from the repository root.
 set -euo pipefail
 n=${BENCH_NAME:-netvue-bench}
@@ -152,7 +153,7 @@ scenario)
   docker rm -f "$n-scenario" >/dev/null 2>&1 || true
   docker run --rm --name "$n-scenario" --network "$n" --shm-size 1g --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -e NODE_PATH=/node/node_modules -e SUBNET="$p" -e TOKEN="$(cat "$state/token")" -e TZ="${TZ:-UTC}" \
-    -e REBOOT_SECONDS="$reboot" -e QUICK="${QUICK:-}" -e SHOTS="${SHOTS:-}" \
+    -e REBOOT_SECONDS="$reboot" -e QUICK="${QUICK:-}" -e SHOTS="${SHOTS:-}" -e ONLY="${ONLY:-}" \
     -v "$node:/node:ro" -v "$PWD/tests/bench:/scenario:ro" -v "$out:/out" \
     "$playwright" node /scenario/scenario.mjs
   ;;
