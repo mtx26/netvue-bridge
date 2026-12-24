@@ -17,7 +17,6 @@ In reading order:
 | [AI descriptions](https://github.com/mtx26/ha-blueprints/blob/main/docs/frigate-ai.md) | Optional, in `mtx26/ha-blueprints`: have an AI describe objects in Frigate (local or remote), JSON answer read by the blueprints |
 | [Remote access](./remote-access.md) | Microphone and video away from home: relay set up in Home Assistant |
 | [Troubleshooting](./troubleshooting.md) | Find the cause of a problem from the symptom, read the logs |
-| [Migration from Netvue Local](./migration-netvue-local.md) | Move from the old Netvue Local integration to Netvue Bridge |
 | [Recorders and other software](./recorders.md) | Agent DVR, ZoneMinder, Shinobi, motionEye, Scrypted, go2rtc, MediaMTX, VLC: proven settings and limits |
 
 ## Developer
@@ -27,7 +26,6 @@ In reading order:
 | [How it works](./how-it-works.md) | Understand the architecture, the life cycle of a camera, video, sound and microphone, security |
 | [Go bridge](./bridge.md) | Reference: commands, options, variables, ports, HTTP API and validation, web interface, RTSP server, video limits |
 | [Tests and development](./testing.md) | Build, run the Go and HA tests (including with Docker), simulator, CI, versions and delivery |
-| [Migration from Netvue Local](./migration-netvue-local.md#developer-reference) | How the migration runs, inventory of the moved settings and their former location |
 | [Compatibility](./compatibility.md) | Software that reads, records or uses the streams, and level of evidence |
 | [Third-party licences](./licences.md) | Licences of the libraries, FFmpeg and the image base shipped with the bridge |
 | [Roadmap](./roadmap.md) | What remains to develop or to validate in real use |

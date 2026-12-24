@@ -89,21 +89,17 @@ listen only on the container's loopback interface.
 
 `tests/ha/harness.py` starts a real `HomeAssistant` per test (temporary
 folder, no listener, no access to a production HA) with a fake local HTTP
-manager. It is the only fixture system, together with the registries of a
-Netvue Local 0.21.0 installation
-(`tests/ha/fixtures/netvue_local_0_21_0.json`) that the migration takes over; the
-neighboring script regenerates them with the code of tag `v0.21.0`.
+manager. It is the only fixture system.
 `pytest-homeassistant-custom-component` is not used: its latest version
 requires `homeassistant==2026.2.3` and fails on import with 2026.11.2. To be
 re-evaluated at each HA version bump.
 
-Coverage: Netvue Bridge entry (pre-0.24 TURN keys removed), camera add
+Coverage: Netvue Bridge entry, camera add
 (LAN discovery, manual entry), reconfiguration, validation, entities,
 camera image, availability, manager outage, reload,
 removal, following the bridge's list in both directions (add, removal,
-modification, rename, 0.23 migration, emptied or too old bridge), live view and
-microphone left to HA's go2rtc with its own ICE servers, migration of
-entries older than 0.6.0, Frigate, diagnostics.
+modification, rename, cameras of 0.23, emptied or too old bridge), live view and
+microphone left to HA's go2rtc with its own ICE servers, Frigate, diagnostics.
 
 ## Netvue simulator
 

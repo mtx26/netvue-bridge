@@ -3,8 +3,6 @@
 One config entry stands for the bridge; each camera of the bridge is one of its config subentries.
 """
 
-import logging
-
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import (
@@ -15,17 +13,12 @@ from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.typing import ConfigType
 
 from .bridge_api import BridgeError, async_get_status, async_remove_account, bridge_address
-from .const import CONF_STREAM_NAME, DOMAIN
+from .const import DOMAIN
 from .coordinator import NetvueConfigEntry, NetvueCoordinator, entry_settings, record_removed_cameras
 from .frigate import (
     async_add_to_frigate, async_choose_frigate, async_listen_frigate_start, async_listen_renames,
 )
-from .migration import (
-    MigrationConflict, async_finish as async_finish_migration, without_alerts, without_turn,
-)
 from .services import async_setup_services
-
-_LOGGER = logging.getLogger(__name__)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.CAMERA, Platform.BINARY_SENSOR, Platform.SENSOR, Platform.BUTTON,
@@ -39,25 +32,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: NetvueConfigEntry) -> None:
-    # Options of the phone alerts, removed in 0.23, go at the first setup.
-    if (options := without_alerts(entry.options)) != entry.options:
-        hass.config_entries.async_update_entry(entry, options=options)
-    # So does the TURN key, removed in 0.24.
-    if (data := without_turn(entry.data)) != entry.data:
-        hass.config_entries.async_update_entry(entry, data=data)
-    # And the Frigate instance, chosen since 0.25.
+    # The Frigate instance, chosen since 0.25.
     async_choose_frigate(hass, entry)
-    # Before the entities load: they take over those of Netvue Local.
-    try:
-        await async_finish_migration(hass, entry)
-    except (HomeAssistantError, ValueError) as exc:
-        _LOGGER.warning("Netvue Local migration not finished: %s", exc)
-        conflict = isinstance(exc, MigrationConflict)
-        raise ConfigEntryNotReady(
-            translation_domain=DOMAIN,
-            translation_key="migration_conflict" if conflict else "migration_incomplete",
-            translation_placeholders={"error": str(exc) if conflict else type(exc).__name__},
-        ) from exc
     # Also while the bridge does not answer: a camera removed meanwhile stays removed.
     record_removed_cameras(hass, entry)
     try:
@@ -70,11 +46,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: NetvueConfigEntry) -> No
             translation_domain=DOMAIN, translation_key="bridge_unavailable",
             translation_placeholders={"error": str(exc)},
         ) from exc
-    # Before 0.24 a camera was known by its address, which the bridge may now
-    # change: by its stream, which never changes.
-    for subentry in entry.subentries.values():
-        hass.config_entries.async_update_subentry(
-            entry, subentry, unique_id=subentry.data[CONF_STREAM_NAME])
     coordinator = entry.runtime_data = NetvueCoordinator(hass, entry)
     # Registered first: a camera added during setup still reloads the entry.
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))

@@ -332,8 +332,10 @@ feature, which includes the HA OS app.
 ## From Netvue Local
 
 The integration was called **Netvue Local** (domain `netvue_local`) until
-0.21.0. The switch to Netvue Bridge is final and requires an uninstall:
-follow the [migration procedure](./migration-netvue-local.md#procedure).
+0.21.0. Netvue Bridge 1.15.0 is the last version that migrates a Netvue
+Local installation: migrate with 1.15.0 or older first
+([procedure of 1.15.0](https://github.com/mtx26/netvue-bridge/blob/v1.15.0/docs/migration-netvue-local.md#procedure)),
+then update.
 
 ## Migration from the old stack (before 0.4.0)
 

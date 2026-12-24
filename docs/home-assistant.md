@@ -395,10 +395,6 @@ disappears on its own once the problem is fixed:
   **Reconfigure** of that bridge's entry, **Frigate** section.
 - **_Camera_ not added to Frigate**: Frigate refused the camera, see
   [Automatic camera addition](./frigate.md#automatic-camera-addition).
-- **Netvue Local entry left**: a Netvue Local entry exists beside
-  Netvue Bridge. Delete the one that does not have the cameras (usually the
-  empty Netvue Local entry); see
-  [Migrating from Netvue Local](./migration-netvue-local.md#special-cases).
 
 An unreachable bridge does not create one: a normal bridge restart takes 5
 to 40 s, and the **Camera state** sensor (itself unavailable) and the

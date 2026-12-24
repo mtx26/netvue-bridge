@@ -22,23 +22,19 @@ sequenceDiagram
     participant Bridge as Netvue bridge<br/>API, RTSP
 
     Note over User,Bridge: Add the bridge entry
-    alt a Netvue Local entry exists
-        Flow->>Entry: take over its cameras,<br/>devices and entities
-    else no Netvue Local entry
-        User->>Flow: URL (empty: bridge<br/>on this host), token,<br/>Frigate instance
-        Note over Flow: The only Frigate<br/>instance is pre-filled.
-        Flow->>Bridge: GET /status
-        alt invalid, 401, unreachable
-            Flow-->>User: form error
-        else accepted
-            Flow->>Entry: entry created
-        end
+    User->>Flow: URL (empty: bridge<br/>on this host), token,<br/>Frigate instance
+    Note over Flow: The only Frigate<br/>instance is pre-filled.
+    Flow->>Bridge: GET /status
+    alt invalid, 401, unreachable
+        Flow-->>User: form error
+    else accepted
+        Flow->>Entry: entry created
     end
     Note over User,Bridge: Load the entry, also at each reload
     Entry->>Bridge: GET /status
     alt 401
         Entry-->>User: reauthentication (below),<br/>loading stops
-    else unreachable, or takeover unfinished
+    else unreachable
         Entry-->>User: not ready, retried later
     else bridge answers
         Entry->>Coord: first update
@@ -202,7 +198,7 @@ All files are in `custom_components/netvue_bridge/`.
 
 | Participant | Files |
 |---|---|
-| Config flow | `config_flow.py`, `migration.py` |
+| Config flow | `config_flow.py` |
 | Bridge entry | `__init__.py`, `button.py` |
 | Coordinator | `coordinator.py`, `rtsp.py` |
 | Frigate link | `frigate.py` |

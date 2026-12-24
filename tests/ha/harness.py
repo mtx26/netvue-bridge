@@ -10,8 +10,6 @@ or production Home Assistant is involved.
 
 import asyncio
 import copy
-import json
-import os
 import re
 import socket
 import tempfile
@@ -541,20 +539,11 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
     """Fresh real HomeAssistant per test; assert on states, registries and the bridge.
     The helpers also wait for the background tasks, such as offering cameras to Frigate."""
 
-    # Contents of .storage files ({key: stored JSON}) Home Assistant starts
-    # with, config entries included.
-    storage: dict | None = None
-
     async def asyncSetUp(self) -> None:
         self.bridge = FakeBridge()
         await self.bridge.start()
         self.rtsp_available = True
         self._tmp = tempfile.TemporaryDirectory(prefix="netvue-ha-test-")
-        if self.storage:
-            os.makedirs(os.path.join(self._tmp.name, ".storage"))
-            for key, content in self.storage.items():
-                with open(os.path.join(self._tmp.name, ".storage", key), "w") as file:
-                    json.dump(content, file)
         patches = [
             patch.object(bridge_api, "API_URL", self.bridge.url),
             patch("custom_components.netvue_bridge.coordinator.async_probe_stream",
@@ -579,8 +568,6 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
         hass.config.components.add("homeassistant")
         hass.config_entries = config_entries.ConfigEntries(hass, {"homeassistant": {}})
         await bootstrap.async_load_base_functionality(hass)
-        if self.storage:
-            await hass.config_entries.async_initialize()
         hass.auth = await auth_manager_from_config(hass, [], [])
         hass.set_state(core.CoreState.running)
         self.addAsyncCleanup(self._cleanup)
