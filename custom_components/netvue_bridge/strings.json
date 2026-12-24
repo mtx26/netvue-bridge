@@ -84,7 +84,7 @@
       }
     },
     "error": {
-      "cannot_connect": "Cannot reach the Netvue bridge (by default 127.0.0.1:8765 on this host). Check that its service is running and, for a bridge on another host, its URL under Connection.",
+      "cannot_connect": "No Netvue bridge answers at that address (by default 127.0.0.1:8765 on this host). Check that its service is running and, for a bridge on another host, its URL under Connection: the address of the bridge and its API port (8765 by default), not a camera's. A camera is added with Add camera, in the bridge's card.",
       "another_bridge": "Another bridge answers at that address, not the one of this entry. To give the entry another bridge, use Reconfigure.",
       "invalid_auth": "The bridge refused the API token: enter the content of its token file (NETVUE_API_TOKEN_FILE), under Connection when adding or reconfiguring.",
       "invalid_connection": "Enter the bridge URL as http://host:port or https://host:port, without a path; the API token takes printable characters only."

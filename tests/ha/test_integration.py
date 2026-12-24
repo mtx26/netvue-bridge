@@ -215,6 +215,31 @@ class BridgeFlowTests(HassTestCase):
         await self.hass.async_block_till_done()
         self.assertEqual(entry.data["url"], remote.url)
 
+    async def test_a_discovered_bridge_added_by_hand_takes_over_its_offer(self):
+        # #186: the offer waiting under Discovered does not refuse the manual add.
+        remote = await self._remote_bridge()
+        flow = self.hass.config_entries.flow
+        offered = await flow.async_init(DOMAIN, context={"source": "zeroconf"}, data=self._on_the_lan(remote))
+        self.assertEqual(offered["step_id"], "zeroconf_confirm")
+        result = await flow.async_init(DOMAIN, context={"source": "user"})
+        result = await flow.async_configure(
+            result["flow_id"], {"connection": {"url": remote.url, "api_token": REMOTE_TOKEN}})
+        self.assertEqual(result["type"], "create_entry")
+        self.assertEqual(result["result"].unique_id, "bridge-2")
+        await self.hass.async_block_till_done()
+        self.assertEqual(flow.async_progress_by_handler(DOMAIN), [])
+
+    async def test_a_known_bridge_with_a_new_identity_is_not_offered_again(self):
+        # #187: a bridge that lost its data announces a new identity at the
+        # address of its entry, which takes that identity by itself.
+        remote = await self._remote_bridge()
+        entry = await self.setup_bridge(bridge=remote)
+        remote.instance_id = "bridge-lost-its-data"
+        result = await self.hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "zeroconf"}, data=self._on_the_lan(remote))
+        self.assertEqual((result["type"], result["reason"]), ("abort", "already_configured"))
+        self.assertEqual(entry.data["url"], remote.url)
+
     async def test_an_announcement_without_identity_or_port_is_ignored(self):
         remote = await self._remote_bridge()
         for changes in ({"properties": {}}, {"properties": {"instance_id": ""}}, {"port": None}):

@@ -84,7 +84,7 @@
       }
     },
     "error": {
-      "cannot_connect": "Pont Netvue injoignable (par défaut 127.0.0.1:8765 sur cette machine). Vérifiez que son service tourne et, pour un pont sur une autre machine, son URL dans Connexion.",
+      "cannot_connect": "Aucun pont Netvue ne répond à cette adresse (par défaut 127.0.0.1:8765 sur cette machine). Vérifiez que son service tourne et, pour un pont sur une autre machine, son URL dans Connexion : l'adresse du pont et le port de son API (8765 par défaut), pas ceux d'une caméra. Une caméra s'ajoute avec Ajouter une caméra, dans la carte du pont.",
       "another_bridge": "Un autre pont répond à cette adresse, pas celui de cette entrée. Pour donner un autre pont à l'entrée, utilisez Reconfigurer.",
       "invalid_auth": "Le pont refuse le jeton d'API : saisissez le contenu de son fichier de jeton (NETVUE_API_TOKEN_FILE), dans Connexion lors d'un ajout ou d'une reconfiguration.",
       "invalid_connection": "Saisissez l'URL du pont sous la forme http://hôte:port ou https://hôte:port, sans chemin ; le jeton d'API ne prend que des caractères imprimables."
