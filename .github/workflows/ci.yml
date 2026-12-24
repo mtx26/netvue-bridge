@@ -309,17 +309,32 @@ jobs:
     # The scenario of tests/bench on the bench of scripts/bench.sh: this
     # checkout's bridge image and integration, the simulated home and a Home
     # Assistant, driven through the web page and Home Assistant (docs/testing.md).
-    name: Bench scenario
+    # Its zones are shared between benches that run at the same time: together
+    # they play every step, in less time than one bench playing them in a row.
+    name: Bench scenario (${{ matrix.name }})
     needs: changes
     if: needs.changes.outputs.run_heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: web page
+            zones: web-login,web-cameras,web-settings,web-accounts
+          - name: faults
+            zones: web-faults
+          - name: entities
+            zones: ha-entities
+          - name: forms and both
+            zones: ha-flows,both
     env:
       # Cameras that reboot in 6 s, the slowest steps left out, and a
       # screenshot only of a step that fails.
       BENCH_FAST: "1"
       QUICK: "1"
       SHOTS: "0"
+      ONLY: ${{ matrix.zones }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -345,7 +360,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: failure()
         with:
-          name: bench-scenario
+          name: bench-scenario-${{ strategy.job-index }}
           path: bench-out
           if-no-files-found: ignore
           retention-days: 14

@@ -248,10 +248,11 @@ BENCH_HA=1 BENCH_FAST=1 scripts/bench.sh up && BENCH_FAST=1 ONLY=ha-flows,both s
 A bench without Home Assistant (`up` without `BENCH_HA=1`) plays the `web-…`
 zones only. The scenario still needs a bench just started.
 
-CI runs it in the Bench scenario job in about 6 minutes, with `QUICK=1`
-(the seven slowest steps are `skipped`) and `SHOTS=0` (a screenshot only of a
-step that fails); `bench-out` is kept as the `bench-scenario` artifact when
-the job fails.
+CI runs it in the Bench scenario jobs, with `QUICK=1` (the seven slowest
+steps are `skipped`) and `SHOTS=0` (a screenshot only of a step that fails).
+Four benches run at the same time, each with its zones (`web page`, `faults`,
+`entities`, `forms and both`): together they play every step. `bench-out` is
+kept as a `bench-scenario-<number>` artifact when a job fails.
 
 **A change to the web page, to the integration, to the logic behind them or
 a new feature adds or updates its steps and screenshots in the same pull
@@ -388,7 +389,7 @@ wait for Changes.
 | Test binaries | The bridge, the simulator and the Go test binaries, built once for both Integration jobs |
 | Integration (Go tests) | The Go test binaries in the pinned HA image, with its FFmpeg: RTSP, FFmpeg, backchannel and audio, simulator, Go E2E; no `SKIP` tolerated |
 | Integration (end-to-end) | HA → Go → simulated cameras → RTSP → HA ([above](#end-to-end)) |
-| Bench scenario | The [scenario](#scenario) on the bench, in its quick form: this checkout's image and integration, the simulated home and a Home Assistant; report in the job summary, the screenshots of the failed steps as an artifact |
+| Bench scenario | The [scenario](#scenario) on four benches at once, each with its zones, in its quick form: this checkout's image and integration, the simulated home and a Home Assistant; report in the job summary, the screenshots of the failed steps as an artifact |
 | Image, one per architecture | On a native amd64 and arm64 runner: image built and started, AAC encode, `/api/v1/status`; Home Assistant OS app built from it and started as the Supervisor does (root-owned `/data`, every option with non-default values: healthy with the token, bridge under its own user, RTSP on `0.0.0.0:9554`). Executable archive packed from the image, its bridge and FFmpeg started outside it. On amd64 only: rendering of the Portainer stack without deploying |
 
 On `main` and a `vX.Y.Z` tag, Image pushes each architecture's image by
