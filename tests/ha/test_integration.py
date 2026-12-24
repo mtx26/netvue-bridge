@@ -192,7 +192,8 @@ class BridgeFlowTests(HassTestCase):
         # Another bridge answers there: not added under the announced identity.
         remote.instance_id = "bridge-3"
         result = await flow.async_configure(result["flow_id"], {"api_token": REMOTE_TOKEN})
-        self.assertEqual(result["errors"], {"base": "cannot_connect"})
+        self.assertEqual(result["errors"], {"base": "another_bridge"})
+        self.assertTrue(all((await _translated(self.hass, "config", "error.another_bridge")).values()))
         remote.instance_id = "bridge-2"
         result = await flow.async_configure(result["flow_id"], {"api_token": REMOTE_TOKEN})
         self.assertEqual(result["type"], "create_entry")
@@ -365,6 +366,13 @@ class BridgeFlowTests(HassTestCase):
         result = await flow.async_configure(flow_id, {"api_token": new_token})
         self.assertEqual(result["errors"], {"base": "cannot_connect"})
         remote.status_override = None
+        # Another bridge answers at that address: it does not get the entry, nor
+        # is its token kept.
+        remote.instance_id = "bridge-3"
+        result = await flow.async_configure(flow_id, {"api_token": new_token})
+        self.assertEqual((result["type"], result["errors"]), ("form", {"base": "another_bridge"}))
+        self.assertEqual((entry.data["api_token"], entry.unique_id), (REMOTE_TOKEN, "bridge-2"))
+        remote.instance_id = "bridge-2"
 
         # Reloaded once, on the same bridge, with its cameras and entities.
         with patch.object(integration, "async_setup_entry",
@@ -383,6 +391,23 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual(list(remote.cameras), [HOST])
         self.assertEqual(self._reauth_flows(), [])
         self.assertIsNone(self._reauth_issue(entry))
+
+    async def test_reauthentication_of_an_entry_without_identity_takes_the_bridge_that_answers(self):
+        # An entry from before the bridges had an identity: nothing to compare.
+        remote = await self._remote_bridge()
+        cam = await self._remote_entry(remote)
+        entry = cam.entry
+        remote.api_token, remote.instance_id = "fedcba9876543210-token", "bridge-3"
+        self.hass.config_entries.async_update_entry(entry, unique_id=None)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        await self.hass.config_entries.async_reload(entry.entry_id)
+        await self.hass.async_block_till_done()
+        self.assertEqual(entry.state, ConfigEntryState.SETUP_ERROR)
+        result = await self.hass.config_entries.flow.async_configure(
+            self._reauth_flows()[0]["flow_id"], {"api_token": remote.api_token})
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(result["reason"], "reauth_successful")
+        self.assertEqual((entry.state, entry.unique_id), (ConfigEntryState.LOADED, "bridge-3"))
 
     async def test_a_token_refused_at_start_waits_for_the_new_one(self):
         remote = await self._remote_bridge()
@@ -573,6 +598,46 @@ class CameraFlowTests(HassTestCase):
         # Known by its stream, which never changes.
         self.assertEqual([subentry.unique_id for subentry in self.bridge_entry.subentries.values()],
                          ["netvue_192_168_10_3"])
+
+    async def test_the_network_search_is_shown_while_it_runs(self):
+        await self.setup_bridge()
+        self.bridge.discovered = [HOST]
+        manager = self.hass.config_entries.subentries
+
+        def searches() -> int:
+            return self.bridge.requests.count(("POST", "/api/v1/discovery"))
+
+        async def installed():
+            result = await manager.async_init(
+                (self.bridge_entry.entry_id, "camera"), context={"source": "user"})
+            result = await manager.async_configure(result["flow_id"], {"next_step_id": "installed"})
+            self.assertEqual((result["type"], result["step_id"], result["progress_action"]),
+                             (FlowResultType.SHOW_PROGRESS, "discover", "discover"))
+            return await self.advance(result)
+
+        for key in ("progress.discover", "step.discover.title"):
+            self.assertTrue(all((await _translated(
+                self.hass, "config_subentries", f"camera.{key}")).values()), key)
+        # The search fails: the form, for a typed address, and no second search by it.
+        self.bridge.refuse = {("POST", "/api/v1/discovery"): (409, "discovery already running")}
+        result = await installed()
+        self.assertEqual((result["type"], result["step_id"], result["errors"]),
+                         (FlowResultType.FORM, "installed", {"base": "discovery_failed"}))
+        result = await manager.async_configure(result["flow_id"], {"name": " ", "host": HOST})
+        self.assertEqual((result["type"], result["step_id"], result["errors"]),
+                         (FlowResultType.FORM, "installed", {"base": "invalid_name"}))
+        self.assertEqual(searches(), 1)
+        manager.async_abort(result["flow_id"])
+        # Asked again, the bridge searches again, and the camera found is added.
+        self.bridge.refuse = {}
+        result = await installed()
+        self.assertEqual((result["type"], result["step_id"], result["errors"]), (FlowResultType.FORM, "installed", {}))
+        host = next(field for field in _fields(result) if field["name"] == "host")
+        self.assertEqual(host["selector"]["select"]["options"], [HOST])
+        self.assertEqual(searches(), 2)
+        result = await manager.async_configure(result["flow_id"], {"name": "Jardin", "host": HOST})
+        self.assertEqual((result["type"], result["title"]), (FlowResultType.CREATE_ENTRY, "Jardin"))
+        self.assertEqual(searches(), 2)
 
     async def test_a_camera_of_the_netvue_account_is_offered_through_the_cloud(self):
         await self.setup_bridge()
@@ -2127,11 +2192,65 @@ class AccountFlowTests(HassTestCase):
         self.assertEqual(result["menu_options"], ["login", "signup"])
         result = await flow.async_configure(result["flow_id"], {"next_step_id": step})
         self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, step))
-        result = await flow.async_configure(result["flow_id"], values)
+        result = await self.advance(await flow.async_configure(result["flow_id"], values))
         await self.hass.async_block_till_done(wait_background_tasks=True)
         if result["type"] == FlowResultType.FORM:
             flow.async_abort(result["flow_id"])
         return result
+
+    async def test_the_bridge_asking_netvue_is_shown_then_the_form_again_or_the_account(self):
+        entry = await self.setup_bridge()
+        flow = self.hass.config_entries.subentries
+        for step, values, reason, bodies in (
+                ("login", {"email": f" {ACCOUNT_EMAIL} ", "password": ACCOUNT_PASSWORD}, "account_added",
+                 self.bridge.account_bodies),
+                ("signup", {"email": " new@example.com ", "password": "Exemple2026", "confirm": "Exemple2026"},
+                 "account_created", self.bridge.signup_bodies)):
+            with self.subTest(step):
+                email = values["email"].strip()
+                result = await flow.async_init((entry.entry_id, "account"), context={"source": "user"})
+                result = await flow.async_configure(result["flow_id"], {"next_step_id": step})
+                # Netvue takes up to 30 s to answer: said meanwhile, then its refusal
+                # in the form, the e-mail kept and the password never.
+                self.bridge.cloud_refusal = (502, "netvue_unreachable")
+                result = await flow.async_configure(result["flow_id"], values)
+                self.assertEqual((result["type"], result["step_id"], result["progress_action"]),
+                                 (FlowResultType.SHOW_PROGRESS, "netvue", step))
+                for key in (f"progress.{step}", "step.netvue.title"):
+                    self.assertTrue(all((await _translated(
+                        self.hass, "config_subentries", f"account.{key}")).values()), key)
+                result = await self.advance(result)
+                self.assertEqual((result["type"], result["step_id"], result["errors"]),
+                                 (FlowResultType.FORM, step, {"base": "netvue_unreachable"}))
+                suggested = {field["name"]: field.get("description") for field in _fields(result)}
+                self.assertEqual(suggested["email"], {"suggested_value": email})
+                self.assertIsNone(suggested["password"])
+                self.assertEqual(bodies, [])
+                # Sent again from the same form: asked again, and taken.
+                self.bridge.cloud_refusal = None
+                result = await flow.async_configure(result["flow_id"], values)
+                self.assertIs(result["type"], FlowResultType.SHOW_PROGRESS)
+                result = await self.advance(result)
+                self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, reason))
+                self.assertEqual(result["description_placeholders"], {"email": email, "bridge": "Netvue Bridge"})
+                self.assertEqual([body["email"] for body in bodies], [email])
+                self.assertEqual(flow.async_progress(), [])
+
+    async def test_a_flow_closed_while_the_bridge_asks_netvue_waits_for_nothing(self):
+        entry = await self.setup_bridge()
+        flow = self.hass.config_entries.subentries
+        result = await flow.async_init((entry.entry_id, "account"), context={"source": "user"})
+        result = await flow.async_configure(result["flow_id"], {"next_step_id": "login"})
+        self.bridge.latency = 2
+        result = await flow.async_configure(
+            result["flow_id"], {"email": ACCOUNT_EMAIL, "password": ACCOUNT_PASSWORD})
+        self.assertIs(result["type"], FlowResultType.SHOW_PROGRESS)
+        flow.async_abort(result["flow_id"])  # the dialog closed
+        # Home Assistant cancelled the request: nothing left running for the bridge's answer.
+        async with asyncio.timeout(1):
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(flow.async_progress(), [])
+        self.bridge.latency = 0
 
     async def test_add_account_through_subentry_flow(self):
         entry = await self.setup_bridge()
@@ -2524,12 +2643,20 @@ class CloudCommandTests(HassTestCase):
         result = await manager.async_init((cam.entry.entry_id, "camera"),
                                           context={"source": "reconfigure", "subentry_id": cam.id})
         self.assertEqual((result["type"], result["menu_options"]), (FlowResultType.MENU, ["camera", "wifi", "sharing"]))
+        # The camera takes its time to list the networks: said meanwhile.
         result = await manager.async_configure(result["flow_id"], {"next_step_id": "wifi"})
-        self.assertEqual(result["step_id"], "wifi")
+        self.assertEqual((result["type"], result["step_id"], result["progress_action"]),
+                         (FlowResultType.SHOW_PROGRESS, "wifi_scan", "wifi_scan"))
+        for key in ("progress.wifi_scan", "step.wifi_scan.title"):
+            self.assertTrue(all((await _translated(
+                self.hass, "config_subentries", f"camera.{key}")).values()), key)
+        result = await self.advance(result)
+        self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, "wifi"))
         self.assertEqual(self.bridge.command_runs, [(HOST, "scan_wifi", None)])
         # A secured network needs a password of 6 characters at least.
         result = await manager.async_configure(result["flow_id"], {"ssid": "home", "password": "12345"})
         self.assertEqual(result["errors"], {"password": "wifi_password_short"})
+        self.assertEqual(self.bridge.command_runs, [(HOST, "scan_wifi", None)])  # not scanned again
         result = await manager.async_configure(result["flow_id"], {"ssid": "home", "password": "wifi-secret-123"})
         self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "wifi_sent"))
         self.assertEqual(self.bridge.command_runs[-1],
@@ -2553,7 +2680,7 @@ class CloudCommandTests(HassTestCase):
         manager = self.hass.config_entries.subentries
         result = await manager.async_init((cam.entry.entry_id, "camera"),
                                           context={"source": "reconfigure", "subentry_id": cam.id})
-        result = await manager.async_configure(result["flow_id"], {"next_step_id": "wifi"})
+        result = await self.advance(await manager.async_configure(result["flow_id"], {"next_step_id": "wifi"}))
         self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "wifi_none"))
 
 
@@ -2567,7 +2694,8 @@ class CloudCommandTests(HassTestCase):
                 self.bridge.wifi_networks = networks
                 result = await manager.async_init((cam.entry.entry_id, "camera"),
                                                   context={"source": "reconfigure", "subentry_id": cam.id})
-                result = await manager.async_configure(result["flow_id"], {"next_step_id": "wifi"})
+                result = await self.advance(
+                    await manager.async_configure(result["flow_id"], {"next_step_id": "wifi"}))
                 self.assertEqual((result["type"], result["reason"]),
                                  (FlowResultType.ABORT, "wifi_scan_failed"))
                 self.assertIn("Bridge returned invalid Wi-Fi networks",
@@ -2585,13 +2713,20 @@ class CloudCommandTests(HassTestCase):
         async def wifi():
             result = await manager.async_init((cam.entry.entry_id, "camera"),
                                               context={"source": "reconfigure", "subentry_id": cam.id})
-            return await manager.async_configure(result["flow_id"], {"next_step_id": "wifi"})
+            result = await manager.async_configure(result["flow_id"], {"next_step_id": "wifi"})
+            self.assertIs(result["type"], FlowResultType.SHOW_PROGRESS)
+            return await self.advance(result)
 
         # The camera does not answer the scan: nothing to choose from.
         self.bridge.refuse = {("POST", f"{commands}/scan_wifi"): (504, "camera_timeout")}
         result = await wifi()
         self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "wifi_scan_failed"))
         self.assertIn("Bridge returned HTTP 504: camera_timeout", result["description_placeholders"]["error"])
+        # Asked again, the camera answers: its networks.
+        self.bridge.refuse = {}
+        result = await wifi()
+        self.assertEqual((result["type"], result["step_id"], result["errors"]), (FlowResultType.FORM, "wifi", {}))
+        manager.async_abort(result["flow_id"])
         # The change is refused: said in the form, which stays open for another try.
         self.bridge.refuse = {("POST", f"{commands}/change_wifi"): (502, "netvue_unreachable")}
         result = await wifi()
@@ -3236,12 +3371,25 @@ class SeveralBridgesTests(HassTestCase):
         # The second entry's address now reaches the first entry's bridge (DHCP).
         remote.instance_id = self.bridge.instance_id
         remote.added.clear()
-        with self.assertLogs("custom_components.netvue_bridge", "ERROR") as logs:
-            await second.runtime_data.async_refresh()
+        coordinator = second.runtime_data
+        with patch.object(integration, "async_setup_entry", wraps=integration.async_setup_entry) as setup, \
+                self.assertLogs("custom_components.netvue_bridge", "ERROR") as logs:
+            await coordinator.async_refresh()
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+            # Its card says why, by itself: the entry stopped, once, with the message.
+            self.assertIs(second.state, ConfigEntryState.SETUP_ERROR)
+            self.assertEqual(
+                (second.error_reason_translation_key, second.error_reason_translation_placeholders),
+                ("bridge_in_other_entry", {"title": "Netvue Bridge"}))
+            self.assertTrue(all((await _translated(
+                self.hass, "exceptions", "bridge_in_other_entry.message")).values()))
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+            self.assertEqual(setup.call_count, 1)
         self.assertIn("already in Home Assistant as Netvue Bridge", logs.output[0])
-        self.assertFalse(second.runtime_data.last_update_success)
+        self.assertFalse(coordinator.last_update_success)
         self.assertEqual(remote.added, [])
-        # At the next load the entry does not load.
+        self.assertIs(self.bridge_entry.state, ConfigEntryState.LOADED)
+        # So does a load asked by hand.
         await self.hass.config_entries.async_reload(second.entry_id)
         await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertIs(second.state, ConfigEntryState.SETUP_ERROR)

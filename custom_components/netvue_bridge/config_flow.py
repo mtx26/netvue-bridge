@@ -3,7 +3,7 @@
 import asyncio
 import re
 from base64 import b64encode
-from collections.abc import Iterable, Mapping
+from collections.abc import Coroutine, Iterable, Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -235,7 +235,7 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
                 **self._discovered, CONF_API_TOKEN: user_input.get(CONF_API_TOKEN, "")}})
             if not error and instance_id != self.unique_id:
                 # Another bridge answers at that address.
-                error = "cannot_connect"
+                error = "another_bridge"
             if not error:
                 return self.async_create_entry(
                     title=bridge_title(data[CONF_URL]),
@@ -287,9 +287,12 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reauth_entry()
         errors = {}
         if user_input is not None:
-            data, error, _ = await _async_check_input(self.hass, {CONNECTION: {
+            data, error, instance_id = await _async_check_input(self.hass, {CONNECTION: {
                 CONF_URL: entry.data.get(CONF_URL, ""),
                 CONF_API_TOKEN: user_input.get(CONF_API_TOKEN, "")}}, entry.data)
+            if not error and entry.unique_id is not None and instance_id not in (None, entry.unique_id):
+                # Another bridge answers at that address: the token is not for it.
+                error = "another_bridge"
             if not error:
                 updated = {key: value for key, value in entry.data.items()
                            if key != CONF_API_TOKEN}
@@ -373,65 +376,104 @@ class AccountSubentryFlow(ConfigSubentryFlow):
     a device of the bridge: no subentry is made, and only the e-mail is known
     here."""
 
+    # The form sent (login or signup), its e-mail, and the bridge asking Netvue:
+    # the reason the flow ends on, or the refusal the form shows.
+    _form: str = ""
+    _email: str = ""
+    _task: asyncio.Task[str] | None = None
+
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         return self.async_show_menu(step_id="user", menu_options=["login", "signup"],
                                     description_placeholders={"bridge": self._get_entry().title})
 
-    async def _async_done(self, reason: str, email: str) -> SubentryFlowResult:
+    async def _async_login(self, email: str, password: str) -> str:
+        address = bridge_api.bridge_address(self._get_entry().data)
+        known = {account.email.lower() for account in (await async_get_status(self.hass, address)).accounts}
+        await bridge_api.async_put_account(self.hass, address, email, password)
+        return "account_password_updated" if email.lower() in known else "account_added"
+
+    async def _async_sign_up(self, email: str, password: str) -> str:
+        # Netvue's e-mails in Home Assistant's language.
+        await bridge_api.async_sign_up(self.hass, bridge_api.bridge_address(self._get_entry().data),
+                                       email, password, self.hass.config.language[:2].lower())
+        return "account_created"
+
+    async def _async_ask(self, form: str, request: Coroutine[Any, Any, str]) -> SubentryFlowResult:
+        """Send the form to the bridge, which asks Netvue."""
+        # Not started at once: a request that failed before its first wait would
+        # send the form back to itself.
+        self._form, self._task = form, self.hass.async_create_task(request, eager_start=False)
+        return await self.async_step_netvue()
+
+    def _take_refusal(self) -> BridgeError | None:
+        """The bridge's refusal the form is shown again with, once."""
+        task, self._task = self._task, None
+        try:
+            if task is not None:
+                task.result()
+        except BridgeError as exc:
+            return exc
+        return None
+
+    async def async_step_netvue(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """The bridge asks Netvue, 30 s at most; then the account, or the form again.
+        A step of its own: Home Assistant tells the frontend that the progress ended
+        only when the next step is another one."""
+        if not self._task.done():
+            return self.async_show_progress(
+                step_id="netvue", progress_action=self._form, progress_task=self._task)
+        return self.async_show_progress_done(
+            next_step_id="done" if self._task.exception() is None else self._form)
+
+    async def async_step_done(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
         entry = self._get_entry()
         if (coordinator := getattr(entry, "runtime_data", None)) is not None:
             await coordinator.async_refresh()
-        return self.async_abort(reason=reason, description_placeholders={"email": email, "bridge": entry.title})
+        return self.async_abort(reason=self._task.result(),
+                                description_placeholders={"email": self._email, "bridge": entry.title})
 
     async def async_step_login(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            email = str(user_input.get(CONF_EMAIL, "")).strip()
-            address = bridge_api.bridge_address(self._get_entry().data)
-            try:
-                known = {account.email.lower() for account in (await async_get_status(self.hass, address)).accounts}
-                await bridge_api.async_put_account(self.hass, address, email, str(user_input.get(CONF_PASSWORD, "")))
-            except BridgeError as exc:
-                errors["base"] = ACCOUNT_ERRORS.get(exc.status, "cannot_connect")
-            else:
-                return await self._async_done(
-                    "account_password_updated" if email.lower() in known else "account_added", email)
+            self._email = str(user_input.get(CONF_EMAIL, "")).strip()
+            return await self._async_ask("login", self._async_login(
+                self._email, str(user_input.get(CONF_PASSWORD, ""))))
+        if (refusal := self._take_refusal()) is not None:
+            errors["base"] = ACCOUNT_ERRORS.get(refusal.status, "cannot_connect")
         return self.async_show_form(
             step_id="login", errors=errors,
             data_schema=self.add_suggested_values_to_schema(vol.Schema({
                 vol.Required(CONF_EMAIL): str,
                 vol.Required(CONF_PASSWORD): PASSWORD,
-            }), {CONF_EMAIL: (user_input or {}).get(CONF_EMAIL)}))
+            }), {CONF_EMAIL: self._email or None}))
 
     async def async_step_signup(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            email = str(user_input.get(CONF_EMAIL, "")).strip()
+            self._email = str(user_input.get(CONF_EMAIL, "")).strip()
             password = str(user_input.get(CONF_PASSWORD, ""))
-            if password != user_input.get(CONFIRM):
-                errors["base"] = "password_mismatch"
-            else:
-                try:
-                    # Netvue's e-mails in Home Assistant's language.
-                    await bridge_api.async_sign_up(self.hass, bridge_api.bridge_address(self._get_entry().data),
-                                                   email, password, self.hass.config.language[:2].lower())
-                except BridgeError as exc:
-                    errors["base"] = SIGNUP_ERRORS.get(exc.reason or "", "cannot_connect")
-                else:
-                    return await self._async_done("account_created", email)
+            if password == user_input.get(CONFIRM):
+                return await self._async_ask("signup", self._async_sign_up(self._email, password))
+            errors["base"] = "password_mismatch"
+        elif (refusal := self._take_refusal()) is not None:
+            errors["base"] = SIGNUP_ERRORS.get(refusal.reason or "", "cannot_connect")
         return self.async_show_form(
             step_id="signup", errors=errors,
             data_schema=self.add_suggested_values_to_schema(vol.Schema({
                 vol.Required(CONF_EMAIL): str,
                 vol.Required(CONF_PASSWORD): PASSWORD,
                 vol.Required(CONFIRM): PASSWORD,
-            }), {CONF_EMAIL: (user_input or {}).get(CONF_EMAIL)}))
+            }), {CONF_EMAIL: self._email or None}))
 
 
 class CameraSubentryFlow(ConfigSubentryFlow):
@@ -444,8 +486,8 @@ class CameraSubentryFlow(ConfigSubentryFlow):
     _networks: list[dict[str, Any]] = []
     # A new camera: the bridge's status when the setup began, its serial number,
     # what was typed (never the Wi-Fi password), its QR code as Markdown, the
-    # bridge's search or binding running, the address the search found, and the
-    # error or abort the next step shows.
+    # address the search found. For every progress step: what the bridge is
+    # doing, and the error or abort the next step shows.
     _status: bridge_api.BridgeStatus | None = None
     _account: str = ""
     _serial: str = ""
@@ -532,7 +574,9 @@ class CameraSubentryFlow(ConfigSubentryFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         """A camera already on the network, which the bridge searches for."""
-        errors, placeholders = {}, {}
+        if self._found is None:
+            return await self.async_step_discover()
+        errors, placeholders = self._take_error()
         if user_input is not None:
             name, host, error = self._check(user_input)
             if not error:
@@ -543,28 +587,6 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                 return self.async_create_entry(
                     title=name, unique_id=data[CONF_STREAM_NAME], data=data)
             errors["base"] = error
-        if self._found is None:
-            cameras = self._get_entry().subentries.values()
-            configured = {subentry.data[CONF_HOST] for subentry in cameras}
-            # A configured camera found at a new address is followed, not added again.
-            known = {subentry.data.get(CONF_SERIAL) for subentry in cameras} - {None}
-            relay: dict[str, tuple[str, str]] = {}
-            try:
-                found, relay = await async_search_cameras(self.hass, self._address)
-            except BridgeError:
-                found, errors["base"] = {}, "discovery_failed"
-            self._serials = {**found, **{host: serial for host, (_, serial) in relay.items()}}
-            self._found = [host for host, serial in found.items()
-                           if host not in configured and serial not in known]
-            # Then the accounts' cameras that did not answer on the network,
-            # by name: the bridge reads them through the Netvue cloud. A select
-            # takes labels for all its options or for none.
-            if offered := [SelectOptionDict(value=host, label=f"{name or serial} · Netvue cloud")
-                           for host, (name, serial) in relay.items()
-                           if host not in configured and serial not in known]:
-                self._found = [SelectOptionDict(value=host, label=host) for host in self._found] + offered
-            if not self._found and not errors:
-                errors["base"] = "no_cameras"
         return self.async_show_form(
             step_id="installed", errors=errors,
             data_schema=self.add_suggested_values_to_schema(vol.Schema({
@@ -578,6 +600,40 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                                          and isinstance(self._found[0], str) else None}),
             description_placeholders=placeholders,
         )
+
+    async def async_step_discover(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """The bridge searches the network for cameras, 30 s at most."""
+        if self._task is None:
+            self._task = self.hass.async_create_task(async_search_cameras(self.hass, self._address))
+        if not self._task.done():
+            return self.async_show_progress(step_id="discover", progress_action="discover", progress_task=self._task)
+        task, self._task = self._task, None
+        cameras = self._get_entry().subentries.values()
+        configured = {subentry.data[CONF_HOST] for subentry in cameras}
+        # A configured camera found at a new address is followed, not added again.
+        known = {subentry.data.get(CONF_SERIAL) for subentry in cameras} - {None}
+        found: dict[str, str | None] = {}
+        relay: dict[str, tuple[str, str]] = {}
+        error = None
+        try:
+            found, relay = task.result()
+        except BridgeError:
+            error = "discovery_failed"
+        self._serials = {**found, **{host: serial for host, (_, serial) in relay.items()}}
+        self._found = [host for host, serial in found.items()
+                       if host not in configured and serial not in known]
+        # Then the accounts' cameras that did not answer on the network,
+        # by name: the bridge reads them through the Netvue cloud. A select
+        # takes labels for all its options or for none.
+        if offered := [SelectOptionDict(value=host, label=f"{name or serial} · Netvue cloud")
+                       for host, (name, serial) in relay.items()
+                       if host not in configured and serial not in known]:
+            self._found = [SelectOptionDict(value=host, label=host) for host in self._found] + offered
+        if error or not self._found:
+            self._error = ({"base": error or "no_cameras"}, {})
+        return self.async_show_progress_done(next_step_id="installed")
 
     def _take_error(self) -> tuple[dict[str, str], dict[str, str]]:
         """The error a progress step left for the form it went back to."""
@@ -848,18 +904,12 @@ class CameraSubentryFlow(ConfigSubentryFlow):
     ) -> SubentryFlowResult:
         """Move the camera to a network it sees. A form, not an action: Home
         Assistant keeps no flow input, and the bridge keeps no password."""
+        if not self._networks:
+            return await self.async_step_wifi_scan()
         coordinator = self._get_entry().runtime_data
         subentry_id = self._get_reconfigure_subentry().subentry_id
         errors, placeholders = {}, {}
-        if user_input is None:
-            try:
-                result = await coordinator.async_run_cloud_command(subentry_id, "scan_wifi")
-            except HomeAssistantError as exc:
-                return self.async_abort(reason="wifi_scan_failed", description_placeholders={"error": str(exc)})
-            self._networks = result["networks"]
-            if not self._networks:
-                return self.async_abort(reason="wifi_none")
-        else:
+        if user_input is not None:
             ssid, password = user_input["ssid"], user_input.get(CONF_PASSWORD, "")
             secured = next((network["secured"] for network in self._networks
                             if network["ssid"] == ssid), True)
@@ -884,6 +934,26 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                 vol.Optional(CONF_PASSWORD, default=""): PASSWORD,
             }), {"ssid": user_input["ssid"]} if user_input else {}),
         )
+
+    async def async_step_wifi_scan(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """The camera lists the networks it sees, 30 s at most."""
+        if self._task is None:
+            self._task = self.hass.async_create_task(self._get_entry().runtime_data.async_run_cloud_command(
+                self._get_reconfigure_subentry().subentry_id, "scan_wifi"))
+        if not self._task.done():
+            return self.async_show_progress(step_id="wifi_scan", progress_action="wifi_scan", progress_task=self._task)
+        task, self._task = self._task, None
+        try:
+            self._networks = task.result()["networks"]
+        except HomeAssistantError as exc:
+            self._abort = ("wifi_scan_failed", {"error": str(exc)})
+        else:
+            if self._networks:
+                return self.async_show_progress_done(next_step_id="wifi")
+            self._abort = ("wifi_none", {})
+        return self.async_show_progress_done(next_step_id="failed")
 
     def _placeholders(self, **more: str) -> dict[str, str]:
         subentry = self._get_reconfigure_subentry()

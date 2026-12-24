@@ -85,6 +85,7 @@
     },
     "error": {
       "cannot_connect": "Pont Netvue injoignable (par défaut 127.0.0.1:8765 sur cette machine). Vérifiez que son service tourne et, pour un pont sur une autre machine, son URL dans Connexion.",
+      "another_bridge": "Un autre pont répond à cette adresse, pas celui de cette entrée. Pour donner un autre pont à l'entrée, utilisez Reconfigurer.",
       "invalid_auth": "Le pont refuse le jeton d'API : saisissez le contenu de son fichier de jeton (NETVUE_API_TOKEN_FILE), dans Connexion lors d'un ajout ou d'une reconfiguration.",
       "invalid_connection": "Saisissez l'URL du pont sous la forme http://hôte:port ou https://hôte:port, sans chemin ; le jeton d'API ne prend que des caractères imprimables."
     },
@@ -124,6 +125,9 @@
             "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ 0,3 Mbit/s au lieu de 2,3, pour une caméra dont le Wi-Fi décroche en HD.",
             "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à l'instance Frigate choisie dans les réglages du pont. Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
           }
+        },
+        "discover": {
+          "title": "Ajouter une caméra Netvue"
         },
         "new": {
           "title": "Nouvelle caméra : son étiquette",
@@ -233,6 +237,9 @@
             "password": "Vide pour un réseau ouvert. Envoyé à la caméra par le pont ; aucun des deux ne le garde."
           }
         },
+        "wifi_scan": {
+          "title": "Réseau Wi-Fi"
+        },
         "sharing": {
           "title": "Partages de {camera}",
           "description": "Les comptes Netvue avec qui {account} partage cette caméra. Choisissez-en un pour le mettre en pause, le reprendre ou l'arrêter.\n\nUn compte invité voit la caméra dans son app Netvue ; il ne peut ni la partager ni la retirer."
@@ -273,8 +280,10 @@
         }
       },
       "progress": {
+        "discover": "Le pont cherche les caméras sur le réseau. Cela prend jusqu'à 30 secondes.",
         "search": "Le pont attend la caméra sur le réseau. Cela prend jusqu'à 2 minutes.",
-        "bind": "Le pont rattache la caméra au compte Netvue."
+        "bind": "Le pont rattache la caméra au compte Netvue.",
+        "wifi_scan": "La caméra liste les réseaux Wi-Fi qu'elle capte. Cela prend jusqu'à 30 secondes."
       },
       "error": {
         "invalid_host": "Saisissez une adresse IPv4.",
@@ -362,7 +371,14 @@
             "password": "Au moins 8 caractères, dont une majuscule, une minuscule et un chiffre, comme dans l'app Netvue. Envoyé au pont, qui le garde ; jamais enregistré dans Home Assistant.",
             "confirm": "Le même mot de passe une seconde fois, pour éviter une faute de frappe."
           }
+        },
+        "netvue": {
+          "title": "Compte Netvue"
         }
+      },
+      "progress": {
+        "login": "Le pont se connecte à Netvue. Cela prend jusqu'à 30 secondes.",
+        "signup": "Le pont crée le compte Netvue. Cela prend jusqu'à 30 secondes."
       },
       "error": {
         "login_refused": "Netvue refuse cet e-mail ou ce mot de passe.",
