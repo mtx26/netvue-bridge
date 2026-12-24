@@ -779,8 +779,13 @@ await step('HA: the cameras and their entities follow the bridge', async () => {
   writeFileSync(`${OUT}/ha-entities.txt`, entities.map(e => `${e.entity_id}\t${e.translation_key || ''}`).sort().join('\n') + '\n');
   await until('the Garden camera available', async () => !['unavailable', 'unknown'].includes((await haState(entity('camera', 'garden'))).state), 90);
   await haShot('ha-integration', '/config/integrations/integration/netvue_bridge');
-  // The form that adds a bridge, which Reconfigure shows too.
-  await haShot('ha-bridge-form', '/config/integrations/dashboard/add?domain=netvue_bridge');
+  // The form that adds a bridge, which Reconfigure shows too; Home Assistant asks first.
+  if (SHOTS) {
+    await haPage.goto(HA + '/config/integrations/dashboard/add?domain=netvue_bridge');
+    await haPage.getByRole('button', { name: 'OK' }).click();
+    await haPage.waitForTimeout(4000);
+    await shot('ha-bridge-form', haPage);
+  }
   return `${hosts} cameras: ` + Object.entries(domains).map(([domain, count]) => `${count} ${domain}`).join(', ');
 });
 
