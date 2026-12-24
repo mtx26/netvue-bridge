@@ -753,7 +753,7 @@ await step('HA: a dashboard of the cameras, and the device page', async () => {
   const cameras = entities.filter(e => e.entity_id.startsWith('camera.')).map(e => e.entity_id).sort();
   const rows = ['binary_sensor.garden_hd_stream_unavailable', 'binary_sensor.garden_camera_unavailable', 'sensor.garden_camera_state', 'switch.garden_sleep_mode', 'switch.garden_flip_image',
     'switch.garden_status_light', 'select.garden_night_vision', 'number.garden_speaker_volume', 'sensor.garden_wi_fi_signal', 'update.garden_firmware']
-    .filter(id => entities.some(e => e.entity_id === id));
+    .filter(id => entities.some(e => e.entity_id === id && !e.disabled_by));
   const config = { views: [{ title: 'Bench', path: 'bench', cards: [
     { type: 'grid', columns: 3, square: false, cards: cameras.map(id => ({ type: 'picture-entity', entity: id, camera_view: 'auto' })) },
     { type: 'entities', title: 'Garden', entities: rows },
