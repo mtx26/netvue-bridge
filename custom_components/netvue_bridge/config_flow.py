@@ -10,7 +10,6 @@ from homeassistant.config_entries import (
     ConfigEntry, ConfigEntryState, ConfigFlow, ConfigFlowResult, ConfigSubentryFlow,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.data_entry_flow import section
 from homeassistant.helpers.service_info.hassio import HassioServiceInfo
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
@@ -23,23 +22,19 @@ from .const import (
 )
 from .schemas import PASSWORD
 
-# Advanced: a bridge on another host or container, folded away by default.
-CONNECTION = "connection"
+# Both empty: the bridge on this host, without a token.
 _SCHEMA = vol.Schema({
-    vol.Optional(CONNECTION): section(vol.Schema({
-        vol.Optional(CONF_URL): str,
-        vol.Optional(CONF_API_TOKEN): PASSWORD,
-    }), {"collapsed": True}),
+    vol.Optional(CONF_URL): str,
+    vol.Optional(CONF_API_TOKEN): PASSWORD,
 })
 
 
-def _connection(user_input: dict[str, Any], stored: Mapping[str, Any] | None = None
+def _connection(connection: dict[str, Any], stored: Mapping[str, Any] | None = None
                 ) -> dict[str, str]:
     """Entry data of the bridge connection: URL and token, absent for this host's
     bridge. An empty token keeps the stored one, for the same URL only: a token
     never goes to another bridge. Raises ValueError on a bad URL or token."""
     stored = stored or {}
-    connection = user_input.get(CONNECTION) or {}
     data = {}
     if url := str(connection.get(CONF_URL, "")).strip():
         data[CONF_URL] = validate_bridge_url(url)
@@ -80,14 +75,9 @@ def bridge_title(url: str | None) -> str:
     return BRIDGE_TITLE if host is None or host in LOOPBACK_HOSTS else host
 
 
-def _suggested(url: str | None) -> dict[str, dict]:
+def _suggested(url: str | None) -> dict[str, str | None]:
     """The form's values: never the token, which stays out of the page."""
-    return {CONNECTION: {CONF_URL: url}}
-
-
-def _typed(user_input: dict[str, Any]) -> dict[str, dict]:
-    """The values typed in, shown again with an error."""
-    return _suggested((user_input.get(CONNECTION) or {}).get(CONF_URL))
+    return {CONF_URL: url}
 
 
 class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -119,7 +109,7 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(title=bridge_title(data.get(CONF_URL)), data=data)
             errors["base"] = error
-        suggested = _suggested(None) if user_input is None else _typed(user_input)
+        suggested = _suggested((user_input or {}).get(CONF_URL))
         return self.async_show_form(
             step_id="user", errors=errors,
             data_schema=self.add_suggested_values_to_schema(_SCHEMA, suggested),
@@ -134,10 +124,10 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
         if config.get("host") not in LOOPBACK_HOSTS:
             return self.async_abort(reason="cannot_connect")
         url = f"http://{config.get('host')}:{config.get('port')}"
-        data, error, instance_id = await _async_check_input(self.hass, {CONNECTION: {
+        data, error, instance_id = await _async_check_input(self.hass, {
             # This host's bridge is stored without its URL, as when added by hand.
             CONF_URL: "" if url == bridge_api.API_URL else url,
-            CONF_API_TOKEN: str(config.get("api_token") or "")}})
+            CONF_API_TOKEN: str(config.get("api_token") or "")})
         if error or instance_id is None:
             return self.async_abort(reason="cannot_connect")
         await self.async_set_unique_id(instance_id)
@@ -189,8 +179,8 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         errors = {}
         if user_input is not None:
-            data, error, instance_id = await _async_check_input(self.hass, {CONNECTION: {
-                **self._discovered, CONF_API_TOKEN: user_input.get(CONF_API_TOKEN, "")}})
+            data, error, instance_id = await _async_check_input(self.hass, {
+                **self._discovered, CONF_API_TOKEN: user_input.get(CONF_API_TOKEN, "")})
             if not error and instance_id != self.unique_id:
                 # Another bridge answers at that address.
                 error = "another_bridge"
@@ -211,7 +201,7 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
         errors = {}
         suggested = _suggested(entry.data.get(CONF_URL, ""))
         if user_input is not None:
-            suggested = _typed(user_input)
+            suggested = _suggested(user_input.get(CONF_URL))
             data, error, _ = await _async_check_input(
                 self.hass, user_input, entry.data,
                 taken={other.unique_id for other in self._async_current_entries(include_ignore=False)
@@ -241,9 +231,9 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reauth_entry()
         errors = {}
         if user_input is not None:
-            data, error, instance_id = await _async_check_input(self.hass, {CONNECTION: {
+            data, error, instance_id = await _async_check_input(self.hass, {
                 CONF_URL: entry.data.get(CONF_URL, ""),
-                CONF_API_TOKEN: user_input.get(CONF_API_TOKEN, "")}}, entry.data)
+                CONF_API_TOKEN: user_input.get(CONF_API_TOKEN, "")}, entry.data)
             if not error and entry.unique_id is not None and instance_id not in (None, entry.unique_id):
                 # Another bridge answers at that address: the token is not for it.
                 error = "another_bridge"

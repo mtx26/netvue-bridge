@@ -4,38 +4,26 @@
     "step": {
       "user": {
         "title": "Netvue Bridge",
-        "description": "Relie Home Assistant au pont Netvue, sur cette machine par défaut (127.0.0.1:8765) ; pour un pont sur une autre machine ou dans un autre conteneur, ouvrez Connexion. L'accès distant (direct et micro hors du domicile) se règle dans Home Assistant, pas ici.",
-        "sections": {
-          "connection": {
-            "name": "Connexion au pont",
-            "description": "Pour un pont sur une autre machine ou dans un autre conteneur, ou lancé avec un jeton d'API (NETVUE_API_TOKEN_FILE). Les deux vides : le pont de cette machine, sans jeton.",
-            "data": {
-              "url": "URL de l'API du pont",
-              "api_token": "Jeton de l'API du pont"
-            },
-            "data_description": {
-              "url": "Par exemple http://192.168.1.20:8765, ou https:// derrière un proxy inverse TLS. Vide : http://127.0.0.1:8765.",
-              "api_token": "Contenu du fichier de jeton du pont. Gardé dans Home Assistant, jamais affiché."
-            }
-          }
+        "description": "Relie Home Assistant au pont Netvue. Laissez les deux champs vides pour le pont de cette machine (127.0.0.1:8765), sans jeton ; remplissez-les pour un pont sur une autre machine ou dans un autre conteneur, ou lancé avec un jeton d'API (NETVUE_API_TOKEN_FILE). L'accès distant (direct et micro hors du domicile) se règle dans Home Assistant, pas ici.",
+        "data": {
+          "url": "URL de l'API du pont",
+          "api_token": "Jeton de l'API du pont"
+        },
+        "data_description": {
+          "url": "Par exemple http://192.168.1.20:8765, ou https:// derrière un proxy inverse TLS. Vide : http://127.0.0.1:8765.",
+          "api_token": "Contenu du fichier de jeton du pont. Gardé dans Home Assistant, jamais affiché."
         }
       },
       "reconfigure": {
         "title": "Réglages de Netvue Bridge",
-        "description": "Connexion au pont. Un jeton laissé vide conserve celui enregistré, pour la même URL.",
-        "sections": {
-          "connection": {
-            "name": "Connexion au pont",
-            "description": "Pour un pont sur une autre machine ou dans un autre conteneur, ou lancé avec un jeton d'API (NETVUE_API_TOKEN_FILE). Les deux vides : le pont de cette machine, sans jeton.",
-            "data": {
-              "url": "URL de l'API du pont",
-              "api_token": "Jeton de l'API du pont"
-            },
-            "data_description": {
-              "url": "Par exemple http://192.168.1.20:8765, ou https:// derrière un proxy inverse TLS. Vide : http://127.0.0.1:8765.",
-              "api_token": "Contenu du fichier de jeton du pont. Gardé dans Home Assistant, jamais affiché ; laisser vide pour conserver le jeton enregistré pour la même URL."
-            }
-          }
+        "description": "Connexion au pont : son URL et son jeton, pour un pont sur une autre machine ou dans un autre conteneur, ou lancé avec un jeton d'API (NETVUE_API_TOKEN_FILE). Une URL vide désigne le pont de cette machine. Un jeton laissé vide conserve celui enregistré, pour la même URL.",
+        "data": {
+          "url": "URL de l'API du pont",
+          "api_token": "Jeton de l'API du pont"
+        },
+        "data_description": {
+          "url": "Par exemple http://192.168.1.20:8765, ou https:// derrière un proxy inverse TLS. Vide : http://127.0.0.1:8765.",
+          "api_token": "Contenu du fichier de jeton du pont. Gardé dans Home Assistant, jamais affiché ; laisser vide pour conserver le jeton enregistré pour la même URL."
         }
       },
       "reauth_confirm": {

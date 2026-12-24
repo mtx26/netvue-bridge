@@ -11,7 +11,7 @@ imported above.
 |---|---|
 | Locate code and its relations | `graphify query/path/explain`, then the gopls LSP for Go (`findReferences`, `goToDefinition`, `incomingCalls`) |
 | Verify a change | `/verify` (CI checks chosen according to the modified files), `/verify full` before a risky change |
-| Try a change against fake cameras and the fake cloud | `scripts/bench.sh up`, `scripts/bench.sh scenario` (about 9 minutes), `scripts/bench.sh versions` to compare screenshots (`AGENTS.md`, `docs/testing.md`) |
+| Try a change against fake cameras and the fake cloud | `scripts/bench.sh up`, `scripts/bench.sh scenario` (about 9 minutes; `ONLY=<zones>` for the zones a change touches), `scripts/bench.sh versions` to compare screenshots (`AGENTS.md`, `docs/testing.md`) |
 | Protocol/media question or change | `netvue-protocol` agent (read-only, graded evidence) |
 | Independent review | `netvue-reviewer` agent; `/code-review` for an additional bug hunt |
 | Home Assistant integration change or review | `ha-integration-knowledge` skill (Home Assistant's own guidance and quality scale rules, adapted) |
