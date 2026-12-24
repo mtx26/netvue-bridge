@@ -20,7 +20,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.translation import async_get_translations
 
 from .const import DOMAIN
-from .coordinator import NetvueConfigEntry, NetvueCoordinator, NetvueEntity
+from .coordinator import NetvueConfigEntry, NetvueCoordinator
+from .entity import NetvueEntity
 
 PARALLEL_UPDATES = 0
 _BADGE_SIZE = 80

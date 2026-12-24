@@ -64,25 +64,7 @@ def validate_host(value: str) -> str:
     return str(ipaddress.IPv4Address(value))
 
 
-def validate_stream_url(value: str) -> str:
-    if not isinstance(value, str):
-        raise ValueError("Invalid RTSP URL")
-    try:
-        parts = urlsplit(value)
-        port = parts.port
-    except ValueError as exc:
-        raise ValueError("Invalid RTSP URL") from exc
-    if (parts.scheme != "rtsp" or not parts.hostname or not port
-            or parts.username not in (None, RTSP_USER)
-            or not parts.path.startswith("/")
-            or not _STREAM_NAME.fullmatch(parts.path[1:])
-            or parts.query or parts.fragment):
-        raise ValueError("RTSP must use a bridge endpoint and stream name")
-    return value
-
-
 async def async_probe_stream(url: str) -> bool:
-    validate_stream_url(url)
     parts = urlsplit(url)
     authorization = ""
     if parts.password:

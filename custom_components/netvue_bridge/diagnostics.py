@@ -16,7 +16,9 @@ TO_REDACT = {CONF_HOST, "serial_number", "wifi_ssid", "account"}
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: NetvueConfigEntry
 ) -> dict[str, Any]:
-    # No runtime data while setup waits for the bridge: configuration only.
+    # While setup waits for the bridge, there is no runtime data (the bridge did
+    # not answer) or a coordinator that read nothing (its first read failed; Home
+    # Assistant keeps runtime data until an unload): configuration only.
     coordinator = getattr(entry, "runtime_data", None)
     data = (coordinator and coordinator.data) or {}
     cameras = {}

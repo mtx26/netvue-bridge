@@ -90,7 +90,6 @@
     },
     "abort": {
       "already_configured": "This bridge is already in Home Assistant: each bridge is added once. Its cameras and Netvue accounts are in its card.",
-      "reconfigure_successful": "Reconfiguration was successful",
       "cannot_connect": "The announced Netvue bridge does not answer, or refuses the announced token."
     }
   },
@@ -303,7 +302,6 @@
       },
       "abort": {
         "already_configured": "This camera is already configured.",
-        "reconfigure_successful": "Reconfiguration was successful",
         "wifi_sent": "Sent: the camera joins {ssid}. If it does not come back online, set it up again in the Netvue app.",
         "wifi_none": "The camera picks up no Wi-Fi network.",
         "wifi_scan_failed": "The camera's Wi-Fi networks could not be read: {error}",

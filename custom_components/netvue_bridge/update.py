@@ -3,10 +3,12 @@
 from typing import Any
 
 from homeassistant.components.update import UpdateDeviceClass, UpdateEntity, UpdateEntityFeature
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .coordinator import NetvueConfigEntry, NetvueEntity
+from .coordinator import NetvueConfigEntry
+from .entity import NetvueEntity
 
 PARALLEL_UPDATES = 0
 
@@ -17,7 +19,7 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     for subentry_id in coordinator.cameras:
         offered = subentry_id in coordinator.cloud_offered
-        coordinator.async_remove_cloud_leftovers("update", subentry_id, ("firmware",) if offered else ())
+        coordinator.async_remove_cloud_leftovers(Platform.UPDATE, subentry_id, ("firmware",) if offered else ())
         if offered:
             async_add_entities([NetvueFirmwareUpdate(coordinator, subentry_id, "firmware")],
                                config_subentry_id=subentry_id)

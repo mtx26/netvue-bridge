@@ -90,7 +90,6 @@
     },
     "abort": {
       "already_configured": "Ce pont est déjà dans Home Assistant : chaque pont s'ajoute une seule fois. Ses caméras et ses comptes Netvue se trouvent dans sa carte.",
-      "reconfigure_successful": "La reconfiguration a réussi",
       "cannot_connect": "Le pont Netvue annoncé ne répond pas, ou refuse le jeton annoncé."
     }
   },
@@ -303,7 +302,6 @@
       },
       "abort": {
         "already_configured": "Cette caméra est déjà configurée.",
-        "reconfigure_successful": "La reconfiguration a réussi",
         "wifi_sent": "Envoyé : la caméra rejoint {ssid}. Si elle ne revient pas en ligne, configurez-la à nouveau dans l'application Netvue.",
         "wifi_none": "La caméra ne capte aucun réseau Wi-Fi.",
         "wifi_scan_failed": "Impossible de lire les réseaux Wi-Fi de la caméra : {error}",

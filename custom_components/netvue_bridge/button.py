@@ -2,14 +2,15 @@
 and the camera's one-shot Netvue commands."""
 
 from homeassistant.components.button import ButtonDeviceClass, ButtonEntity
-from homeassistant.const import EntityCategory
+from homeassistant.const import EntityCategory, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .bridge_api import BridgeError, async_start_camera, async_stop_camera
 from .const import DOMAIN
-from .coordinator import NetvueConfigEntry, NetvueEntity
+from .coordinator import NetvueConfigEntry
+from .entity import NetvueEntity
 
 PARALLEL_UPDATES = 1
 
@@ -27,7 +28,7 @@ async def async_setup_entry(
         # Formatting comes and goes with the SD card: its button stays as long
         # as an account serves the camera.
         coordinator.async_remove_cloud_leftovers(
-            "button", subentry_id, ("restart", *commands, *(("format_sd",) if offered is not None else ())))
+            Platform.BUTTON, subentry_id, ("restart", *commands, *(("format_sd",) if offered is not None else ())))
         async_add_entities([NetvueRestartButton(coordinator, subentry_id, "restart"),
                             *(NetvueCommandButton(coordinator, subentry_id, command) for command in commands)],
                            config_subentry_id=subentry_id)

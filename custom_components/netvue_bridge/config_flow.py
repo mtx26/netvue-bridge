@@ -204,7 +204,6 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         if user_input is not None:
             return self.async_create_entry(title=BRIDGE_TITLE, data=self._discovered)
-        self._set_confirm_only()
         return self.async_show_form(step_id="hassio_confirm",
                                     description_placeholders=self.context["title_placeholders"])
 
