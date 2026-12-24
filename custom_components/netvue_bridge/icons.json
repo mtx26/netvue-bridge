@@ -1,0 +1,198 @@
+{
+  "entity": {
+    "sensor": {
+      "diagnostic": {
+        "default": "mdi:cctv",
+        "state": {
+          "live": "mdi:cctv",
+          "degraded": "mdi:image-broken-variant",
+          "reconnecting": "mdi:sync",
+          "no_video": "mdi:cctv-off",
+          "asleep": "mdi:sleep",
+          "stopped": "mdi:stop-circle-outline"
+        }
+      },
+      "cause": {
+        "default": "mdi:alert-circle-outline",
+        "state": {
+          "none": "mdi:check-circle-outline"
+        }
+      },
+      "frame_rate": {
+        "default": "mdi:filmstrip"
+      },
+      "bitrate": {
+        "default": "mdi:speedometer"
+      },
+      "resolution": {
+        "default": "mdi:monitor-screenshot"
+      },
+      "cloud_settings": {
+        "default": "mdi:account-key"
+      },
+      "account_connection": {
+        "default": "mdi:cloud-check-outline",
+        "state": {
+          "authentication_failed": "mdi:cloud-lock-outline",
+          "unreachable": "mdi:cloud-off-outline"
+        }
+      },
+      "account_cameras": {
+        "default": "mdi:cctv"
+      }
+    },
+    "button": {
+      "restart_session": {
+        "default": "mdi:restart"
+      },
+      "format_sd": {
+        "default": "mdi:micro-sd"
+      }
+    },
+    "switch": {
+      "flip": {
+        "default": "mdi:flip-vertical"
+      },
+      "distortion_correction": {
+        "default": "mdi:image-filter-center-focus"
+      },
+      "startup_tone": {
+        "default": "mdi:music-note"
+      },
+      "status_light": {
+        "default": "mdi:led-on",
+        "state": {
+          "off": "mdi:led-off"
+        }
+      },
+      "motion_detection": {
+        "default": "mdi:motion-sensor",
+        "state": {
+          "off": "mdi:motion-sensor-off"
+        }
+      },
+      "human_detection": {
+        "default": "mdi:account-eye"
+      },
+      "sound_detection": {
+        "default": "mdi:ear-hearing",
+        "state": {
+          "off": "mdi:ear-hearing-off"
+        }
+      },
+      "floodlight": {
+        "default": "mdi:light-flood-down"
+      },
+      "netvue_x": {
+        "default": "mdi:creation"
+      },
+      "siren": {
+        "default": "mdi:alarm-light"
+      },
+      "sleep": {
+        "default": "mdi:sleep",
+        "state": {
+          "off": "mdi:sleep-off"
+        }
+      },
+      "motion_notifications": {
+        "default": "mdi:bell",
+        "state": {
+          "off": "mdi:bell-off"
+        }
+      },
+      "doorbell_notifications": {
+        "default": "mdi:doorbell"
+      },
+      "alert_all_motion": {
+        "default": "mdi:bell-ring"
+      },
+      "alert_other_motion": {
+        "default": "mdi:motion"
+      },
+      "alert_person": {
+        "default": "mdi:account"
+      },
+      "alert_pet": {
+        "default": "mdi:dog-side"
+      },
+      "alert_animal": {
+        "default": "mdi:paw"
+      },
+      "alert_vehicle": {
+        "default": "mdi:car"
+      },
+      "alert_package": {
+        "default": "mdi:package-variant-closed"
+      },
+      "alert_bird": {
+        "default": "mdi:bird"
+      }
+    },
+    "number": {
+      "speaker_volume": {
+        "default": "mdi:volume-high"
+      },
+      "motion_sensitivity": {
+        "default": "mdi:motion-sensor"
+      },
+      "sound_sensitivity": {
+        "default": "mdi:ear-hearing"
+      },
+      "floodlight_brightness": {
+        "default": "mdi:brightness-6"
+      },
+      "chime_duration": {
+        "default": "mdi:timer-outline"
+      }
+    },
+    "select": {
+      "night_vision": {
+        "default": "mdi:weather-night"
+      },
+      "codec": {
+        "default": "mdi:video-box"
+      },
+      "floodlight_manual_duration": {
+        "default": "mdi:timer-outline"
+      },
+      "floodlight_motion_duration": {
+        "default": "mdi:timer-outline"
+      },
+      "floodlight_trigger": {
+        "default": "mdi:light-flood-down"
+      },
+      "chime_type": {
+        "default": "mdi:bell-ring-outline"
+      },
+      "alert_pause": {
+        "default": "mdi:bell-sleep"
+      }
+    },
+    "text": {
+      "time_zone": {
+        "default": "mdi:map-clock"
+      },
+      "name": {
+        "default": "mdi:rename"
+      }
+    }
+  },
+  "services": {
+    "set_detection_zones": {
+      "service": "mdi:grid"
+    },
+    "set_detection_schedule": {
+      "service": "mdi:calendar-clock"
+    },
+    "set_sleep_schedule": {
+      "service": "mdi:sleep"
+    },
+    "set_floodlight_schedule": {
+      "service": "mdi:light-flood-down"
+    },
+    "scan_wifi": {
+      "service": "mdi:wifi-marker"
+    }
+  }
+}

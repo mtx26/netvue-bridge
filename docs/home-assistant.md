@@ -170,7 +170,7 @@ there (filtered broadcast, unsupported model): enter the address in that case.
 | Reboot camera | Button (configuration) | With the owner's Netvue account: reboots the camera through the cloud |
 | Format SD card | Button (configuration, disabled by default) | With the owner's Netvue account and a card in the camera: erases the card |
 | Firmware | Update (firmware) | With a Netvue account: the installed and the latest firmware the Netvue cloud reports, `on` when a newer one exists. **Install** when the Netvue app would offer it (owner's account, newer version); in progress while the camera reports an update step |
-| Wi-Fi signal | Sensor (diagnostic) | With a Netvue account: the camera's Wi-Fi signal in dBm, as the cloud last read it |
+| Wi-Fi signal | Sensor (diagnostic, disabled by default) | With a Netvue account: the camera's Wi-Fi signal in dBm, as the cloud last read it |
 | Netvue settings | Switch, number, select, text (configuration) | With a Netvue account: one entity per setting of the Netvue app that the camera offers to the account ([list](./netvue-cloud.md#aws-iot)): all of them for the owner, sleep mode and floodlight for a shared account; not the time zone, which the bridge only shows. A change waits up to 6 s for the camera to show it; a camera that has not applied it yet keeps its old value. Unavailable while the account is not connected. **Video codec** offers H.265, which stops the bridge's video. Sleep mode, floodlight and siren are controls rather than configuration |
 | Netvue account | Sensor (diagnostic) | With a Netvue account: `owner` or `shared`; as attributes, the settings changed by an action: Netvue detection zones and schedule, sleep and floodlight schedules |
 

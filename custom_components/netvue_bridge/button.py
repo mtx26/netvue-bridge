@@ -2,7 +2,6 @@
 and the camera's one-shot Netvue commands."""
 
 from homeassistant.components.button import ButtonDeviceClass, ButtonEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -10,7 +9,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .bridge_api import BridgeError, async_start_camera, async_stop_camera
 from .const import DOMAIN
-from .coordinator import NetvueEntity
+from .coordinator import NetvueConfigEntry, NetvueEntity
 
 PARALLEL_UPDATES = 1
 
@@ -19,7 +18,7 @@ COMMANDS = ("reboot", "format_sd")
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+    hass: HomeAssistant, entry: NetvueConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
     for subentry_id in coordinator.cameras:

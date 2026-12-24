@@ -2198,8 +2198,14 @@ class CloudTests(HassTestCase):
         self.bridge.add(HOST, STREAM_NAME, cloud=_cloud())
         cam = await self.create_entry()
         entity_id = self.entity_id(cam, "sensor", "wifi_signal")
-        entity = er.async_get(self.hass).async_get(entity_id)
+        registry = er.async_get(self.hass)
+        entity = registry.async_get(entity_id)
         self.assertEqual(entity.entity_category, EntityCategory.DIAGNOSTIC)
+        # Off on a new installation, as Home Assistant asks of a signal strength.
+        self.assertIs(entity.disabled_by, er.RegistryEntryDisabler.INTEGRATION)
+        registry.async_update_entity(entity_id, disabled_by=None)
+        await self.hass.config_entries.async_reload(cam.entry.entry_id)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
         state = self.hass.states.get(entity_id)
         self.assertEqual((state.state, state.attributes["unit_of_measurement"]), ("-55", "dBm"))
         self.assertEqual(state.attributes["device_class"], "signal_strength")
@@ -2218,7 +2224,7 @@ class CloudTests(HassTestCase):
         await self.refresh()
         await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(self.state(cam, "update", "firmware").state, "on")
-        self.assertEqual(self.state(cam, "sensor", "wifi_signal").state, "-55")
+        self.assertIsNotNone(registry.async_get_entity_id("sensor", DOMAIN, f"{cam.id}_wifi_signal"))
         # A read that offers nothing new reloads nothing.
         with patch.object(self.hass.config_entries, "async_schedule_reload") as reload:
             await self.refresh()

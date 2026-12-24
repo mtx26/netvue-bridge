@@ -48,6 +48,9 @@ CAUSES = ("authentication_failed", "camera_refused", "connection_failed", "relay
           "video_interrupted", "publication_failed", "invalid_settings", STREAM_UNAVAILABLE, "other")
 
 
+type NetvueConfigEntry = ConfigEntry[NetvueCoordinator]
+
+
 class CameraData(NamedTuple):
     session: SessionStatus | None
     rtsp_available: bool
@@ -97,7 +100,7 @@ class CameraSettings(NamedTuple):
     frigate: bool
 
 
-def entry_settings(entry: ConfigEntry) -> tuple[dict, dict[str, CameraSettings]]:
+def entry_settings(entry: NetvueConfigEntry) -> tuple[dict, dict[str, CameraSettings]]:
     """What a reload applies: the connection, the Frigate instance and the cameras, not
     Frigate's bookkeeping, the bridge's instance id nor the camera list bookkeeping."""
     return {key: value for key, value in entry.data.items()
@@ -110,11 +113,11 @@ def entry_settings(entry: ConfigEntry) -> tuple[dict, dict[str, CameraSettings]]
     }
 
 
-def _streams(entry: ConfigEntry) -> list[str]:
+def _streams(entry: NetvueConfigEntry) -> list[str]:
     return sorted(subentry.data[CONF_STREAM_NAME] for subentry in entry.subentries.values())
 
 
-def record_removed_cameras(hass: HomeAssistant, entry: ConfigEntry) -> None:
+def record_removed_cameras(hass: HomeAssistant, entry: NetvueConfigEntry) -> None:
     """Note for deletion from the bridge the cameras followed but without a subentry
     now: removed in Home Assistant, also while the entry was not loaded (see
     NetvueCoordinator._async_delete_removed)."""
@@ -128,7 +131,7 @@ def record_removed_cameras(hass: HomeAssistant, entry: ConfigEntry) -> None:
     hass.config_entries.async_update_entry(entry, data=data)
 
 
-def camera_name(hass: HomeAssistant, entry: ConfigEntry, camera_id: str, title: str) -> str:
+def camera_name(hass: HomeAssistant, entry: NetvueConfigEntry, camera_id: str, title: str) -> str:
     """The camera's name in Home Assistant: its device's, if renamed there, else its title."""
     device = dr.async_get(hass).async_get_device_by_identifier((DOMAIN, camera_id), entry.entry_id)
     return (device.name_by_user if device else None) or title
@@ -165,9 +168,9 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
     name, so Frigate keeps reading it.
     """
 
-    config_entry: ConfigEntry
+    config_entry: NetvueConfigEntry
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    def __init__(self, hass: HomeAssistant, entry: NetvueConfigEntry) -> None:
         super().__init__(hass, _LOGGER, name=DOMAIN, config_entry=entry,
                          update_interval=timedelta(seconds=UPDATE_INTERVAL))
         self.settings = entry_settings(entry)

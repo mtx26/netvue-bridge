@@ -5,7 +5,6 @@ One config entry stands for the bridge; each camera of the bridge is one of its 
 
 import logging
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import (
@@ -17,7 +16,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .bridge_api import BridgeError, async_get_status, async_remove_account, bridge_address
 from .const import CONF_STREAM_NAME, DOMAIN
-from .coordinator import NetvueCoordinator, entry_settings, record_removed_cameras
+from .coordinator import NetvueConfigEntry, NetvueCoordinator, entry_settings, record_removed_cameras
 from .frigate import (
     async_add_to_frigate, async_choose_frigate, async_listen_frigate_start, async_listen_renames,
 )
@@ -39,7 +38,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def async_setup_entry(hass: HomeAssistant, entry: NetvueConfigEntry) -> None:
     # Options of the phone alerts, removed in 0.23, go at the first setup.
     if (options := without_alerts(entry.options)) != entry.options:
         hass.config_entries.async_update_entry(entry, options=options)
@@ -95,7 +94,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         hass, async_add_to_frigate(hass, entry, cameras), f"{DOMAIN}_frigate")
 
 
-async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def _async_entry_updated(hass: HomeAssistant, entry: NetvueConfigEntry) -> None:
     # Adding, changing or removing a camera, or changing the connection, reloads the
     # entry; a camera removed in Home Assistant leaves the bridge from that reload on.
     if entry_settings(entry) != entry.runtime_data.settings:
@@ -103,7 +102,7 @@ async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 
 async def async_remove_config_entry_device(
-    hass: HomeAssistant, entry: ConfigEntry, device: DeviceEntry
+    hass: HomeAssistant, entry: NetvueConfigEntry, device: DeviceEntry
 ) -> bool:
     """Only the device of a Netvue account can be deleted: the bridge then forgets
     the account. A camera goes with its subentry, the bridge with the entry: Home
@@ -127,6 +126,6 @@ async def async_remove_config_entry_device(
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def async_unload_entry(hass: HomeAssistant, entry: NetvueConfigEntry) -> None:
     # The bridge keeps its cameras, also when the entry is removed: it holds them.
     await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)
