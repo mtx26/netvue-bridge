@@ -755,15 +755,18 @@ await step('HA: first start, its user is created', async () => {
     { ...tokens, hassUrl: url, clientId: url + '/', expires: Date.now() + tokens.expires_in * 1000 })), [haTokens, HA]);
 });
 
+// The bridge's URL and token in its form: in a "connection" section up to 1.18.
+let connection = input => input;
 await step('HA: Netvue Bridge added, a wrong token refused first', async () => {
   const path = '/api/config/config_entries/flow';
   const form = await ok(ha('POST', path, { handler: 'netvue_bridge', show_advanced_options: true }));
-  const wrong = await ok(ha('POST', `${path}/${form.flow_id}`, { connection: { url: BRIDGE, api_token: 'not-the-token-0123456789' } }));
+  if (form.data_schema.some(field => field.name === 'connection')) connection = input => ({ connection: input });
+  const wrong = await ok(ha('POST', `${path}/${form.flow_id}`, connection({ url: BRIDGE, api_token: 'not-the-token-0123456789' })));
   expect(wrong.type === 'form' && wrong.errors?.base, `wrong token: ${JSON.stringify(wrong).slice(0, 200)}`);
-  const created = await ok(ha('POST', `${path}/${form.flow_id}`, { connection: { url: BRIDGE, api_token: TOKEN } }));
+  const created = await ok(ha('POST', `${path}/${form.flow_id}`, connection({ url: BRIDGE, api_token: TOKEN })));
   expect(created.type === 'create_entry', `flow: ${JSON.stringify(created).slice(0, 300)}`);
   entryId = created.result.entry_id;
-  const again = await flow(path, { handler: 'netvue_bridge', show_advanced_options: true }, { connection: { url: BRIDGE, api_token: TOKEN } });
+  const again = await flow(path, { handler: 'netvue_bridge', show_advanced_options: true }, connection({ url: BRIDGE, api_token: TOKEN }));
   expect(again.type === 'abort', `the same bridge twice: ${again.type} ${again.reason || ''}`);
   return `wrong token: ${wrong.errors.base}; twice: ${again.reason}`;
 });

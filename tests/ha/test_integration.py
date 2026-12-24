@@ -76,7 +76,7 @@ class BridgeFlowTests(HassTestCase):
         flow = self.hass.config_entries.flow
         result = await flow.async_init(DOMAIN, context={"source": "user"})
         self.assertEqual((result["type"], result["step_id"]), ("form", "user"))
-        self.assertEqual([field["name"] for field in _fields(result)], ["connection"])
+        self.assertEqual([field["name"] for field in _fields(result)], ["url", "api_token"])
         await self.bridge.stop()
         result = await flow.async_configure(result["flow_id"], {})
         self.assertEqual(result["errors"], {"base": "cannot_connect"})
@@ -222,7 +222,7 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual(offered["step_id"], "zeroconf_confirm")
         result = await flow.async_init(DOMAIN, context={"source": "user"})
         result = await flow.async_configure(
-            result["flow_id"], {"connection": {"url": remote.url, "api_token": REMOTE_TOKEN}})
+            result["flow_id"], {"url": remote.url, "api_token": REMOTE_TOKEN})
         self.assertEqual(result["type"], "create_entry")
         self.assertEqual(result["result"].unique_id, "bridge-2")
         await self.hass.async_block_till_done()
@@ -289,12 +289,11 @@ class BridgeFlowTests(HassTestCase):
         remote = await self._remote_bridge()
         flow = self.hass.config_entries.flow
         result = await flow.async_init(DOMAIN, context={"source": "user"})
-        connection = next(field for field in _fields(result) if field["name"] == "connection")
-        fields = {field["name"]: field for field in connection["schema"]}
+        fields = {field["name"]: field for field in _fields(result)}
         self.assertEqual(set(fields), {"url", "api_token"})
         self.assertEqual(fields["api_token"]["selector"]["text"]["type"], "password")
         self.assertTrue(all((await _translated(
-            self.hass, "config", "step.user.sections.connection.name")).values()))
+            self.hass, "config", "step.user.data.url")).values()))
         for label, connection, error in [
             ("path", {"url": f"{remote.url}/api/v1"}, "invalid_connection"),
             ("scheme", {"url": "ftp://127.0.0.1:8765"}, "invalid_connection"),
@@ -310,14 +309,14 @@ class BridgeFlowTests(HassTestCase):
         ]:
             with self.subTest(label):
                 result = await flow.async_init(DOMAIN, context={"source": "user"})
-                result = await flow.async_configure(result["flow_id"], {"connection": connection})
+                result = await flow.async_configure(result["flow_id"], connection)
                 self.assertEqual(result["errors"], {"base": error})
                 self.assertTrue(all((await _translated(
                     self.hass, "config", f"error.{error}")).values()))
                 flow.async_abort(result["flow_id"])
         result = await flow.async_init(DOMAIN, context={"source": "user"})
         result = await flow.async_configure(result["flow_id"], {
-            "connection": {"url": f" {remote.url}/ ", "api_token": f" {REMOTE_TOKEN} "}})
+            "url": f" {remote.url}/ ", "api_token": f" {REMOTE_TOKEN} "})
         self.assertEqual(result["type"], "create_entry")
         self.assertEqual(result["data"], {"url": remote.url, "api_token": REMOTE_TOKEN})
         await self.hass.async_block_till_done()
@@ -342,8 +341,7 @@ class BridgeFlowTests(HassTestCase):
         """The bridge entry on `remote`, with one camera."""
         flow = self.hass.config_entries.flow
         result = await flow.async_init(DOMAIN, context={"source": "user"})
-        await flow.async_configure(result["flow_id"], {
-            "connection": {"url": remote.url, "api_token": REMOTE_TOKEN}})
+        await flow.async_configure(result["flow_id"], {"url": remote.url, "api_token": REMOTE_TOKEN})
         await self.hass.async_block_till_done()
         return await self.create_entry()
 
@@ -458,8 +456,7 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual(entry.state, ConfigEntryState.SETUP_ERROR)
         result = await flow.async_init(
             DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
-        result = await flow.async_configure(result["flow_id"], {
-            "connection": {"url": remote.url, "api_token": newer_token}})
+        result = await flow.async_configure(result["flow_id"], {"url": remote.url, "api_token": newer_token})
         await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(result["reason"], "reconfigure_successful")
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
@@ -555,10 +552,10 @@ class BridgeFlowTests(HassTestCase):
             await self.hass.async_block_till_done()
             return result
 
-        result = await reconfigure({"connection": {"url": remote.url}})
+        result = await reconfigure({"url": remote.url})
         self.assertEqual(result["errors"], {"base": "invalid_auth"})
         flow.async_abort(result["flow_id"])
-        result = await reconfigure({"connection": {"url": remote.url, "api_token": REMOTE_TOKEN}})
+        result = await reconfigure({"url": remote.url, "api_token": REMOTE_TOKEN})
         self.assertEqual(result["reason"], "reconfigure_successful")
         # Home Assistant's own text, for the bridge as for a camera: none is kept here.
         self.assertEqual(result["translation_domain"], "homeassistant")
@@ -573,12 +570,12 @@ class BridgeFlowTests(HassTestCase):
         # The previous bridge keeps its own.
         self.assertEqual(list(self.bridge.cameras), [HOST])
         # An empty token keeps the stored one.
-        result = await reconfigure({"connection": {"url": remote.url}})
+        result = await reconfigure({"url": remote.url})
         self.assertEqual(result["reason"], "reconfigure_successful")
         self.assertEqual(entry.data["api_token"], REMOTE_TOKEN)
         # An unreachable bridge is not saved.
         remote.status_override = 503
-        result = await reconfigure({"connection": {"url": remote.url}})
+        result = await reconfigure({"url": remote.url})
         self.assertEqual(result["errors"], {"base": "cannot_connect"})
         flow.async_abort(result["flow_id"])
         remote.status_override = None
@@ -589,7 +586,7 @@ class BridgeFlowTests(HassTestCase):
         self.assertNotIn("api_token", entry.data)
         # Nor does it go to another bridge typed in.
         remote.requests.clear()
-        result = await reconfigure({"connection": {"url": remote.url}})
+        result = await reconfigure({"url": remote.url})
         self.assertEqual(result["errors"], {"base": "invalid_auth"})
         flow.async_abort(result["flow_id"])
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
@@ -3378,8 +3375,7 @@ class SeveralBridgesTests(HassTestCase):
         flow = self.hass.config_entries.flow
         result = await flow.async_init(
             DOMAIN, context={"source": "reconfigure", "entry_id": self.bridge_entry.entry_id})
-        result = await flow.async_configure(result["flow_id"], {
-            "connection": {"url": remote.url, "api_token": remote.api_token}})
+        result = await flow.async_configure(result["flow_id"], {"url": remote.url, "api_token": remote.api_token})
         self.assertEqual((result["type"], result["reason"]), ("abort", "already_configured"))
         self.assertNotIn("url", self.bridge_entry.data)
 

@@ -504,7 +504,7 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
         result = await flow.async_init(DOMAIN, context={"source": "user"})
         user_input = {}
         if bridge is not None:
-            user_input["connection"] = {"url": bridge.url, "api_token": bridge.api_token or ""}
+            user_input = {"url": bridge.url, "api_token": bridge.api_token or ""}
         result = await flow.async_configure(result["flow_id"], user_input)
         assert result["type"] == "create_entry", result
         await self.hass.async_block_till_done(wait_background_tasks=True)
