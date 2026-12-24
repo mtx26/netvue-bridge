@@ -688,19 +688,6 @@ await step('Web: forgotten Netvue password, Netvue asked for its e-mail', async 
   await closeDialogs();
 }, true);
 
-await step('HA: forgotten Netvue password from Home Assistant', async () => {
-  since(1, 19, 'forgotten password');
-  const [path, start] = subentry('account');
-  const menuStep = await ok(ha('POST', path, start));
-  expect(menuStep.menu_options?.includes('forgot'), `menu: ${JSON.stringify(menuStep.menu_options)}`);
-  const form = await ok(ha('POST', `${path}/${menuStep.flow_id}`, { next_step_id: 'forgot' }));
-  const unknown = await progressed(path, await ok(ha('POST', `${path}/${form.flow_id}`, { email: 'nobody@example.com' })));
-  expect(unknown.type === 'form' && unknown.errors?.base === 'no_account', `unknown e-mail: ${JSON.stringify(unknown).slice(0, 200)}`);
-  // Within a minute of the web page's request: Netvue's "too often", taken as sent.
-  const done = await progressed(path, await ok(ha('POST', `${path}/${form.flow_id}`, { email: 'guest@example.com' })));
-  expect(done.type === 'abort' && done.reason === 'reset_email_sent', `flow: ${JSON.stringify(done).slice(0, 200)}`);
-}, true);
-
 await step('Web: setup of a reset camera, Wi-Fi QR code, search and binding', async () => {
   since(1, 10, 'camera setup');
   await page.click('#open-add');
@@ -953,6 +940,18 @@ await step('HA: a Netvue account added from Home Assistant, wrong password refus
   await haShot('ha-integration-two-accounts', '/config/integrations/integration/netvue_bridge');
   await ok(api('DELETE', '/cloud/accounts/' + encodeURIComponent('guest@example.com')));
   return `wrong password: ${wrong.errors.base}`;
+}, true);
+
+await step('HA: forgotten Netvue password from Home Assistant', async () => {
+  since(1, 19, 'forgotten password');
+  const [path, start] = subentry('account');
+  const menuStep = await ok(ha('POST', path, start));
+  expect(menuStep.menu_options?.includes('forgot'), `menu: ${JSON.stringify(menuStep.menu_options)}`);
+  const form = await ok(ha('POST', `${path}/${menuStep.flow_id}`, { next_step_id: 'forgot' }));
+  const unknown = await progressed(path, await ok(ha('POST', `${path}/${form.flow_id}`, { email: 'nobody@example.com' })));
+  expect(unknown.type === 'form' && unknown.errors?.base === 'no_account', `unknown e-mail: ${JSON.stringify(unknown).slice(0, 200)}`);
+  const done = await progressed(path, await ok(ha('POST', `${path}/${form.flow_id}`, { email: 'guest@example.com' })));
+  expect(done.type === 'abort' && done.reason === 'reset_email_sent', `flow: ${JSON.stringify(done).slice(0, 200)}`);
 }, true);
 
 await step('HA: setup of a reset camera from Home Assistant', async () => {

@@ -107,7 +107,7 @@ func (manager *Manager) handlePasswordReset(w http.ResponseWriter, r *http.Reque
 	ctx, cancel := context.WithTimeout(r.Context(), manager.cloudLogin)
 	defer cancel()
 	switch err := cloud.NewClient(cloud.NewAccount(email, ""), manager.cloudEndpoints, manager.cloudHTTP).ResetPassword(ctx); {
-	case errors.Is(err, cloud.ErrNoAccount):
+	case errors.Is(err, cloud.ErrNoSuchUser):
 		writeAPIError(w, http.StatusNotFound, "netvue_no_account")
 	case err != nil:
 		slog.Warn("Netvue password reset failed", "error", err)

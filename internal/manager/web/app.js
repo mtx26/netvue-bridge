@@ -624,6 +624,8 @@ form("forgot", async () => {
   $("forgot-done").textContent = "";
   await call("POST", "/api/v1/cloud/password-reset", { email: $("forgot-email").value.trim() });
   $("forgot-done").textContent = t.resetEmailSent;
+  // The new password is then typed for this e-mail.
+  if (!$("cloud-email").readOnly) $("cloud-email").value = $("forgot-email").value.trim();
 });
 
 function removeAccount(email, remove) {

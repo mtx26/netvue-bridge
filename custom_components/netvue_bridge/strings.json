@@ -318,7 +318,7 @@
           "menu_options": {
             "login": "I already have a Netvue account",
             "signup": "Create a Netvue account",
-            "forgot": "Forgot password?"
+            "forgot": "Forgot the password?"
           }
         },
         "login": {
@@ -351,7 +351,7 @@
           "title": "Netvue account"
         },
         "forgot": {
-          "title": "Forgot password?",
+          "title": "Forgot the password?",
           "description": "The bridge asks Netvue to send an e-mail to the account's address, with a link to Netvue's page, where you choose a new password. The old one stays valid until then.",
           "data": {
             "email": "E-mail"
@@ -721,7 +721,7 @@
             "description": "Netvue refuses the password of **{email}**, an account of the bridge **{bridge}**. The video goes on, but the bridge can no longer change the settings of this account's cameras.",
             "menu_options": {
               "password": "Enter the account's password",
-              "forgot": "Forgot password?"
+              "forgot": "Forgot the password?"
             }
           },
           "password": {
@@ -735,7 +735,7 @@
             }
           },
           "forgot": {
-            "title": "Forgot password?",
+            "title": "Forgot the password?",
             "description": "Submit: the bridge asks Netvue to send an e-mail to **{email}**, with a link to Netvue's page, where you choose a new password. The old one stays valid until then."
           },
           "sent": {

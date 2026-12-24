@@ -420,7 +420,7 @@ func TestResetPassword(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := reset("nobody@example.com"); !errors.Is(err, cloud.ErrNoAccount) {
-		t.Fatalf("unknown e-mail = %v, want ErrNoAccount", err)
+	if err := reset("nobody@example.com"); !errors.Is(err, cloud.ErrNoSuchUser) {
+		t.Fatalf("unknown e-mail = %v, want ErrNoSuchUser", err)
 	}
 }
