@@ -135,6 +135,34 @@ with a guess, and never invent a field, a constant or a structure. A string
 found in a binary is a clue, not an observed communication. If a verified
 finding contradicts the documentation, update the documents concerned.
 
+## Home Assistant integration
+
+`custom_components/netvue_bridge/` follows Home Assistant's own practices, in
+what it does and in the form and structure of its code. They are the rule,
+not an option:
+
+- the [Integration Quality Scale rules](https://developers.home-assistant.io/docs/core/integration-quality-scale/rules),
+  every tier, used as a checklist although no tier is declared;
+- the [integration file structure](https://developers.home-assistant.io/docs/creating_integration_file_structure):
+  coordinator in `coordinator.py`, base entities in `entity.py`, flows in
+  `config_flow.py`, constants in `const.py`, one file per platform;
+- entities: translated names and states (`strings.json`), icons
+  (`icons.json`), device and state classes, categories, stable unique ids,
+  unavailable when their data cannot be read, removed from the registry
+  when they are no longer provided;
+- flows and actions: translated errors and abort reasons, a help text under
+  each field, a progress step for a long wait, reauthentication and
+  reconfiguration through core's helpers;
+- no deprecated API: what core logs as deprecated is fixed when it appears.
+
+Before changing or reviewing the integration, read the rule that covers the
+area and how core does it (its source is in the test image, see
+[docs/testing.md](docs/testing.md)): a behavior of core is checked there, not
+guessed. A deviation is allowed only with a reason tied to this project (the
+thin client of a local bridge), written in the pull request with the rule it
+departs from. The pull request names the rules it follows or leaves for
+later.
+
 ## Documentation and roadmap
 
 `docs/roadmap.md` is the main roadmap.
