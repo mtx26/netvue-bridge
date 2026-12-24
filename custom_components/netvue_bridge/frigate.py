@@ -326,7 +326,7 @@ async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
     except (ClientError, TimeoutError, ValueError, FrigateError) as exc:
         _LOGGER.warning("Frigate's camera names were not checked (%s)", _reason(exc))
         return
-    names, detects_main = {}, set()
+    names = {}
     bridge = _bridge_streams(hass, entry)
     for camera in list(entry.subentries.values()):
         if not camera.data.get(CONF_FRIGATE_OFFERED):
@@ -340,17 +340,10 @@ async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
         # Found by a go2rtc stream alone, the camera has no settings to change.
         if (settings := (config.get("cameras") or {}).get(reading)) is None:
             continue
-        if any("detect" in (item.get("roles") or [])
-               and _bridge_path(item.get("path"), bridge) == f"/{camera.data[CONF_STREAM_NAME]}"
-               for item in settings.get("ffmpeg", {}).get("inputs", [])):
-            detects_main.add(camera.subentry_id)
         # As Frigate shows a camera without a friendly name: `front_door` → "Front Door".
         shown = settings.get("friendly_name") or reading.replace("_", " ").title()
         if (name := camera_name(hass, entry, camera.subentry_id, camera.title)) != shown:
             names[reading] = {"friendly_name": name}
-    if (coordinator := entry.runtime_data).frigate_detects_main != detects_main:
-        coordinator.frigate_detects_main = detects_main
-        coordinator.async_update_listeners()
     if names:
         try:
             async with asyncio.timeout(REQUEST_TIMEOUT):

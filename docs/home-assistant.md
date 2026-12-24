@@ -159,9 +159,10 @@ there (filtered broadcast, unsupported model): enter the address in that case.
 | Entity | Type | Content |
 |---|---|---|
 | Netvue | Camera | Live view, sound and microphone through HA's go2rtc; still image. Named `Living room Netvue` (`camera.living_room_netvue`), to leave `camera.living_room` to the Frigate integration's camera. Unavailable with the camera. While it is asleep or stopped: no live view, and a still image that says so |
-| Camera unavailable | Binary sensor (problem) | `on` when the camera state is **Unavailable**: handy for alerts. `off` while the camera is asleep or stopped |
-| Frigate detection unavailable | Binary sensor (problem) | `on` when the stream Frigate detects on is down: the `_sd` substream, as Netvue Bridge adds the camera to Frigate, or the main stream if the camera's detection input in Frigate is the main stream (read at each Frigate start, which needs MQTT; unknown until then without a substream); in SD only, follows the single stream, which also serves detection. `off` while the camera is asleep or stopped |
-| Camera state | Sensor (diagnostic) | One of six states, with the cause of an outage, see below |
+| Camera state | Sensor | One of six states, see below |
+| Outage | Sensor | Why the camera is **Unavailable**, see below; `none` otherwise |
+| HD stream unavailable, or SD stream unavailable for a camera in SD | Binary sensor (problem) | `on` when the camera state is **Unavailable**: handy for alerts. `off` while the camera is asleep or stopped. Named after the quality of the main stream |
+| SD stream unavailable | Binary sensor (problem) | For a camera in HD whose bridge serves the `_sd` substream with a second session (not with `NETVUE_SUB_STREAM=0`, nor for a camera of the Netvue relay): `on` when that substream, which Frigate detects on, is down while the main stream may still work. `off` while the camera is asleep or stopped. A camera in SD has one session for both streams, and so one sensor |
 | Frame rate | Sensor | Published frame rate of the main stream; below 3, keyframes only |
 | Video bitrate | Sensor (diagnostic, disabled by default) | kbit/s received from the camera |
 | Resolution | Sensor (diagnostic, disabled by default) | For example `1920×1080`; unavailable before the first frame |
@@ -232,7 +233,7 @@ data:
 ```
 
 The binary sensor "RTSP H.264 stream available", the exact inverse of
-**Camera unavailable**, was removed in Netvue Local 0.10.0, which deleted it
+**HD stream unavailable**, was removed in Netvue Local 0.10.0, which deleted it
 from existing installations when it loaded; an installation migrated from
 Netvue Local 0.21.0 no longer has it.
 
@@ -253,7 +254,7 @@ Without video, frame rate and bitrate are 0.
 | Live | Video arrives |
 | Frozen image | More than 10 s without a frame (bridge's `NETVUE_STALE_AFTER`); the session stays open |
 | Reconnecting… | The bridge opens a session: at the start, or after the loss of a camera that streamed, with growing intervals ([delays](./netvue-connections-and-reconnection.md#reconnection)). No problem yet, for the main stream as for Frigate's detection, even if Home Assistant cannot read the stream meanwhile |
-| Unavailable (`no_video`) | No video: a new try of the bridge failed (after a loss, once it has looked for a sleep: [delays](./model/camera-states.md#supervision-life-cycle)), or the bridge says the camera is live but Home Assistant cannot read the stream. The bridge keeps trying; the `cause` attribute says why |
+| Unavailable (`no_video`) | No video: a new try of the bridge failed (after a loss, once it has looked for a sleep: [delays](./model/camera-states.md#supervision-life-cycle)), or the bridge says the camera is live but Home Assistant cannot read the stream. The bridge keeps trying; the **Outage** sensor says why |
 | Asleep | The Netvue account shows the camera asleep: no stream, no problem |
 | Stopped | Stopped from the bridge's page or API: no stream, no problem; **Restart bridge session** starts it again |
 
@@ -266,7 +267,13 @@ says the camera is live but its RTSP stream does not advertise H.264 video. With
 the bridge, or when the bridge does not have the camera, the sensor is
 unavailable; the diagnostics download says why (`bridge_error`).
 
-Attributes: `cause` (while unavailable), `details` (technical diagnostic),
+The sensors of a stream keep their entity ids from before 1.15.0
+(`…_camera_unavailable`, `…_frigate_detection_unavailable`), and the
+integration removes the entities it no longer provides. The sensor of the
+main stream keeps its entity id too when the camera's quality changes: only
+its name follows the quality.
+
+Attributes of **Camera state**: `details` (technical diagnostic),
 `reconnection_count`, `last_error` and, if the bridge provides them,
 `connection_port`, `wifi_ssid` and `capabilities` (`audio`, `flip`, `light`,
 `sd_card`; a missing capability is unknown, not false). These values are not
@@ -338,15 +345,16 @@ and prerecorded voice messages are not planned.
 
 ## Example: "camera unavailable" alert
 
-Netvue Bridge sends no notification (since 0.23.0). The **Camera
-unavailable** sensor serves directly as a trigger. A delay avoids false
+Netvue Bridge sends no notification (since 0.23.0). The **HD stream
+unavailable** sensor (**SD stream unavailable** for a camera in SD) serves
+directly as a trigger. A delay avoids false
 alerts during a short reconnection:
 
 ```yaml
 alias: Entrance camera unavailable alert
 triggers:
   - trigger: state
-    entity_id: binary_sensor.entrance_camera_unavailable
+    entity_id: binary_sensor.entrance_hd_stream_unavailable
     to: "on"
     for:
       minutes: 2
@@ -356,7 +364,7 @@ actions:
       title: Entrance camera
       message: >-
         Stream unavailable for 2 minutes
-        ({{ state_attr('sensor.entrance_camera_state', 'cause') }}).
+        ({{ states('sensor.entrance_outage') }}).
 ```
 
 Adapt the `entity_id` values to those shown on the camera's page.
@@ -394,7 +402,7 @@ disappears on its own once the problem is fixed:
 
 An unreachable bridge does not create one: a normal bridge restart takes 5
 to 40 s, and the **Camera state** sensor (itself unavailable) and the
-**Camera unavailable** sensor already report it.
+**HD stream unavailable** sensor already report it.
 
 ## Diagnostics
 

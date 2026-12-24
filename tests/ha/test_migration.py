@@ -73,9 +73,13 @@ class MigrationTests(HassTestCase):
 
         def bridge(value):
             return value.replace(OLD_ID, new_id) if value.startswith(f"{OLD_ID}_bridge") else value
+        # No longer provided, so removed at the first load: the Session sensor
+        # (1.14), and the sub-stream sensor of a camera in SD (1.15).
+        sd = {s["subentry_id"] for s in OLD_ENTRY["subentries"] if s["data"].get("quality") == "sd"}
+        gone = {f"{s['subentry_id']}_session" for s in OLD_ENTRY["subentries"]} | {f"{i}_detection" for i in sd}
         return (
             {entity_id: (bridge(unique_id), *rest[:-1], True)
-             for entity_id, (unique_id, *rest) in entities.items()},
+             for entity_id, (unique_id, *rest) in entities.items() if unique_id not in gone},
             {device_id: (name, subentry_id, {bridge(value) for value in identifiers}, True)
              for device_id, (name, subentry_id, identifiers, _) in devices.items()},
         )
@@ -98,7 +102,10 @@ class MigrationTests(HassTestCase):
             {sid: (s.title, s.unique_id, dict(s.data)) for sid, s in entry.subentries.items()},
             {s["subentry_id"]: (s["title"], s["data"]["stream_name"], s["data"])
              for s in OLD_ENTRY["subentries"]})
-        self.assertEqual(self.registries(DOMAIN, entry.entry_id), expected)
+        entities, devices = self.registries(DOMAIN, entry.entry_id)
+        # But the Outage sensor, new in 1.15.
+        self.assertEqual(({entity_id: item for entity_id, item in entities.items()
+                           if not item[0].endswith("_cause")}, devices), expected)
         # The streams Frigate and the automations read, on the bridge.
         self.assertEqual({host: (c["stream_name"], c["quality"])
                           for host, c in self.bridge.cameras.items()},
@@ -314,7 +321,8 @@ class MigrationTests(HassTestCase):
         self.assertIsNone(er.async_get(self.hass).async_get("camera.garage_netvue").disabled_by)
         self.assertEqual(er.async_get(self.hass).async_get(
             "button.jardin_restart_session").disabled_by, er.RegistryEntryDisabler.USER)
-        self.assertEqual(set(self.registries(DOMAIN, entry.entry_id)[0]), set(before[0]))
+        self.assertEqual({entity_id for entity_id, item in self.registries(DOMAIN, entry.entry_id)[0].items()
+                          if not item[0].endswith("_cause")}, set(self.expected(before, entry.entry_id)[0]))
 
 
 class OlderEntryTests(HassTestCase):

@@ -384,11 +384,11 @@
   },
   "entity": {
     "binary_sensor": {
-      "camera_unavailable": {
-        "name": "Caméra indisponible"
+      "hd_unavailable": {
+        "name": "Flux HD indisponible"
       },
-      "detection_unavailable": {
-        "name": "Détection Frigate indisponible"
+      "sd_unavailable": {
+        "name": "Flux SD indisponible"
       }
     },
     "sensor": {
@@ -403,21 +403,6 @@
           "stopped": "Arrêtée"
         },
         "state_attributes": {
-          "cause": {
-            "name": "Cause",
-            "state": {
-              "authentication_failed": "Authentification refusée",
-              "camera_refused": "Direct refusé par la caméra",
-              "connection_failed": "La caméra ne répond pas",
-              "relay_unavailable": "Relais Netvue indisponible",
-              "invalid_data": "Données caméra invalides",
-              "video_interrupted": "La caméra n'envoie pas d'image",
-              "publication_failed": "Publication RTSP impossible",
-              "invalid_settings": "Réglages de la caméra invalides",
-              "stream_unavailable": "Home Assistant ne lit pas le flux",
-              "other": "Échec de la session"
-            }
-          },
           "details": {
             "name": "Détails"
           },
@@ -427,6 +412,22 @@
           "last_error": {
             "name": "Dernière erreur"
           }
+        }
+      },
+      "cause": {
+        "name": "Panne",
+        "state": {
+          "none": "Aucune",
+          "authentication_failed": "Authentification refusée",
+          "camera_refused": "Direct refusé par la caméra",
+          "connection_failed": "La caméra ne répond pas",
+          "relay_unavailable": "Relais Netvue indisponible",
+          "invalid_data": "Données caméra invalides",
+          "video_interrupted": "La caméra n'envoie pas d'image",
+          "publication_failed": "Publication RTSP impossible",
+          "invalid_settings": "Réglages de la caméra invalides",
+          "stream_unavailable": "Home Assistant ne lit pas le flux",
+          "other": "Échec de la session"
         }
       },
       "frame_rate": {

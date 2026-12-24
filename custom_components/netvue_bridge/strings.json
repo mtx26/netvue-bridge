@@ -384,11 +384,11 @@
   },
   "entity": {
     "binary_sensor": {
-      "camera_unavailable": {
-        "name": "Camera unavailable"
+      "hd_unavailable": {
+        "name": "HD stream unavailable"
       },
-      "detection_unavailable": {
-        "name": "Frigate detection unavailable"
+      "sd_unavailable": {
+        "name": "SD stream unavailable"
       }
     },
     "sensor": {
@@ -403,21 +403,6 @@
           "stopped": "Stopped"
         },
         "state_attributes": {
-          "cause": {
-            "name": "Cause",
-            "state": {
-              "authentication_failed": "Authentication rejected",
-              "camera_refused": "Live stream refused by the camera",
-              "connection_failed": "Camera does not answer",
-              "relay_unavailable": "Netvue relay unavailable",
-              "invalid_data": "Invalid camera data",
-              "video_interrupted": "Camera sends no image",
-              "publication_failed": "Unable to publish the RTSP stream",
-              "invalid_settings": "Invalid camera settings",
-              "stream_unavailable": "Home Assistant cannot read the stream",
-              "other": "Session failed"
-            }
-          },
           "details": {
             "name": "Details"
           },
@@ -427,6 +412,22 @@
           "last_error": {
             "name": "Last error"
           }
+        }
+      },
+      "cause": {
+        "name": "Outage",
+        "state": {
+          "none": "None",
+          "authentication_failed": "Authentication rejected",
+          "camera_refused": "Live stream refused by the camera",
+          "connection_failed": "Camera does not answer",
+          "relay_unavailable": "Netvue relay unavailable",
+          "invalid_data": "Invalid camera data",
+          "video_interrupted": "Camera sends no image",
+          "publication_failed": "Unable to publish the RTSP stream",
+          "invalid_settings": "Invalid camera settings",
+          "stream_unavailable": "Home Assistant cannot read the stream",
+          "other": "Session failed"
         }
       },
       "frame_rate": {

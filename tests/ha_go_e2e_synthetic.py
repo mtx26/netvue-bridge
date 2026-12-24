@@ -245,13 +245,15 @@ async def main():
             unavailable_sensor = entity_id("binary_sensor")
             camera_entity = entity_id("camera")
 
+            cause_sensor = registry.async_get_entity_id("sensor", "netvue_bridge", f"{camera_id}_cause")
+
             async def wait_state(entity, wanted, cause=None):
                 for _ in range(100):
                     await entry.runtime_data.async_refresh()
                     await hass.async_block_till_done()
                     state = hass.states.get(entity)
                     if state is not None and state.state == wanted and (
-                            cause is None or state.attributes.get("cause") == cause):
+                            cause is None or hass.states.get(cause_sensor).state == cause):
                         return state
                     await asyncio.sleep(0.1)
                 raise RuntimeError(f"{entity} did not become {wanted} ({cause})")

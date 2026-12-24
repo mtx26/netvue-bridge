@@ -45,7 +45,7 @@ THIRD_HOST = "192.168.10.4"
 REMOTE_TOKEN = "0123456789abcdef-token"
 ENTITY_SUFFIXES = [("binary_sensor", "_detection"), ("binary_sensor", "_unavailable"),
                    ("button", "_restart"), ("camera", ""),
-                   ("sensor", "_bitrate"), ("sensor", "_diagnostic"), ("sensor", "_frame_rate"),
+                   ("sensor", "_bitrate"), ("sensor", "_cause"), ("sensor", "_diagnostic"), ("sensor", "_frame_rate"),
                    ("sensor", "_resolution")]
 
 
@@ -1217,26 +1217,38 @@ class EntityTests(HassTestCase):
         await self.refresh()
         self.assertEqual(self.state(cam, "camera").state, "unavailable")
         self.assertEqual(self.state(cam, "binary_sensor", "unavailable").state, "on")
-        diagnostic = self.state(cam, "sensor", "diagnostic")
-        self.assertEqual((diagnostic.state, diagnostic.attributes["cause"]),
+        self.assertEqual((self.state(cam, "sensor", "diagnostic").state, self.state(cam, "sensor", "cause").state),
                          ("no_video", "stream_unavailable"))
         self.rtsp_available = True
         await self.refresh()
         self.assertNotEqual(self.state(cam, "camera").state, "unavailable")
-        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
+        self.assertEqual((self.state(cam, "sensor", "diagnostic").state, self.state(cam, "sensor", "cause").state),
+                         ("live", "none"))
 
-    async def test_a_lost_sub_stream_reports_frigate_detection_unavailable(self):
+    async def test_a_lost_sub_stream_reports_the_sd_stream_unavailable(self):
         self.bridge.sub_stream = False
         cam = await self.create_entry()
-        detection = self.entity_id(cam, "binary_sensor", "detection")
-        # Without a sub-stream (older bridge or NETVUE_SUB_STREAM=0) nothing is claimed.
-        self.assertEqual(self.hass.states.get(detection).state, "unknown")
+        registry = er.async_get(self.hass)
+        # Without a sub-stream (NETVUE_SUB_STREAM=0, relay camera): no sensor for it,
+        # and the one an earlier version created goes once the camera is live.
+        self.assertIsNone(registry.async_get_entity_id("binary_sensor", DOMAIN, f"{cam.id}_detection"))
         camera = self.bridge.cameras["192.168.10.2"]
+        camera["state"] = "stopped"
+        await self.refresh()
+        registry.async_get_or_create("binary_sensor", DOMAIN, f"{cam.id}_detection", config_entry=cam.entry,
+                                     config_subentry_id=cam.id)
+        await self.refresh()
+        self.assertIsNotNone(registry.async_get_entity_id("binary_sensor", DOMAIN, f"{cam.id}_detection"))
+        camera["state"] = "live"
+        await self.refresh()
+        self.assertIsNone(registry.async_get_entity_id("binary_sensor", DOMAIN, f"{cam.id}_detection"))
+        # The sensor comes with the sub-stream, without a reload.
         for sub_stream, expected in (("live", "off"), ("unavailable", "on"),
                                      ("reconnecting", "off")):
             camera["sub_stream"] = {"state": sub_stream}
             await self.refresh()
-            self.assertEqual(self.hass.states.get(detection).state, expected, sub_stream)
+            self.assertEqual(self.state(cam, "binary_sensor", "detection").state, expected, sub_stream)
+        detection = self.entity_id(cam, "binary_sensor", "detection")
         # The main stream and its camera are unaffected.
         camera["sub_stream"] = {"state": "unavailable", "error": "Camera refused the session"}
         await self.refresh()
@@ -1246,20 +1258,34 @@ class EntityTests(HassTestCase):
         await self.refresh()
         self.assertEqual(self.hass.states.get(detection).state, "off")
 
-    async def test_sd_only_detection_follows_the_one_stream(self):
+    async def test_problem_sensors_are_those_of_the_camera_streams(self):
         cam = await self.create_entry()
-        detection = self.entity_id(cam, "binary_sensor", "detection")
-        camera = self.bridge.cameras["192.168.10.2"]
+        registry = er.async_get(self.hass)
+
+        def names() -> dict[str, str]:
+            return {entry.unique_id.removeprefix(f"{cam.id}_"): self.hass.states.get(entry.entity_id).name
+                    for entry in er.async_entries_for_config_entry(registry, cam.entry.entry_id)
+                    if entry.domain == "binary_sensor" and entry.config_subentry_id == cam.id}
+
+        self.assertEqual(names(), {"unavailable": "Test HD stream unavailable",
+                                   "detection": "Test SD stream unavailable"})
+        main = self.entity_id(cam, "binary_sensor", "unavailable")
+        # Left by 1.13: the Session sensor, dropped since.
+        registry.async_get_or_create("sensor", DOMAIN, f"{cam.id}_session", config_entry=cam.entry,
+                                     config_subentry_id=cam.id)
+        # In SD one session serves both streams: one sensor, under its entity id.
+        camera = self.bridge.cameras[HOST]
         camera["quality"] = "sd"
-        subentry = cam.entry.subentries[cam.id]
-        self.hass.config_entries.async_update_subentry(
-            cam.entry, subentry, data={**subentry.data, "quality": "sd"})
-        await self.hass.async_block_till_done()
+        del camera["sub_stream"]
         await self.refresh()
-        self.assertEqual(self.hass.states.get(detection).state, "off")
-        self.rtsp_available = False
+        self.assertEqual(names(), {"unavailable": "Test SD stream unavailable"})
+        self.assertEqual(self.entity_id(cam, "binary_sensor", "unavailable"), main)
+        self.assertIsNone(registry.async_get_entity_id("sensor", DOMAIN, f"{cam.id}_session"))
+        # Back in HD: the sub-stream and its sensor come back.
+        camera.update(quality="hd", sub_stream={"state": "live"})
         await self.refresh()
-        self.assertEqual(self.hass.states.get(detection).state, "on")
+        self.assertEqual(names(), {"unavailable": "Test HD stream unavailable",
+                                   "detection": "Test SD stream unavailable"})
 
     async def test_bridge_outage_is_logged_once_and_does_not_hide_a_live_stream(self):
         cam = await self.create_entry()
@@ -1286,7 +1312,8 @@ class EntityTests(HassTestCase):
         await self.refresh()
         diagnostic = self.state(cam, "sensor", "diagnostic")
         self.assertEqual(diagnostic.state, "no_video")
-        self.assertEqual(diagnostic.attributes["cause"], "authentication_failed")
+        self.assertNotIn("cause", diagnostic.attributes)
+        self.assertEqual(self.state(cam, "sensor", "cause").state, "authentication_failed")
         self.assertEqual(diagnostic.attributes["details"],
                          "Camera authentication rejected [authentication]")
         self.assertEqual(self.state(cam, "binary_sensor", "unavailable").state, "on")
@@ -1376,7 +1403,7 @@ class LifecycleTests(HassTestCase):
         self.assertEqual(self.entity_id(cam, "camera"), before)
         # The camera's and the bridge connectivity.
         self.assertEqual(len(er.async_entries_for_config_entry(
-            er.async_get(self.hass), cam.entry.entry_id)), 9)
+            er.async_get(self.hass), cam.entry.entry_id)), 10)
         self.assertFalse([r for r in self.bridge.requests if "/cameras" in r[1]])
         self.assertTrue(await self.hass.config_entries.async_unload(cam.entry.entry_id))
         self.assertEqual(list(self.bridge.cameras), [HOST])

@@ -324,7 +324,7 @@ When updating to 0.23.0, the Netvue Bridge alert options (phones, cameras,
 objects, hours, absence, delay, wait for the AI, page) are removed at the
 first load, and "camera offline" alerts are no longer sent: set up the smart
 notifications blueprint (BP2), and for a camera that drops, an automation on
-the **Camera unavailable** sensor ([example](./home-assistant.md#example-camera-unavailable-alert)). The
+the **HD stream unavailable** sensor ([example](./home-assistant.md#example-camera-unavailable-alert)). The
 `fausse alerte` sub-labels already written stay in Frigate.
 
 An object is seen only if Frigate tracks it (`objects.track`, `person` by
@@ -366,10 +366,9 @@ stream does not clearly improve AI descriptions
 
 If the camera refuses the second session (substream), the bridge retries it
 every minute and Frigate has no detection stream in the meantime. The
-camera's **Frigate detection unavailable** sensor in HA then turns on: it
-watches the `_sd` substream, unless the camera's detection input in Frigate
-is the main stream (read at each Frigate start), in which case it watches
-the main stream.
+camera's **SD stream unavailable** sensor in HA then turns on: it watches
+the `_sd` substream, whatever stream the camera's detection input in Frigate
+reads.
 
 **Level of evidence** (details in [Compatibility](./compatibility.md#frigate)):
 
