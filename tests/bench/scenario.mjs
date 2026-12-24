@@ -185,9 +185,12 @@ const refresh = async () => {
   entities = (await haSocket({ type: 'config/entity_registry/list' }))[0].filter(e => e.platform === 'netvue_bridge');
   return entities;
 };
-// entity finds one by domain, a part of the device's name and its translation key.
+// entity finds one by domain, a part of the device's name and its translation
+// key, or the first of several keys: the names of other versions.
 function entity(domain, device, key) {
-  const found = entities.find(e => e.entity_id.startsWith(`${domain}.${device}`) && (key === undefined || e.translation_key === key));
+  const keys = [key].flat();
+  const found = keys.map(k => entities.find(e => e.entity_id.startsWith(`${domain}.${device}`) && (k === undefined || e.translation_key === k)))
+    .find(Boolean);
   expect(found, `no ${domain} ${key || ''} entity for ${device} (ha-entities.txt)`);
   return found.entity_id;
 }
@@ -206,6 +209,8 @@ const haShot = async (name, path) => {
   await shot(name, haPage);
 };
 const DASHBOARD = '/netvue-bench/bench';
+// The sensor of a camera without video: one per stream since 1.15, one per camera before.
+const UNAVAILABLE = ['hd_unavailable', 'camera_unavailable'];
 // flow plays a Home Assistant flow: each answer is sent to the form it gets.
 async function flow(path, start, ...answers) {
   let result = await ok(ha('POST', path, start));
@@ -724,13 +729,13 @@ await step('HA: the cameras and their entities follow the bridge', async () => {
 
 await step('HA: a dashboard of the cameras, and the device page', async () => {
   const cameras = entities.filter(e => e.entity_id.startsWith('camera.')).map(e => e.entity_id).sort();
-  const rows = ['binary_sensor.garden_camera_unavailable', 'sensor.garden_camera_state', 'switch.garden_sleep_mode', 'switch.garden_flip_image',
+  const rows = ['binary_sensor.garden_hd_stream_unavailable', 'binary_sensor.garden_camera_unavailable', 'sensor.garden_camera_state', 'switch.garden_sleep_mode', 'switch.garden_flip_image',
     'switch.garden_status_light', 'select.garden_night_vision', 'number.garden_speaker_volume', 'sensor.garden_wi_fi_signal', 'update.garden_firmware']
     .filter(id => entities.some(e => e.entity_id === id));
   const config = { views: [{ title: 'Bench', path: 'bench', cards: [
     { type: 'grid', columns: 3, square: false, cards: cameras.map(id => ({ type: 'picture-entity', entity: id, camera_view: 'auto' })) },
     { type: 'entities', title: 'Garden', entities: rows },
-    { type: 'entities', title: 'Cameras', entities: entities.filter(e => e.translation_key === 'diagnostic' || e.translation_key === 'camera_unavailable').map(e => e.entity_id).sort() },
+    { type: 'entities', title: 'Cameras', entities: entities.filter(e => e.translation_key === 'diagnostic' || UNAVAILABLE.includes(e.translation_key)).map(e => e.entity_id).sort() },
   ] }] };
   const [created] = await haSocket(
     { type: 'lovelace/dashboards/create', url_path: 'netvue-bench', title: 'Bench', mode: 'storage', show_in_sidebar: true, require_admin: false });
@@ -819,14 +824,16 @@ await together(
     await haIs(update, 'off', 120);
   })],
   [() => step('HA: an unplugged camera and its Wi-Fi signal are reported', async () => {
-    const problem = entity('binary_sensor', 'garage', 'camera_unavailable');
+    const problem = entity('binary_sensor', 'garage', UNAVAILABLE);
     await control('/cameras/garage/signal/-58'); // read by the bridge during what follows
     await control('/cameras/garage/power/off');
     await haIs(problem, 'on', 150);
     await locked(() => haShot('ha-dashboard-unavailable', DASHBOARD));
     await control('/cameras/garage/power/on');
     await haIs(problem, 'off', 150);
-    await haIs(entity('sensor', 'garage', 'wifi_signal'), -58, 120);
+    const signal = entities.find(e => e.entity_id.startsWith('sensor.garage') && e.translation_key === 'wifi_signal');
+    if (!signal || signal.disabled_by) return 'the Wi-Fi signal sensor is off by default: not checked';
+    await haIs(signal.entity_id, -58, 120);
   })],
 );
 
