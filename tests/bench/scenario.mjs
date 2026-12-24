@@ -226,9 +226,18 @@ const DASHBOARD = '/netvue-bench/bench';
 // The sensor of a camera without video: one per stream after 1.14, one per camera up to it.
 const UNAVAILABLE = ['hd_unavailable', 'camera_unavailable'];
 // flow plays a Home Assistant flow: each answer is sent to the form it gets.
+// The step a flow reaches once the bridge has answered: since 1.17 a long wait
+// (LAN search, Wi-Fi scan, Netvue login) is a progress step.
+async function progressed(path, result) {
+  for (let turn = 0; turn < 90 && result.type === 'progress'; turn++) {
+    await sleep(500);
+    result = await ok(ha('GET', `${path}/${result.flow_id}`));
+  }
+  return result;
+}
 async function flow(path, start, ...answers) {
   let result = await ok(ha('POST', path, start));
-  for (const answer of answers) result = await ok(ha('POST', `${path}/${result.flow_id}`, answer));
+  for (const answer of answers) result = await progressed(path, await ok(ha('POST', `${path}/${result.flow_id}`, answer)));
   return result;
 }
 const subentry = type => ['/api/config/config_entries/subentries/flow', { handler: [entryId, type] }];
@@ -890,9 +899,9 @@ await step('HA: a Netvue account added from Home Assistant, wrong password refus
   const [path, start] = subentry('account');
   const menuStep = await ok(ha('POST', path, start));
   const form = await ok(ha('POST', `${path}/${menuStep.flow_id}`, { next_step_id: 'login' }));
-  const wrong = await ok(ha('POST', `${path}/${form.flow_id}`, { email: 'guest@example.com', password: 'wrong-password' }));
+  const wrong = await progressed(path, await ok(ha('POST', `${path}/${form.flow_id}`, { email: 'guest@example.com', password: 'wrong-password' })));
   expect(wrong.type === 'form' && wrong.errors?.base, `wrong password: ${JSON.stringify(wrong).slice(0, 200)}`);
-  const done = await ok(ha('POST', `${path}/${form.flow_id}`, { email: 'guest@example.com', password: 'guest-secret' }));
+  const done = await progressed(path, await ok(ha('POST', `${path}/${form.flow_id}`, { email: 'guest@example.com', password: 'guest-secret' })));
   expect(['create_entry', 'abort'].includes(done.type), `flow: ${JSON.stringify(done).slice(0, 200)}`);
   await until('the account in the bridge', async () => (await api('GET', '/status')).json.accounts.some(a => a.email === 'guest@example.com' && a.state === 'connected'), 40);
   await haShot('ha-integration-two-accounts', '/config/integrations/integration/netvue_bridge');

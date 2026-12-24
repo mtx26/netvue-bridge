@@ -84,19 +84,13 @@ class CameraSetupTests(HassTestCase):
             result = await self.manager.async_configure(result["flow_id"], network)
         return result
 
-    async def advance(self, result):
-        """Wait for the bridge through the progress steps."""
-        while result["type"] is FlowResultType.SHOW_PROGRESS:
-            await self.hass.async_block_till_done(wait_background_tasks=True)
-            result = await self.manager.async_configure(result["flow_id"])
-        return result
-
     async def test_add_camera_asks_whether_it_is_installed(self):
         await self.setup_bridge()
         result = await self.manager.async_init(
             (self.bridge_entry.entry_id, SUBENTRY_CAMERA), context={"source": "user"})
         self.assertEqual((result["type"], result["menu_options"]), (FlowResultType.MENU, ["installed", "new"]))
-        result = await self.manager.async_configure(result["flow_id"], {"next_step_id": "installed"})
+        result = await self.advance(
+            await self.manager.async_configure(result["flow_id"], {"next_step_id": "installed"}))
         self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, "installed"))
 
     async def test_the_label_photo_gives_the_serial(self):

@@ -12,7 +12,8 @@ devices are attached to the bridge's device. A bridge is added once:
 **Add hub** on the integration page adds another one (its URL and token, see
 [Installation](./installation.md)), and a bridge already added, recognised by
 its `instance_id`, is refused. An entry whose address later reaches another entry's bridge
-(an address given to another machine) does not load: remove it, or
+(an address given to another machine) stops at its next update and does not
+load; its card names the entry that has that bridge: remove it, or
 reconfigure it with its own bridge's address. The entry is titled **Netvue
 Bridge** for this host's bridge and after its host name for another; rename
 it in Home Assistant, its bridge device takes the new name at the next load.
@@ -376,7 +377,9 @@ disappears on its own once the problem is fixed:
 
 - **Authentication expired for Netvue Bridge**: the bridge refused the
   stored API token (changed on the bridge, or a bridge that now has one).
-  Open it and enter the bridge's token; the cameras stay. The same form
+  Open it and enter the bridge's token; the cameras stay. If another bridge
+  now answers at that address, its token is refused: the entry keeps its
+  bridge (**Reconfigure** the entry to change it). The same form
   opens from **Settings → Devices & services**: **Reconfigure** on the
   **Netvue Bridge** card of the **Discovered** section, or under **Needs
   attention** on the Netvue Bridge page. Meanwhile the **Camera state**

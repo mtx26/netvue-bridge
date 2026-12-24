@@ -211,6 +211,9 @@ async def main():
                 result = await subentries.async_init(
                     (entry.entry_id, "camera"), context={"source": "user"})
                 result = await subentries.async_configure(result["flow_id"], {"next_step_id": "installed"})
+                while result["type"] == "progress":  # the bridge's LAN search
+                    await hass.async_block_till_done()
+                    result = await subentries.async_configure(result["flow_id"])
                 if result["type"] != "form" or (
                         discovered
                         and host not in result["data_schema"].schema["host"].config["options"]):

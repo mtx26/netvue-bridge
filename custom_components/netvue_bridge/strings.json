@@ -85,6 +85,7 @@
     },
     "error": {
       "cannot_connect": "Cannot reach the Netvue bridge (by default 127.0.0.1:8765 on this host). Check that its service is running and, for a bridge on another host, its URL under Connection.",
+      "another_bridge": "Another bridge answers at that address, not the one of this entry. To give the entry another bridge, use Reconfigure.",
       "invalid_auth": "The bridge refused the API token: enter the content of its token file (NETVUE_API_TOKEN_FILE), under Connection when adding or reconfiguring.",
       "invalid_connection": "Enter the bridge URL as http://host:port or https://host:port, without a path; the API token takes printable characters only."
     },
@@ -124,6 +125,9 @@
             "quality": "HD: 1080p. SD only: 360p for every stream (live, recording, detection), about 0.3 Mbit/s instead of 2.3, for a camera whose Wi-Fi drops in HD.",
             "frigate": "Frigate detects and records this camera: Netvue Bridge adds it once to the Frigate instance chosen in the bridge settings. Unchecked, nothing is added; nothing is ever removed from Frigate."
           }
+        },
+        "discover": {
+          "title": "Add a Netvue camera"
         },
         "new": {
           "title": "New camera: its label",
@@ -233,6 +237,9 @@
             "password": "Empty for an open network. Sent to the camera through the bridge; neither keeps it."
           }
         },
+        "wifi_scan": {
+          "title": "Wi-Fi network"
+        },
         "sharing": {
           "title": "Shares of {camera}",
           "description": "The Netvue accounts {account} shares this camera with. Choose one to pause, resume or stop it.\n\nA guest account sees the camera in its Netvue app; it can neither share nor remove it."
@@ -273,8 +280,10 @@
         }
       },
       "progress": {
+        "discover": "The bridge searches the network for cameras. This takes up to 30 seconds.",
         "search": "The bridge waits for the camera on the network. This takes up to 2 minutes.",
-        "bind": "The bridge adds the camera to the Netvue account."
+        "bind": "The bridge adds the camera to the Netvue account.",
+        "wifi_scan": "The camera lists the Wi-Fi networks it picks up. This takes up to 30 seconds."
       },
       "error": {
         "invalid_host": "Enter an IPv4 address.",
@@ -362,7 +371,14 @@
             "password": "At least 8 characters, with an uppercase letter, a lowercase letter and a digit, as in the Netvue app. Sent to the bridge, which keeps it; never stored in Home Assistant.",
             "confirm": "The same password again, to catch a typing mistake."
           }
+        },
+        "netvue": {
+          "title": "Netvue account"
         }
+      },
+      "progress": {
+        "login": "The bridge signs in to Netvue. This takes up to 30 seconds.",
+        "signup": "The bridge creates the Netvue account. This takes up to 30 seconds."
       },
       "error": {
         "login_refused": "Netvue refuses this e-mail or password.",

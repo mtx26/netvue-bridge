@@ -8,7 +8,7 @@ import time
 from types import MappingProxyType
 from typing import NamedTuple
 
-from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigSubentry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryError, HomeAssistantError, ServiceValidationError
@@ -529,6 +529,10 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
             return
         if other := next((other for other in self.hass.config_entries.async_entries(DOMAIN)
                           if other.unique_id == instance_id), None):
+            if entry.state is ConfigEntryState.LOADED:
+                # A later update only logs the error: loaded again, the entry stops on
+                # it, and its card shows it.
+                self.hass.config_entries.async_schedule_reload(entry.entry_id)
             raise ConfigEntryError(translation_domain=DOMAIN, translation_key="bridge_in_other_entry",
                                    translation_placeholders={"title": other.title})
         self.hass.config_entries.async_update_entry(entry, unique_id=instance_id)

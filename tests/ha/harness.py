@@ -21,6 +21,7 @@ from aiohttp import web
 from aiohttp.resolver import ThreadedResolver
 from homeassistant import bootstrap, config_entries, core, loader
 from homeassistant.auth import auth_manager_from_config
+from homeassistant.data_entry_flow import EVENT_DATA_ENTRY_FLOW_PROGRESSED, FlowResultType
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.netvue_bridge import bridge_api
@@ -636,9 +637,24 @@ class HassTestCase(unittest.IsolatedAsyncioTestCase):
         manager = self.hass.config_entries.subentries
         result = await manager.async_init(
             ((entry or self.bridge_entry).entry_id, SUBENTRY_CAMERA), context={"source": "user"})
-        result = await manager.async_configure(result["flow_id"], {"next_step_id": "installed"})
+        result = await self.advance(
+            await manager.async_configure(result["flow_id"], {"next_step_id": "installed"}))
         if user_input is not None:
             result = await manager.async_configure(result["flow_id"], user_input)
+        return result
+
+    async def advance(self, result):
+        """Wait for the bridge through the progress steps of a subentry flow, as
+        the frontend does: told that the flow moved on, it asks for the next step."""
+        manager = self.hass.config_entries.subentries
+        while result["type"] is FlowResultType.SHOW_PROGRESS:
+            moved = []
+            remove = self.hass.bus.async_listen(
+                EVENT_DATA_ENTRY_FLOW_PROGRESSED, core.callback(lambda event: moved.append(event)))
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+            remove()
+            assert [event.data["flow_id"] for event in moved] == [result["flow_id"]], (result, moved)
+            result = await manager.async_configure(result["flow_id"])
         return result
 
     async def create_entry(self, host: str = HOST, name: str = "Test") -> Camera:
