@@ -2,7 +2,6 @@
 the SD sub-stream of an HD camera; and whether the bridge answers."""
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -10,7 +9,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import QUALITY_HD
-from .coordinator import NetvueCoordinator, NetvueEntity, async_remove_entity
+from .coordinator import NetvueConfigEntry, NetvueCoordinator, NetvueEntity, async_remove_entity
 
 PARALLEL_UPDATES = 0
 
@@ -19,7 +18,7 @@ SUB_STREAM_KEY = "detection"
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+    hass: HomeAssistant, entry: NetvueConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities([NetvueBridgeConnectivitySensor(coordinator)])

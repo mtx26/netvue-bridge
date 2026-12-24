@@ -1,19 +1,18 @@
 """Numeric camera settings of the Netvue app, through the bridge's Netvue account."""
 
-from homeassistant.components.number import NumberEntity
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.components.number import NumberDeviceClass, NumberEntity
 from homeassistant.const import UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .coordinator import NetvueCloudEntity, NetvueCoordinator
+from .coordinator import NetvueCloudEntity, NetvueConfigEntry, NetvueCoordinator
 
 # The bridge writes one camera setting at a time.
 PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+    hass: HomeAssistant, entry: NetvueConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
     for subentry_id in coordinator.cameras:
@@ -32,6 +31,7 @@ class NetvueSettingNumber(NetvueCloudEntity, NumberEntity):
         super().__init__(coordinator, subentry_id, key)
         # The others are levels from 0 to 100, as in the Netvue app.
         if key == "chime_duration":
+            self._attr_device_class = NumberDeviceClass.DURATION
             self._attr_native_unit_of_measurement = UnitOfTime.SECONDS
 
     def _whole(self, field: str, default: int | None) -> int | None:

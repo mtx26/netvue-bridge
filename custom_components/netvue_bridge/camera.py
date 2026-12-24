@@ -15,13 +15,12 @@ from homeassistant.components.camera import (
 )
 from homeassistant.components.ffmpeg import async_get_image as async_get_ffmpeg_image
 from homeassistant.components.stream import CONF_RTSP_TRANSPORT
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.translation import async_get_translations
 
 from .const import DOMAIN
-from .coordinator import NetvueCoordinator, NetvueEntity
+from .coordinator import NetvueConfigEntry, NetvueCoordinator, NetvueEntity
 
 PARALLEL_UPDATES = 0
 _BADGE_SIZE = 80
@@ -64,7 +63,7 @@ def _state_image(state: str, text: str) -> bytes:
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+    hass: HomeAssistant, entry: NetvueConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
     for subentry_id in coordinator.cameras:

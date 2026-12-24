@@ -44,7 +44,7 @@ from .const import (
 )
 from . import bridge_api
 from .bridge_api import BridgeError
-from .coordinator import camera_name
+from .coordinator import NetvueConfigEntry, camera_name
 from .rtsp import RTSP_USER
 
 _LOGGER = logging.getLogger(__name__)
@@ -127,7 +127,7 @@ def go2rtc_sources(name: str, stream_url: str) -> list[str]:
     return [f"{stream_url}#backchannel=0", stream_url, f"ffmpeg:{name}#audio=opus"]
 
 
-def _has_sub_stream(entry: ConfigEntry, camera: ConfigSubentry) -> bool:
+def _has_sub_stream(entry: NetvueConfigEntry, camera: ConfigSubentry) -> bool:
     """Whether the bridge serves the camera's `_sd` stream: all but an HD camera of
     a bridge with NETVUE_SUB_STREAM=0 (an SD camera's is its main stream). Assumed
     while its session is unknown."""
@@ -144,7 +144,7 @@ class _BridgeStreams(NamedTuple):
     hosts: frozenset[str] | None = None
 
 
-def _bridge_streams(hass: HomeAssistant, entry: ConfigEntry) -> _BridgeStreams:
+def _bridge_streams(hass: HomeAssistant, entry: NetvueConfigEntry) -> _BridgeStreams:
     """Any host, unless another bridge of this Home Assistant has the same RTSP port:
     then only the host Netvue Bridge writes (bridge_api.stream_url), as two homes can
     each have a camera at the same address, so a stream of the same name."""
@@ -199,7 +199,7 @@ def _stream_reading(config: dict, stream_name: str, bridge: _BridgeStreams) -> s
 
 
 async def async_add_to_frigate(
-    hass: HomeAssistant, entry: ConfigEntry, cameras: list[ConfigSubentry]
+    hass: HomeAssistant, entry: NetvueConfigEntry, cameras: list[ConfigSubentry]
 ) -> None:
     """Add to Frigate, if installed, the cameras not offered yet, one at a time."""
     cameras = [camera for camera in cameras if not camera.data.get(CONF_FRIGATE_OFFERED)
@@ -221,7 +221,7 @@ async def async_add_to_frigate(
 
 
 async def _async_add_camera(
-    hass: HomeAssistant, entry: ConfigEntry, camera: ConfigSubentry,
+    hass: HomeAssistant, entry: NetvueConfigEntry, camera: ConfigSubentry,
     request: Callable[..., Awaitable[dict]],
 ) -> bool:
     """Add the camera, or the go2rtc stream it lacks, unless Frigate reads its stream;
@@ -305,7 +305,7 @@ def _missing_stream(camera: ConfigSubentry, name: str, reason: str) -> None:
     )
 
 
-def _refused(hass: HomeAssistant, entry: ConfigEntry, camera: ConfigSubentry, error: str) -> None:
+def _refused(hass: HomeAssistant, entry: NetvueConfigEntry, camera: ConfigSubentry, error: str) -> None:
     """The camera's repair, until Frigate has it (see async_add_to_frigate)."""
     ir.async_create_issue(
         hass, DOMAIN, f"{ISSUE_FRIGATE_REFUSED}_{camera.subentry_id}",
@@ -314,7 +314,7 @@ def _refused(hass: HomeAssistant, entry: ConfigEntry, camera: ConfigSubentry, er
         translation_placeholders={"camera": camera.title, "error": error})
 
 
-async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def async_sync_frigate(hass: HomeAssistant, entry: NetvueConfigEntry) -> None:
     """Find each camera offered to Frigate again by its bridge stream, under a new name
     or one not stored yet, then show it in Frigate under its name in Home Assistant,
     and give Frigate the bridge's RTSP password."""
@@ -359,7 +359,7 @@ async def async_sync_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
 _DERIVED_PASSWORD = re.compile(r"[0-9a-f]{32}")
 
 
-async def _async_follow_token(hass: HomeAssistant, entry: ConfigEntry,
+async def _async_follow_token(hass: HomeAssistant, entry: NetvueConfigEntry,
                               request: Callable[..., Awaitable[dict]], config: dict) -> None:
     """Give Frigate's URLs of the bridge streams of the cameras offered to it the RTSP
     password of the bridge's token: it changes with the token, which Home Assistant
@@ -488,7 +488,7 @@ async def _async_starting_config(request: Callable[..., Awaitable[dict]]) -> dic
         return await request("GET", "config")
 
 
-async def async_listen_frigate_start(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def async_listen_frigate_start(hass: HomeAssistant, entry: NetvueConfigEntry) -> None:
     """Check the camera names and the RTSP password again each time the chosen Frigate
     starts, if MQTT is set up: on `<its MQTT topic prefix>/available`."""
     # A Frigate chosen or enabled later reloads this entry, or is followed at the next load.
@@ -516,7 +516,7 @@ async def async_listen_frigate_start(hass: HomeAssistant, entry: ConfigEntry) ->
 
 
 @callback
-def async_listen_renames(hass: HomeAssistant, entry: ConfigEntry) -> CALLBACK_TYPE:
+def async_listen_renames(hass: HomeAssistant, entry: NetvueConfigEntry) -> CALLBACK_TYPE:
     """Give the bridge and Frigate the new name of a camera renamed on its device page."""
 
     @callback
@@ -539,14 +539,14 @@ def frigate_entries(hass: HomeAssistant) -> list[ConfigEntry]:
         FRIGATE_DOMAIN, include_ignore=False, include_disabled=False) if frigate.data.get("url")]
 
 
-def frigate_entry(hass: HomeAssistant, entry: ConfigEntry) -> ConfigEntry | None:
+def frigate_entry(hass: HomeAssistant, entry: NetvueConfigEntry) -> ConfigEntry | None:
     """The Frigate entry chosen in the bridge entry, None if none or no longer usable."""
     frigate = hass.config_entries.async_get_entry(entry.data.get(CONF_FRIGATE_ENTRY) or "")
     return frigate if frigate in frigate_entries(hass) else None
 
 
 @callback
-def async_choose_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
+def async_choose_frigate(hass: HomeAssistant, entry: NetvueConfigEntry) -> None:
     """Up to 0.24 the cameras went to the first Frigate entry, without a choice: an
     entry from then takes the only one; among several, a repair asks which."""
     if CONF_FRIGATE_ENTRY in entry.data:
@@ -593,7 +593,7 @@ def _requester(hass: HomeAssistant, frigate: ConfigEntry) -> Callable[..., Await
     return request
 
 
-def _remember(hass: HomeAssistant, entry: ConfigEntry, camera: ConfigSubentry,
+def _remember(hass: HomeAssistant, entry: NetvueConfigEntry, camera: ConfigSubentry,
               data: dict) -> None:
     """Store Frigate data on the camera, unless it was removed meanwhile."""
     if (current := entry.subentries.get(camera.subentry_id)) is not None:

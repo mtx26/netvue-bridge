@@ -159,9 +159,12 @@
             "frigate": "Add to Frigate"
           },
           "data_description": {
+            "name": "Name of the camera, the same in the bridge, Home Assistant and Frigate (64 characters at most).",
             "link": "Wi-Fi: the camera is shown a code that gives it the network. Ethernet cable: plug it into the bridge's network first.",
             "wifi_ssid": "For Wi-Fi only. Suggested: your cameras' network, then your phones' in the Home Assistant app (Android's Wi-Fi connection sensor, iOS's SSID sensor).",
-            "wifi_password": "For Wi-Fi only; empty for an open network. Only put in the code the camera reads."
+            "wifi_password": "For Wi-Fi only; empty for an open network. Only put in the code the camera reads.",
+            "quality": "HD: 1080p. SD only: 360p for every stream (live, recording, detection), about 0.3 Mbit/s instead of 2.3, for a camera whose Wi-Fi drops in HD.",
+            "frigate": "Frigate detects and records this camera: Netvue Bridge adds it once to the Frigate instance chosen in the bridge settings. Unchecked, nothing is added; nothing is ever removed from Frigate."
           }
         },
         "code": {
@@ -234,6 +237,7 @@
             "password": "Network password"
           },
           "data_description": {
+            "ssid": "The network the camera joins; it leaves its current one.",
             "password": "Empty for an open network. Sent to the camera through the bridge; neither keeps it."
           }
         },
@@ -350,6 +354,7 @@
             "password": "Password"
           },
           "data_description": {
+            "email": "The e-mail address of the Netvue app account. Home Assistant keeps it as the name of the account's device.",
             "password": "Sent to the bridge, which keeps it; never stored in Home Assistant."
           }
         },
@@ -362,7 +367,9 @@
             "confirm": "Confirm the password"
           },
           "data_description": {
-            "password": "At least 8 characters, with an uppercase letter, a lowercase letter and a digit, as in the Netvue app. Sent to the bridge, which keeps it; never stored in Home Assistant."
+            "email": "The address of the new account; Netvue sends its welcome e-mail there. Home Assistant keeps it as the name of the account's device.",
+            "password": "At least 8 characters, with an uppercase letter, a lowercase letter and a digit, as in the Netvue app. Sent to the bridge, which keeps it; never stored in Home Assistant.",
+            "confirm": "The same password again, to catch a typing mistake."
           }
         }
       },
@@ -736,6 +743,9 @@
             "description": "Netvue refuses the password of **{email}**, an account of the bridge **{bridge}**. The video goes on, but the bridge can no longer change the settings of this account's cameras.\n\n1. If the password was changed in the Netvue app, enter the new one below.\n2. Submit: the bridge signs in to the account again and this message goes away.\n\nNo longer using this account? Delete it from its device's page, in the bridge's card.",
             "data": {
               "password": "Password"
+            },
+            "data_description": {
+              "password": "The account's current password in the Netvue app. Sent to the bridge, which keeps it; never stored in Home Assistant."
             }
           }
         },

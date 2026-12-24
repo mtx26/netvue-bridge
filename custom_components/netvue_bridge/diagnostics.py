@@ -4,17 +4,17 @@ from dataclasses import asdict
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .const import CONF_HOST
+from .coordinator import NetvueConfigEntry
 
 # "account" is the e-mail of the Netvue account a camera goes through.
 TO_REDACT = {CONF_HOST, "serial_number", "wifi_ssid", "account"}
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: ConfigEntry
+    hass: HomeAssistant, entry: NetvueConfigEntry
 ) -> dict[str, Any]:
     # No runtime data while setup waits for the bridge: configuration only.
     coordinator = getattr(entry, "runtime_data", None)

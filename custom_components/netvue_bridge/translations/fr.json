@@ -159,9 +159,12 @@
             "frigate": "Ajouter à Frigate"
           },
           "data_description": {
+            "name": "Nom de la caméra, le même dans le pont, Home Assistant et Frigate (64 caractères au plus).",
             "link": "Wi-Fi : on montre à la caméra un code qui lui donne le réseau. Câble Ethernet : branchez-la d'abord sur le réseau du pont.",
             "wifi_ssid": "Pour le Wi-Fi seulement. Proposé : le réseau de vos caméras, puis celui de vos téléphones dans l'app Home Assistant (son capteur de connexion Wi-Fi sur Android, de SSID sur iOS).",
-            "wifi_password": "Pour le Wi-Fi seulement ; vide pour un réseau ouvert. Mis seulement dans le code que lit la caméra."
+            "wifi_password": "Pour le Wi-Fi seulement ; vide pour un réseau ouvert. Mis seulement dans le code que lit la caméra.",
+            "quality": "HD : 1080p. SD seulement : 360p pour tous les flux (direct, enregistrement, détection), environ 0,3 Mbit/s au lieu de 2,3, pour une caméra dont le Wi-Fi décroche en HD.",
+            "frigate": "Frigate détecte et enregistre cette caméra : Netvue Bridge l'ajoute une fois à l'instance Frigate choisie dans les réglages du pont. Décoché, rien n'est ajouté ; rien n'est jamais retiré de Frigate."
           }
         },
         "code": {
@@ -234,6 +237,7 @@
             "password": "Mot de passe du réseau"
           },
           "data_description": {
+            "ssid": "Le réseau que la caméra rejoint ; elle quitte son réseau actuel.",
             "password": "Vide pour un réseau ouvert. Envoyé à la caméra par le pont ; aucun des deux ne le garde."
           }
         },
@@ -350,6 +354,7 @@
             "password": "Mot de passe"
           },
           "data_description": {
+            "email": "L'adresse e-mail du compte de l'app Netvue. Home Assistant la garde comme nom de l'appareil du compte.",
             "password": "Envoyé au pont, qui le garde ; jamais enregistré dans Home Assistant."
           }
         },
@@ -362,7 +367,9 @@
             "confirm": "Confirmer le mot de passe"
           },
           "data_description": {
-            "password": "Au moins 8 caractères, dont une majuscule, une minuscule et un chiffre, comme dans l'app Netvue. Envoyé au pont, qui le garde ; jamais enregistré dans Home Assistant."
+            "email": "L'adresse du nouveau compte ; Netvue y envoie son e-mail de bienvenue. Home Assistant la garde comme nom de l'appareil du compte.",
+            "password": "Au moins 8 caractères, dont une majuscule, une minuscule et un chiffre, comme dans l'app Netvue. Envoyé au pont, qui le garde ; jamais enregistré dans Home Assistant.",
+            "confirm": "Le même mot de passe une seconde fois, pour éviter une faute de frappe."
           }
         }
       },
@@ -736,6 +743,9 @@
             "description": "Netvue refuse le mot de passe de **{email}**, un compte du pont **{bridge}**. La vidéo continue, mais le pont ne peut plus régler les caméras de ce compte.\n\n1. Si le mot de passe a changé dans l'app Netvue, entrez le nouveau ci-dessous.\n2. Validez : le pont se reconnecte au compte et ce message disparaît.\n\nVous n'utilisez plus ce compte ? Supprimez-le depuis la page de son appareil, dans la carte du pont.",
             "data": {
               "password": "Mot de passe"
+            },
+            "data_description": {
+              "password": "Le mot de passe actuel du compte dans l'app Netvue. Envoyé au pont, qui le garde ; jamais enregistré dans Home Assistant."
             }
           }
         },
