@@ -169,6 +169,18 @@ class FrigateTests(HassTestCase):
         self.assertIn("not checked", logs.output[0])
         self.assertEqual(self.frigate.failures, 0)
 
+    async def test_a_frigate_cutting_its_connections_while_it_starts_is_waited_for(self):
+        await self.add_frigate_entry()
+        cam = await self.create_entry(name="Entrée")
+        self.frigate.config = {"cameras": {"porte": {"ffmpeg": {"inputs": [
+            {"path": f"{STREAM_URL}_sd", "roles": ["detect"]}]}}}, "go2rtc": {}}
+        # Its port is open before its API: no HTTP status, the connection is cut.
+        self.frigate.drops = 2
+        with patch.object(frigate, "STARTUP_RETRY_DELAY", 0):
+            await async_sync_frigate(self.hass, cam.entry)
+        self.assertEqual(self.frigate.drops, 0)
+        self.assertEqual(cam.entry.subentries[cam.id].data["frigate_camera"], "porte")
+
     async def test_frigate_shows_the_name_the_camera_has_in_home_assistant(self):
         await self.add_frigate_entry()
         self.frigate.config = {"cameras": {
@@ -702,6 +714,19 @@ class FrigateTests(HassTestCase):
         await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertTrue(cam.entry.subentries[cam.id].data["frigate_offered"])
         self.assertIsNone(self.refused(cam))
+
+    async def test_an_answer_that_is_not_frigates_is_a_refusal(self):
+        await self.add_frigate_entry()
+        # Another service at the URL of the Frigate integration: JSON, but no configuration.
+        self.frigate.config = ["not", "a", "configuration"]
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING") as logs:
+            cam = await self.create_entry()
+        self.assertIn("was not added to Frigate", logs.output[0])
+        self.assertEqual(self.refused(cam), {"camera": "Test",
+                                             "error": "GET /api/config: invalid response"})
+        self.assertEqual(self.changes(), [])
+        self.assertNotIn("frigate_offered", cam.entry.subentries[cam.id].data)
+        self.assertIs(cam.entry.state, config_entries.ConfigEntryState.LOADED)
 
     async def test_frigate_ai_is_left_to_frigate(self):
         """Since 0.22.0 the AI is set up in Frigate alone
