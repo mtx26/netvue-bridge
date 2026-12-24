@@ -38,6 +38,8 @@ type user struct {
 	passwordMD5, username, userID, token string
 	// locale is what the account's sign-up sent.
 	locale string
+	// resetAsked is its last password reset e-mail.
+	resetAsked time.Time
 }
 
 // share is one of a camera's shares, with the invitee's user name.
@@ -133,6 +135,7 @@ func NewHandler(url string) (*Cloud, http.Handler) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /users/login", f.login)
 	mux.HandleFunc("POST /v1/users/v4", f.signUp)
+	mux.HandleFunc("POST /v1/user/passreset", f.resetPassword)
 	mux.HandleFunc("GET /v1/sharings/device/{id}", f.signed(f.shares))
 	mux.HandleFunc("POST /v1/sharings", f.signed(f.share))
 	mux.HandleFunc("PUT /v1/sharing/{id}", f.signed(f.setShare))
@@ -500,6 +503,31 @@ func (f *Cloud) signUp(w http.ResponseWriter, r *http.Request) {
 	account := f.addUser(body.Email, body.Password, "")
 	account.locale = body.Locale
 	json.NewEncoder(w).Encode(map[string]any{"userID": json.Number(account.userID)})
+}
+
+// resetPassword answers as the cloud does (Real, 2026-12-24): 204 with the
+// e-mail sent, ret 27 for another one within a minute, ret 2 for an unknown
+// e-mail. The e-mail's link and Netvue's page are not played.
+func (f *Cloud) resetPassword(w http.ResponseWriter, r *http.Request) {
+	var body struct{ Username string }
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	account := f.findUser(body.Username)
+	switch {
+	case account == nil:
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"ret":2,"msg":"user not exists"}`)
+	case time.Since(account.resetAsked) < time.Minute:
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"ret":27,"msg":"reset too often"}`)
+	default:
+		account.resetAsked = time.Now()
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // findUser finds an account by user name or e-mail, case ignored.

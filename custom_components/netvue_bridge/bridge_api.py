@@ -28,7 +28,7 @@ from .rtsp import (
 API_URL = "http://127.0.0.1:8765"
 # Revision of the bridge's code (status "revision") this integration was written
 # with: the bridge raises it with every change, and CI keeps both equal.
-BRIDGE_REVISION = 38
+BRIDGE_REVISION = 39
 REQUEST_TIMEOUT = 5
 DISCOVERY_TIMEOUT = 30
 # The bridge talks to the Netvue cloud before it answers: it logs in, or writes
@@ -372,6 +372,14 @@ async def async_sign_up(
     _, data = await async_request(hass, address, "POST", "cloud/signup", timeout=CLOUD_TIMEOUT,
                                   json={"email": email, "password": password, "locale": locale})
     return _account(data) or CloudAccount(email, "connected")
+
+
+async def async_reset_password(hass: HomeAssistant, address: BridgeAddress, email: str) -> None:
+    """Have Netvue e-mail the link to its page, where the account's new password
+    is chosen: 404 "netvue_no_account" for an e-mail without an account, 502
+    "netvue_unreachable"."""
+    await async_request(hass, address, "POST", "cloud/password-reset", timeout=CLOUD_TIMEOUT,
+                        json={"email": email}, ok=(204,))
 
 
 async def async_remove_account(hass: HomeAssistant, address: BridgeAddress, email: str) -> None:

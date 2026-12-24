@@ -317,7 +317,8 @@
           "description": "Un compte Netvue de {bridge}. Le pont le garde et s'en sert pour les caméras qu'il possède ou qu'on lui partage ; il apparaît sous le pont, avec son état et ses caméras. Home Assistant ne garde que son e-mail.",
           "menu_options": {
             "login": "J'ai déjà un compte Netvue",
-            "signup": "Créer un compte Netvue"
+            "signup": "Créer un compte Netvue",
+            "forgot": "Mot de passe oublié ?"
           }
         },
         "login": {
@@ -348,11 +349,22 @@
         },
         "netvue": {
           "title": "Compte Netvue"
+        },
+        "forgot": {
+          "title": "Mot de passe oublié ?",
+          "description": "Le pont demande à Netvue d'envoyer un e-mail à l'adresse du compte, avec un lien vers la page de Netvue, où vous choisissez un nouveau mot de passe. L'ancien reste valable jusque-là.",
+          "data": {
+            "email": "E-mail"
+          },
+          "data_description": {
+            "email": "L'adresse e-mail du compte de l'app Netvue."
+          }
         }
       },
       "progress": {
         "login": "Le pont se connecte à Netvue. Cela prend jusqu'à 30 secondes.",
-        "signup": "Le pont crée le compte Netvue. Cela prend jusqu'à 30 secondes."
+        "signup": "Le pont crée le compte Netvue. Cela prend jusqu'à 30 secondes.",
+        "forgot": "Le pont demande l'e-mail à Netvue. Cela prend jusqu'à 30 secondes."
       },
       "error": {
         "login_refused": "Netvue refuse cet e-mail ou ce mot de passe.",
@@ -361,12 +373,15 @@
         "password_mismatch": "Les deux mots de passe diffèrent.",
         "netvue_unreachable": "Le pont ne joint pas le cloud Netvue : vérifiez son accès à Internet, puis réessayez.",
         "cannot_connect": "Le pont n'a pas gardé le compte : vérifiez qu'il répond et qu'il a son volume de données (NETVUE_CAMERAS_FILE), puis réessayez.",
-        "signup_refused": "Netvue a refusé de créer ce compte. Vérifiez l'adresse e-mail, ou créez le compte dans l'app Netvue, puis choisissez « J'ai déjà un compte Netvue »."
+        "signup_refused": "Netvue a refusé de créer ce compte. Vérifiez l'adresse e-mail, ou créez le compte dans l'app Netvue, puis choisissez « J'ai déjà un compte Netvue ».",
+        "no_account": "Aucun compte Netvue n'a cet e-mail.",
+        "reset_failed": "Le pont n'a pas envoyé la demande : vérifiez qu'il répond et qu'il est à jour, puis réessayez."
       },
       "abort": {
         "account_added": "{email} est ajouté à {bridge} : il apparaît sous l'appareil du pont, avec son état et ses caméras.",
         "account_password_updated": "{email} était déjà sur {bridge} : le pont garde son nouveau mot de passe.",
-        "account_created": "{email} est créé et ajouté à {bridge} : il apparaît sous l'appareil du pont. Netvue envoie un e-mail de bienvenue à cette adresse."
+        "account_created": "{email} est créé et ajouté à {bridge} : il apparaît sous l'appareil du pont. Netvue envoie un e-mail de bienvenue à cette adresse.",
+        "reset_email_sent": "Netvue a envoyé un e-mail à {email}. Ouvrez-le et choisissez un nouveau mot de passe sur la page de Netvue, puis ajoutez le compte ici avec « J'ai déjà un compte Netvue » et ce mot de passe. Si l'e-mail n'arrive pas, regardez dans les indésirables."
       }
     }
   },
@@ -701,6 +716,14 @@
       "title": "Mot de passe Netvue refusé : {email} (pont {bridge})",
       "fix_flow": {
         "step": {
+          "init": {
+            "title": "Mot de passe refusé : {email}",
+            "description": "Netvue refuse le mot de passe de **{email}**, un compte du pont **{bridge}**. La vidéo continue, mais le pont ne peut plus régler les caméras de ce compte.",
+            "menu_options": {
+              "password": "Entrer le mot de passe du compte",
+              "forgot": "Mot de passe oublié ?"
+            }
+          },
           "password": {
             "title": "Mot de passe refusé : {email}",
             "description": "Netvue refuse le mot de passe de **{email}**, un compte du pont **{bridge}**. La vidéo continue, mais le pont ne peut plus régler les caméras de ce compte.\n\n1. Si le mot de passe a changé dans l'app Netvue, entrez le nouveau ci-dessous.\n2. Validez : le pont se reconnecte au compte et ce message disparaît.\n\nVous n'utilisez plus ce compte ? Supprimez-le depuis la page de son appareil, dans la carte du pont.",
@@ -710,12 +733,28 @@
             "data_description": {
               "password": "Le mot de passe actuel du compte dans l'app Netvue. Envoyé au pont, qui le garde ; jamais enregistré dans Home Assistant."
             }
+          },
+          "forgot": {
+            "title": "Mot de passe oublié ?",
+            "description": "Validez : le pont demande à Netvue d'envoyer un e-mail à **{email}**, avec un lien vers la page de Netvue, où vous choisissez un nouveau mot de passe. L'ancien reste valable jusque-là."
+          },
+          "sent": {
+            "title": "Netvue a envoyé un e-mail à {email}",
+            "description": "1. Ouvrez l'e-mail de Netvue ; s'il n'arrive pas, regardez dans les indésirables.\n2. Choisissez un nouveau mot de passe sur la page de Netvue.\n3. Entrez-le ci-dessous et validez : le pont se reconnecte au compte et ce message disparaît.",
+            "data": {
+              "password": "Mot de passe"
+            },
+            "data_description": {
+              "password": "Le mot de passe choisi à l'instant sur la page de Netvue. Envoyé au pont, qui le garde ; jamais enregistré dans Home Assistant."
+            }
           }
         },
         "error": {
           "login_refused": "Netvue refuse ce mot de passe.",
           "netvue_unreachable": "Le pont ne joint pas le cloud Netvue : vérifiez son accès à Internet, puis réessayez.",
-          "cannot_connect": "Le pont n'a pas pris le mot de passe : vérifiez qu'il répond, puis réessayez."
+          "cannot_connect": "Le pont n'a pas pris le mot de passe : vérifiez qu'il répond, puis réessayez.",
+          "no_account": "Aucun compte Netvue n'a cet e-mail.",
+          "reset_failed": "Le pont n'a pas envoyé la demande : vérifiez qu'il répond et qu'il est à jour, puis réessayez."
         },
         "abort": {
           "bridge_removed": "Le pont de ce compte n'est plus dans Home Assistant : rien n'a été envoyé."

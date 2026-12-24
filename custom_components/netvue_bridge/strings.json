@@ -317,7 +317,8 @@
           "description": "A Netvue account of {bridge}. The bridge keeps it and uses it for the cameras it owns or that are shared with it; it shows under the bridge, with its state and its cameras. Home Assistant keeps only its e-mail.",
           "menu_options": {
             "login": "I already have a Netvue account",
-            "signup": "Create a Netvue account"
+            "signup": "Create a Netvue account",
+            "forgot": "Forgot password?"
           }
         },
         "login": {
@@ -348,11 +349,22 @@
         },
         "netvue": {
           "title": "Netvue account"
+        },
+        "forgot": {
+          "title": "Forgot password?",
+          "description": "The bridge asks Netvue to send an e-mail to the account's address, with a link to Netvue's page, where you choose a new password. The old one stays valid until then.",
+          "data": {
+            "email": "E-mail"
+          },
+          "data_description": {
+            "email": "The e-mail address of the Netvue app account."
+          }
         }
       },
       "progress": {
         "login": "The bridge signs in to Netvue. This takes up to 30 seconds.",
-        "signup": "The bridge creates the Netvue account. This takes up to 30 seconds."
+        "signup": "The bridge creates the Netvue account. This takes up to 30 seconds.",
+        "forgot": "The bridge asks Netvue for the e-mail. This takes up to 30 seconds."
       },
       "error": {
         "login_refused": "Netvue refuses this e-mail or password.",
@@ -361,12 +373,15 @@
         "password_mismatch": "The two passwords differ.",
         "netvue_unreachable": "The bridge cannot reach the Netvue cloud: check its Internet access, then try again.",
         "cannot_connect": "The bridge did not keep the account: check that it answers and has its data volume (NETVUE_CAMERAS_FILE), then try again.",
-        "signup_refused": "Netvue refused to create this account. Check the e-mail address, or create the account in the Netvue app, then choose “I already have a Netvue account”."
+        "signup_refused": "Netvue refused to create this account. Check the e-mail address, or create the account in the Netvue app, then choose “I already have a Netvue account”.",
+        "no_account": "No Netvue account has this e-mail.",
+        "reset_failed": "The bridge did not send the request: check that it answers and is up to date, then try again."
       },
       "abort": {
         "account_added": "{email} is added to {bridge}: it shows under the bridge's device, with its state and its cameras.",
         "account_password_updated": "{email} was already on {bridge}: the bridge keeps its new password.",
-        "account_created": "{email} is created and added to {bridge}: it shows under the bridge's device. Netvue sends a welcome e-mail to this address."
+        "account_created": "{email} is created and added to {bridge}: it shows under the bridge's device. Netvue sends a welcome e-mail to this address.",
+        "reset_email_sent": "Netvue sent an e-mail to {email}. Open it and choose a new password on Netvue's page, then add the account here with “I already have a Netvue account” and that password. If the e-mail does not arrive, look in the spam folder."
       }
     }
   },
@@ -701,6 +716,14 @@
       "title": "Netvue password refused: {email} (bridge {bridge})",
       "fix_flow": {
         "step": {
+          "init": {
+            "title": "Password refused: {email}",
+            "description": "Netvue refuses the password of **{email}**, an account of the bridge **{bridge}**. The video goes on, but the bridge can no longer change the settings of this account's cameras.",
+            "menu_options": {
+              "password": "Enter the account's password",
+              "forgot": "Forgot password?"
+            }
+          },
           "password": {
             "title": "Password refused: {email}",
             "description": "Netvue refuses the password of **{email}**, an account of the bridge **{bridge}**. The video goes on, but the bridge can no longer change the settings of this account's cameras.\n\n1. If the password was changed in the Netvue app, enter the new one below.\n2. Submit: the bridge signs in to the account again and this message goes away.\n\nNo longer using this account? Delete it from its device's page, in the bridge's card.",
@@ -710,12 +733,28 @@
             "data_description": {
               "password": "The account's current password in the Netvue app. Sent to the bridge, which keeps it; never stored in Home Assistant."
             }
+          },
+          "forgot": {
+            "title": "Forgot password?",
+            "description": "Submit: the bridge asks Netvue to send an e-mail to **{email}**, with a link to Netvue's page, where you choose a new password. The old one stays valid until then."
+          },
+          "sent": {
+            "title": "Netvue sent an e-mail to {email}",
+            "description": "1. Open Netvue's e-mail; if it does not arrive, look in the spam folder.\n2. Choose a new password on Netvue's page.\n3. Enter it below and submit: the bridge signs in to the account again and this message goes away.",
+            "data": {
+              "password": "Password"
+            },
+            "data_description": {
+              "password": "The password just chosen on Netvue's page. Sent to the bridge, which keeps it; never stored in Home Assistant."
+            }
           }
         },
         "error": {
           "login_refused": "Netvue refuses this password.",
           "netvue_unreachable": "The bridge cannot reach the Netvue cloud: check its Internet access, then try again.",
-          "cannot_connect": "The bridge did not take the password: check that it answers, then try again."
+          "cannot_connect": "The bridge did not take the password: check that it answers, then try again.",
+          "no_account": "No Netvue account has this e-mail.",
+          "reset_failed": "The bridge did not send the request: check that it answers and is up to date, then try again."
         },
         "abort": {
           "bridge_removed": "The bridge of this account is no longer in Home Assistant: nothing was sent."

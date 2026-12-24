@@ -12,6 +12,10 @@ const texts = {
     createAccount: "Créer mon compte",
     loginTitle: "Connexion", loginHelp: "Tapez le mot de passe choisi à la création de la page.", login: "Se connecter",
     forgotten: "Mot de passe oublié ?",
+    forgotNetvueHelp: "Netvue vous envoie un e-mail avec un lien vers sa page, où vous choisissez un nouveau mot de passe. Tapez-le ensuite ici. L'ancien reste valable tant que vous ne l'avez pas changé.",
+    sendResetEmail: "Envoyer l'e-mail",
+    resetEmailSent: "Netvue a envoyé l'e-mail. Ouvrez-le, choisissez un nouveau mot de passe, puis tapez-le ici. S'il n'arrive pas, regardez dans les indésirables.",
+    noNetvueAccount: "Aucun compte Netvue n'a cette adresse e-mail.",
     forgottenHelp: "Supprimez le fichier admin.json à côté de cameras.json (volume du pont), puis redémarrez le pont : la page propose de recréer le compte, avec le jeton. Les caméras sont conservées.",
     wrongPassword: "Mot de passe incorrect. C'est celui de la page web, pas le jeton d'API.",
     wrongToken: "Jeton d'API incorrect.", mismatch: "Les deux mots de passe diffèrent.",
@@ -185,6 +189,10 @@ const texts = {
     createAccount: "Create my account",
     loginTitle: "Log in", loginHelp: "Type the password chosen when the page was set up.", login: "Log in",
     forgotten: "Forgot the password?",
+    forgotNetvueHelp: "Netvue sends you an e-mail with a link to its page, where you choose a new password. Then type it here. The old one stays valid until you change it.",
+    sendResetEmail: "Send the e-mail",
+    resetEmailSent: "Netvue sent the e-mail. Open it, choose a new password, then type it here. If it does not arrive, look in the spam folder.",
+    noNetvueAccount: "No Netvue account has this e-mail address.",
     forgottenHelp: "Delete the admin.json file next to cameras.json (the bridge's volume), then restart the bridge: the page offers to create the account again, with the token. The cameras are kept.",
     wrongPassword: "Wrong password. It is the web page's password, not the API token.",
     wrongToken: "Wrong API token.", mismatch: "The two passwords differ.",
@@ -436,6 +444,7 @@ async function call(method, path, body, signal) {
       || path.startsWith("/api/v1/cameras") && {
       400: message.includes("stream name") ? t.badStream : t.badHost, 409: t.conflict }[response.status]
       || path === "/api/v1/cloud/accounts" && { 422: t.loginRefused, 502: t.cloudUnreachable }[response.status]
+      || path === "/api/v1/cloud/password-reset" && { 404: t.noNetvueAccount, 502: t.cloudUnreachable }[response.status]
       || path === "/api/v1/cloud/signup" && (t.signupErrors[message]
         || { 422: t.loginRefused, 502: t.cloudUnreachable }[response.status])
       || path.startsWith("/api/v1/setup/") && (t.setupErrors[message]
@@ -597,6 +606,24 @@ form("cloud-signup", async () => {
   await call("POST", "/api/v1/cloud/signup", { email: $("signup-email").value.trim(), password: $("signup-password").value, locale: lang });
   $("cloud-login-dialog").close();
   await refresh();
+});
+
+// The same button under each password. The bridge's has no reset: the dialog
+// says how to start over on the server. For a Netvue one, the bridge has
+// Netvue send its e-mail; the new password is chosen on Netvue's own page.
+for (const forgot of document.querySelectorAll("[data-forgot]")) forgot.onclick = () => {
+  const netvue = forgot.dataset.forgot === "netvue";
+  $("forgot").reset();
+  $("forgot").hidden = !netvue;
+  $("forgot-text").textContent = netvue ? t.forgotNetvueHelp : t.forgottenHelp;
+  $("forgot-error").textContent = $("forgot-done").textContent = "";
+  $("forgot-email").value = $("cloud-email").value.trim();
+  $("forgot-dialog").showModal();
+};
+form("forgot", async () => {
+  $("forgot-done").textContent = "";
+  await call("POST", "/api/v1/cloud/password-reset", { email: $("forgot-email").value.trim() });
+  $("forgot-done").textContent = t.resetEmailSent;
 });
 
 function removeAccount(email, remove) {
