@@ -3,8 +3,10 @@ package netvuetest
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
+	"io"
 	"net"
 	"os/exec"
 	"slices"
@@ -530,5 +532,52 @@ func TestEncodeH264GivesACameraLikeLoop(t *testing.T) {
 	output, err := command.Output()
 	if err != nil || len(output) != 40*320*180*3 {
 		t.Fatalf("decoded %d bytes, want 40 images of 320x180: %v", len(output), err)
+	}
+}
+
+func TestLANDownCutsTheLocalNetworkOnce(t *testing.T) {
+	c := Start(t, Options{Host: AllocHost(testGroup), FrameInterval: 10 * time.Millisecond})
+	conn := dial(t, c)
+	login(t, conn, DefaultKey)
+	c.SetLANDown(true)
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, _, _, err := ReadPacket(conn); err == nil {
+		t.Fatal("the session of a camera cut from the local network is still open")
+	}
+	if discovered(t, net.JoinHostPort(c.Host(), "36868")) {
+		t.Fatal("a camera cut from the local network answers discovery")
+	}
+	// A relay still reaches it, and telling it again that the network is
+	// down does not end that session.
+	relay := StartRelay(t, c)
+	session, err := tls.Dial("tcp", relay.Address(), &tls.Config{RootCAs: relay.Roots, ServerName: "relay.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	body, _ := json.Marshal(map[string]any{"clientID": "test", "ticket": relay.Ticket(), "callType": 0})
+	if _, err := session.Write(Packet(kindRelayLogin, 0, body)); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []uint16{kindRelayLoginAck, kindRelayStarted} {
+		_ = session.SetReadDeadline(time.Now().Add(5 * time.Second))
+		header := make([]byte, headerSize)
+		if _, err := io.ReadFull(session, header); err != nil || binary.LittleEndian.Uint16(header[14:]) != want {
+			t.Fatalf("relay packet: kind %d, %v, want %d", binary.LittleEndian.Uint16(header[14:]), err, want)
+		}
+		if size := binary.LittleEndian.Uint32(header); size > 0 {
+			_, _ = io.ReadFull(session, make([]byte, size))
+		}
+	}
+	c.SetLANDown(true)
+	if _, err := session.Write(Command(liveRequest(false))); err != nil {
+		t.Fatal(err)
+	}
+	if ack := readUnit(t, session); ack.A != 3 {
+		t.Fatalf("LIVE through the relay after a repeated cut: %+v", ack)
+	}
+	c.SetLANDown(false)
+	if !discovered(t, net.JoinHostPort(c.Host(), "36868")) {
+		t.Fatal("the camera does not answer discovery once back on the local network")
 	}
 }

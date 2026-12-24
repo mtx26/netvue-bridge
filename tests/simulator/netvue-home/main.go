@@ -3,7 +3,7 @@
 // (tests/simulator/home), with an HTTP control API. scripts/bench.sh starts
 // it next to the bridge on an internal Docker network (docs/testing.md).
 //
-//	netvue-home -lan 172.31.251.21,172.31.251.22,172.31.251.23,172.31.251.24 -certs /certs
+//	netvue-home -lan 172.31.251.21,172.31.251.22,172.31.251.23,172.31.251.24,172.31.251.25 -certs /certs
 //	netvue-home forward 0.0.0.0:8765 172.31.251.10:8765
 package main
 
@@ -69,7 +69,7 @@ func forward(listen, target string) error {
 }
 
 func run() error {
-	lan := flag.String("lan", "", "IPv4 addresses of the cameras garden, entry, garage and of the reset one, in that order (required)")
+	lan := flag.String("lan", "", "IPv4 addresses of the cameras garden, entry, garage and of the two reset ones, in that order (required)")
 	listen := flag.String("listen", "0.0.0.0:443", "address of the fake cloud (HTTPS)")
 	url := flag.String("url", "https://api2.nvts.co", "address the cloud's clients reach it at")
 	relayHost := flag.String("relay-host", "", "address the relays listen on, reachable by the bridge (default: the first of -lan)")
@@ -80,10 +80,12 @@ func run() error {
 	video := flag.String("video", "", "video file the cameras show instead of FFmpeg's test pattern")
 	size := flag.String("size", "1920x1080", "size of the main stream")
 	reboot := flag.Duration("reboot-time", 24*time.Second, "how long a camera that reboots is away")
+	step := flag.Duration("step-time", 5*time.Second, "how long each step of a firmware update, a formatting or joining a Wi-Fi network takes")
+	tick := flag.Duration("schedule-tick", 20*time.Second, "how often the cameras look at their sleep schedule")
 	flag.Parse()
 	hosts := strings.Split(*lan, ",")
-	if len(hosts) != 4 {
-		return errors.New("-lan needs four addresses")
+	if len(hosts) != 5 {
+		return errors.New("-lan needs five addresses")
 	}
 	var width, height int
 	if _, err := fmt.Sscanf(*size, "%dx%d", &width, &height); err != nil {
@@ -108,18 +110,19 @@ func run() error {
 	fake.AddUser("neighbour@example.com", "neighbour-secret", "neighbour")
 	simulated := home.New(home.Options{
 		Cloud: fake, Certificate: certificate, RelayHost: cmp.Or(*relayHost, hosts[0]), FFmpeg: *ffmpeg, Video: *video,
-		Width: width, Height: height, RebootTime: *reboot,
+		Width: width, Height: height, RebootTime: *reboot, StepTime: *step, JoinTime: *step, ScheduleTick: *tick,
 		WiFi: []home.Network{{SSID: "Home", Password: "home-password"}, {SSID: "Home-guests", Password: "guests-password"}},
 		Logf: logf,
 	})
 	defer simulated.Close()
 	for _, camera := range []home.CameraOptions{
-		{Name: "garden", Serial: "SN-GARDEN", Host: hosts[0], Owner: "owner_a", Shared: []string{"guest_b"}},
-		{Name: "entry", Serial: "SN-ENTRY", Host: hosts[1], Owner: "owner_a"},
-		{Name: "garage", Serial: "SN-GARAGE", Host: hosts[2], Owner: "neighbour", Shared: []string{"owner_a"}},
+		{Name: "garden", Title: "Garden", Serial: "SN-GARDEN", Host: hosts[0], Owner: "owner_a", Shared: []string{"guest_b"}},
+		{Name: "entry", Title: "Entry", Serial: "SN-ENTRY", Host: hosts[1], Owner: "owner_a"},
+		{Name: "garage", Title: "Garage", Serial: "SN-GARAGE", Host: hosts[2], Owner: "neighbour", Shared: []string{"owner_a"}},
 		// Not on the LAN: the bridge reaches it through the relay only.
-		{Name: "chalet", Serial: "SN-CHALET", Host: "127.0.0.2", Owner: "owner_a"},
+		{Name: "chalet", Title: "Chalet", Serial: "SN-CHALET", Host: "127.0.0.2", Owner: "owner_a"},
 		{Name: "new", Serial: "1234567890123456", Host: hosts[3]},
+		{Name: "new2", Serial: "6543210987654321", Host: hosts[4]},
 	} {
 		if _, err := simulated.Add(camera); err != nil {
 			return fmt.Errorf("camera %s: %w", camera.Name, err)

@@ -3,6 +3,7 @@ package home
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -289,6 +290,22 @@ func TestControlAPI(t *testing.T) {
 	if signal := w.fake.Reported("SN-GARDEN")["netStatus"].(map[string]any)["wifiSignalStrength"]; signal != -80 {
 		t.Fatalf("signal = %v", signal)
 	}
+	// Cut from the local network only: the relay still reaches the camera.
+	status = post("/cameras/garden/lan/off", "", http.StatusOK)
+	if first := status["cameras"].([]any)[0].(map[string]any); first["lan"] != false || answers(camera) {
+		t.Fatalf("after lan off: %v", first)
+	}
+	if _, err := tls.Dial("tcp", camera.relay.Address(), &tls.Config{InsecureSkipVerify: true}); err != nil {
+		t.Fatalf("the relay of a camera cut from the local network: %v", err)
+	}
+	post("/cameras/garden/lan/on", "", http.StatusOK)
+	if !answers(camera) {
+		t.Fatal("the camera does not answer on the local network again")
+	}
+	post("/cameras/garden/lan/maybe", "", http.StatusBadRequest)
+	post("/cameras/garden/relay/rejoin", "", http.StatusOK)
+	post("/cameras/garden/relay/stop", "", http.StatusOK)
+	post("/cameras/garden/relay/shout", "", http.StatusBadRequest)
 	post("/cameras/attic/power/off", "", http.StatusNotFound)
 	post("/cameras/garden/scan", "home\nhome-password\n\n", http.StatusBadRequest)
 	post("/cameras/garden/fault/login/nope", "", http.StatusBadRequest)
