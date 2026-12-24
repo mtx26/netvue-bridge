@@ -155,8 +155,9 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
             if error == "already_configured":
                 return self.async_abort(reason=error)
             if not error:
-                # One entry per bridge, whatever URL reaches it.
-                await self.async_set_unique_id(instance_id)
+                # One entry per bridge, whatever URL reaches it. Its offer
+                # waiting under Discovered ends with this entry.
+                await self.async_set_unique_id(instance_id, raise_on_progress=False)
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(title=bridge_title(data.get(CONF_URL)), data=data)
             errors["base"] = error
@@ -213,8 +214,8 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_zeroconf(self, discovery_info: ZeroconfServiceInfo) -> ConfigFlowResult:
         """A bridge announced itself on the LAN (mDNS, NETVUE_MDNS): offered, its
-        token still to type. A bridge already added is not offered again, and
-        keeps its address: anything on the LAN can announce a bridge's identity,
+        token still to type. A bridge already added, or one at the address of an
+        entry, is not offered again, and keeps its address: anything on the LAN can announce a bridge's identity,
         and following it would send the stored token there."""
         instance_id = discovery_info.properties.get("instance_id")
         if not isinstance(instance_id, str) or not instance_id or discovery_info.port is None:
@@ -223,6 +224,11 @@ class NetvueConfigFlow(ConfigFlow, domain=DOMAIN):
         self._abort_if_unique_id_configured()
         host = discovery_info.host
         self._discovered = {CONF_URL: f"http://{f'[{host}]' if ':' in host else host}:{discovery_info.port}"}
+        if any(bridge_api.bridge_address(entry.data).url == self._discovered[CONF_URL]
+               for entry in self._async_current_entries(include_ignore=False)):
+            # The bridge of that entry lost its data, and its identity with it:
+            # the entry takes the new one at its next read (the coordinator).
+            return self.async_abort(reason="already_configured")
         self.context["title_placeholders"] = {"name": f"{BRIDGE_TITLE} ({host})"}
         return await self.async_step_zeroconf_confirm()
 

@@ -40,7 +40,10 @@ offered the same way, at `http://<its address>:<port>`: **Add** asks for its
 API token, which goes to that address; check that it is your bridge's. Home Assistant must be on the same network, on the host network
 (Home Assistant OS, or a container with `network_mode: host`). A bridge
 already added is not offered again and keeps the address it was given: if
-its address changed, reconfigure it.
+its address changed, reconfigure it. Nor is a bridge that lost its data and
+comes back with a new identity at the address of its entry, which follows
+it. Adding by hand a bridge that waits under **Discovered** works too, and
+removes its offer.
 
 A bridge on Home Assistant's own machine, with its API on `127.0.0.1`, is not
 announced: add it by hand, with nothing to type.
