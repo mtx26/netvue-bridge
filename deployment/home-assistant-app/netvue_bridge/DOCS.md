@@ -20,8 +20,8 @@ not affiliated with Netvue.
 - `rtsp_port` (8554): RTSP port from 1024, when 8554 is taken. Home
   Assistant follows it; cameras already in Frigate keep the old one.
 - `sub_stream` (on): SD substream for detection; off, one session per camera,
-  and Frigate detects on the HD stream (cameras already in Frigate: change
-  their detection input).
+  and no SD stream for Frigate: set its cameras' detection input to the HD
+  stream.
 - `api_token` (none, under **Show unused optional configuration options**):
   API token, at least 16 characters among letters, digits and `._~+/=-`. Home
   Assistant gets it from the app (asked only when the bridge is added by

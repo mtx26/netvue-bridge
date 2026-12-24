@@ -54,8 +54,7 @@ then probes each camera's RTSP stream:
 
 - a camera added to the bridge (in its [web interface](./bridge.md#web-interface)
   or through the API) becomes an HA subentry, named as in the bridge
-  (otherwise from its stream name), with its entities; it is also offered to
-  Frigate, as if **Add to Frigate** were checked;
+  (otherwise from its stream name), with its entities;
 - the bridge adds by itself the cameras it finds on the network and, with a
   Netvue account, the account's ([cameras added by themselves](./bridge.md#cameras-added-by-themselves)):
   they arrive in HA the same way;
@@ -90,9 +89,8 @@ read: **Netvue bridge outdated** repair.
 |---|---|---|
 | Add | Integration page → **Add camera → Camera already installed**, or the bridge web interface | LAN search by the bridge, list of the unconfigured cameras found; free entry of an IPv4 address is possible (private, unless the bridge has `NETVUE_ALLOW_NONPRIVATE=1`); a name. The bridge adds it and starts the session; a refusal from the bridge (address already taken, invalid address) is shown in the form, with the bridge's reason. The list also names the cameras of the bridge's Netvue accounts that did not answer on the network: the bridge reads them through the Netvue cloud, in one quality at a time, SD advised ([relay cameras](./bridge.md#relay-cameras)) |
 | Set up a new or reset camera, without the Netvue app | Integration page → **Add camera → New or reset camera**; needs a Netvue account on the bridge that Netvue accepts | First its serial number: a photo of the camera's label, whose QR code the bridge reads (Home Assistant forms have no QR scanner: the photo is taken or chosen on the phone), or the number typed. Then a name, the connection and, for Wi-Fi, the network and its password: the network is suggested from the bridge's cameras, then from the phones' Wi-Fi sensor in the Home Assistant app (Android's **Wi-Fi connection**, iOS's **SSID**, under their usual entity IDs). For Wi-Fi, the camera is shown a QR code (its Wi-Fi button pressed, light flashing green) until it says "ding-dong". The bridge then waits for that serial on the LAN, up to 2 minutes (if it does not answer, the form goes back to the network), binds the camera to the account in Home Assistant's time zone (with several accounts, the one chosen in the first form, by default the first added), and it is added as above. The photo is removed once read, and the Wi-Fi password only goes into the QR code: neither Home Assistant nor the bridge keeps them. A camera on another Netvue account is refused: its owner must remove it in the Netvue app first ([bridge API](./bridge.md#http-api-serve)) |
-| Rename, change the IPv4 address or the quality | ⋮ of the camera → **Reconfigure** (→ **Name, address and quality** when the Wi-Fi can be changed too), the device page (name only) or the bridge web interface | The bridge changes the camera in place: same stream name, which Frigate keeps reading. The name is the same in the bridge, HA and Frigate; a name changed in the bridge replaces the one on the device page. Changing the IPv4 address or the quality restarts the session, unless it is stopped: the change then applies at its next start (see below) |
+| Rename, change the IPv4 address or the quality | ⋮ of the camera → **Reconfigure** (→ **Name, address and quality** when the Wi-Fi can be changed too), the device page (name only) or the bridge web interface | The bridge changes the camera in place: same stream name, which Frigate and other readers keep reading. The name is the same in the bridge and HA; a name changed in the bridge replaces the one on the device page. Changing the IPv4 address or the quality restarts the session, unless it is stopped: the change then applies at its next start (see below) |
 | Delete | ⋮ of the camera → **Delete**, or the bridge web interface | Camera removed from the bridge, entities and device removed from HA |
-| Choose the Frigate instance | ⋮ of the Netvue Bridge entry → **Reconfigure → Frigate** | Entry of the Frigate integration that receives the cameras; empty, nothing is added or renamed in Frigate (see [Frigate](./frigate.md#automatic-camera-addition)) |
 | Change the bridge | ⋮ of the Netvue Bridge entry → **Reconfigure → Connection to the bridge** | The new bridge receives HA's cameras (entities and stream names kept), then HA follows its list; the old bridge keeps its own; the API token must be entered again ([network and security](./network-and-security.md#bridge-on-another-machine-than-home-assistant)) |
 | Change the camera's Wi-Fi network | ⋮ of the camera → **Reconfigure → Wi-Fi network**, or the bridge web interface; offered to the camera's owner account | The bridge lists the networks the camera picks up, best signal first; choose one and type its password (empty for an open network, else at least 6 characters). **The camera leaves its current network**: with a wrong password it stays offline until set up again in the Netvue app, and nothing confirms that it joined. A form rather than an action: Home Assistant keeps an action's data in its history, and no flow input; the bridge does not keep the password either |
 | Add a Netvue account | Integration page → **Add Netvue account → I already have a Netvue account** (with several bridges, Home Assistant asks which), or the bridge web interface | E-mail and password of a Netvue app account, sent to the bridge, which keeps them once the Netvue cloud accepts the login; Home Assistant keeps only the e-mail, as the account's device. The same e-mail again gives the bridge a new password. A bridge may have several accounts: each camera goes through the one with the most access to it (its owner, else the first added that has it shared), and the bridge reads the cloud every `NETVUE_CHECK_INTERVAL` ([bridge API](./bridge.md#http-api-serve)) |
@@ -147,12 +145,6 @@ the bridge reads from each camera:
   Frigate has nothing to change. For a camera that drops off Wi-Fi in HD:
   without video it stays reachable, with two streams it saturates its link
   (see [Troubleshooting](troubleshooting.md#camera-that-drops-off-wi-fi)).
-
-**Add to Frigate** (add or **Reconfigure**, checked by default): the camera
-is offered to the Frigate instance chosen in the bridge settings (see
-[Frigate](frigate.md#automatic-camera-addition)). Unchecked, nothing is
-added; nothing is ever removed from Frigate. Without a chosen instance, this
-choice does not appear.
 
 The LAN search sends a UDP broadcast on the `NETVUE_SOURCE` network and waits
 2 s; it starts no session. An empty list does not prove that no camera is
@@ -396,11 +388,6 @@ disappears on its own once the problem is fixed:
 - **Netvue bridge outdated: _bridge_**: the bridge is older than the integration.
   Update the bridge: Portainer stack, Docker Compose or HA OS app
   (see [Installation](./installation.md#update)).
-- **Choose the Frigate instance of _bridge_**: an entry from before 0.25
-  with several Frigate instances; choose one (or none) through ⋮ →
-  **Reconfigure** of that bridge's entry, **Frigate** section.
-- **_Camera_ not added to Frigate**: Frigate refused the camera, see
-  [Automatic camera addition](./frigate.md#automatic-camera-addition).
 
 An unreachable bridge does not create one: a normal bridge restart takes 5
 to 40 s, and the **Camera state** sensor (itself unavailable) and the
@@ -430,12 +417,11 @@ file.
 | RTSP probe of a stream (`DESCRIBE`) | 4 s |
 | Coordinator update (state, RTSP probe) | every 30 s |
 | Search for a moved camera | at most every 5 min |
-| Request to the Frigate API | 10 s |
 
 ## What the integration does not do
 
 No object detection, no recording, no playback: that is the role of
-[Frigate](./frigate.md), to which each camera is offered automatically.
+[Frigate](./frigate.md), where each camera is added like any RTSP camera.
 No notifications either: see [Phone alerts](./frigate.md#phone-alerts).
 
 ## See also

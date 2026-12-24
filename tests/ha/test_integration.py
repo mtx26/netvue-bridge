@@ -76,7 +76,7 @@ class BridgeFlowTests(HassTestCase):
         flow = self.hass.config_entries.flow
         result = await flow.async_init(DOMAIN, context={"source": "user"})
         self.assertEqual((result["type"], result["step_id"]), ("form", "user"))
-        self.assertEqual([field["name"] for field in _fields(result)], ["connection", "frigate"])
+        self.assertEqual([field["name"] for field in _fields(result)], ["connection"])
         await self.bridge.stop()
         result = await flow.async_configure(result["flow_id"], {})
         self.assertEqual(result["errors"], {"base": "cannot_connect"})
@@ -84,7 +84,7 @@ class BridgeFlowTests(HassTestCase):
         result = await flow.async_configure(result["flow_id"], {})
         self.assertEqual(result["type"], "create_entry")
         self.assertEqual(result["title"], "Netvue Bridge")
-        self.assertEqual(result["data"], {"frigate_entry": ""})
+        self.assertEqual(result["data"], {})
         await self.hass.async_block_till_done()
         self.assertEqual(result["result"].state, ConfigEntryState.LOADED)
 
@@ -105,13 +105,12 @@ class BridgeFlowTests(HassTestCase):
             self.assertTrue(all((await _translated(self.hass, "config", key)).values()), key)
         result = await flow.async_configure(result["flow_id"], {})
         self.assertEqual((result["type"], result["title"]), ("create_entry", "Netvue Bridge"))
-        # This host's bridge: no URL kept; Frigate is chosen at setup.
+        # This host's bridge: no URL kept.
         self.assertEqual(result["data"], {})
         entry = result["result"]
         self.assertEqual(entry.unique_id, "bridge-1")
         await self.hass.async_block_till_done()
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
-        self.assertEqual(entry.data["frigate_entry"], "")
         # Announced again, at each start of the app: not offered twice.
         result = await flow.async_init(DOMAIN, context={"source": "hassio"}, data=self._announced(self.bridge))
         self.assertEqual((result["type"], result["reason"]), ("abort", "already_configured"))
@@ -320,8 +319,7 @@ class BridgeFlowTests(HassTestCase):
         result = await flow.async_configure(result["flow_id"], {
             "connection": {"url": f" {remote.url}/ ", "api_token": f" {REMOTE_TOKEN} "}})
         self.assertEqual(result["type"], "create_entry")
-        self.assertEqual(result["data"], {"url": remote.url, "api_token": REMOTE_TOKEN,
-                                          "frigate_entry": ""})
+        self.assertEqual(result["data"], {"url": remote.url, "api_token": REMOTE_TOKEN})
         await self.hass.async_block_till_done()
         cam = await self.create_entry()
         self.assertEqual(cam.entry.state, ConfigEntryState.LOADED)
@@ -407,7 +405,7 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual((result["type"], result["reason"]), ("abort", "reauth_successful"))
         self.assertEqual(setup.call_count, 1)
         self.assertEqual(dict(entry.data), {"url": remote.url, "api_token": new_token,
-                                            "bridge_id": "bridge-2", "frigate_entry": "",
+                                            "bridge_id": "bridge-2",
                                             "followed_streams": ["netvue_192_168_10_2"]})
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         self.assertEqual(list(entry.subentries), [cam.id])
@@ -485,8 +483,7 @@ class BridgeFlowTests(HassTestCase):
         await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual((result["type"], result["reason"]), ("abort", "reauth_successful"))
         # Still this host's bridge: no URL is stored, only the token.
-        self.assertEqual(dict(entry.data), {"api_token": token, "bridge_id": "bridge-1",
-                                            "frigate_entry": "", "followed_streams": ["netvue_192_168_10_2"]})
+        self.assertEqual(dict(entry.data), {"api_token": token, "bridge_id": "bridge-1", "followed_streams": ["netvue_192_168_10_2"]})
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
         self.assertEqual(self._reauth_flows(), [])
@@ -501,8 +498,7 @@ class BridgeFlowTests(HassTestCase):
         result = await flow.async_configure(result["flow_id"], {})
         await self.hass.async_block_till_done(wait_background_tasks=True)
         self.assertEqual(result["reason"], "reconfigure_successful")
-        self.assertEqual(dict(entry.data), {"api_token": token, "bridge_id": "bridge-1",
-                                            "frigate_entry": "", "followed_streams": ["netvue_192_168_10_2"]})
+        self.assertEqual(dict(entry.data), {"api_token": token, "bridge_id": "bridge-1", "followed_streams": ["netvue_192_168_10_2"]})
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
 
@@ -567,7 +563,7 @@ class BridgeFlowTests(HassTestCase):
         # Home Assistant's own text, for the bridge as for a camera: none is kept here.
         self.assertEqual(result["translation_domain"], "homeassistant")
         self.assertEqual(dict(entry.data), {
-            "url": remote.url, "api_token": REMOTE_TOKEN, "bridge_id": "bridge-2", "frigate_entry": "",
+            "url": remote.url, "api_token": REMOTE_TOKEN, "bridge_id": "bridge-2",
             "followed_streams": ["netvue_192_168_10_2"]})
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         # Same camera, entities, stream and name, now on the other bridge.
@@ -615,7 +611,7 @@ class CameraFlowTests(HassTestCase):
             result["flow_id"], {"name": "Cuisine", "host": OTHER_HOST})
         self.assertEqual(result["type"], "create_entry")
         self.assertEqual((result["title"], result["data"]), ("Cuisine", {
-            "host": OTHER_HOST, "stream_name": "netvue_192_168_10_3", "quality": "hd", "frigate": True}))
+            "host": OTHER_HOST, "stream_name": "netvue_192_168_10_3", "quality": "hd"}))
         await self.hass.async_block_till_done()
         self.assertEqual(list(self.bridge.cameras), [OTHER_HOST])
         camera = self.bridge.cameras[OTHER_HOST]
@@ -677,7 +673,7 @@ class CameraFlowTests(HassTestCase):
             result["flow_id"], {"name": "Chalet", "host": "relay-AB12CD34", "quality": "sd"})
         self.assertEqual(result["type"], "create_entry")
         self.assertEqual(result["data"], {"host": "relay-AB12CD34", "stream_name": "netvue_ab12cd34",
-                                          "quality": "sd", "frigate": True, "serial_number": "AB12CD34"})
+                                          "quality": "sd", "serial_number": "AB12CD34"})
         await self.hass.async_block_till_done()
         self.assertEqual(self.bridge.cameras["relay-AB12CD34"]["stream_name"], "netvue_ab12cd34")
         # Added, it is no longer offered.
@@ -699,7 +695,7 @@ class CameraFlowTests(HassTestCase):
         self.bridge.discovered = [{"host": OTHER_HOST, "metadata": {"serial_number": "AB12CD34"}}]
         result = await self.camera_flow({"name": "Cuisine", "host": OTHER_HOST})
         self.assertEqual(result["data"], {"host": OTHER_HOST, "stream_name": "netvue_ab12cd34",
-                                          "quality": "hd", "frigate": True, "serial_number": "AB12CD34"})
+                                          "quality": "hd", "serial_number": "AB12CD34"})
         await self.hass.async_block_till_done()
         self.assertEqual(self.bridge.cameras[OTHER_HOST]["stream_name"], "netvue_ab12cd34")
         # The same camera, typed at another address, is already configured.
@@ -766,7 +762,7 @@ class CameraFlowTests(HassTestCase):
         await self.hass.async_block_till_done()
         self.assertEqual(cam.entry.state, ConfigEntryState.LOADED)
         self.assertEqual(sorted(self.bridge.cameras), [OTHER_HOST, "192.168.10.4"])
-        # Frigate keeps reading the camera's stream.
+        # Recorders keep reading the camera's stream.
         self.assertEqual(self.bridge.cameras[OTHER_HOST]["stream_name"], STREAM_NAME)
         self.assertEqual(self.entity_id(cam, "camera"), before)
         device = dr.async_get(self.hass).async_get_device_by_identifier((DOMAIN, cam.id), cam.entry.entry_id)
@@ -987,7 +983,7 @@ class BridgeListTests(HassTestCase):
         cameras = {subentry.unique_id: (subentry.title, dict(subentry.data))
                    for subentry in entry.subentries.values()}
         self.assertEqual(cameras["web_camera"], ("Jardin", {
-            "host": OTHER_HOST, "stream_name": "web_camera", "quality": "sd", "frigate": True}))
+            "host": OTHER_HOST, "stream_name": "web_camera", "quality": "sd"}))
         self.assertEqual(cameras["unnamed"][0], "unnamed")
         # Read-only at once, as Home Assistant gives it back after a restart.
         self.assertEqual({type(subentry.data) for subentry in entry.subentries.values()},
@@ -1689,7 +1685,7 @@ class AddressChangeTests(HassTestCase):
                          (self.NEW_HOST, "SN-GARAGE"))
         # Moved in place: its stream stays.
         self.assertEqual(self.bridge.updated[-1], (HOST, {"host": self.NEW_HOST}))
-        # Same stream (Frigate keeps reading it) and same entities.
+        # Same stream (recorders keep reading it) and same entities.
         self.assertEqual(list(self.bridge.cameras), [self.NEW_HOST])
         self.assertEqual(self.bridge.cameras[self.NEW_HOST]["stream_name"], STREAM_NAME)
         self.assertEqual(subentry.data["stream_name"], STREAM_NAME)

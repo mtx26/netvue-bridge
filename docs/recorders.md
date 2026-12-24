@@ -117,9 +117,9 @@ streams:
   front_mjpeg: ffmpeg:front#video=mjpeg   # MJPEG, at the cost of transcoding
 ```
 
-For a single stream with live view, WebRTC sound and microphone, the
-integration writes three sources into Frigate's go2rtc 1.9.14 (validated in real
-use): `rtsp://…/front#backchannel=0`, `rtsp://…/front` and
+For a single stream with live view, WebRTC sound and microphone, Frigate's
+go2rtc 1.9.14 takes three sources (validated in real use,
+[Add a camera](./frigate.md#add-a-camera)): `rtsp://…/front#backchannel=0`, `rtsp://…/front` and
 `ffmpeg:front#audio=opus`; that go2rtc cannot add the backchannel to a
 connection already open.
 

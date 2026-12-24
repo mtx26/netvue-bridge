@@ -136,7 +136,7 @@ class CameraSetupTests(HassTestCase):
         result = await self.advance(await self.new(LABEL, WIRED))
         self.assertEqual(result["type"], FlowResultType.CREATE_ENTRY, result)
         self.assertEqual((result["title"], result["data"]), ("Jardin", {
-            "host": OTHER_HOST, "stream_name": f"netvue_{SERIAL}", "quality": "hd", "frigate": True,
+            "host": OTHER_HOST, "stream_name": f"netvue_{SERIAL}", "quality": "hd",
             "serial_number": SERIAL}))
         self.assertEqual((self.bridge.qr_requests, self.bridge.searches), ([], [{"serial": SERIAL}]))
         self.assertEqual(self.bridge.bindings, [

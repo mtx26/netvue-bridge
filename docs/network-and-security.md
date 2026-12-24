@@ -106,15 +106,9 @@ status gives (`rtsp://<bridge host>:8554` by default), with the
 credentials derived from the token, which it computes by itself. When the
 bridge refuses the token (401: token changed on the bridge), HA asks for the
 new one (see [Repairs](./home-assistant.md#repairs)), then reloads the entry
-with its cameras and gives Frigate the new RTSP password
-([New bridge token](./frigate.md#new-bridge-token)).
-
-Frigate receives the cameras with the same address as HA
-([automatic addition](./frigate.md#automatic-camera-addition)). With a
-bridge on HA's machine, without **Connection to the bridge**, this address is
-`127.0.0.1`: only a Frigate on the network of the bridge's machine can read
-it. For a Frigate elsewhere, set **Connection to the bridge** as above.
-A camera already offered keeps its old address in Frigate: fix it by hand.
+with its cameras. Other readers, Frigate included, keep the URLs they were
+given: replace the RTSP password there
+([Players and recorders on another machine](#players-and-recorders-on-another-machine)).
 
 ## Players and recorders on another machine
 
@@ -141,41 +135,17 @@ The bridge accepts Basic and Digest authentication. This password:
   speak through the camera's speaker. A player that does not request the
   backchannel does not take the microphone;
 - is shared by all remote players: to revoke it, change the bridge's token,
-  then enter it again in Home Assistant (it asks for it) and in each remote
-  player. Netvue Bridge then updates Frigate's URLs of the cameras it offered
-  ([New bridge token](./frigate.md#new-bridge-token)); in Frigate's other
-  URLs, replace the password with the one computed above;
+  then enter it again in Home Assistant (it asks for it), and replace the
+  password with the one computed above in each remote player's URLs,
+  Frigate's included (camera inputs and go2rtc sources);
 - may appear in the URL shown by FFmpeg's debug log in HA.
 
 Only hand it to trusted players.
 
-Generic example for Frigate, with a camera whose stream is called `front`, as
-Netvue Bridge offers it (validated in real use). On the bridge's machine, the
+For Frigate, the camera configuration is in
+[Add a camera](./frigate.md#add-a-camera): on the bridge's machine, the
 address is `127.0.0.1`, without credentials; elsewhere,
-`netvue:<password>@<bridge IPv4>`:
-
-```yaml
-cameras:
-  front:
-    ffmpeg:
-      inputs:
-        - path: rtsp://127.0.0.1:8554/front_sd
-          roles: [detect]
-        - path: rtsp://127.0.0.1:8554/front
-          roles: [record]
-      output_args:
-        record: preset-record-generic-audio-copy
-    detect:
-      enabled: true # off by default since Frigate 0.18
-      width: 640
-      height: 360
-    motion:
-      mask: # clock and logo of the image
-        timestamp:
-          coordinates: 0.02,0.02,0.37,0.02,0.37,0.13,0.02,0.13
-        logo:
-          coordinates: 0.8,0.02,0.98,0.02,0.98,0.13,0.8,0.13
-```
+`netvue:<password>@<bridge IPv4>`.
 
 go2rtc, MediaMTX, VLC and recorders (Agent DVR, ZoneMinder, Shinobi,
 motionEye, Scrypted): proven settings and limits in

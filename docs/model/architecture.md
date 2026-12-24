@@ -71,7 +71,7 @@ flowchart LR
     lan(["«actor»<br/>Browser on the LAN"])
     away(["«actor»<br/>Browser away from home"])
     subgraph ha["Home Assistant, optional"]
-        integ["Netvue Bridge integration<br/>cameras, entities, Frigate link"]
+        integ["Netvue Bridge integration<br/>cameras, entities"]
         hago2rtc["HA's go2rtc<br/>WebRTC player, microphone<br/>reads /‹name›"]
         haeco["HomeKit Bridge, Google, Alexa<br/>documentation only"]
     end
@@ -79,7 +79,6 @@ flowchart LR
         frigate["Frigate<br/>detects on /‹name›_sd<br/>records /‹name›"]
         fgo2rtc["Frigate's go2rtc<br/>WebRTC on 8555, stun:8555 for 4G<br/>microphone, reads /‹name›"]
     end
-    mqtt["MQTT broker, optional"]
     subgraph host["Host, host network"]
         subgraph bridge["Container: netvue-bridge serve"]
             api["HTTP :8765"]
@@ -108,10 +107,6 @@ flowchart LR
     lan -- WebRTC --> hago2rtc
     away -. "HA's ICE servers" .-> hago2rtc
     haeco -. "camera entity" .-> integ
-    integ -- "HTTP API at the URL of<br/>HA's Frigate integration" --> frigate
-    frigate -- "#lt;prefix#gt;/available,<br/>if its MQTT is on" --> mqtt
-    %% <prefix>/available: Frigate restarted, so names and RTSP passwords are checked again.
-    integ -- "subscribes to #lt;prefix#gt;/available<br/>if HA has MQTT and a Frigate is chosen" --> mqtt
     frigate --> rtsp
     fgo2rtc -- "with backchannel" --> rtsp
     lan -- WebRTC --> fgo2rtc

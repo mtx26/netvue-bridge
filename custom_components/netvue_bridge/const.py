@@ -36,14 +36,6 @@ CONF_DELETED_STREAMS = "deleted_streams"
 # CONF_URL, its API base URL (http://127.0.0.1:8765 when absent), and
 # CONF_API_TOKEN, its bearer token.
 UPDATE_INTERVAL = 30
-# Bridge entry data: the id of the Frigate integration's entry the cameras go
-# to; "" for none: nothing is then added or renamed in Frigate.
-CONF_FRIGATE_ENTRY = "frigate_entry"
-# Camera option: Frigate gets the camera (absent: yes). Frigate's bookkeeping:
-# the camera was offered to Frigate, under this name.
-CONF_FRIGATE = "frigate"
-CONF_FRIGATE_OFFERED = "frigate_offered"
-CONF_FRIGATE_CAMERA = "frigate_camera"
 
 # Host names of the bridge on Home Assistant's own host.
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -67,7 +59,3 @@ CAUSES = ("authentication_failed", "camera_refused", "connection_failed", "relay
 
 # Error keys of an account the bridge did not take, by its status.
 ACCOUNT_ERRORS = {422: "login_refused", 502: "netvue_unreachable"}
-
-FRIGATE_DOMAIN = "frigate"
-# Repair of an entry of 0.24 or older among several Frigate entries: choose one.
-ISSUE_FRIGATE_CHOICE = "frigate_choice"

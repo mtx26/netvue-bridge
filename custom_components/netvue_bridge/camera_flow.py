@@ -15,7 +15,7 @@ from homeassistant.data_entry_flow import section
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import (
-    BooleanSelector, FileSelector, FileSelectorConfig, SelectOptionDict, SelectSelector,
+    FileSelector, FileSelectorConfig, SelectOptionDict, SelectSelector,
     SelectSelectorConfig, SelectSelectorMode,
 )
 from homeassistant.helpers.translation import async_get_translations
@@ -25,7 +25,7 @@ from .bridge_api import (
     BridgeError, async_add_camera, async_get_status, async_search_cameras, async_update_camera,
 )
 from .const import (
-    CONF_FRIGATE, CONF_FRIGATE_ENTRY, CONF_HOST, CONF_QUALITY, CONF_SERIAL, CONF_STREAM_NAME, DOMAIN,
+    CONF_HOST, CONF_QUALITY, CONF_SERIAL, CONF_STREAM_NAME, DOMAIN,
     QUALITY_HD, QUALITY_SD,
 )
 from .coordinator import bridge_settings, camera_name
@@ -124,12 +124,6 @@ class CameraSubentryFlow(ConfigSubentryFlow):
         """The bridge of the entry this camera belongs to."""
         return bridge_api.bridge_address(self._get_entry().data)
 
-    def _frigate_schema(self, default: bool) -> dict:
-        """The "Add to Frigate" choice, only with a Frigate instance chosen."""
-        if not self._get_entry().data.get(CONF_FRIGATE_ENTRY):
-            return {}
-        return {vol.Optional(CONF_FRIGATE, default=default): BooleanSelector()}
-
     def _check(self, user_input: dict[str, Any], subentry_id: str | None = None):
         """Return (name, host, error key)."""
         name = str(user_input.get(CONF_NAME, "")).strip()
@@ -171,11 +165,11 @@ class CameraSubentryFlow(ConfigSubentryFlow):
             name = f"{base}_{suffix}"
         return name
 
-    async def _async_add(self, name: str, host: str, quality: str, frigate: bool,
+    async def _async_add(self, name: str, host: str, quality: str,
                          placeholders: dict[str, str]) -> tuple[dict[str, Any], str | None]:
         """Give the bridge the camera: the subentry's data and the error key."""
         data = {CONF_HOST: host, CONF_STREAM_NAME: self._stream_name(host),
-                CONF_QUALITY: quality, CONF_FRIGATE: frigate}
+                CONF_QUALITY: quality}
         if serial := self._serials.get(host):
             data[CONF_SERIAL] = serial
         # The bridge holds the camera, and Home Assistant follows it.
@@ -199,8 +193,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
             name, host, error = self._check(user_input)
             if not error:
                 data, error = await self._async_add(
-                    name, host, user_input[CONF_QUALITY], user_input.get(CONF_FRIGATE, True),
-                    placeholders)
+                    name, host, user_input[CONF_QUALITY], placeholders)
             if not error:
                 return self.async_create_entry(
                     title=name, unique_id=data[CONF_STREAM_NAME], data=data)
@@ -213,7 +206,6 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                     options=self._found, custom_value=True,
                     mode=SelectSelectorMode.DROPDOWN)),
                 vol.Required(CONF_QUALITY, default=QUALITY_HD): _QUALITY,
-                **self._frigate_schema(True),
             }), user_input or {CONF_HOST: self._found[0] if len(self._found) == 1
                                          and isinstance(self._found[0], str) else None}),
             description_placeholders=placeholders,
@@ -355,7 +347,6 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                     options=names, custom_value=True, mode=SelectSelectorMode.DROPDOWN)),
                 vol.Optional(WIFI_PASSWORD): PASSWORD,
                 vol.Required(CONF_QUALITY, default=QUALITY_HD): _QUALITY,
-                **self._frigate_schema(True),
             }), suggested),
         )
 
@@ -423,7 +414,7 @@ class CameraSubentryFlow(ConfigSubentryFlow):
         name, host, error = self._check({CONF_NAME: self._setup[CONF_NAME], CONF_HOST: self._host})
         if not error:
             data, error = await self._async_add(
-                name, host, self._setup[CONF_QUALITY], self._setup.get(CONF_FRIGATE, True), placeholders)
+                name, host, self._setup[CONF_QUALITY], placeholders)
         if error == "already_configured":
             return self.async_abort(reason="bound_already_configured")
         if error:
@@ -476,13 +467,11 @@ class CameraSubentryFlow(ConfigSubentryFlow):
             name, host, error = self._check({CONF_NAME: user_input.get(CONF_NAME), CONF_HOST: host},
                                             subentry.subentry_id)
             if not error:
-                # The bridge changes the camera in place: the stream, which Frigate
-                # reads, stays. The serial number is learnt again: the camera at the
+                # The bridge changes the camera in place: the stream, which recorders
+                # read, stays. The serial number is learnt again: the camera at the
                 # address may be another one.
                 data = {key: value for key, value in subentry.data.items() if key != CONF_SERIAL}
-                data.update({CONF_HOST: host, CONF_QUALITY: quality,
-                             CONF_FRIGATE: user_input.get(
-                                 CONF_FRIGATE, subentry.data.get(CONF_FRIGATE, True))})
+                data.update({CONF_HOST: host, CONF_QUALITY: quality})
                 changes = {CONF_HOST: host, CONF_QUALITY: quality, **bridge_settings(name)}
                 online_input = user_input.get(ONLINE) or user_input.get(ONLINE_TOO) or {}
                 if RELAY_QUALITY in online_input:
@@ -510,7 +499,6 @@ class CameraSubentryFlow(ConfigSubentryFlow):
                              default=session.relay_quality):
                     _RELAY_QUALITY,
             }), {"collapsed": False})
-        schema.update(self._frigate_schema(subentry.data.get(CONF_FRIGATE, True)))
         return self.async_show_form(
             step_id="camera", errors=errors,
             data_schema=self.add_suggested_values_to_schema(vol.Schema(schema), user_input or suggested),

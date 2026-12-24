@@ -19,8 +19,7 @@ In real use:
 - three Netvue Vigil cameras on the LAN, one of them on weak Wi-Fi;
 - the bridge in a Portainer stack (Docker Swarm, amd64);
 - Home Assistant 2026.12 (container), with the integration installed from the
-  Marketplace: live view in its player, diagnostics, cameras linked to
-  Frigate;
+  Marketplace: live view in its player, diagnostics;
 - Frigate 0.18.4: detection on the SD substream, recording, playback,
   microphone through Frigate's go2rtc, over 4G too.
 
@@ -113,7 +112,7 @@ Access and permissions, without a media column:
 | Software | HD | SD | Audio | Microphone | Recording | Playback | Recovery | Simultaneous | Limits |
 |---|---|---|---|---|---|---|---|---|---|
 | Frigate 0.18.4, same machine | real [H] | real [H] | real [H] | real [53] | real [H] | partial [H] | isolated [H] | real [H] | Playback: reviews used in real conditions, video playback in isolated test only; recovery measured with Frigate on another machine; microphone through the Cameras page (go2rtc 1.9.14) |
-| Frigate 0.18.4, other machine | isolated [H] | isolated [H] | isolated [H] | isolated [H] | isolated [H] | isolated [H] | isolated [H] | isolated [H] | About 6 s lost in the recording during an outage; adding through HA tested offline only |
+| Frigate 0.18.4, other machine | isolated [H] | isolated [H] | isolated [H] | isolated [H] | isolated [H] | isolated [H] | isolated [H] | isolated [H] | About 6 s lost in the recording during an outage |
 
 ## NVR and NAS
 
@@ -166,7 +165,7 @@ MQTT: the bridge does not publish any. Events come from Frigate (real,
 | Need | Recommended path |
 |---|---|
 | Live view, sound and microphone in HA | Netvue Bridge integration, HA's go2rtc ([home-assistant.md](./home-assistant.md)) |
-| Detection, recording, playback | Frigate, added by the integration ([frigate.md](./frigate.md)) |
+| Detection, recording, playback | Frigate, where the cameras are added like any RTSP camera ([frigate.md](./frigate.md#add-a-camera)) |
 | Another recorder | RTSP/TCP with credentials; microphone only in Agent DVR ([guide](./recorders.md)) |
 | Apple Home, HomeKit, HKSV | HA's HomeKit Bridge, or Scrypted (no microphone in either case today) |
 | Google Home, Alexa | Through HA exposed to the outside; Scrypted requires its cloud account |
