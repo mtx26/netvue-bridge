@@ -728,6 +728,51 @@ class FrigateTests(HassTestCase):
         self.assertNotIn("frigate_offered", cam.entry.subentries[cam.id].data)
         self.assertIs(cam.entry.state, config_entries.ConfigEntryState.LOADED)
 
+    async def test_a_configuration_that_is_not_frigates_is_a_refusal(self):
+        """An object, but not Frigate's configuration: refused as a whole, and each
+        camera has its repair."""
+        await self.add_frigate_entry()
+        self.bridge.add("192.168.10.3", "second", name="Second")
+        self.frigate.config = {"cameras": ["entree"]}
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING"):
+            cam = await self.create_entry()
+        for config in ({"cameras": ["entree"]}, {"cameras": {"entree": None}},
+                       {"cameras": {"entree": {"ffmpeg": None}}},
+                       {"cameras": {"entree": {"ffmpeg": {"inputs": "rtsp://127.0.0.1:8554/x"}}}},
+                       {"cameras": {"entree": {"ffmpeg": {"inputs": ["rtsp://127.0.0.1:8554/x"]}}}},
+                       {"go2rtc": ["entree"]}, {"go2rtc": {"streams": ["entree"]}}):
+            with self.subTest(config):
+                self.frigate.config = config
+                with self.assertLogs("custom_components.netvue_bridge", "WARNING") as logs:
+                    await self.hass.config_entries.async_reload(cam.entry.entry_id)
+                    await self.hass.async_block_till_done(wait_background_tasks=True)
+                self.assertNotIn("Traceback", "\n".join(logs.output))
+                self.assertEqual(
+                    [issue.translation_placeholders["error"]
+                     for issue in ir.async_get(self.hass).issues.values()
+                     if issue.translation_key == "frigate_refused"],
+                    ["GET /api/config: invalid response"] * 2)
+                self.assertEqual(self.changes(), [])
+        # Its camera names are not checked either, and nothing waits for it.
+        self.frigate.requests.clear()
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING") as logs:
+            await async_sync_frigate(self.hass, cam.entry)
+        self.assertIn("camera names were not checked (GET /api/config: invalid response)",
+                      logs.output[0])
+        self.assertEqual(len(self.frigate.requests), 1)
+
+    async def test_raw_paths_that_are_not_frigates_leave_the_password(self):
+        remote = await self.add_bridge()
+        await self.add_frigate_entry()
+        self.frigate.keeps = True
+        await self.setup_bridge(bridge=remote)
+        cam = await self.create_entry(name="Entrée")
+        self.frigate._raw_paths = lambda: {"cameras": {"entree": None}}
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING") as logs:
+            await async_sync_frigate(self.hass, cam.entry)
+        self.assertIn("did not take the bridge's new RTSP password "
+                      "(GET /api/config/raw_paths: invalid response)", logs.output[0])
+
     async def test_frigate_ai_is_left_to_frigate(self):
         """Since 0.22.0 the AI is set up in Frigate alone
         (https://github.com/mtx26/ha-blueprints/blob/main/docs/frigate-ai.md):
@@ -782,6 +827,40 @@ class FrigateTests(HassTestCase):
             self.assertEqual([topic for topic, _ in listeners], ["frigate/available"])
             self.assertIn("topic prefix was not read", "\n".join(logs.output))
             self.assertEqual(self.frigate.failures, 0)
+            await self.hass.config_entries.async_unload(cam.entry.entry_id)
+
+    async def test_frigate_starting_takes_the_cameras_it_could_not_take(self):
+        listeners = []
+
+        async def subscribe(_hass, topic, listener):
+            listeners.append(listener)
+            return lambda: listeners.remove(listener)
+
+        frigate_entry = await self.add_frigate_entry()
+        self.frigate.keeps = True
+        self.frigate.status = 503  # starting: the camera waits
+        with (patch.object(frigate.mqtt, "async_wait_for_mqtt_client", AsyncMock(return_value=True)),
+              patch.object(frigate.mqtt, "async_subscribe", subscribe),
+              patch.object(frigate, "STARTUP_RETRY_DELAY", 0)):
+            with self.assertLogs("custom_components.netvue_bridge", "WARNING"):
+                cam = await self.create_entry(name="Entrée")
+            self.assertNotIn("frigate_offered", cam.entry.subentries[cam.id].data)
+            self.assertEqual(self.changes(), [])
+            [listener] = listeners
+            self.frigate.status = 200
+            listener(SimpleNamespace(payload="online"))
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+            self.assertEqual([change[:2] for change in self.changes()], [
+                ("PUT", "config/set"), ("PUT", "config/set"), ("PUT", "go2rtc/streams/entree")])
+            self.assertEqual(cam.entry.subentries[cam.id].data["frigate_camera"], "entree")
+            self.assertTrue(cam.entry.subentries[cam.id].data["frigate_offered"])
+            self.assertIsNone(self.refused(cam))
+            self.assertEqual(self.reloads, [frigate_entry.entry_id])
+            # Without a reload of the bridge entry, and once: the next start adds nothing.
+            self.assertEqual(listeners, [listener])
+            listener(SimpleNamespace(payload="online"))
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+            self.assertEqual(len(self.changes()), 3)
             await self.hass.config_entries.async_unload(cam.entry.entry_id)
 
     async def test_without_mqtt_frigate_starts_are_not_followed(self):
@@ -902,6 +981,34 @@ class FrigateTests(HassTestCase):
         self.assertEqual(self.frigate.requests, [])
         self.assertIn(("PUT", "config/set"), [request[:2] for request in other.requests])
         self.assertEqual(self.reloads, [chosen.entry_id])
+
+    async def test_another_frigate_chosen_gets_the_cameras(self):
+        other = FakeFrigate()
+        await other.start()
+        self.addAsyncCleanup(other.stop)
+        first = await self.add_frigate_entry()
+        second = await self.add_frigate_entry(other)
+        await self.setup_bridge(frigate=first.entry_id)
+        cam = await self.create_entry(name="Entrée")
+        result = await self.camera_flow({"name": "Garage", "host": "192.168.10.3", "frigate": False})
+        self.assertEqual(result["type"], "create_entry", result)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(cam.entry.subentries[cam.id].data["frigate_camera"], "entree")
+        self.frigate.requests.clear()
+        result = await self.reconfigure_bridge({"frigate": {"frigate_entry": second.entry_id}})
+        self.assertEqual(result["reason"], "reconfigure_successful")
+        # Only the cameras with "Add to Frigate" on, and nothing changes in the first one.
+        self.assertEqual([request[:2] for request in other.requests if request[0] != "GET"], [
+            ("PUT", "config/set"), ("PUT", "config/set"), ("PUT", "go2rtc/streams/entree")])
+        self.assertEqual(self.frigate.requests, [])
+        self.assertEqual(self.reloads, [first.entry_id, second.entry_id])
+        self.assertTrue(cam.entry.subentries[cam.id].data["frigate_offered"])
+        # The same instance saved again: offered once.
+        other.requests.clear()
+        await self.reconfigure_bridge({"frigate": {"frigate_entry": second.entry_id}})
+        await self.hass.config_entries.async_reload(cam.entry.entry_id)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual([request for request in other.requests if request[0] != "GET"], [])
 
     async def test_an_entry_of_0_24_takes_the_only_frigate(self):
         """Before 0.25 the cameras went to the first Frigate entry: an entry from

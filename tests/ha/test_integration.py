@@ -8,6 +8,7 @@ import json
 from io import BytesIO
 from ipaddress import ip_address
 from pathlib import Path
+from types import MappingProxyType
 from unittest.mock import AsyncMock, patch
 from urllib.parse import urlsplit
 
@@ -144,6 +145,20 @@ class BridgeFlowTests(HassTestCase):
         self.assertEqual(entry.data["api_token"], new_token)
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         self.assertEqual(len(reloads), 1, "reloaded once, by the entry's own listener")
+
+    async def test_the_app_new_token_loads_an_entry_that_failed_on_the_old_one(self):
+        remote = await self._remote_bridge()
+        entry = await self.setup_bridge(bridge=remote)
+        # The app's token changed while Home Assistant was stopped: the setup fails.
+        remote.api_token = new_token = "fedcba9876543210-token"
+        await self.hass.config_entries.async_reload(entry.entry_id)
+        self.assertEqual(entry.state, ConfigEntryState.SETUP_ERROR)
+        result = await self.hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "hassio"}, data=self._announced(remote, api_token=new_token))
+        self.assertEqual((result["type"], result["reason"]), ("abort", "already_configured"))
+        await self.hass.async_block_till_done()
+        self.assertEqual(entry.data["api_token"], new_token)
+        self.assertEqual(entry.state, ConfigEntryState.LOADED)
 
     def _on_the_lan(self, bridge: FakeBridge, **changes) -> ZeroconfServiceInfo:
         """The bridge as it announces itself on the LAN (mDNS)."""
@@ -863,6 +878,15 @@ class BridgeListTests(HassTestCase):
         self.assertEqual(list(self.bridge_entry.subentries), [again.id])
         self.assertNotIn("deleted_streams", self.bridge_entry.data)
 
+    async def test_a_camera_without_its_stream_name_is_an_invalid_status(self):
+        cam = await self.create_entry()
+        self.bridge.cameras[OTHER_HOST] = {"host": OTHER_HOST, "quality": "hd", "state": "live"}
+        await self.refresh()
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "unavailable")
+        self.assertEqual(self.bridge_entry.state, ConfigEntryState.LOADED)
+        self.assertEqual([subentry.unique_id for subentry in self.bridge_entry.subentries.values()],
+                         [STREAM_NAME])
+
     async def test_a_camera_added_in_the_bridge_appears_in_home_assistant(self):
         await self.create_entry(name="Garage")
         self.bridge.add(OTHER_HOST, "web_camera", name="Jardin", quality="sd")
@@ -875,6 +899,9 @@ class BridgeListTests(HassTestCase):
         self.assertEqual(cameras["web_camera"], ("Jardin", {
             "host": OTHER_HOST, "stream_name": "web_camera", "quality": "sd", "frigate": True}))
         self.assertEqual(cameras["unnamed"][0], "unnamed")
+        # Read-only at once, as Home Assistant gives it back after a restart.
+        self.assertEqual({type(subentry.data) for subentry in entry.subentries.values()},
+                         {MappingProxyType})
         self.assertEqual(entry.state, ConfigEntryState.LOADED)
         jardin = Camera(entry, next(subentry_id for subentry_id, subentry in entry.subentries.items()
                                     if subentry.unique_id == "web_camera"))
@@ -2230,6 +2257,24 @@ class AccountFlowTests(HassTestCase):
         self.assertIsNone(issues.async_get_issue(DOMAIN, issue_id))
 
 
+    async def test_refused_account_repair_of_a_bridge_removed_meanwhile(self):
+        await async_setup_component(self.hass, "repairs", {})
+        cam = await self.create_entry()
+        self.bridge.accounts = [_account(state="authentication_failed")]
+        await self.refresh()
+        [issue_id] = [issue_id for _, issue_id in ir.async_get(self.hass).issues]
+        manager = repairs.repairs_flow_manager(self.hass)
+        result = await manager.async_init(DOMAIN, context={"issue_id": issue_id})
+        self.assertEqual(result["step_id"], "password")
+        # The dialog is open; the bridge is removed from Home Assistant elsewhere.
+        await self.hass.config_entries.async_remove(cam.entry.entry_id)
+        result = await manager.async_configure(result["flow_id"], {"password": ACCOUNT_PASSWORD})
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "bridge_removed"))
+        self.assertEqual(self.bridge.account_bodies, [])
+        self.assertTrue(all((await _translated(
+            self.hass, "issues", "account_refused.fix_flow.abort.bridge_removed")).values()))
+
+
 class CloudTests(HassTestCase):
     """The bridge's Netvue account, set from Home Assistant, and what it reads."""
 
@@ -2511,6 +2556,25 @@ class CloudCommandTests(HassTestCase):
         result = await manager.async_configure(result["flow_id"], {"next_step_id": "wifi"})
         self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "wifi_none"))
 
+
+    async def test_malformed_wifi_networks_are_a_failed_scan(self):
+        cam = await self.owner_camera(commands=["change_wifi", "scan_wifi"])
+        manager = self.hass.config_entries.subentries
+        for networks in (None, "home", ["home"], [{"signal_dbm": -48, "secured": True}],
+                         [{"ssid": "home"}], [{"ssid": 5, "secured": True}],
+                         [{"ssid": "home", "secured": "yes"}]):
+            with self.subTest(networks):
+                self.bridge.wifi_networks = networks
+                result = await manager.async_init((cam.entry.entry_id, "camera"),
+                                                  context={"source": "reconfigure", "subentry_id": cam.id})
+                result = await manager.async_configure(result["flow_id"], {"next_step_id": "wifi"})
+                self.assertEqual((result["type"], result["reason"]),
+                                 (FlowResultType.ABORT, "wifi_scan_failed"))
+                self.assertIn("Bridge returned invalid Wi-Fi networks",
+                              result["description_placeholders"]["error"])
+                with self.assertRaises(HomeAssistantError):
+                    await self.call(DOMAIN, "scan_wifi", {"entity_id": self.entity_id(cam, "camera")},
+                                    return_response=True)
 
     async def test_change_wifi_refused_by_the_bridge(self):
         cam = await self.owner_camera(commands=["change_wifi", "scan_wifi"])

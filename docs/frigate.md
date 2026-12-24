@@ -164,7 +164,9 @@ section picks an entry of the Frigate integration, installed with its
 internal URL. Offered by default when there is only one. Empty: nothing is
 ever added or renamed in Frigate, and the **Add to Frigate** choice
 disappears from the camera form. Choosing an instance reloads Netvue Bridge,
-which then offers it the checked cameras. When updating from 0.24 or
+which then offers it the checked cameras; choosing another one offers them
+to it too, under names of its own, and leaves the previous instance as it
+is. When updating from 0.24 or
 earlier, an entry takes the only Frigate instance by itself; if there are
 several, nothing is chosen and the **Choose the Frigate instance of
 _bridge_** repair asks you to choose. The bridge itself does not know Frigate
@@ -178,7 +180,8 @@ Rules:
   another host is not recognised then;
 - cameras are offered one after the other, also those of several bridges,
   and the Frigate integration is reloaded only once if any of them was added;
-- a camera later removed from Frigate does not come back;
+- a camera later removed from Frigate does not come back, unless an
+  instance is chosen meanwhile (another one, or the same after none);
 - a name already taken in Frigate is never overwritten;
 - if a camera's IPv4 changes (⋮ → **Reconfigure**, or automatic tracking),
   its bridge stream keeps its name: Frigate and its alerts need no change;
@@ -194,11 +197,11 @@ Rules:
 - a refused camera (name taken, authenticated port…) has an HA repair
   **_Camera_ not added to Frigate**, removed once the camera and its go2rtc
   stream are in Frigate; refused, or with Frigate unreachable, it is retried
-  at each Netvue Bridge load;
+  at each Netvue Bridge load and each Frigate start;
 - a camera added without its go2rtc stream (Frigate interrupted or too slow)
-  keeps that repair and gets its go2rtc stream at the next load; so does a
-  camera not yet offered that Frigate reads under exactly its Netvue name with
-  no go2rtc stream;
+  keeps that repair and gets its go2rtc stream at the next load or Frigate
+  start; so does a camera not yet offered that Frigate reads under exactly
+  its Netvue name with no go2rtc stream;
 - live view sound and Frigate's microphone arrive only at its next restart;
 - if the substream is disabled on the bridge (`NETVUE_SUB_STREAM=0`) after a
   camera was offered, fix its detection input in Frigate.
@@ -214,8 +217,8 @@ load; the HA MQTT integration is required, see
 reads and records its Frigate name: a camera renamed in Frigate, which
 restarts it, is followed. It also gives each camera, in Frigate, the name it
 has in HA: a displayed name changed in Frigate alone is replaced by the HA
-one. Frigate announces itself before its API answers, and takes minutes to
-start on a Raspberry Pi or a NAS: Netvue Bridge retries every 10 s for about
+one. It then offers the cameras Frigate could not take yet. Frigate announces
+itself before its API answers, and takes minutes to start on a Raspberry Pi or a NAS: Netvue Bridge retries every 10 s for about
 5 minutes (up to 10 when Frigate does not answer at all); a refusal (HTTP 4xx)
 is not retried.
 

@@ -709,7 +709,7 @@
     },
     "frigate_refused": {
       "title": "{camera} non ajoutée à Frigate",
-      "description": "Frigate n'a pas pu installer la caméra {camera} : {error}.\n\n- HTTP 401 ou 403 : l'intégration Frigate utilise le port authentifié de Frigate. Donnez-lui l'URL du port interne de Frigate (par exemple http://127.0.0.1:5005 pour un Frigate sur cette machine), puis rechargez Netvue Bridge.\n- Nom déjà pris : renommez la caméra dans Home Assistant, ou ajoutez-la avec l'assistant de caméra de Frigate.\n- Sans son flux go2rtc : Frigate a la caméra, mais son direct n'a ni son ni micro.\n\nNetvue Bridge réessaie à chaque rechargement ; cette réparation disparaît une fois la caméra et son flux go2rtc dans Frigate."
+      "description": "Frigate n'a pas pu installer la caméra {camera} : {error}.\n\n- HTTP 401 ou 403 : l'intégration Frigate utilise le port authentifié de Frigate. Donnez-lui l'URL du port interne de Frigate (par exemple http://127.0.0.1:5005 pour un Frigate sur cette machine), puis rechargez Netvue Bridge.\n- Nom déjà pris : renommez la caméra dans Home Assistant, ou ajoutez-la avec l'assistant de caméra de Frigate.\n- Sans son flux go2rtc : Frigate a la caméra, mais son direct n'a ni son ni micro.\n\nNetvue Bridge réessaie à chaque rechargement et, avec MQTT, à chaque démarrage de Frigate ; cette réparation disparaît une fois la caméra et son flux go2rtc dans Frigate."
     },
     "frigate_choice": {
       "title": "Choisir l'instance Frigate de {bridge}",
@@ -734,6 +734,9 @@
           "login_refused": "Netvue refuse ce mot de passe.",
           "netvue_unreachable": "Le pont ne joint pas le cloud Netvue : vérifiez son accès à Internet, puis réessayez.",
           "cannot_connect": "Le pont n'a pas pris le mot de passe : vérifiez qu'il répond, puis réessayez."
+        },
+        "abort": {
+          "bridge_removed": "Le pont de ce compte n'est plus dans Home Assistant : rien n'a été envoyé."
         }
       }
     }

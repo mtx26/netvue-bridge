@@ -709,7 +709,7 @@
     },
     "frigate_refused": {
       "title": "{camera} not added to Frigate",
-      "description": "Frigate could not set up the camera {camera}: {error}.\n\n- HTTP 401 or 403: the Frigate integration uses Frigate's authenticated port. Set its URL to Frigate's internal port (for example http://127.0.0.1:5005 for a Frigate on this host), then reload Netvue Bridge.\n- Name already taken: rename the camera in Home Assistant, or add it with Frigate's camera wizard.\n- Without its go2rtc stream: Frigate has the camera, but its live view has neither sound nor microphone.\n\nNetvue Bridge tries again at each reload; this repair goes away once Frigate has the camera and its go2rtc stream."
+      "description": "Frigate could not set up the camera {camera}: {error}.\n\n- HTTP 401 or 403: the Frigate integration uses Frigate's authenticated port. Set its URL to Frigate's internal port (for example http://127.0.0.1:5005 for a Frigate on this host), then reload Netvue Bridge.\n- Name already taken: rename the camera in Home Assistant, or add it with Frigate's camera wizard.\n- Without its go2rtc stream: Frigate has the camera, but its live view has neither sound nor microphone.\n\nNetvue Bridge tries again at each reload and, with MQTT, each time Frigate starts; this repair goes away once Frigate has the camera and its go2rtc stream."
     },
     "frigate_choice": {
       "title": "Choose the Frigate instance of {bridge}",
@@ -734,6 +734,9 @@
           "login_refused": "Netvue refuses this password.",
           "netvue_unreachable": "The bridge cannot reach the Netvue cloud: check its Internet access, then try again.",
           "cannot_connect": "The bridge did not take the password: check that it answers, then try again."
+        },
+        "abort": {
+          "bridge_removed": "The bridge of this account is no longer in Home Assistant: nothing was sent."
         }
       }
     }

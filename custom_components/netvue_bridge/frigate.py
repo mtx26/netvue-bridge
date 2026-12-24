@@ -11,8 +11,9 @@ kept, and found again by its bridge stream each time Frigate starts, in case the
 camera was renamed there. Frigate shows each camera it reads under its name in
 Home Assistant (its friendly name): the Frigate name, which its recordings and
 entities use, stays. A camera Frigate refuses, or takes without its go2rtc
-stream, has a repair until it is offered; each load tries again. The stream
-Frigate detects each camera on is read at each Frigate start too.
+stream, has a repair until it is offered; each load, and each Frigate start,
+tries again. The stream Frigate detects each camera on is read at each Frigate
+start too. Choosing another Frigate instance offers the cameras to it.
 
 For a bridge on another host, the RTSP password in Frigate's URLs of those
 streams follows the bridge's token, also checked at each Frigate start.
@@ -242,7 +243,7 @@ async def _async_add_camera(
 
     try:
         async with asyncio.timeout(REQUEST_TIMEOUT):
-            config = await request("GET", "config")
+            config = await _async_config(request)
             streams = (config.get("go2rtc") or {}).get("streams") or {}
             reading = _camera_reading(config, stream_name, bridge)
             # Added under this name, but cut off before its go2rtc stream, or taken by a
@@ -288,7 +289,8 @@ async def _async_add_camera(
         else:
             # Starting, unreachable or too slow, Frigate tells nothing; it may even have
             # taken the camera (see `completing`).
-            _LOGGER.warning("Camera %s is not in Frigate yet (%s); tried again at the next load",
+            _LOGGER.warning("Camera %s is not in Frigate yet (%s); tried again at the next load "
+                            "or, with MQTT, when Frigate starts",
                             camera.title, reason)
             ir.async_keep_issue(hass, DOMAIN, f"{ISSUE_FRIGATE_REFUSED}_{camera.subentry_id}")
         return created
@@ -301,7 +303,7 @@ async def _async_add_camera(
 def _missing_stream(camera: ConfigSubentry, name: str, reason: str) -> None:
     _LOGGER.warning(
         "Camera %s is in Frigate as %s, but not its go2rtc stream (%s); "
-        "tried again at the next load", camera.title, name, reason,
+        "tried again at the next load or, with MQTT, when Frigate starts", camera.title, name, reason,
     )
 
 
@@ -395,7 +397,7 @@ async def _async_follow_token(hass: HomeAssistant, entry: NetvueConfigEntry,
     try:
         async with asyncio.timeout(REQUEST_TIMEOUT):
             # GET config hides the credentials; the admin's raw_paths gives them.
-            raw = await request("GET", "config/raw_paths")
+            raw = await _async_config(request, "config/raw_paths")
             inputs, go2rtc, live = {}, {}, set()
             for name, camera in (raw.get("cameras") or {}).items():
                 set_paths = [item.get("path") for item in camera["ffmpeg"]["inputs"]]
@@ -471,12 +473,28 @@ async def _async_follow_token(hass: HomeAssistant, entry: NetvueConfigEntry,
         _LOGGER.info("Frigate has the bridge's new RTSP password (%s)", ", ".join(done))
 
 
+async def _async_config(request: Callable[..., Awaitable[dict]], path: str = "config") -> dict:
+    """Frigate's configuration, or its `raw_paths`: refused unless its cameras, their
+    inputs and the go2rtc streams have Frigate's shape, which the rest relies on."""
+    config = await request("GET", path)
+    cameras, go2rtc = config.get("cameras") or {}, config.get("go2rtc") or {}
+    if not (isinstance(cameras, dict) and isinstance(go2rtc, dict)
+            and isinstance(go2rtc.get("streams") or {}, dict)
+            and isinstance(config.get("mqtt") or {}, dict)
+            and all(isinstance(camera, dict) and isinstance(ffmpeg := camera.get("ffmpeg", {}), dict)
+                    and isinstance(inputs := ffmpeg.get("inputs", []), list)
+                    and all(isinstance(item, dict) for item in inputs)
+                    for camera in cameras.values())):
+        raise FrigateError(f"GET /api/{path}: invalid response")
+    return config
+
+
 async def _async_starting_config(request: Callable[..., Awaitable[dict]]) -> dict:
     """Frigate's configuration, waiting for its API while Frigate starts."""
     for _ in range(STARTUP_ATTEMPTS - 1):
         try:
             async with asyncio.timeout(REQUEST_TIMEOUT):
-                return await request("GET", "config")
+                return await _async_config(request)
         except FrigateError as exc:
             # A refusal (its authenticated port, a wrong URL) does not pass with time.
             if (exc.status or 0) < 500:
@@ -485,12 +503,13 @@ async def _async_starting_config(request: Callable[..., Awaitable[dict]]) -> dic
             pass
         await asyncio.sleep(STARTUP_RETRY_DELAY)
     async with asyncio.timeout(REQUEST_TIMEOUT):
-        return await request("GET", "config")
+        return await _async_config(request)
 
 
 async def async_listen_frigate_start(hass: HomeAssistant, entry: NetvueConfigEntry) -> None:
-    """Check the camera names and the RTSP password again each time the chosen Frigate
-    starts, if MQTT is set up: on `<its MQTT topic prefix>/available`."""
+    """Check the camera names and the RTSP password again, and offer the cameras not
+    offered yet, each time the chosen Frigate starts, if MQTT is set up: on
+    `<its MQTT topic prefix>/available`."""
     # A Frigate chosen or enabled later reloads this entry, or is followed at the next load.
     if (frigate := frigate_entry(hass, entry)) is None or not await mqtt.async_wait_for_mqtt_client(hass):
         return
@@ -509,8 +528,13 @@ async def async_listen_frigate_start(hass: HomeAssistant, entry: NetvueConfigEnt
         # entry.
         if message.payload == "online":
             # In the background: unloading the entry cancels its retries.
-            entry.async_create_background_task(hass, async_sync_frigate(hass, entry),
-                                               f"{DOMAIN}_frigate_sync")
+            entry.async_create_background_task(hass, started(), f"{DOMAIN}_frigate_sync")
+
+    async def started() -> None:
+        # The sync waits for Frigate's API; then the cameras Frigate could not take
+        # while it was starting or away are offered to it.
+        await async_sync_frigate(hass, entry)
+        await async_add_to_frigate(hass, entry, list(entry.subentries.values()))
 
     entry.async_on_unload(await mqtt.async_subscribe(hass, f"{prefix}/available", frigate_available))
 
@@ -560,6 +584,17 @@ def async_choose_frigate(hass: HomeAssistant, entry: NetvueConfigEntry) -> None:
             hass, DOMAIN, f"{ISSUE_FRIGATE_CHOICE}_{entry.entry_id}", config_entry_id=entry.entry_id,
             is_fixable=False, is_persistent=True, severity=ir.IssueSeverity.WARNING,
             translation_key=ISSUE_FRIGATE_CHOICE, translation_placeholders={"bridge": entry.title})
+
+
+@callback
+def async_forget_frigate(hass: HomeAssistant, entry: NetvueConfigEntry) -> None:
+    """Another Frigate instance is chosen: what the cameras were in the previous one
+    says nothing of it, so the next load offers them to it. Nothing leaves the
+    previous one."""
+    for camera in list(entry.subentries.values()):
+        hass.config_entries.async_update_subentry(entry, camera, data={
+            key: value for key, value in camera.data.items()
+            if key not in (CONF_FRIGATE_OFFERED, CONF_FRIGATE_CAMERA)})
 
 
 def _reason(exc: Exception) -> str:
