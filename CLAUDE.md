@@ -11,7 +11,7 @@ imported above.
 |---|---|
 | Locate code and its relations | `graphify query/path/explain`, then the gopls LSP for Go (`findReferences`, `goToDefinition`, `incomingCalls`) |
 | Verify a change | `/verify` (CI checks chosen according to the modified files), `/verify full` before a risky change |
-| Try a change against fake cameras and the fake cloud | `scripts/bench.sh up` (simulated home and the bridge image on an isolated Docker network; `docs/testing.md`) |
+| Try a change against fake cameras and the fake cloud | `scripts/bench.sh up`, `scripts/bench.sh scenario` (about 9 minutes), `scripts/bench.sh versions` to compare screenshots (`AGENTS.md`, `docs/testing.md`) |
 | Protocol/media question or change | `netvue-protocol` agent (read-only, graded evidence) |
 | Independent review | `netvue-reviewer` agent; `/code-review` for an additional bug hunt |
 | Home Assistant integration change or review | `ha-integration-knowledge` skill (Home Assistant's own guidance and quality scale rules, adapted) |
@@ -33,24 +33,6 @@ imported above.
   `/verify full`.
 - **Review**: `netvue-reviewer` in a fresh context; verify each finding
   before applying it (`superpowers:receiving-code-review`).
-
-## Test bench
-
-`scripts/bench.sh up`: fake cameras, a fake Netvue cloud and the bridge image
-on an isolated Docker network (`docs/testing.md`).
-
-- **Everything is allowed there, without asking**: the authorizations of
-  `AGENTS.md` protect the real cameras, the real cloud and production, not
-  the bench.
-- **Use it**: a change to sessions, the Netvue account, settings, commands,
-  setup or the web page is tried there, and a bug reproduced there, before
-  any real-camera test is asked for. It proves nothing about real cameras;
-  what it lacks is added to it (`tests/simulator/home`).
-- **Keep its scenario up to date** (`tests/bench/scenario.mjs`,
-  `scripts/bench.sh scenario`, about 9 minutes): a change to an interface,
-  to the logic behind it, or a new feature updates its steps and screenshots
-  in the same pull request, and the scenario is run before the merge.
-  Screenshots keep their names (`scripts/bench.sh versions` compares them).
 
 ## Environment
 

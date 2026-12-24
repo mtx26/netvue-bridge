@@ -28,7 +28,7 @@ In reading order:
 | [Tests and development](./testing.md) | Build, run the Go and HA tests (including with Docker), simulator, CI, versions and delivery |
 | [Compatibility](./compatibility.md) | Software that reads, records or uses the streams, and level of evidence |
 | [Third-party licences](./licences.md) | Licences of the libraries, FFmpeg and the image base shipped with the bridge |
-| [Roadmap](./roadmap.md) | What remains to develop or to validate in real use |
+| [Product state](./roadmap.md) | Where each feature stands: implemented, tested offline, validated in real use |
 | [Software model](./model/README.md) | UML model: architecture, classes, use cases, sequences, states, data |
 | [Contributing](../CONTRIBUTING.md) | Contribution rules, commits and pull requests |
 

@@ -69,6 +69,16 @@ limits, is required to:
 Real tests: bounded duration and attempts, one session at a time, clean
 shutdown. Server diagnostics are read-only.
 
+The test bench (`scripts/bench.sh`: fake cameras, a fake Netvue cloud and the
+bridge image on an isolated Docker network, [docs/testing.md](docs/testing.md))
+is not concerned: everything is allowed there without asking. A change to
+sessions, the Netvue account, settings, commands, setup or an interface is
+tried there, and a bug reproduced there, before any real-camera test is asked
+for. It proves nothing about real cameras; what it lacks is added to it
+(`tests/simulator/home`). Its scenario (`tests/bench/scenario.mjs`) is
+updated with the interface or logic it plays, in the same pull request, and
+run in full before the merge.
+
 Never bypass an access restriction, log or publish a secret, or expose a
 stream on the Internet. Mask credentials, account identifiers, Device IDs,
 MAC addresses and keys in reports. Keep experimental data until its
@@ -106,12 +116,13 @@ which names the rules it follows or leaves for later.
 
 ## Documentation
 
-- `docs/roadmap.md` is the roadmap: read it before an important task, update
-  it when the real state changes (implemented, tested offline, validated in
-  real use; never finished without proof). A state, not a change log.
+- The work to do is in the GitHub project and its issues, not in a file.
+  `docs/roadmap.md` records the product's real state (implemented, tested
+  offline, validated in real use; never finished without proof): update it
+  when that state changes. A state, not a change log.
 - Documentation changes with the code, without repetition between files. No
   phase reports: the details go to the issue or pull request.
-- Documentation, roadmap and issues are in English. The user interfaces
+- Documentation and issues are in English. The user interfaces
   (integration, web page, Home Assistant OS app) are bilingual: their French
   and English strings stay in sync.
 
