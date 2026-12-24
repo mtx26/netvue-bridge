@@ -14,7 +14,7 @@ from custom_components.netvue_bridge.bridge_api import (
     BridgeAddress, BridgeError, CameraHealth, SessionStatus, async_discover_cameras, bridge_address,
     stream_url,
 )
-from custom_components.netvue_bridge.binary_sensor import NetvueCameraUnavailableSensor
+from custom_components.netvue_bridge.binary_sensor import NetvueStreamUnavailableSensor
 from custom_components.netvue_bridge import button as button_platform
 from custom_components.netvue_bridge.button import NetvueRestartButton
 from custom_components.netvue_bridge.camera import NetvueCamera
@@ -24,7 +24,7 @@ from custom_components.netvue_bridge.rtsp import (
     validate_stream_url,
 )
 from custom_components.netvue_bridge.sensor import (
-    NetvueBitrateSensor, NetvueDiagnosticSensor, NetvueFrameRateSensor, NetvueResolutionSensor,
+    NetvueBitrateSensor, NetvueCauseSensor, NetvueDiagnosticSensor, NetvueFrameRateSensor, NetvueResolutionSensor,
 )
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.components.camera import (
@@ -516,8 +516,9 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_camera_state_problem_and_diagnostic(self):
         coordinator = _coordinator(CameraData(SessionStatus("live", None), True))
-        unavailable = NetvueCameraUnavailableSensor(coordinator, "cam", "unavailable")
+        unavailable = NetvueStreamUnavailableSensor(coordinator, "cam", "unavailable")
         diagnostic = NetvueDiagnosticSensor(coordinator, "cam", "diagnostic")
+        outage = NetvueCauseSensor(coordinator, "cam", "cause")
         refused = "Camera reported an error [LIVE response]: camera session limit reached"
 
         def status(state, cause=None, error=None, **fields):
@@ -554,11 +555,17 @@ class HomeAssistantApiTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(unavailable.is_on, problem)
                 self.assertIs(diagnostic.available, state is not None)
                 self.assertEqual(diagnostic.native_value, state)
+                self.assertIs(outage.available, state is not None)
+                self.assertEqual(outage.native_value, cause or "none")
                 if state is None:
                     self.assertEqual(diagnostic.extra_state_attributes, {})
         coordinator.data = {"cam": CameraData(status("unavailable", "camera_refused", refused), False)}
-        self.assertEqual(diagnostic.extra_state_attributes,
-                         {"cause": "camera_refused", "details": refused})
+        self.assertEqual(diagnostic.extra_state_attributes, {"details": refused})
+        # A code this version does not know, or none: still an outage with a cause.
+        for cause in ("later_code", None):
+            coordinator.data = {"cam": CameraData(status("unavailable", cause), True)}
+            self.assertEqual(outage.native_value, "other")
+            self.assertIn(outage.native_value, outage.options)
 
         frame_rate = NetvueFrameRateSensor(coordinator, "cam", "frame_rate")
         bitrate = NetvueBitrateSensor(coordinator, "cam", "bitrate")

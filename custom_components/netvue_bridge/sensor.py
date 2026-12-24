@@ -1,4 +1,4 @@
-"""Camera state and stream measures reported by the local Go bridge."""
+"""Camera state, outage cause and stream measures reported by the local Go bridge."""
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
@@ -9,7 +9,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .bridge_api import CameraHealth, CloudAccount
-from .coordinator import STATES, NetvueCoordinator, NetvueEntity
+from .coordinator import CAUSES, STATES, NetvueCoordinator, NetvueEntity, async_remove_entity
 
 PARALLEL_UPDATES = 0
 
@@ -19,8 +19,11 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     for subentry_id in coordinator.cameras:
+        # The Session sensor, dropped in 1.14.0 for the camera's one state.
+        async_remove_entity(hass, "sensor", f"{subentry_id}_session")
         async_add_entities([
             NetvueDiagnosticSensor(coordinator, subentry_id, "diagnostic"),
+            NetvueCauseSensor(coordinator, subentry_id, "cause"),
             NetvueFrameRateSensor(coordinator, subentry_id, "frame_rate"),
             NetvueBitrateSensor(coordinator, subentry_id, "bitrate"),
             NetvueResolutionSensor(coordinator, subentry_id, "resolution"),
@@ -46,18 +49,21 @@ async def async_setup_entry(
     entry.async_on_unload(coordinator.async_add_listener(add_accounts))
 
 
-class NetvueDiagnosticSensor(NetvueEntity, SensorEntity):
-    """The camera's state (CameraData.state), with the cause of an outage."""
-
-    _attr_translation_key = "diagnostic"
+class _StateSensor(NetvueEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_options = list(STATES)
 
     @property
     def available(self) -> bool:
         # Without the bridge, or the bridge without the camera, no state to give.
         return super().available and self.data is not None and self.data.state is not None
+
+
+class NetvueDiagnosticSensor(_StateSensor):
+    """The camera's state (CameraData.state); its unique id keeps the name of
+    the diagnostic sensor it was."""
+
+    _attr_translation_key = "diagnostic"
+    _attr_options = list(STATES)
 
     @property
     def native_value(self) -> str | None:
@@ -70,8 +76,6 @@ class NetvueDiagnosticSensor(NetvueEntity, SensorEntity):
             return {}
         session = data.session
         attributes: dict[str, object] = {}
-        if data.cause is not None:
-            attributes["cause"] = data.cause
         if session.error:
             attributes["details"] = session.error
         if (health := session.health) is not None:
@@ -89,6 +93,20 @@ class NetvueDiagnosticSensor(NetvueEntity, SensorEntity):
             if metadata.capabilities:
                 attributes["capabilities"] = metadata.capabilities
         return attributes
+
+
+NO_CAUSE = "none"
+
+
+class NetvueCauseSensor(_StateSensor):
+    """The camera's outage: why it has no video (CameraData.cause), none without one."""
+
+    _attr_translation_key = "cause"
+    _attr_options = [NO_CAUSE, *CAUSES]
+
+    @property
+    def native_value(self) -> str | None:
+        return (self.data.cause or NO_CAUSE) if self.data is not None else None
 
 
 class _VideoSensor(NetvueEntity, SensorEntity):

@@ -215,7 +215,7 @@ A new or reset camera can be set up without the Netvue app once the bridge
 has a Netvue account: **Add camera → New or reset camera**
 ([details](./home-assistant.md#managing-cameras)).
 
-Then check the camera entity's image, the **Camera unavailable** sensor
+Then check the camera entity's image, the **HD stream unavailable** sensor
 (`off`) and the **Camera state** (**Live**, see
 [Use in Home Assistant](./home-assistant.md#camera-states)).
 

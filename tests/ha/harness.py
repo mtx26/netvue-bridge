@@ -244,6 +244,8 @@ class FakeBridge:
                 camera.pop(key, None)
             camera.update(host=new_host, **self._advertised.pop(new_host, {}))
         camera["quality"] = data.get("quality", camera.get("quality", "hd"))
+        if camera["quality"] == "sd":
+            camera.pop("sub_stream", None)  # one SD session serves both streams
         if "relay_quality" in data:
             camera["relay_quality"] = data["relay_quality"]
         if "name" in data:

@@ -1,7 +1,8 @@
 # Troubleshooting
 
 This page starts from a symptom and gives the probable cause and the fix. The
-states and causes quoted are those of the **Camera state** sensor (see
+states and causes quoted are those of the **Camera state** and **Outage**
+sensors (see
 [Using Home Assistant](./home-assistant.md#camera-states)).
 
 ## Reading the logs
@@ -211,7 +212,7 @@ while measuring a `ping` to the camera, then restart it (`…/start`).
 A wireless Wi-Fi repeater divides the bitrate: connecting one to the router
 by cable or powerline near the camera is the most lasting solution.
 
-### Frigate detection unavailable
+### SD stream unavailable
 
 The `_sd` substream no longer receives frames: Frigate no longer detects
 anything and no longer sends alerts, even if live view works. The camera
@@ -223,7 +224,8 @@ bridge status and in its log.
 
 - go2rtc must be active in HA (`default_config:` or a `go2rtc:` section);
   otherwise HA only offers HLS.
-- Check that **Camera unavailable** is `off`.
+- Check that **HD stream unavailable** (or **SD stream unavailable** for a
+  camera in SD) is `off`.
 
 ### No sound
 

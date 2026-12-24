@@ -9,9 +9,9 @@ from typing import NamedTuple
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryError, HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import device_registry as dr, issue_registry as ir
+from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
@@ -41,6 +41,11 @@ SEARCH_INTERVAL = 300
 # cannot read, which a camera without video must not be mistaken for.
 NO_VIDEO = "no_video"
 STATES = tuple(NO_VIDEO if state == "unavailable" else state for state in CAMERA_STATES)
+# Only Home Assistant cannot read the stream: its own cause, next to the bridge's.
+STREAM_UNAVAILABLE = "stream_unavailable"
+# The bridge's cause codes (SessionCause, and invalid_settings from its manager).
+CAUSES = ("authentication_failed", "camera_refused", "connection_failed", "relay_unavailable", "invalid_data",
+          "video_interrupted", "publication_failed", "invalid_settings", STREAM_UNAVAILABLE, "other")
 
 
 class CameraData(NamedTuple):
@@ -67,13 +72,14 @@ class CameraData(NamedTuple):
 
     @property
     def cause(self) -> str | None:
-        """Why the camera has no video: the bridge's code, or stream_unavailable
-        when only Home Assistant cannot read the stream."""
+        """Why the camera has no video, one of CAUSES: the bridge's code (other
+        for one unknown here), or stream_unavailable when only Home Assistant
+        cannot read the stream."""
         if self.state != NO_VIDEO:
             return None
-        if self.session.state == "unavailable":
-            return self.session.cause
-        return "stream_unavailable"
+        if self.session.state != "unavailable":
+            return STREAM_UNAVAILABLE
+        return self.session.cause if self.session.cause in CAUSES else "other"
 
     @property
     def unavailable(self) -> bool:
@@ -182,9 +188,6 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         self._unsent: set[str] = set()
         # Streams the bridge refused to delete (see _async_delete_removed).
         self._undeleted: set[str] = set()
-        # Cameras Frigate detects on their main stream, not on the sub-stream it is
-        # given (see async_sync_frigate).
-        self.frigate_detects_main: set[str] = set()
         # What the Netvue cloud offers for each camera with cloud data: its setting
         # keys, as at the first refresh, when the entities are made (see _cloud_grew).
         self.cloud_offered: dict[str, frozenset[str]] = {}
@@ -696,6 +699,15 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
     def stream_url(self, name: str) -> str:
         """Where Home Assistant reads a stream of this bridge."""
         return stream_url(self.address, name)
+
+
+@callback
+def async_remove_entity(hass: HomeAssistant, platform: str, unique_id: str) -> None:
+    """Forget an entity the integration no longer provides: the registry would
+    keep it, shown as no longer provided."""
+    registry = er.async_get(hass)
+    if entity_id := registry.async_get_entity_id(platform, DOMAIN, unique_id):
+        registry.async_remove(entity_id)
 
 
 class NetvueEntity(CoordinatorEntity[NetvueCoordinator]):

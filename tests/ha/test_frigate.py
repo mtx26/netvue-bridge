@@ -670,30 +670,6 @@ class FrigateTests(HassTestCase):
         self.assertNotIn("wizard", logs[0])
         await self.assert_stream_added_at_the_next_load(cam)
 
-    async def test_detection_unavailable_follows_the_stream_frigate_detects_on(self):
-        await self.add_frigate_entry()
-        cam = await self.create_entry(name="Entrée")
-        detection = self.entity_id(cam, "binary_sensor", "detection")
-        self.bridge.cameras[HOST]["sub_stream"] = {"state": "unavailable"}
-        await self.refresh()
-        self.assertEqual(self.hass.states.get(detection).state, "on")
-        # Detecting on the main stream in Frigate: its sub-stream no longer matters.
-        inputs = [{"path": f"{STREAM_URL}_sd", "roles": ["detect"]},
-                  {"path": STREAM_URL, "roles": ["record"]}]
-        self.frigate.config["cameras"]["entree"] = {"ffmpeg": {"inputs": [
-            {"path": STREAM_URL, "roles": ["detect", "record"]}]}}
-        await async_sync_frigate(self.hass, cam.entry)
-        self.assertEqual(self.hass.states.get(detection).state, "off")
-        self.rtsp_available = False
-        await self.refresh()
-        self.assertEqual(self.hass.states.get(detection).state, "on")
-        # Back on the sub-stream.
-        self.rtsp_available = True
-        self.frigate.config["cameras"]["entree"]["ffmpeg"]["inputs"] = inputs
-        await async_sync_frigate(self.hass, cam.entry)
-        await self.refresh()
-        self.assertEqual(self.hass.states.get(detection).state, "on")
-
     async def test_refusing_frigate_does_not_block_the_camera(self):
         await self.add_frigate_entry()
         self.frigate.status = 401
