@@ -6,9 +6,8 @@ ICE servers. Thumbnails come from the 360p sub-stream while it runs.
 """
 
 from io import BytesIO
-from math import hypot
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 from homeassistant.components.camera import (
     Camera, CameraEntityCapabilities, CameraEntityFeature,
     async_get_stream_image,
@@ -32,13 +31,8 @@ _state_images: dict[tuple[str, str], bytes] = {}
 
 def _badge_image(image: bytes) -> bytes:
     with Image.open(BytesIO(image)) as source:
-        # Leave room for JPEG edge artifacts and circular HA badges.
-        scale = (_BADGE_SIZE - 6) / hypot(source.width, source.height)
-        size = (max(1, round(source.width * scale)),
-                max(1, round(source.height * scale)))
-        resized = source.convert("RGB").resize(size, Image.Resampling.LANCZOS)
-        badge = Image.new("RGB", (_BADGE_SIZE, _BADGE_SIZE), "black")
-        badge.paste(resized, ((_BADGE_SIZE - size[0]) // 2, (_BADGE_SIZE - size[1]) // 2))
+        # Centre crop: the image fills the badge, as any entity picture does.
+        badge = ImageOps.fit(source.convert("RGB"), (_BADGE_SIZE, _BADGE_SIZE), Image.Resampling.LANCZOS)
         output = BytesIO()
         badge.save(output, format="JPEG")
         return output.getvalue()
