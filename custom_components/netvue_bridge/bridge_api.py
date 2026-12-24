@@ -16,9 +16,12 @@ from aiohttp import ClientError, ClientResponse
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import CONF_API_TOKEN, CONF_RTSP_PORT, CONF_URL, QUALITY_HD, QUALITY_SD
+from .const import (
+    CAMERA_STATES, CONF_API_TOKEN, CONF_RTSP_PORT, CONF_URL, DEFAULT_RTSP_PORT, LOOPBACK_HOSTS, QUALITY_HD,
+    QUALITY_SD,
+)
 from .rtsp import (
-    DEFAULT_RTSP_PORT, is_relay_host, rtsp_password, stream_url_from_name, validate_host,
+    is_relay_host, rtsp_password, stream_url_from_name, validate_host,
 )
 
 # The bridge's API on this host, when the entry names no other.
@@ -95,10 +98,6 @@ class CameraCloud:
     account: str | None = None  # e-mail of the account the camera goes through
 
 
-# A camera's state, the same in the bridge and here (the bridge's docs/bridge.md).
-CAMERA_STATES = ("live", "degraded", "reconnecting", "unavailable", "asleep", "stopped")
-
-
 class SessionStatus(NamedTuple):
     state: str  # one of CAMERA_STATES
     # The text of an unavailable camera's failure; cause is its code.
@@ -125,10 +124,6 @@ class BridgeAddress(NamedTuple):
     url: str
     token: str = ""
     rtsp_port: int = DEFAULT_RTSP_PORT
-
-
-# Host names of the bridge on Home Assistant's own host.
-LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 
 
 def bridge_address(data: Mapping[str, Any]) -> BridgeAddress:

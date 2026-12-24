@@ -142,7 +142,7 @@ All files are in `custom_components/netvue_bridge/`.
 
 | Participant | Files |
 |---|---|
-| Config flow | `config_flow.py` |
+| Config flow | `config_flow.py` (bridge entry), `account_flow.py`, `camera_flow.py` (subentry flows) |
 | Bridge entry | `__init__.py`, `button.py` |
 | Coordinator | `coordinator.py`, `rtsp.py` |
 | Netvue bridge API | `bridge_api.py` (client), `internal/manager/http.go` (server) |

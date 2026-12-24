@@ -206,7 +206,7 @@ cameras:
   Frigate. A camera removed from the bridge stays in Frigate until you
   remove it there.
 
-Up to 1.16, the Home Assistant integration added the cameras to Frigate by
+Up to 1.17, the Home Assistant integration added the cameras to Frigate by
 itself and kept their names and RTSP password there. This link is removed:
 the cameras it added stay in Frigate as they are, and are yours to change.
 

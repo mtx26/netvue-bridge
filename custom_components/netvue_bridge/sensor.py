@@ -8,7 +8,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .bridge_api import CameraHealth, CloudAccount
-from .coordinator import CAUSES, STATES, NetvueConfigEntry, NetvueCoordinator
+from .const import CAUSES, STATES
+from .coordinator import NetvueConfigEntry, NetvueCoordinator
 from .entity import NetvueEntity, async_remove_entity
 
 PARALLEL_UPDATES = 0

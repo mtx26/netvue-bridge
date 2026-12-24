@@ -18,7 +18,8 @@ from custom_components.netvue_bridge.binary_sensor import NetvueStreamUnavailabl
 from custom_components.netvue_bridge import button as button_platform
 from custom_components.netvue_bridge.button import NetvueRestartButton
 from custom_components.netvue_bridge.camera import NetvueCamera
-from custom_components.netvue_bridge.coordinator import STATES, CameraData, CameraSettings
+from custom_components.netvue_bridge.const import STATES
+from custom_components.netvue_bridge.coordinator import CameraData, CameraSettings
 from custom_components.netvue_bridge.rtsp import (
     async_probe_stream, rtsp_password, stream_name_for_host, stream_url_from_name, validate_host,
 )

@@ -19,7 +19,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from yarl import URL
 
 from .bridge_api import (
-    BRIDGE_REVISION, CAMERA_STATES, LOOPBACK_HOSTS, BridgeError, BridgeStatus, CameraCloud, CameraMetadata,
+    BRIDGE_REVISION, BridgeError, BridgeStatus, CameraCloud, CameraMetadata,
     CloudAccount, SessionStatus,
     async_add_camera,
     async_delete_camera, async_discover_cameras, async_get_status, async_run_cloud_command, async_set_cloud_setting,
@@ -27,8 +27,9 @@ from .bridge_api import (
     bridge_address, parse_camera, stream_url,
 )
 from .const import (
-    CONF_BRIDGE_ID, CONF_DELETED_STREAMS, CONF_FOLLOWED_STREAMS,
-    CONF_HOST, CONF_QUALITY, CONF_RTSP_PORT, CONF_SERIAL, CONF_STREAM_NAME, DOMAIN, QUALITY_HD, QUALITY_SD, SUBENTRY_CAMERA, UPDATE_INTERVAL,
+    CAUSES, CONF_BRIDGE_ID, CONF_DELETED_STREAMS, CONF_FOLLOWED_STREAMS,
+    CONF_HOST, CONF_QUALITY, CONF_RTSP_PORT, CONF_SERIAL, CONF_STREAM_NAME, DOMAIN, LOOPBACK_HOSTS, NO_VIDEO,
+    QUALITY_HD, QUALITY_SD, STREAM_UNAVAILABLE, SUBENTRY_CAMERA, UPDATE_INTERVAL,
 )
 from .rtsp import async_probe_stream
 
@@ -38,15 +39,6 @@ ISSUE_BRIDGE_OUTDATED = "bridge_outdated"
 ISSUE_ACCOUNT_REFUSED = "account_refused"
 # Seconds between two LAN searches for cameras no longer at their address.
 SEARCH_INTERVAL = 300
-# The bridge's unavailable: Home Assistant keeps unavailable for an entity it
-# cannot read, which a camera without video must not be mistaken for.
-NO_VIDEO = "no_video"
-STATES = tuple(NO_VIDEO if state == "unavailable" else state for state in CAMERA_STATES)
-# Only Home Assistant cannot read the stream: its own cause, next to the bridge's.
-STREAM_UNAVAILABLE = "stream_unavailable"
-# The bridge's cause codes (SessionCause, and invalid_settings from its manager).
-CAUSES = ("authentication_failed", "camera_refused", "connection_failed", "relay_unavailable", "invalid_data",
-          "video_interrupted", "publication_failed", "invalid_settings", STREAM_UNAVAILABLE, "other")
 
 
 type NetvueConfigEntry = ConfigEntry[NetvueCoordinator]
