@@ -18,7 +18,9 @@ from homeassistant.components.camera.webrtc import DATA_WEBRTC_PROVIDERS
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_READ_ONLY
 from homeassistant.core import Context, callback
-from homeassistant.const import EVENT_CALL_SERVICE, EntityCategory
+from homeassistant.const import (
+    ATTR_DEVICE_CLASS, ATTR_UNIT_OF_MEASUREMENT, EVENT_CALL_SERVICE, EntityCategory, UnitOfTime,
+)
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv
@@ -30,6 +32,7 @@ from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
 from homeassistant.components.web_rtc import async_register_ice_servers
+from homeassistant.components.number import NumberDeviceClass
 from homeassistant.components.update import UpdateEntityFeature
 from webrtc_models import RTCIceServer
 
@@ -256,6 +259,7 @@ class BridgeFlowTests(HassTestCase):
             ("path", {"url": f"{remote.url}/api/v1"}, "invalid_connection"),
             ("scheme", {"url": "ftp://127.0.0.1:8765"}, "invalid_connection"),
             ("credentials", {"url": "http://user:pass@127.0.0.1:8765"}, "invalid_connection"),
+            ("port", {"url": "http://127.0.0.1:99999"}, "invalid_connection"),
             ("no token", {"url": remote.url}, "invalid_auth"),
             ("wrong token", {"url": remote.url, "api_token": "wrong-token-0123456789"},
              "invalid_auth"),
@@ -953,6 +957,33 @@ class BridgeListTests(HassTestCase):
         self.assertEqual(len(self.bridge.updated), updates)
         self.assertEqual(devices.async_get(device.id).name_by_user, "Porte")
 
+    async def test_a_name_the_bridge_already_has_is_not_sent_back(self):
+        cam = await self.create_entry(name="Garage")
+        devices = dr.async_get(self.hass)
+        device = devices.async_get_device_by_identifier((DOMAIN, cam.id), cam.entry.entry_id)
+        updates = len(self.bridge.updated)
+        # Named on its device page as the bridge names it: nothing to tell the bridge.
+        devices.async_update_device(device.id, name_by_user="Garage")
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(devices.async_get(device.id).name_by_user, "Garage")
+        self.assertEqual(len(self.bridge.updated), updates)
+
+    async def test_a_rename_the_bridge_refuses_is_only_logged(self):
+        cam = await self.create_entry(name="Garage")
+        devices = dr.async_get(self.hass)
+        device = devices.async_get_device_by_identifier((DOMAIN, cam.id), cam.entry.entry_id)
+        self.bridge.refuse[("PATCH", f"/api/v1/cameras/{HOST}")] = (500, "cameras file not writable")
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING") as logs:
+            devices.async_update_device(device.id, name_by_user="Porte")
+            await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertIn("Unable to rename camera Garage in the bridge: "
+                      "Bridge returned HTTP 500: cameras file not writable", logs.output[0])
+        # Home Assistant keeps its name, the bridge its own, and the camera works on.
+        self.assertEqual(devices.async_get(device.id).name_by_user, "Porte")
+        self.assertEqual(self.bridge.cameras[HOST]["name"], "Garage")
+        self.assertEqual(cam.entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(self.state(cam, "sensor", "diagnostic").state, "live")
+
     async def test_reconfigure_keeps_the_name_given_on_the_device_page(self):
         cam = await self.create_entry(name="Garage")
         devices = dr.async_get(self.hass)
@@ -1571,6 +1602,41 @@ class AddressChangeTests(HassTestCase):
         self.assertEqual(cam.entry.subentries[cam.id].data["host"], HOST)
         self.assertEqual(other.entry.subentries[other.id].data["host"], OTHER_HOST)
 
+    async def test_a_failed_search_or_a_refused_move_leaves_the_camera_at_its_address(self):
+        cam = await self.create_entry(name="Garage")
+        self.seen(HOST, "SN-GARAGE")
+        await self.refresh()
+        self.bridge.cameras[HOST].update(self.UNREACHABLE)
+        self.bridge.discovered = [{"host": self.NEW_HOST, "metadata": {"serial_number": "SN-GARAGE"}}]
+        coordinator = cam.entry.runtime_data
+
+        def unmoved() -> None:
+            self.assertEqual(cam.entry.subentries[cam.id].data["host"], HOST)
+            self.assertEqual(list(self.bridge.cameras), [HOST])
+            # The cameras are still read: only following this one failed.
+            self.assertTrue(coordinator.last_update_success)
+
+        with patch("custom_components.netvue_bridge.coordinator.SEARCH_INTERVAL", 0):
+            # The bridge cannot search the LAN: tried again at a later update.
+            self.bridge.refuse = {("POST", "/api/v1/discovery"): (500, "search failed")}
+            with self.assertLogs(coordinator_module.__name__, "DEBUG") as logs:
+                await self.refresh()
+            self.assertIn("LAN search for cameras that moved failed: "
+                          "Bridge returned HTTP 500: search failed", "\n".join(logs.output))
+            self.assertEqual(self.bridge.updated, [])
+            unmoved()
+            # Found, but the bridge refuses the move for another reason than a taken address.
+            self.bridge.refuse = {("PATCH", f"/api/v1/cameras/{HOST}"): (500, "cameras file not writable")}
+            with self.assertLogs(coordinator_module.__name__, "WARNING") as logs:
+                await self.refresh()
+            self.assertIn("Unable to move camera Garage: "
+                          "Bridge returned HTTP 500: cameras file not writable", logs.output[0])
+            unmoved()
+            # Once the bridge takes it, the camera is followed.
+            self.bridge.refuse = {}
+            await self.refresh()
+        self.assertEqual(cam.entry.subentries[cam.id].data["host"], self.NEW_HOST)
+
     async def test_reconfigure_shows_a_section_for_each_way_the_camera_is_known(self):
         manager = self.hass.config_entries.subentries
 
@@ -2000,6 +2066,30 @@ class AccountDeviceTests(HassTestCase):
         self.assertTrue(all((await _translated(self.hass, "exceptions", "account_not_removed.message")).values()))
 
 
+    async def test_delete_the_device_of_an_account_the_bridge_forgot(self):
+        self.bridge.accounts = [_account(), _account(self.GUEST)]
+        cam = await self.create_entry()
+        # Removed in the bridge's web page since the last update.
+        self.bridge.accounts = [_account(self.GUEST)]
+        self.assertTrue(await integration.async_remove_config_entry_device(
+            self.hass, cam.entry, self.account_device(ACCOUNT_EMAIL)))
+        self.assertIn(("DELETE", f"/api/v1/cloud/accounts/{ACCOUNT_EMAIL}"), self.bridge.requests)
+        # The bridge is read again at once: the device goes, the other account's stays.
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertIsNone(self.account_device(ACCOUNT_EMAIL))
+        self.assertIsNotNone(self.account_device(self.GUEST))
+        # Home Assistant also offers Delete while the entry is not loaded: accepted
+        # the same way, with no bridge to read again.
+        await self.hass.config_entries.async_unload(cam.entry.entry_id)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.bridge.accounts = []
+        self.bridge.requests.clear()
+        self.assertTrue(await integration.async_remove_config_entry_device(
+            self.hass, cam.entry, self.account_device(self.GUEST)))
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(self.bridge.requests, [("DELETE", f"/api/v1/cloud/accounts/{self.GUEST}")])
+
+
 class AccountFlowTests(HassTestCase):
     """A Netvue account added from Home Assistant, and its refused password fixed."""
 
@@ -2423,6 +2513,75 @@ class CloudCommandTests(HassTestCase):
         self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "wifi_none"))
 
 
+    async def test_change_wifi_refused_by_the_bridge(self):
+        cam = await self.owner_camera(commands=["change_wifi", "scan_wifi"])
+        self.bridge.wifi_networks = [{"ssid": "home", "signal_dbm": -48, "secured": True}]
+        commands = f"/api/v1/cameras/{HOST}/cloud/commands"
+        manager = self.hass.config_entries.subentries
+
+        async def wifi():
+            result = await manager.async_init((cam.entry.entry_id, "camera"),
+                                              context={"source": "reconfigure", "subentry_id": cam.id})
+            return await manager.async_configure(result["flow_id"], {"next_step_id": "wifi"})
+
+        # The camera does not answer the scan: nothing to choose from.
+        self.bridge.refuse = {("POST", f"{commands}/scan_wifi"): (504, "camera_timeout")}
+        result = await wifi()
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "wifi_scan_failed"))
+        self.assertIn("Bridge returned HTTP 504: camera_timeout", result["description_placeholders"]["error"])
+        # The change is refused: said in the form, which stays open for another try.
+        self.bridge.refuse = {("POST", f"{commands}/change_wifi"): (502, "netvue_unreachable")}
+        result = await wifi()
+        chosen = {"ssid": "home", "password": "wifi-secret-123"}
+        result = await manager.async_configure(result["flow_id"], chosen)
+        self.assertEqual((result["type"], result["step_id"], result["errors"]),
+                         (FlowResultType.FORM, "wifi", {"base": "cannot_connect"}))
+        self.assertIn("Bridge returned HTTP 502: netvue_unreachable", result["description_placeholders"]["error"])
+        self.bridge.refuse = {}
+        result = await manager.async_configure(result["flow_id"], chosen)
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "wifi_sent"))
+        self.assertEqual(self.bridge.command_runs[-1], (HOST, "change_wifi", chosen))
+        for key in ("abort.wifi_scan_failed", "error.cannot_connect"):
+            self.assertTrue(all((await _translated(
+                self.hass, "config_subentries", f"camera.{key}")).values()), key)
+
+    async def test_a_command_the_bridge_refuses_says_why(self):
+        cam = await self.owner_camera(commands=["install_firmware", "reboot", "scan_wifi"])
+        commands = f"/api/v1/cameras/{HOST}/cloud/commands"
+        for command, call in (
+                ("reboot", ("button", "press", {"entity_id": self.entity_id(cam, "button", "reboot")}, {})),
+                ("install_firmware", ("update", "install",
+                                      {"entity_id": self.entity_id(cam, "update", "firmware")}, {})),
+                ("scan_wifi", (DOMAIN, "scan_wifi", {"entity_id": self.entity_id(cam, "camera")},
+                               {"return_response": True}))):
+            with self.subTest(command=command):
+                self.bridge.refuse = {("POST", f"{commands}/{command}"): (502, "netvue_unreachable")}
+                domain, service, data, kwargs = call
+                with self.assertRaises(HomeAssistantError) as raised:
+                    await self.call(domain, service, data, **kwargs)
+                # Not a mistake of the user: the bridge or Netvue failed.
+                self.assertNotIsInstance(raised.exception, ServiceValidationError)
+                self.assertEqual((raised.exception.translation_domain, raised.exception.translation_key,
+                                  raised.exception.translation_placeholders),
+                                 (DOMAIN, "command_failed",
+                                  {"error": "Bridge returned HTTP 502: netvue_unreachable"}))
+                self.assertIn(("POST", f"{commands}/{command}"), self.bridge.requests)
+        self.assertEqual(self.bridge.command_runs, [])
+        self.assertTrue(all((await _translated(self.hass, "exceptions", "command_failed.message")).values()))
+
+    async def test_a_command_the_account_does_not_offer_is_not_sent(self):
+        cam = await self.owner_camera(commands=["reboot"])
+        self.bridge.requests.clear()
+        with self.assertRaises(ServiceValidationError) as raised:
+            await self.call(DOMAIN, "scan_wifi", {"entity_id": self.entity_id(cam, "camera")},
+                            return_response=True)
+        self.assertEqual((raised.exception.translation_domain, raised.exception.translation_key,
+                          raised.exception.translation_placeholders),
+                         (DOMAIN, "command_not_offered", {"camera": "Test"}))
+        self.assertEqual(self.bridge.requests, [])
+        self.assertTrue(all((await _translated(self.hass, "exceptions", "command_not_offered.message")).values()))
+
+
 class SharingTests(HassTestCase):
     """A camera's shares, managed from its menu through the account that owns it,
     and a share left from the account it is shared with."""
@@ -2565,6 +2724,25 @@ class SharingTests(HassTestCase):
             self.assertTrue(all((await _translated(
                 self.hass, "config_subentries", f"camera.abort.{reason}")).values()), reason)
 
+    async def test_a_failure_the_flow_does_not_know_ends_it_with_the_bridges_reason(self):
+        cam = await self.camera()
+        for label, steps, values in (("open", ("sharing",), {"next_step_id": "share_0"}),
+                                     ("stop", ("sharing", "share_0", "share_stop"), {}),
+                                     ("add", ("sharing", "share_add"), {"user": "guest@example.com"})):
+            with self.subTest(label):
+                self.bridge.shares[HOST] = [{"id": "7001", "user": "guest_b", "enabled": True}]
+                self.bridge.share_refusal = None
+                result = await self.open_menu(cam, *steps)
+                # Netvue stops answering once the screen is open.
+                self.bridge.share_refusal = (502, "netvue_unreachable")
+                result = await self.submit(result, values)
+                self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "sharing_failed"))
+                self.assertEqual(result["description_placeholders"],
+                                 {"error": "Bridge returned HTTP 502: netvue_unreachable"})
+        self.assertEqual(self.bridge.share_changes, [])
+        self.assertTrue(all((await _translated(
+            self.hass, "config_subentries", "camera.abort.sharing_failed")).values()))
+
     async def test_leave_refused_by_the_bridge(self):
         cam = await self.camera("shared")
         for refusal, reason in (((404, "camera_not_served"), "camera_not_served"), ((409, "not_shared"), "not_shared")):
@@ -2684,6 +2862,20 @@ class CloudSettingTests(HassTestCase):
         # A second change right after shows at once, not after a delayed read.
         await self.call("number", "set_value", {"entity_id": state.entity_id, "value": 60})
         self.assertEqual(self.state(cam, "number", "speaker_volume").state, "60")
+
+    async def test_the_chime_duration_is_a_duration_in_seconds(self):
+        settings = _settings()
+        settings["chime_duration"] = {"kind": "number", "value": 10, "min": 1, "max": 30, "writable": True}
+        cam = await self.owner_camera(settings)
+        duration = self.state(cam, "number", "chime_duration")
+        self.assertEqual((duration.state, duration.attributes[ATTR_DEVICE_CLASS],
+                          duration.attributes[ATTR_UNIT_OF_MEASUREMENT]),
+                         ("10", NumberDeviceClass.DURATION, UnitOfTime.SECONDS))
+        # The other numbers are levels, as in the Netvue app: neither a class nor a unit.
+        volume = self.state(cam, "number", "speaker_volume")
+        self.assertNotIn(ATTR_DEVICE_CLASS, volume.attributes)
+        self.assertNotIn(ATTR_UNIT_OF_MEASUREMENT, volume.attributes)
+        self.assertTrue(all((await _translated(self.hass, "entity", "number.chime_duration.name")).values()))
 
     async def test_select_codec_options(self):
         cam = await self.owner_camera()
@@ -2881,6 +3073,36 @@ class SeveralBridgesTests(HassTestCase):
             "entity_id": self.entity_id(cam, "camera")}, blocking=True, return_response=True)
         self.assertEqual(remote.command_runs, [(OTHER_HOST, "scan_wifi", None)])
         self.assertEqual(self.bridge.command_runs, [])
+
+    async def test_an_action_skips_the_cameras_it_cannot_change(self):
+        remote, second = await self.two_bridges()
+        local = await self.create_entry(HOST, "Jardin")
+        self.bridge.accounts = [_account()]
+        self.bridge.cameras[HOST]["cloud"] = _cloud(settings=_settings())
+        await self.refresh()
+        remote.accounts = [_account()]
+        away = await self.remote_camera(remote, second, cloud=_cloud(settings=_settings()))
+        ours, unloaded = self.entity_id(local, "camera"), self.entity_id(away, "camera")
+        other = er.async_get(self.hass).async_get_or_create("camera", "other", "front").entity_id
+        await self.hass.config_entries.async_unload(second.entry_id)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+
+        async def set_zones(*cameras: str) -> None:
+            await self.hass.services.async_call(DOMAIN, "set_detection_zones", {
+                "entity_id": list(cameras), "zones": [1]}, blocking=True)
+
+        # An area or a label targets every camera in it: only Netvue Bridge's loaded ones act.
+        await set_zones(ours, unloaded, other)
+        self.assertEqual(self.bridge.setting_writes, [(HOST, "motion_zones", {"value": [1]})])
+        for label, cameras in (("another integration", [other]), ("entry not loaded", [unloaded]),
+                               ("neither", [other, unloaded])):
+            with self.subTest(label), self.assertRaises(ServiceValidationError) as raised:
+                await set_zones(*cameras)
+            self.assertEqual((raised.exception.translation_domain, raised.exception.translation_key),
+                             (DOMAIN, "no_camera"))
+        self.assertEqual(len(self.bridge.setting_writes), 1)
+        self.assertEqual(remote.setting_writes, [])
+        self.assertTrue(all((await _translated(self.hass, "exceptions", "no_camera.message")).values()))
 
     async def test_same_bridge_twice_aborts(self):
         await self.setup_bridge()

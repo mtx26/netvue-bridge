@@ -16,6 +16,7 @@ from homeassistant.helpers import entity_registry as er
 
 from custom_components.netvue_bridge.const import SUBENTRY_CAMERA
 from harness import HOST, HassTestCase
+from test_integration import _translated
 
 OTHER_HOST = "192.168.10.3"
 SERIAL = "1234567890123456"
@@ -233,6 +234,47 @@ class CameraSetupTests(HassTestCase):
         self.bridge.accounts = []
         result = await self.advance(await self.manager.async_configure(result["flow_id"], {}))
         self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "cloud_account_needed"))
+
+    async def test_setup_needs_a_bridge_that_answers(self):
+        await self.setup_bridge()
+        await self.bridge.stop()
+        result = await self.new()
+        self.assertEqual((result["type"], result["reason"], result["description_placeholders"]),
+                         (FlowResultType.ABORT, "setup_failed", {"error": "Cannot reach the Netvue bridge"}))
+
+    async def test_a_label_the_bridge_fails_to_read_says_the_bridges_error(self):
+        # Not about the photo: another photo would fail as well.
+        self.bridge.label_photos[b"label photo"] = (500, "label reader failed")
+        result = await self.new({"label_photo": self.upload(b"label photo")})
+        self.assertEqual((result["step_id"], result["errors"]), ("new", {"base": "cannot_connect"}))
+        self.assertEqual(result["description_placeholders"],
+                         {"error": "Bridge returned HTTP 500: label reader failed"})
+
+    async def test_a_code_the_bridge_fails_to_draw_can_be_asked_again(self):
+        self.bridge.refuse = {("POST", "/api/v1/wifi-qr"): (500, "code not drawn")}
+        result = await self.new(LABEL, WIFI)
+        self.assertEqual((result["step_id"], result["errors"]), ("network", {"base": "cannot_connect"}))
+        self.assertEqual(result["description_placeholders"],
+                         {"serial": SERIAL, "error": "Bridge returned HTTP 500: code not drawn"})
+        suggested = {key.schema: (key.description or {}).get("suggested_value")
+                     for key in result["data_schema"].schema}
+        self.assertEqual((suggested["wifi_ssid"], suggested.get("wifi_password")), ("Maison", None))
+        self.bridge.refuse = {}
+        result = await self.manager.async_configure(result["flow_id"], WIFI)
+        self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, "code"))
+
+    async def test_a_bound_camera_the_bridge_does_not_add_ends_the_setup(self):
+        self.bridge.refuse = {("POST", "/api/v1/cameras"): (500, "cameras file not writable")}
+        result = await self.advance(await self.new(LABEL, WIRED))
+        self.assertEqual((result["type"], result["reason"], result["description_placeholders"]),
+                         (FlowResultType.ABORT, "setup_failed",
+                          {"error": "Bridge returned HTTP 500: cameras file not writable"}))
+        # The Netvue account has the camera, to add as an installed one; Home Assistant has none.
+        self.assertEqual([body["serial"] for body in self.bridge.bindings], [SERIAL])
+        self.assertNotIn(OTHER_HOST, self.bridge.cameras)
+        self.assertEqual(dict(self.bridge_entry.subentries), {})
+        self.assertTrue(all((await _translated(
+            self.hass, "config_subentries", "camera.abort.setup_failed")).values()))
 
     async def test_new_camera_asks_the_account_with_two_accounts(self):
         guest = {"email": "guest@example.com", "state": "connected"}

@@ -66,6 +66,9 @@ class FakeBridge:
         self.refuse_delete: int | None = None
         # Reason given with status_override, as the bridge's {"error": ...}.
         self.error: str | None = None
+        # Status and error of the requests refused, by method and path, as a bridge
+        # that fails one call only.
+        self.refuse: dict[tuple[str, str], tuple[int, str]] = {}
         # Seconds each answer waits once the request is applied, as a slow bridge.
         self.latency = 0.0
         # Bearer token the bridge requires, as with NETVUE_API_TOKEN_FILE.
@@ -180,6 +183,8 @@ class FakeBridge:
             if self.error is not None:
                 return web.json_response({"error": self.error}, status=self.status_override)
             return web.Response(status=self.status_override)
+        if (refusal := self.refuse.get((request.method, request.path))) is not None:
+            return web.json_response({"error": refusal[1]}, status=refusal[0])
         return None
 
     async def _status(self, request):
@@ -458,6 +463,7 @@ class FakeFrigate:
         self.status = 200
         self.failures = 0  # next requests answered HTTP 500, as Frigate starting
         self.refusals = 0  # next changes answered HTTP 400, as a configuration Frigate refuses
+        self.drops = 0  # next requests cut off without an answer, as Frigate's API not up yet
         self.hold: asyncio.Event | None = None  # answers wait for it once received
         self.keeps = False  # True: keeps what config/set sets, as Frigate does
         self.port = _free_port()
@@ -483,6 +489,10 @@ class FakeFrigate:
         self.cache_bypass.append(request.headers.get("X-Cache-Bypass"))
         if self.hold is not None:
             await self.hold.wait()
+        if self.drops:
+            self.drops -= 1
+            request.transport.close()
+            return web.Response()
         if self.failures:
             self.failures -= 1
             return web.Response(status=500)
@@ -513,6 +523,8 @@ class FakeFrigate:
         """GET /api/config: the credentials of the camera inputs and go2rtc sources
         hidden, as Frigate's clean_camera_user_pass does."""
         config = copy.deepcopy(self.config)
+        if not isinstance(config, dict):
+            return config  # an answer that is not Frigate's, as another service at its URL
 
         def mask(source):
             return _CREDENTIALS.sub("://*:*@", source) if isinstance(source, str) else source
