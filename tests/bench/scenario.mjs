@@ -95,12 +95,26 @@ async function shot(name, target = page) {
   note(`${name}.png`);
 }
 async function still(host, name) {
-  if (!SHOTS) return;
   // The first image after a change can be the one FFmpeg had in hand.
   await api('GET', `/cameras/${host}/still.jpg`);
   const response = await fetch(`${BRIDGE}/api/v1/cameras/${host}/still.jpg`, { headers: { Authorization: `Bearer ${TOKEN}` } });
   expect(response.status === 200, `still.jpg: HTTP ${response.status}`);
-  writeFileSync(`${OUT}/${name}.jpg`, Buffer.from(await response.arrayBuffer()));
+  const image = Buffer.from(await response.arrayBuffer());
+  // A broken scaler stripes the image (#190): its rows then differ from
+  // their neighbours, by 7 to 33 on average against under 2 when sound.
+  const rows = await page.evaluate(async base64 => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], { type: 'image/jpeg' }));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext('2d');
+    context.drawImage(bitmap, 0, 0);
+    const { data, width, height } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    let sum = 0;
+    for (let i = 0; i < data.length - width * 4; i++) sum += Math.abs(data[i] - data[i + width * 4]);
+    return sum / (width * (height - 1) * 4);
+  }, image.toString('base64'));
+  expect(rows < 5, `still.jpg of ${host} is striped: rows differ by ${rows.toFixed(1)} on average`);
+  if (!SHOTS) return;
+  writeFileSync(`${OUT}/${name}.jpg`, image);
   note(`${name}.jpg`);
 }
 
@@ -331,7 +345,12 @@ await step('Web: the camera list and its images', async () => {
   await tiles();
   await shot('web-cameras');
   await still(GARDEN, 'still-garden');
-  if (stateOf(await camera(CHALET)) === 'live') await still(CHALET, 'still-chalet-relay');
+  if (stateOf(await camera(CHALET)) === 'live') {
+    // Its only stream, in full size: the one still the bridge scales down.
+    // The simulated camera shows a 64×64 colour until its video is encoded.
+    await until('the video of the relay camera', async () => (await camera(CHALET)).health.width > 64);
+    await still(CHALET, 'still-chalet-relay');
+  }
 });
 
 await step('Web: settings, addresses and live view dialogs', async () => {
