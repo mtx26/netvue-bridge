@@ -39,8 +39,7 @@ possible.
 - A fix starts with a test that reproduces the defect (`netvuetest`
   simulator, `tests/ha/harness.py`, fuzzing); a failing fuzz input stays in
   `testdata/fuzz/`.
-- Cover the errors, edge cases and concurrency that matter. Before
-  concluding, run the CI checks of the modified areas
+- Before concluding, run the CI checks of the modified areas
   ([docs/testing.md](docs/testing.md)).
 - An intermittent failure is a failure. A synthetic test proves neither real
   compatibility nor long-term stability.
@@ -110,8 +109,8 @@ which names the rules it follows or leaves for later.
 - `docs/roadmap.md` is the roadmap: read it before an important task, update
   it when the real state changes (implemented, tested offline, validated in
   real use; never finished without proof). A state, not a change log.
-- Documentation is concise, faithful to the code, changed with it, without
-  repetition. No phase reports: the details go to the issue or pull request.
+- Documentation changes with the code, without repetition between files. No
+  phase reports: the details go to the issue or pull request.
 - Documentation, roadmap and issues are in English. The user interfaces
   (integration, web page, Home Assistant OS app) are bilingual: their French
   and English strings stay in sync.
@@ -124,9 +123,9 @@ are squash-merged.
 
 ## Communication
 
-Reply in the user's language. Separate verified facts from hypotheses; never
-present a test that was not run as passed. Give a separate verdict for the
-offline code and for real validation or deployment.
+Separate verified facts from hypotheses; never present a test that was not
+run as passed. Give a separate verdict for the offline code and for real
+validation or deployment.
 
 ## graphify
 
