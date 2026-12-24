@@ -87,6 +87,12 @@ docker run --rm --network none -v "$PWD:/repo" -w /repo \
 `--network none` guarantees that no test leaves the machine; the tests
 listen only on the container's loopback interface.
 
+The image also holds Home Assistant core's source
+(`/usr/src/homeassistant/homeassistant`): how core treats a flow, an entity
+or a deprecated call is read there (`docker run --rm --network none
+--entrypoint sh netvue-ha-test -c 'grep -n … /usr/src/homeassistant/homeassistant/…'`),
+not guessed.
+
 `tests/ha/harness.py` starts a real `HomeAssistant` per test (temporary
 folder, no listener, no access to a production HA) with a fake local HTTP
 manager. It is the only fixture system.

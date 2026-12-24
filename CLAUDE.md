@@ -30,6 +30,12 @@ specific to Claude Code.
   `superpowers:brainstorming` and `superpowers:writing-plans` only if the
   design is open or the task is multi-step, not for a localized fix. Then
   `/verify`, `netvue-reviewer`, docs and roadmap, and the [test bench](#test-bench).
+- **Home Assistant integration**: load `ha-integration-knowledge` before
+  the first read or edit of `custom_components/netvue_bridge/`, in a
+  subagent's prompt too; Home Assistant's practices are the rule
+  (`AGENTS.md`, "Home Assistant integration"). Read the quality scale rule
+  of the area and core's source in the test image before deciding;
+  `netvue-reviewer` checks the diff against them.
 - **Refactoring**: characterize the behavior with tests before changing it;
   find all callers with LSP `findReferences`; small verified steps; delete
   the old code; `/simplify` on the diff; `/verify full`.

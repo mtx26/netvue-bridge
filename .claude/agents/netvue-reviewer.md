@@ -34,6 +34,11 @@ the useful lines.
    `skip` steps.
 5. **Contracts**: Go API (`internal/manager/http.go`) ↔ HA client
    (`bridge_api.py`); options, migrations, `en`/`fr` translations.
+   **Home Assistant practices**: a change to `custom_components/` follows
+   the quality scale rules of the area it touches and core's file structure
+   (`AGENTS.md`, "Home Assistant integration"; `ha-integration-knowledge`
+   skill); a deviation has its reason in the pull request. Check a behavior
+   of core in its source (test image), not from memory.
 6. **Protocol and media**: consistency with `docs/netvue-protocol.md` and the
    specification; a new claim has a level of evidence. For a fundamental
    doubt, flag it (the `netvue-protocol` agent can settle it).
