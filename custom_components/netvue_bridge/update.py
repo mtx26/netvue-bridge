@@ -17,7 +17,9 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     for subentry_id in coordinator.cameras:
-        if subentry_id in coordinator.cloud_offered:
+        offered = subentry_id in coordinator.cloud_offered
+        coordinator.async_remove_cloud_leftovers("update", subentry_id, ("firmware",) if offered else ())
+        if offered:
             async_add_entities([NetvueFirmwareUpdate(coordinator, subentry_id, "firmware")],
                                config_subentry_id=subentry_id)
 

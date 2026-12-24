@@ -1978,6 +1978,20 @@ class AccountDeviceTests(HassTestCase):
         await self.refresh()
         self.assertEqual(self.hass.states.get(self.account_entity(self.GUEST, "connection")).state, "connected")
 
+    async def test_account_sensors_are_unavailable_while_the_bridge_is_unreachable(self):
+        self.bridge.accounts = [_account()]
+        self.bridge.add(HOST, STREAM_NAME, cloud=_cloud())
+        await self.create_entry(HOST, "Jardin")
+        await self.bridge.stop()
+        with self.assertLogs("custom_components.netvue_bridge", "WARNING"):
+            await self.refresh()
+        # Not the last answer: nobody knows whether Netvue still accepts the account.
+        for key in ("connection", "cameras"):
+            self.assertEqual(self.hass.states.get(self.account_entity(ACCOUNT_EMAIL, key)).state, "unavailable", key)
+        await self.bridge.start()
+        await self.refresh()
+        self.assertEqual(self.hass.states.get(self.account_entity(ACCOUNT_EMAIL, "connection")).state, "connected")
+
     async def test_account_in_an_unknown_state_keeps_its_device(self):
         # A state a newer bridge adds: the account is still there.
         self.bridge.accounts = [_account(), _account(self.GUEST)]
@@ -2613,6 +2627,40 @@ class CloudSettingTests(HassTestCase):
     async def call(self, domain: str, service: str, data: dict) -> None:
         await self.hass.services.async_call(domain, service, data, blocking=True)
         await self.hass.async_block_till_done()
+
+    def netvue_entities(self, cam: Camera) -> set[tuple[str, str]]:
+        """The camera's entities in the registry, by domain and key."""
+        return {(entry.domain, entry.unique_id.removeprefix(f"{cam.id}_"))
+                for entry in er.async_entries_for_config_entry(er.async_get(self.hass), cam.entry.entry_id)
+                if entry.config_subentry_id == cam.id}
+
+    async def reload(self, cam: Camera) -> None:
+        await self.hass.config_entries.async_reload(cam.entry.entry_id)
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+
+    async def test_netvue_entities_go_with_what_the_account_no_longer_offers(self):
+        cam = await self.owner_camera()
+        settings = {("switch", "status_light"), ("number", "speaker_volume"), ("select", "codec"),
+                    ("select", "alert_pause"), ("text", "name")}
+        cloud = settings | {("button", "reboot"), ("update", "firmware"), ("sensor", "wifi_signal"),
+                            ("sensor", "cloud_settings")}
+        before = self.netvue_entities(cam)
+        self.assertLessEqual(cloud, before)
+        camera = self.bridge.cameras[HOST]
+        # The bridge restarted and has not read Netvue yet, or Netvue does not
+        # answer: nothing says the entities are gone, and they keep their ids.
+        kept = camera.pop("cloud")
+        await self.reload(cam)
+        self.assertEqual(self.netvue_entities(cam), before)
+        # Shared now: the owner's settings and commands are no longer offered.
+        camera["cloud"] = {**kept, "access": "shared", "settings": {}, "commands": []}
+        await self.reload(cam)
+        self.assertEqual(self.netvue_entities(cam), before - settings - {("button", "reboot")})
+        # No Netvue account on the bridge any more: no Netvue entity is provided.
+        del camera["cloud"]
+        self.bridge.accounts = []
+        await self.reload(cam)
+        self.assertEqual(self.netvue_entities(cam), before - cloud)
 
     async def test_switch_writes_one_setting(self):
         cam = await self.owner_camera()

@@ -15,15 +15,22 @@ from .coordinator import NetvueEntity
 PARALLEL_UPDATES = 1
 
 
+COMMANDS = ("reboot", "format_sd")
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
     for subentry_id in coordinator.cameras:
-        offered = coordinator.cloud_offered.get(subentry_id, frozenset())
+        offered = coordinator.cloud_offered.get(subentry_id)
+        commands = [command for command in COMMANDS if command in (offered or ())]
+        # Formatting comes and goes with the SD card: its button stays as long
+        # as an account serves the camera.
+        coordinator.async_remove_cloud_leftovers(
+            "button", subentry_id, ("restart", *commands, *(("format_sd",) if offered is not None else ())))
         async_add_entities([NetvueRestartButton(coordinator, subentry_id, "restart"),
-                            *(NetvueCommandButton(coordinator, subentry_id, command)
-                              for command in ("reboot", "format_sd") if command in offered)],
+                            *(NetvueCommandButton(coordinator, subentry_id, command) for command in commands)],
                            config_subentry_id=subentry_id)
 
 
