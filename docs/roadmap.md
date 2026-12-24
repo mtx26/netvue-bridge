@@ -1,4 +1,8 @@
-# Netvue Bridge — Roadmap
+# Netvue Bridge — Product state
+
+The work to do is in the
+[issues](https://github.com/mtx26/netvue-bridge/issues) of this repository
+and their GitHub project. This page records where each feature really stands.
 
 ## Goal
 
@@ -54,7 +58,7 @@ fast, modular and simple to install.
 
 - Update the states after each development.
 - Distinguish implementation from real validation.
-- Add a feature when a new need appears.
+- A new need is an issue, not a row here.
 - Avoid redundant features.
 - Keep detailed technical decisions in the appropriate documents.
 - Use this roadmap as the reference for the next phases.

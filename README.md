@@ -85,7 +85,7 @@ break.
   troubleshooting, how it works, UML diagrams, Go bridge, tests and protocol.
 - [Compatibility](docs/compatibility.md): the tested setup and each
   software's level of evidence.
-- [Roadmap](docs/roadmap.md): what remains to develop or to validate in real
+- [Product state](docs/roadmap.md): what remains to develop or to validate in real
   use.
 - [Software model](docs/model/README.md): UML model of the architecture,
   classes, behaviour and data.
