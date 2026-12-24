@@ -21,6 +21,10 @@ async def async_setup_entry(
     for subentry_id in coordinator.cameras:
         # The Session sensor, dropped in 1.14.0 for the camera's one state.
         async_remove_entity(hass, "sensor", f"{subentry_id}_session")
+        offered = subentry_id in coordinator.cloud_offered
+        coordinator.async_remove_cloud_leftovers("sensor", subentry_id, (
+            "diagnostic", "cause", "frame_rate", "bitrate", "resolution",
+            *(("wifi_signal", "cloud_settings") if offered else ())))
         async_add_entities([
             NetvueDiagnosticSensor(coordinator, subentry_id, "diagnostic"),
             NetvueCauseSensor(coordinator, subentry_id, "cause"),
@@ -28,7 +32,7 @@ async def async_setup_entry(
             NetvueBitrateSensor(coordinator, subentry_id, "bitrate"),
             NetvueResolutionSensor(coordinator, subentry_id, "resolution"),
         ], config_subentry_id=subentry_id)
-        if subentry_id in coordinator.cloud_offered:
+        if offered:
             async_add_entities([NetvueWifiSignalSensor(coordinator, subentry_id, "wifi_signal"),
                                 NetvueCloudSettingsSensor(coordinator, subentry_id, "cloud_settings")],
                                config_subentry_id=subentry_id)
@@ -229,7 +233,8 @@ class NetvueAccountSensor(CoordinatorEntity[NetvueCoordinator], SensorEntity):
 
     @property
     def available(self) -> bool:
-        return super().available and self.netvue_account is not None
+        # While the bridge does not answer, nobody knows what Netvue says of the account.
+        return super().available and self.coordinator.bridge_connected and self.netvue_account is not None
 
 
 class NetvueAccountConnectionSensor(NetvueAccountSensor):

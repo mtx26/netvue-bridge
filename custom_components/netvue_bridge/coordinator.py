@@ -1,7 +1,7 @@
 """One coordinator per bridge: it follows the bridge's cameras and polls them."""
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import timedelta
 import logging
 import time
@@ -632,6 +632,25 @@ class NetvueCoordinator(DataUpdateCoordinator[dict[str, CameraData]]):
         cloud = data.session.cloud if data and data.session else None
         return [key for key, setting in cloud.settings.items()
                 if setting.get("kind") == kind and setting.get("writable") is True] if cloud else []
+
+    @callback
+    def async_remove_cloud_leftovers(self, domain: str, subentry_id: str, kept: Iterable[str]) -> None:
+        """Forget the camera's entities of a platform but those of the `kept`
+        keys, once the bridge says what Netvue offers the camera: it read its
+        cloud, or has no Netvue account at all. Not before its first read after
+        a restart, nor while Netvue does not answer: these entities come back,
+        and keep their ids and names."""
+        if subentry_id not in self.cloud_offered and self.accounts:
+            return
+        data = (self.data or {}).get(subentry_id)
+        if data is None or data.session is None:
+            return
+        kept_ids = {f"{subentry_id}_{key}" for key in kept}
+        registry = er.async_get(self.hass)
+        for entity in er.async_entries_for_config_entry(registry, self.config_entry.entry_id):
+            if (entity.domain == domain and entity.config_subentry_id == subentry_id
+                    and entity.unique_id not in kept_ids):
+                registry.async_remove(entity.entity_id)
 
     def _served(self, cloud: CameraCloud | None) -> bool:
         """Whether the account the camera goes through connects now."""

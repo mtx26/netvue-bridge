@@ -17,8 +17,9 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     for subentry_id in coordinator.cameras:
-        async_add_entities([NetvueSettingText(coordinator, subentry_id, key)
-                            for key in coordinator.cloud_keys(subentry_id, "text")],
+        keys = coordinator.cloud_keys(subentry_id, "text")
+        coordinator.async_remove_cloud_leftovers("text", subentry_id, keys)
+        async_add_entities([NetvueSettingText(coordinator, subentry_id, key) for key in keys],
                            config_subentry_id=subentry_id)
 
 
