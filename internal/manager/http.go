@@ -27,7 +27,7 @@ var Version = "dev"
 
 // revision rises with every change to the bridge's code (checked by CI): Home
 // Assistant flags a bridge older than the revision it was written with.
-const revision = 37
+const revision = 38
 
 type statusResponse struct {
 	Version  string `json:"version"`
@@ -90,12 +90,23 @@ func (manager *Manager) Handler() http.Handler {
 }
 
 // startDiscovery takes the discovery lock for one search, which ends with the
-// request or the manager; done releases it. A nil context means the error is
-// written.
-func (manager *Manager) startDiscovery(w http.ResponseWriter, r *http.Request) (context.Context, func()) {
-	if !manager.discoveryMu.TryLock() {
-		writeAPIError(w, http.StatusConflict, "discovery already in progress")
-		return nil, nil
+// request or the manager; done releases it. A search already running is
+// waited for, for wait at most. A nil context means the error is written.
+func (manager *Manager) startDiscovery(w http.ResponseWriter, r *http.Request, wait time.Duration) (context.Context, func()) {
+	deadline := time.Now().Add(wait)
+	for !manager.discoveryMu.TryLock() {
+		if !time.Now().Before(deadline) {
+			writeAPIError(w, http.StatusConflict, "discovery already in progress")
+			return nil, nil
+		}
+		select {
+		case <-r.Context().Done():
+			return nil, nil
+		case <-manager.ctx.Done():
+			writeManagerError(w, ErrManagerClosed)
+			return nil, nil
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 	manager.mu.RLock()
 	closed := manager.closed || manager.ctx.Err() != nil
@@ -115,7 +126,7 @@ func (manager *Manager) startDiscovery(w http.ResponseWriter, r *http.Request) (
 }
 
 func (manager *Manager) handleDiscovery(w http.ResponseWriter, r *http.Request) {
-	ctx, done := manager.startDiscovery(w, r)
+	ctx, done := manager.startDiscovery(w, r, 0)
 	if ctx == nil {
 		return
 	}
