@@ -125,6 +125,11 @@ func mustEncodeCommand(t *testing.T, units []map[string]any) []byte {
 	return packet
 }
 
+// bodiless reports the kinds whose body may be empty: the relay's session start and stop.
+func bodiless(kind uint16) bool {
+	return kind == packetRelayStarted || kind == packetRelayStopped
+}
+
 func FuzzParseDatagram(f *testing.F) {
 	f.Add(makePacket(1, 0, []byte("x")))
 	f.Add(makePacket(1, 1, []byte("x")))
@@ -134,7 +139,7 @@ func FuzzParseDatagram(f *testing.F) {
 			return
 		}
 		packet, err := ParseDatagram(data)
-		if err == nil && (len(packet.Body) == 0 || len(packet.Body) >= maxBody) {
+		if err == nil && (len(packet.Body) == 0 && !bodiless(packet.Kind) || len(packet.Body) >= maxBody) {
 			t.Fatalf("ParseDatagram returned invalid body length %d", len(packet.Body))
 		}
 	})
@@ -148,7 +153,7 @@ func FuzzReadPacket(f *testing.F) {
 			return
 		}
 		packet, err := ReadPacket(bytes.NewReader(data))
-		if err == nil && (len(packet.Body) == 0 || len(packet.Body) >= maxBody) {
+		if err == nil && (len(packet.Body) == 0 && !bodiless(packet.Kind) || len(packet.Body) >= maxBody) {
 			t.Fatalf("ReadPacket returned invalid body length %d", len(packet.Body))
 		}
 	})
