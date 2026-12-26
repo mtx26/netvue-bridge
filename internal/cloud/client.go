@@ -64,7 +64,8 @@ var (
 	ErrAccountExists = errors.New("a Netvue account already has this e-mail")
 	// ErrSignUpRefused: the cloud answered a sign-up with another refusal.
 	ErrSignUpRefused = errors.New("Netvue cloud refused the sign-up")
-	// ErrNoSuchUser: no account has the user name or e-mail shared with.
+	// ErrNoSuchUser: no account has the user name or e-mail shared with, or
+	// asked a password reset.
 	ErrNoSuchUser = errors.New("no such Netvue user")
 	// ErrAlreadyShared: the camera is already shared with this user.
 	ErrAlreadyShared = errors.New("the camera is already shared with this user")
@@ -184,6 +185,24 @@ func (c *Client) SignUp(ctx context.Context, locale string) error {
 	// it is would be refused again.
 	if errors.As(err, &api) && api.status < 500 && api.status != http.StatusTooManyRequests {
 		return fmt.Errorf("%w (HTTP %d, ret %d)", ErrSignUpRefused, api.status, api.ret)
+	}
+	return err
+}
+
+// ResetPassword asks Netvue to e-mail the account the link to its own page,
+// where a new password is chosen (Real, 2026-12-24): nothing changes before.
+func (c *Client) ResetPassword(ctx context.Context) error {
+	err := c.sendUnsigned(ctx, c.endpoints.Local+"/v1/user/passreset", map[string]string{"username": c.account.Email}, nil)
+	var api *apiError
+	if errors.As(err, &api) {
+		switch api.ret {
+		// "reset too often" (Real): an e-mail left less than a minute ago;
+		// the app shows it as sent (APK).
+		case 27:
+			return nil
+		case 2:
+			return ErrNoSuchUser
+		}
 	}
 	return err
 }

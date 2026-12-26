@@ -407,3 +407,20 @@ func TestManyChangesNeverBlockTheCloud(t *testing.T) {
 		}
 	}
 }
+
+// As the real cloud: an e-mail, then "too often" that the client takes as
+// sent, and an unknown e-mail refused.
+func TestResetPassword(t *testing.T) {
+	fake, _, _ := setup(t)
+	reset := func(email string) error {
+		return cloud.NewClient(cloud.NewAccount(email, ""), fake.Endpoints(), fake.HTTPClient()).ResetPassword(context.Background())
+	}
+	for range 2 {
+		if err := reset("Owner@example.com"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := reset("nobody@example.com"); !errors.Is(err, cloud.ErrNoSuchUser) {
+		t.Fatalf("unknown e-mail = %v, want ErrNoSuchUser", err)
+	}
+}

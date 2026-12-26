@@ -2207,7 +2207,7 @@ class AccountFlowTests(HassTestCase):
         flow = self.hass.config_entries.subentries
         result = await flow.async_init((self.bridge_entry.entry_id, "account"), context={"source": "user"})
         self.assertEqual((result["type"], result["step_id"]), (FlowResultType.MENU, "user"))
-        self.assertEqual(result["menu_options"], ["login", "signup"])
+        self.assertEqual(result["menu_options"], ["login", "signup", "forgot"])
         result = await flow.async_configure(result["flow_id"], {"next_step_id": step})
         self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, step))
         result = await self.advance(await flow.async_configure(result["flow_id"], values))
@@ -2223,7 +2223,8 @@ class AccountFlowTests(HassTestCase):
                 ("login", {"email": f" {ACCOUNT_EMAIL} ", "password": ACCOUNT_PASSWORD}, "account_added",
                  self.bridge.account_bodies),
                 ("signup", {"email": " new@example.com ", "password": "Exemple2026", "confirm": "Exemple2026"},
-                 "account_created", self.bridge.signup_bodies)):
+                 "account_created", self.bridge.signup_bodies),
+                ("forgot", {"email": f" {ACCOUNT_EMAIL} "}, "reset_email_sent", self.bridge.reset_bodies)):
             with self.subTest(step):
                 email = values["email"].strip()
                 result = await flow.async_init((entry.entry_id, "account"), context={"source": "user"})
@@ -2242,7 +2243,7 @@ class AccountFlowTests(HassTestCase):
                                  (FlowResultType.FORM, step, {"base": "netvue_unreachable"}))
                 suggested = {field["name"]: field.get("description") for field in _fields(result)}
                 self.assertEqual(suggested["email"], {"suggested_value": email})
-                self.assertIsNone(suggested["password"])
+                self.assertIsNone(suggested.get("password"))
                 self.assertEqual(bodies, [])
                 # Sent again from the same form: asked again, and taken.
                 self.bridge.cloud_refusal = None
@@ -2290,6 +2291,26 @@ class AccountFlowTests(HassTestCase):
                     "step.user.menu_options.login", "step.user.menu_options.signup", "step.login.title",
                     "step.login.data.email", "step.login.data.password", "abort.account_added",
                     "abort.account_password_updated"):
+            self.assertTrue(all((await _translated(self.hass, "config_subentries", f"account.{key}")).values()), key)
+
+    async def test_forgot_password_has_netvue_send_its_email(self):
+        await self.setup_bridge()
+        result = await self.add_account({"email": ACCOUNT_EMAIL}, "forgot")
+        self.assertEqual((result["type"], result["reason"]), (FlowResultType.ABORT, "reset_email_sent"))
+        self.assertEqual(self.bridge.reset_bodies, [{"email": ACCOUNT_EMAIL}])
+        # Nothing is added: the new password, chosen on Netvue's page, comes through the login form.
+        self.assertEqual((self.bridge.accounts, self.bridge.account_bodies), ([], []))
+        # A 404 without the bridge's reason is a bridge too old for the request.
+        for refusal, error in (((404, "netvue_no_account"), "no_account"),
+                               ((502, "netvue_unreachable"), "netvue_unreachable"),
+                               ((404, "not found"), "reset_failed")):
+            with self.subTest(error=error):
+                self.bridge.cloud_refusal = refusal
+                result = await self.add_account({"email": ACCOUNT_EMAIL}, "forgot")
+                self.assertEqual(result["errors"], {"base": error})
+        for key in ("step.user.menu_options.forgot", "step.forgot.title", "step.forgot.description",
+                    "step.forgot.data.email", "progress.forgot", "error.no_account", "error.reset_failed",
+                    "abort.reset_email_sent"):
             self.assertTrue(all((await _translated(self.hass, "config_subentries", f"account.{key}")).values()), key)
 
     async def test_add_account_refused(self):
@@ -2372,6 +2393,8 @@ class AccountFlowTests(HassTestCase):
         self.assertIsNone(issues.async_get_issue(DOMAIN, f"netvue_account_refused_{cam.entry.entry_id}"))
         manager = repairs.repairs_flow_manager(self.hass)
         result = await manager.async_init(DOMAIN, context={"issue_id": issue_id})
+        self.assertEqual((result["type"], result["menu_options"]), (FlowResultType.MENU, ["password", "forgot"]))
+        result = await manager.async_configure(result["flow_id"], {"next_step_id": "password"})
         self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, "password"))
         self.bridge.cloud_refusal = (422, "netvue_login_refused")
         result = await manager.async_configure(result["flow_id"], {"password": "still-wrong"})
@@ -2382,7 +2405,8 @@ class AccountFlowTests(HassTestCase):
         self.assertEqual(result["type"], FlowResultType.CREATE_ENTRY)
         self.assertEqual(self.bridge.account_bodies, [{"email": ACCOUNT_EMAIL.upper(), "password": ACCOUNT_PASSWORD}])
         self.assertIsNone(issues.async_get_issue(DOMAIN, issue_id))
-        for key in ("title", "fix_flow.step.password.title", "fix_flow.step.password.description",
+        for key in ("title", "fix_flow.step.init.description", "fix_flow.step.init.menu_options.password",
+                    "fix_flow.step.password.title", "fix_flow.step.password.description",
                     "fix_flow.step.password.data.password", "fix_flow.error.login_refused"):
             self.assertTrue(all((await _translated(self.hass, "issues", f"account_refused.{key}")).values()), key)
         # Refused again, then removed from the bridge: the repair goes with it.
@@ -2394,6 +2418,35 @@ class AccountFlowTests(HassTestCase):
         self.assertIsNone(issues.async_get_issue(DOMAIN, issue_id))
 
 
+    async def test_refused_account_repair_with_a_forgotten_password(self):
+        await async_setup_component(self.hass, "repairs", {})
+        await self.create_entry()
+        self.bridge.accounts = [_account(state="authentication_failed")]
+        await self.refresh()
+        [issue_id] = [issue_id for _, issue_id in ir.async_get(self.hass).issues]
+        manager = repairs.repairs_flow_manager(self.hass)
+        result = await manager.async_init(DOMAIN, context={"issue_id": issue_id})
+        result = await manager.async_configure(result["flow_id"], {"next_step_id": "forgot"})
+        # Nothing is asked of Netvue before the form is submitted.
+        self.assertEqual((result["type"], result["step_id"], self.bridge.reset_bodies), (FlowResultType.FORM, "forgot", []))
+        self.bridge.cloud_refusal = (502, "netvue_unreachable")
+        result = await manager.async_configure(result["flow_id"], {})
+        self.assertEqual((result["step_id"], result["errors"]), ("forgot", {"base": "netvue_unreachable"}))
+        self.bridge.cloud_refusal = None
+        result = await manager.async_configure(result["flow_id"], {})
+        self.assertEqual((result["type"], result["step_id"]), (FlowResultType.FORM, "sent"))
+        self.assertEqual(self.bridge.reset_bodies, [{"email": ACCOUNT_EMAIL}])
+        # The password chosen on Netvue's page fixes the account.
+        result = await manager.async_configure(result["flow_id"], {"password": ACCOUNT_PASSWORD})
+        await self.hass.async_block_till_done(wait_background_tasks=True)
+        self.assertEqual(result["type"], FlowResultType.CREATE_ENTRY)
+        self.assertEqual(self.bridge.account_bodies, [{"email": ACCOUNT_EMAIL, "password": ACCOUNT_PASSWORD}])
+        for key in ("step.init.menu_options.forgot", "step.forgot.title", "step.forgot.description",
+                    "step.sent.title", "step.sent.description", "step.sent.data.password",
+                    "error.no_account", "error.reset_failed"):
+            self.assertTrue(all((await _translated(
+                self.hass, "issues", f"account_refused.fix_flow.{key}")).values()), key)
+
     async def test_refused_account_repair_of_a_bridge_removed_meanwhile(self):
         await async_setup_component(self.hass, "repairs", {})
         cam = await self.create_entry()
@@ -2402,6 +2455,7 @@ class AccountFlowTests(HassTestCase):
         [issue_id] = [issue_id for _, issue_id in ir.async_get(self.hass).issues]
         manager = repairs.repairs_flow_manager(self.hass)
         result = await manager.async_init(DOMAIN, context={"issue_id": issue_id})
+        result = await manager.async_configure(result["flow_id"], {"next_step_id": "password"})
         self.assertEqual(result["step_id"], "password")
         # The dialog is open; the bridge is removed from Home Assistant elsewhere.
         await self.hass.config_entries.async_remove(cam.entry.entry_id)

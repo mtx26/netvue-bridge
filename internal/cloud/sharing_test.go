@@ -122,3 +122,22 @@ func TestShareRequestsMatchTheApp(t *testing.T) {
 		t.Fatalf("requests:\n%q\nwant\n%q", got, want)
 	}
 }
+
+// TestResetPasswordRequestMatchesTheApp: unsigned, the user name alone (APK,
+// Real).
+func TestResetPasswordRequestMatchesTheApp(t *testing.T) {
+	fake := newFakeREST(t)
+	fake.mux.HandleFunc("POST /v1/user/passreset", func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		if string(data) != `{"username":"someone@example.com"}` {
+			t.Errorf("body %s", data)
+		}
+		if r.Header.Get("x-nvs-signature") != "" || r.Header.Get("x-nvs-ucid") != AppUCID {
+			t.Error("signed, or without the app's client id")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	if err := NewClient(testAccount(), fake.endpoints(), fake.server.Client()).ResetPassword(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}

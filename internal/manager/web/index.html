@@ -46,9 +46,9 @@
     <p class="lead" data-t="loginHelp"></p>
     <label for="login-password" data-t="pagePassword"></label>
     <input id="login-password" type="password" autocomplete="current-password" required>
+    <p class="hint"><button type="button" class="link" data-forgot="bridge" data-t="forgotten"></button></p>
     <p class="error" id="login-error" role="alert"></p>
     <button class="primary wide" data-t="login"></button>
-    <details><summary data-t="forgotten"></summary><p class="hint" data-t="forgottenHelp"></p></details>
   </form>
 
   <section id="app" hidden>
@@ -238,6 +238,7 @@
     <p class="hint" data-t="changePasswordHelp"></p>
     <label for="current-password" data-t="currentPassword"></label>
     <input id="current-password" type="password" autocomplete="current-password" required>
+    <p class="hint"><button type="button" class="link" data-forgot="bridge" data-t="forgotten"></button></p>
     <label for="changed-password" data-t="newPassword"></label>
     <input id="changed-password" type="password" autocomplete="new-password" minlength="8" required>
     <p class="error" id="password-error" role="alert"></p>
@@ -268,6 +269,7 @@
     <input id="cloud-email" type="email" autocomplete="off" required>
     <label for="cloud-password" data-t="cloudPassword"></label>
     <input id="cloud-password" type="password" autocomplete="off" required>
+    <p class="hint"><button type="button" class="link" data-forgot="netvue" data-t="forgotten"></button></p>
     <p class="error" id="cloud-login-error" role="alert"></p>
     <div class="actions"><button class="primary" id="cloud-login-submit"></button></div>
   </form>
@@ -282,6 +284,20 @@
     <p class="hint terms" data-t="netvueTerms"></p>
     <p class="error" id="cloud-signup-error" role="alert"></p>
     <div class="actions"><button class="primary" data-t="signupSubmit"></button></div>
+  </form>
+</dialog>
+
+<!-- Opened by the same button under each password. The bridge's password has no reset: how to start over on the server.
+     A Netvue one: the bridge has Netvue e-mail its reset link; the new password is chosen on Netvue's page. -->
+<dialog id="forgot-dialog" aria-labelledby="forgot-title" closedby="any">
+  <div class="dialog-head"><div><h2 id="forgot-title" data-t="forgotten"></h2></div><button type="button" class="close" data-close data-label="close"></button></div>
+  <p id="forgot-text"></p>
+  <form id="forgot">
+    <label for="forgot-email" data-t="cloudEmail"></label>
+    <input id="forgot-email" type="email" autocomplete="off" required>
+    <p class="error" id="forgot-error" role="alert"></p>
+    <p class="ok" id="forgot-done" role="status"></p>
+    <div class="actions"><button class="primary" data-t="sendResetEmail"></button></div>
   </form>
 </dialog>
 

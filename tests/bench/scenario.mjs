@@ -91,8 +91,10 @@ async function until(what, probe, seconds = 60) {
 // ---- The bridge, whatever its version
 const bridge = await until('the bridge', async () => (await api('GET', '/status')).json, 60);
 const [major, minor] = bridge.version.split('.').map(Number);
+// A checkout's image has no version number: it has everything.
+const has = (wantMajor, wantMinor) => !(major < wantMajor || (major === wantMajor && minor < wantMinor));
 const since = (wantMajor, wantMinor, feature) => {
-  if (major < wantMajor || (major === wantMajor && minor < wantMinor)) throw new Absent(`${feature}: since ${wantMajor}.${wantMinor}`);
+  if (!has(wantMajor, wantMinor)) throw new Absent(`${feature}: since ${wantMajor}.${wantMinor}`);
 };
 const camera = async host => {
   const reply = await api('GET', `/cameras/${host}`);
@@ -295,6 +297,14 @@ await step('web-login', 'Web: log out, wrong password refused, log in', async ()
   await page.click('#login button.primary');
   await page.waitForSelector('#login-error:not(:empty)');
   await shot('web-login-refused');
+  if (has(1, 19)) {
+    await page.click('#login [data-forgot]');
+    await page.waitForSelector('#forgot-dialog[open]');
+    expect(await page.isHidden('#forgot') && (await page.textContent('#forgot-text')).includes('admin.json'),
+      'the "Forgot password?" of the bridge password does not explain the reset on the server');
+    await shot('web-forgot-bridge');
+    await closeDialogs();
+  }
   await page.fill('#login-password', ADMIN);
   await page.click('#login button.primary');
   await page.waitForSelector('#app:not([hidden])');
@@ -682,6 +692,27 @@ await step('web-accounts', 'Web: sign-up of a new Netvue account', async () => {
   await ok(api('DELETE', '/cloud/accounts/' + encodeURIComponent('new@example.com')));
 }, true);
 
+await step('web-accounts', 'Web: forgotten Netvue password, Netvue asked for its e-mail', async () => {
+  since(1, 19, 'forgotten password');
+  await page.click('#open-user');
+  await page.click('#open-cloud');
+  await page.waitForSelector('#cloud-dialog[open]');
+  await page.click('#add-account');
+  await page.waitForSelector('#cloud-login-dialog[open]');
+  await page.fill('#cloud-email', 'nobody@example.com');
+  await page.click('#cloud-login [data-forgot]');
+  await page.waitForSelector('#forgot-dialog[open]');
+  // The same button as the bridge password's, another content: the e-mail typed is kept.
+  expect(await page.inputValue('#forgot-email') === 'nobody@example.com', 'the e-mail typed is not kept');
+  await page.click('#forgot button.primary');
+  await page.waitForSelector('#forgot-error:not(:empty)');
+  await page.fill('#forgot-email', 'guest@example.com');
+  await page.click('#forgot button.primary');
+  await page.waitForSelector('#forgot-done:not(:empty)');
+  await shot('web-forgot-netvue');
+  await closeDialogs();
+}, true);
+
 await step('web-cameras', 'Web: setup of a reset camera, Wi-Fi QR code, search and binding', async () => {
   since(1, 10, 'camera setup');
   await page.click('#open-add');
@@ -944,6 +975,18 @@ await step('ha-flows', 'HA: a Netvue account added from Home Assistant, wrong pa
   await haShot('ha-integration-two-accounts', '/config/integrations/integration/netvue_bridge');
   await ok(api('DELETE', '/cloud/accounts/' + encodeURIComponent('guest@example.com')));
   return `wrong password: ${wrong.errors.base}`;
+}, true);
+
+await step('ha-flows', 'HA: forgotten Netvue password from Home Assistant', async () => {
+  since(1, 19, 'forgotten password');
+  const [path, start] = subentry('account');
+  const menuStep = await ok(ha('POST', path, start));
+  expect(menuStep.menu_options?.includes('forgot'), `menu: ${JSON.stringify(menuStep.menu_options)}`);
+  const form = await ok(ha('POST', `${path}/${menuStep.flow_id}`, { next_step_id: 'forgot' }));
+  const unknown = await progressed(path, await ok(ha('POST', `${path}/${form.flow_id}`, { email: 'nobody@example.com' })));
+  expect(unknown.type === 'form' && unknown.errors?.base === 'no_account', `unknown e-mail: ${JSON.stringify(unknown).slice(0, 200)}`);
+  const done = await progressed(path, await ok(ha('POST', `${path}/${form.flow_id}`, { email: 'guest@example.com' })));
+  expect(done.type === 'abort' && done.reason === 'reset_email_sent', `flow: ${JSON.stringify(done).slice(0, 200)}`);
 }, true);
 
 await step('ha-flows', 'HA: setup of a reset camera from Home Assistant', async () => {

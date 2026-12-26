@@ -322,3 +322,24 @@ func TestLeaveShare(t *testing.T) {
 		t.Errorf("owned: reply %v", reply)
 	}
 }
+
+func TestPasswordReset(t *testing.T) {
+	fake := newFakeCloud(t)
+	manager := newCloudManager(t, fake)
+	reset := func(body string, want int) string {
+		t.Helper()
+		var reply map[string]string
+		_ = json.Unmarshal(request(t, manager.Handler(), http.MethodPost, "/api/v1/cloud/password-reset", body, want).Body.Bytes(), &reply)
+		return reply["error"]
+	}
+	// An account the bridge does not have: Netvue alone knows it.
+	reset(`{"email":" `+ownerEmail+` "}`, http.StatusNoContent)
+	if reason := reset(`{"email":"nobody@example.com"}`, http.StatusNotFound); reason != "netvue_no_account" {
+		t.Errorf("unknown e-mail: %q", reason)
+	}
+	reset(`{"email":" "}`, http.StatusBadRequest)
+	fake.SetDown(true)
+	if reason := reset(`{"email":"`+ownerEmail+`"}`, http.StatusBadGateway); reason != "netvue_unreachable" {
+		t.Errorf("cloud down: %q", reason)
+	}
+}

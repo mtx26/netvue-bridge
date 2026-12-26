@@ -59,3 +59,6 @@ CAUSES = ("authentication_failed", "camera_refused", "connection_failed", "relay
 
 # Error keys of an account the bridge did not take, by its status.
 ACCOUNT_ERRORS = {422: "login_refused", 502: "netvue_unreachable"}
+# A password reset's refusals, by the bridge's reason: a 404 may also be a
+# bridge too old to know the request.
+RESET_ERRORS = {"netvue_no_account": "no_account", "netvue_unreachable": "netvue_unreachable"}

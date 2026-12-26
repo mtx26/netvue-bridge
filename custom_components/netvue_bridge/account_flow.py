@@ -11,7 +11,7 @@ from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 
 from . import bridge_api
 from .bridge_api import BridgeError, async_get_status
-from .const import ACCOUNT_ERRORS
+from .const import ACCOUNT_ERRORS, RESET_ERRORS
 from .schemas import PASSWORD
 
 # A sign-up's refusals, by the bridge's reason: a 400 may also be the bridge's
@@ -28,7 +28,7 @@ class AccountSubentryFlow(ConfigSubentryFlow):
     a device of the bridge: no subentry is made, and only the e-mail is known
     here."""
 
-    # The form sent (login or signup), its e-mail, and the bridge asking Netvue:
+    # The form sent (login, signup or forgot), its e-mail, and the bridge asking Netvue:
     # the reason the flow ends on, or the refusal the form shows.
     _form: str = ""
     _email: str = ""
@@ -37,7 +37,7 @@ class AccountSubentryFlow(ConfigSubentryFlow):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        return self.async_show_menu(step_id="user", menu_options=["login", "signup"],
+        return self.async_show_menu(step_id="user", menu_options=["login", "signup", "forgot"],
                                     description_placeholders={"bridge": self._get_entry().title})
 
     async def _async_login(self, email: str, password: str) -> str:
@@ -51,6 +51,11 @@ class AccountSubentryFlow(ConfigSubentryFlow):
         await bridge_api.async_sign_up(self.hass, bridge_api.bridge_address(self._get_entry().data),
                                        email, password, self.hass.config.language[:2].lower())
         return "account_created"
+
+    async def _async_reset(self, email: str) -> str:
+        await bridge_api.async_reset_password(
+            self.hass, bridge_api.bridge_address(self._get_entry().data), email)
+        return "reset_email_sent"
 
     async def _async_ask(self, form: str, request: Coroutine[Any, Any, str]) -> SubentryFlowResult:
         """Send the form to the bridge, which asks Netvue."""
@@ -126,3 +131,19 @@ class AccountSubentryFlow(ConfigSubentryFlow):
                 vol.Required(CONF_PASSWORD): PASSWORD,
                 vol.Required(CONFIRM): PASSWORD,
             }), {CONF_EMAIL: self._email or None}))
+
+    async def async_step_forgot(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Netvue e-mails the link to its own page, where the new password is
+        chosen; it then comes back through the login form."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            self._email = str(user_input.get(CONF_EMAIL, "")).strip()
+            return await self._async_ask("forgot", self._async_reset(self._email))
+        if (refusal := self._take_refusal()) is not None:
+            errors["base"] = RESET_ERRORS.get(refusal.reason or "", "reset_failed")
+        return self.async_show_form(
+            step_id="forgot", errors=errors,
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema({vol.Required(CONF_EMAIL): str}), {CONF_EMAIL: self._email or None}))
