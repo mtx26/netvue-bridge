@@ -16,8 +16,8 @@ github.com/makiuchi-d/gozxing v0.1.1 h1:xxqijhoedi+/lZlhINteGbywIrewVdVv2wl9r5O9
 github.com/makiuchi-d/gozxing v0.1.1/go.mod h1:eRIHbOjX7QWxLIDJoQuMLhuXg9LAuw6znsUtRkNw9DU=
 github.com/miekg/dns v1.1.61 h1:nLxbwF3XxhwVSm8g9Dghm9MHPaUZuqhPiGL+675ZmEs=
 github.com/miekg/dns v1.1.61/go.mod h1:mnAarhS3nWaW+NVP2wTkYVIZyHNJ098SJZUki3eykwQ=
-github.com/mtx26/dnssd v1.2.15-0.20261226201513-1594a982325b h1:nEhn7xFvlYZn5dZVuN7ownvmcui0DBbnFDQnR0COvNs=
-github.com/mtx26/dnssd v1.2.15-0.20261226201513-1594a982325b/go.mod h1:tG4GE8orv6+irE5rdsNgb6MJSxm6cyMUKdC5jmD22gk=
+github.com/mtx26/dnssd v1.2.15-0.20261226202938-b35ec12e8f80 h1:h20JQ+dwFoTMjxuGFQN+eQIkg8qEd7BFdA2l2p4I6x8=
+github.com/mtx26/dnssd v1.2.15-0.20261226202938-b35ec12e8f80/go.mod h1:tG4GE8orv6+irE5rdsNgb6MJSxm6cyMUKdC5jmD22gk=
 github.com/pion/logging v0.2.4 h1:tTew+7cmQ+Mc1pTBLKH2puKsOvhm32dROumOZ655zB8=
 github.com/pion/logging v0.2.4/go.mod h1:DffhXTKYdNZU+KtJ5pyQDjvOAh/GsNSyv1lbkFbe3so=
 github.com/pion/opus v0.2.0 h1:Ngc0H65tJP/ElpQ3XLcEmk08WrtDWqD32/ODGDvkbXg=
