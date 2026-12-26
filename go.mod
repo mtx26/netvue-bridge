@@ -35,3 +35,7 @@ require (
 	golang.org/x/tools v0.53.0 // indirect
 	golang.org/x/xerrors v0.0.0-20200804184101-5ec99f83aff1 // indirect
 )
+
+// v1.2.14 with brutella/dnssd#75 (link updates subscribed again after netlink
+// ends them, mtx26/netvue-bridge#234); remove once a release includes it.
+replace github.com/brutella/dnssd => github.com/mtx26/dnssd v1.2.15-0.20261226202938-b35ec12e8f80

@@ -7,7 +7,7 @@ executable archive under `licenses/`.
 | Component | Licence | Notes |
 |---|---|---|
 | Go libraries compiled into the bridge: gortsplib, mediacommon, pion | MIT | Parts of pion/opus are also under BSD-2-Clause or BSD-3-Clause. |
-| brutella/dnssd | MIT | The mDNS announcement. |
+| brutella/dnssd | MIT | The mDNS announcement (the mtx26/dnssd fork until brutella/dnssd#75 is released). |
 | Google uuid, gorilla/websocket, miekg/dns, the Go standard library | BSD | |
 | vishvananda/netlink and netns | Apache 2.0 | Used by brutella/dnssd. |
 | FFmpeg 8.1.4 | LGPL 2.1 or later ([FFmpeg licence](https://ffmpeg.org/legal.html)) | Source: [`ffmpeg-8.1.4.tar.gz`](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.gz), unmodified. The [Dockerfile](../Dockerfile) checks its SHA-256 and builds it without GPL parts. |
