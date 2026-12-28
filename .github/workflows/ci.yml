@@ -359,6 +359,7 @@ jobs:
         with:
           # Google's mirror, as in Image.
           driver-opts: image=mirror.gcr.io/moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+          cleanup: false  # the runner is thrown away
       # FFmpeg, 85 s of the build, compiled again only when its stage changes.
       # Image, which publishes, does not use this cache.
       - name: FFmpeg from the cache
