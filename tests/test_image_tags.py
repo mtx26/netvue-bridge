@@ -156,7 +156,8 @@ class PublishWorkflowTest(unittest.TestCase):
                 context["changes"]["outputs"]["run_heavy"] = run_heavy
             return json.dumps(context)
 
-        docs_only = dict.fromkeys(["go", "ha", "build", "integration", "e2e", "docker", "publish", "release"],
+        docs_only = dict.fromkeys(["go", "ha", "build", "integration", "e2e", "bench-image", "bench", "docker", "publish",
+                                   "release"],
                                   "skipped")
         for case, context, passes in (
             ("docs-only PR", needs("false", **docs_only), True),

@@ -378,7 +378,8 @@ stack without deploying is described in
 ## What CI checks
 
 [ci.yml](../.github/workflows/ci.yml) runs these jobs. Changes, Diagrams and Validate
-start at once, both Integration jobs wait for Test binaries, and the others
+start at once, both Integration jobs wait for Test binaries, the benches for
+Bench image, and the others
 wait for Changes.
 
 | Job | Checks |
@@ -391,7 +392,8 @@ wait for Changes.
 | Test binaries | The bridge, the simulator and the Go test binaries, built once for both Integration jobs |
 | Integration (Go tests) | The Go test binaries in the pinned HA image, with its FFmpeg: RTSP, FFmpeg, backchannel and audio, simulator, Go E2E; no `SKIP` tolerated |
 | Integration (end-to-end) | HA → Go → simulated cameras → RTSP → HA ([above](#end-to-end)) |
-| Bench scenario | The [scenario](#scenario) on five benches at once, each with its zones, in its quick form: this checkout's image (its FFmpeg taken from the Actions cache, unlike the published images) and integration, the simulated home and a Home Assistant; report in the job summary, the screenshots of the failed steps as an artifact |
+| Bench image | This checkout's image, built once for the benches; its FFmpeg comes from the Actions cache, unlike that of the published images |
+| Bench scenario | The [scenario](#scenario) on five benches at once, each with its zones, in its quick form: this checkout's image and integration, the simulated home and a Home Assistant; report in the job summary, the screenshots of the failed steps as an artifact |
 | Image, one per architecture | On a native amd64 and arm64 runner: image built and started, AAC encode, `/api/v1/status`; Home Assistant OS app built from it and started as the Supervisor does (root-owned `/data`, every option with non-default values: healthy with the token, bridge under its own user, RTSP on `0.0.0.0:9554`). Executable archive packed from the image, its bridge and FFmpeg started outside it. On amd64 only: rendering of the Portainer stack without deploying |
 
 On `main` and a `vX.Y.Z` tag, Image pushes each architecture's image by
@@ -409,7 +411,7 @@ the one check to require before a merge to `main`. It passes only if every
 job succeeded, with two exceptions:
 
 - Publish and Release may be skipped: they run on `main` and tags only.
-- Go, Home Assistant, Test binaries, Integration, Bench scenario and Image may be skipped
+- Go, Home Assistant, Test binaries, Integration, Bench image, Bench scenario and Image may be skipped
   only when Changes found a documentation-only PR (below).
 
 On a PR where every changed file is Markdown or under `docs/`, only
