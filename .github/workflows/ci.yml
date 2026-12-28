@@ -332,7 +332,7 @@ jobs:
           cleanup: false  # the runner is thrown away
       # FFmpeg, 85 s of the build, compiled again only when its stage changes.
       # Image, which publishes, does not use this cache.
-      - name: FFmpeg from the cache
+      - name: Keep FFmpeg in the cache
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
@@ -341,7 +341,12 @@ jobs:
           cache-from: type=gha,scope=ffmpeg
           cache-to: type=gha,scope=ffmpeg,ignore-error=true
       - name: Build the image
-        run: docker buildx build --output "type=docker,dest=$RUNNER_TEMP/bench.tar" --tag netvue-bridge:bench .
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          tags: netvue-bridge:bench
+          outputs: type=docker,dest=${{ runner.temp }}/bench.tar
+          cache-from: type=gha,scope=ffmpeg
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: bench-image
