@@ -377,10 +377,9 @@ stack without deploying is described in
 
 ## What CI checks
 
-[ci.yml](../.github/workflows/ci.yml) runs these jobs. Changes, Diagrams and Validate
-start at once, both Integration jobs wait for Test binaries, the benches for
-Bench image, and the others
-wait for Changes.
+[ci.yml](../.github/workflows/ci.yml) runs these jobs. Changes, Diagrams and
+Validate start at once, both Integration jobs wait for Test binaries, the
+benches for Bench image, and the others wait for Changes.
 
 | Job | Checks |
 |---|---|
