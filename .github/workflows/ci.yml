@@ -31,7 +31,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # Only the model sync tests read Markdown (docs/model): a PR that only
-      # changes other documentation skips every job but Validate and CI result.
+      # changes other documentation skips every job but Diagrams, Validate and CI result.
       - name: Scope
         id: scope
         env:
@@ -65,6 +65,20 @@ jobs:
             fi
           fi
           echo "run_heavy=$run_heavy" >> "$GITHUB_OUTPUT"
+      - name: Bridge revision raised with its code
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash scripts/ci/bridge_revision.sh "$BASE_SHA"
+
+  # On its own: no other job has to wait for it.
+  diagrams:
+    name: Diagrams
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       # Every Mermaid diagram of the documentation must render, as on GitHub.
       - name: Mermaid diagrams render
         run: |
@@ -73,10 +87,6 @@ jobs:
             minlag/mermaid-cli:11.4.2@sha256:99c983b3ab4e14033f2880bc1b9de17e5090b4515dabd63fe9cf8c0ae6130956 \
             -c 'for f; do /home/mermaidcli/node_modules/.bin/mmdc -q -p /puppeteer-config.json -i "$f" -o "/tmp/${f##*/}" >/dev/null || { echo "::error file=$f::a Mermaid diagram does not render"; exit 1; }; done' \
             sh "${diagrams[@]}"
-      - name: Bridge revision raised with its code
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: bash scripts/ci/bridge_revision.sh "$BASE_SHA"
 
   # Go and Home Assistant also run when Changes fails on the bridge revision:
   # their test results still come back, and CI result fails anyway.
@@ -305,6 +315,45 @@ jobs:
             exit 1
           fi
 
+  bench-image:
+    name: Bench image
+    needs: changes
+    if: needs.changes.outputs.run_heavy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        with:
+          # Google's mirror, as in Image.
+          driver-opts: image=mirror.gcr.io/moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+          cleanup: false  # the runner is thrown away
+      # FFmpeg, 85 s of the build, compiled again only when its stage changes.
+      # Image, which publishes, does not use this cache.
+      - name: Keep FFmpeg in the cache
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          target: ffmpeg
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=ffmpeg
+          cache-to: type=gha,scope=ffmpeg,ignore-error=true
+      - name: Build the image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          tags: netvue-bridge:bench
+          outputs: type=docker,dest=${{ runner.temp }}/bench.tar
+          cache-from: type=gha,scope=ffmpeg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bench-image
+          path: ${{ runner.temp }}/bench.tar
+          retention-days: 1
+          if-no-files-found: error
+
   bench:
     # The scenario of tests/bench on the bench of scripts/bench.sh: this
     # checkout's bridge image and integration, the simulated home and a Home
@@ -312,7 +361,7 @@ jobs:
     # Its zones are shared between benches that run at the same time: together
     # they play every step, in less time than one bench playing them in a row.
     name: Bench scenario (${{ matrix.name }})
-    needs: changes
+    needs: [bench-image, changes]
     if: needs.changes.outputs.run_heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -320,8 +369,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: web page
-            zones: web-login,web-cameras,web-settings,web-accounts
+          - name: web cameras
+            zones: web-login,web-cameras
+          - name: web settings
+            zones: web-settings,web-accounts
           - name: faults
             zones: web-faults
           - name: entities
@@ -343,10 +394,20 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: bench-image
+          path: ${{ runner.temp }}
       - name: Start the bench with Home Assistant
         env:
           BENCH_HA: "1"
-        run: BENCH_HOME_IMAGE="$HA_IMAGE" BENCH_HA_IMAGE="$HA_IMAGE" scripts/bench.sh up
+        run: |
+          # At the same time. A download that fails is tried again below.
+          scripts/bench.sh package &
+          docker pull -q "$HA_IMAGE" &
+          docker load -i "$RUNNER_TEMP/bench.tar"
+          wait
+          BENCH_HOME_IMAGE="$HA_IMAGE" BENCH_HA_IMAGE="$HA_IMAGE" scripts/bench.sh up netvue-bridge:bench
       - name: Scenario in the web page, in Home Assistant, then in both
         run: scripts/bench.sh scenario bench-out
       - name: Bench logs
@@ -561,7 +622,7 @@ jobs:
 
   publish:
     name: Publish
-    needs: [changes, go, ha, validate, integration, e2e, bench, docker]
+    needs: [changes, diagrams, go, ha, validate, integration, e2e, bench, docker]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -680,7 +741,7 @@ jobs:
   # heavy jobs only when Changes found a documentation-only PR.
   result:
     name: CI result
-    needs: [changes, go, ha, validate, build, integration, e2e, bench, docker, publish, release]
+    needs: [changes, diagrams, go, ha, validate, build, integration, e2e, bench-image, bench, docker, publish, release]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -697,5 +758,5 @@ jobs:
                 or (.value.result == "skipped"
                     and ((.key | IN("publish", "release"))
                          or ($docs_only
-                             and (.key | IN("go", "ha", "build", "integration", "e2e", "bench", "docker"))))))
+                             and (.key | IN("go", "ha", "build", "integration", "e2e", "bench-image", "bench", "docker"))))))
           ' <<<"$NEEDS" >/dev/null

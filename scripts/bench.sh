@@ -9,6 +9,7 @@
 #                                             image of this checkout by default)
 #        scripts/bench.sh scenario [DIR]      run tests/bench/scenario.mjs on a bench just started with
 #                                             BENCH_HA=1; screenshots and report.md in DIR (bench-out)
+#        scripts/bench.sh package             download what the scenario needs ahead of it
 #        scripts/bench.sh versions DIR TAG... the scenario on several versions at once, each on its own
 #                                             bench with the bridge image and the integration of its tag
 #                                             (vX.Y.Z; "checkout" for this checkout), then
@@ -157,6 +158,7 @@ scenario)
     -v "$node:/node:ro" -v "$PWD/tests/bench:/scenario:ro" -v "$out:/out" \
     "$playwright" node /scenario/scenario.mjs
   ;;
+package) package ;;
 versions)
   out=$(realpath -m "${2:?versions needs a directory}")
   shift 2
@@ -201,5 +203,5 @@ down) down ;;
 status) docker exec "$n-home" curl -fsS http://127.0.0.1:5556/status ;;
 ctl) docker exec "$n-home" curl -sS -X POST --data-binary "${3:-}" "http://127.0.0.1:5556$2" ;;
 logs) docker logs --tail 100 "$n-home"; docker logs --tail 100 "$n-bridge" ;;
-*) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+*) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
