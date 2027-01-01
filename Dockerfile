@@ -1,6 +1,6 @@
 # Every RUN executes on the build machine (BUILDPLATFORM) and cross-compiles for
 # TARGETARCH (amd64 or arm64): no emulation, and one recipe for both images.
-FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS build
 ARG TARGETARCH
 
 WORKDIR /src
@@ -32,7 +32,7 @@ RUN mkdir -p /out/licenses/go && cp LICENSE /out/licenses/ \
 # ffmpeg package made up most of the image.
 # No assembly at all: without the external one (no nasm here), the inline
 # one left alone made the scaler stripe every image it resized (#190).
-FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS ffmpeg
+FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS ffmpeg
 ARG TARGETARCH
 WORKDIR /ffmpeg
 RUN case "$TARGETARCH" in \
@@ -63,7 +63,7 @@ RUN case "$TARGETARCH" in \
       --arch="$arch" --target-os=linux --extra-ldflags=-static \
     && make -j"$(nproc)" ffmpeg
 
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 # No RUN here: the target image needs no emulation.
 # A new volume on /data takes this owner: the saved cameras (NETVUE_CAMERAS_FILE).
 COPY --from=build --chown=10001:10001 /out/data /data
